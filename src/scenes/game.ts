@@ -336,8 +336,12 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   };
   // mouse: cursor = aim point, buttons = spell slots (codes 'Mouse0' / 'Mouse2'); clicks on UI controls are left to the UI
   const onUi = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('button, input, select, a, [data-ui-click]');
-  const mm = (e: MouseEvent) => { if (run) run.mouse = { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }; };
-  const md = (e: MouseEvent) => { if (!run || run.paused || run.sim.pendingOffer || onUi(e)) return; const code = 'Mouse' + e.button; keys.add(code); run.key(code); mm(e); if (e.button !== 0) e.preventDefault(); };
+  const mm = (e: MouseEvent) => {
+    if (run) run.mouse = { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 };
+    // a button released outside the window never sends mouseup: drop it as soon as the cursor reports it is up
+    if (!(e.buttons & 1)) keys.delete('Mouse0'); if (!(e.buttons & 2)) keys.delete('Mouse2'); if (!(e.buttons & 4)) keys.delete('Mouse1');
+  };
+  const md = (e: MouseEvent) => { if (!run || run.paused || run.sim.pendingOffer || onUi(e)) return; const code = 'Mouse' + e.button; mm(e); keys.add(code); run.key(code); if (e.button !== 0) e.preventDefault(); };
   const mu = (e: MouseEvent) => keys.delete('Mouse' + e.button);
   const cm = (e: Event) => { if (run && !run.paused) e.preventDefault(); };
   addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);

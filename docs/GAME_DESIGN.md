@@ -16,6 +16,9 @@
 >   enemies and roles, seals / boss, 20-minute run. Skill trees and a neutral basic attack were considered and dropped.
 > - **Order of work:** a control prototype first (frostLances, fireball, chainLightning, stoneSpires properly designed; the other
 >   spells through a generic aimed fallback), which is the user's first hands-on playtest; widen to all spells after that.
+> - **Implemented 2026-12-11:** key rebinding (settings › 조작: 5 slots, dash, ultimate, interact → any key, LMB/MMB/RMB or a
+>   wheel direction; a bound wheel direction casts instead of zooming; `src/core/bindings.ts`), slot swap and per-slot auto-cast
+>   toggle in the pause screen, starter `emberBolt` (불씨 탄) for emberPilgrim. Movement `WASD`, auto toggles `1–5`, pause `Esc` are fixed.
 
 > Korean title: **아케인 어센션: 부서진 세계의 메아리** · Working world name: **황혼의 부유 유적 (The Shattered Sanctuary)**
 > Status: living document. Director-level decisions live here; per-system detail lives in
