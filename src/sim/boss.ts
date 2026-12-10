@@ -65,7 +65,7 @@ export function startBoss(ctx: SimCtx): void {
   b.pending = false;
   const e = enemyColumns(ctx.enemies), p = ctx.progress, cal = ctx.world.calamity;
   const wards = cal.wards.length > 0 ? Math.max(0, Math.min(CALAMITY.wardSlots, cal.wards.length) - p.wardsRemoved) : 0;
-  e.maxHp[i] *= 1 + CALAMITY.wardHp * wards;
+  e.maxHp[i] *= (1 + CALAMITY.wardHp * wards) * (D.difficulties[ctx.cfg.difficulty].bossHp ?? 1);
   e.hp[i] = e.lastHp[i] = e.maxHp[i];
   b.active = true; b.enemyId = e.id[i]; b.hint = i; b.phase = 1; b.cycle = 0;
   b.introT = CALAMITY.intro; b.patternT = CALAMITY.intro + 1; b.summonT = 0;
@@ -122,7 +122,7 @@ export function updateBoss(ctx: SimCtx): void {
   b.fightT += CALAMITY.interval[b.phase - 1];
   const enrage = Math.max(0, b.fightT - CALAMITY.enrageAfter) / 60;
   if (enrage > 0 && !b.enraged) { b.enraged = true; ctx.events.push({ t: 'announce', key: 'announce.bossEnrage' }); }
-  b.patternT = CALAMITY.interval[b.phase - 1] / (1 + CALAMITY.enrageSpeed * enrage);
+  b.patternT = CALAMITY.interval[b.phase - 1] * (D.difficulties[ctx.cfg.difficulty].bossInterval ?? 1) / (1 + CALAMITY.enrageSpeed * enrage);
   const count = b.phase >= 3 || enrage > 0 ? 2 : 1;
   for (let k = 0; k < count; k++) runPattern(ctx, i, b.order[b.cycle++ % b.order.length]);
 }

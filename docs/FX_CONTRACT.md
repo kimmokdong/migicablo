@@ -1015,9 +1015,11 @@ manual presses ignore both guards. `target` spells hold (no cooldown, no mana) w
 point or within ±45° of the aim direction. `player.yaw` faces the cast direction for 0.35 s after each cast. While a
 `beam` spell channels (1 s after a cast) the player moves at 50 % speed.
 
-New event: `{ t: 'castFail', slot, reason: 'mana' }` — a held press could not cast for lack of mana. Emitted ONCE per
-press (on the press, or when the cooldown ends during the press); never repeated while the button stays held.
-→ flash the slot / mana bar.
+New event: `{ t: 'castFail', slot, reason: 'mana' | 'noTarget' | 'invalid' }` — a held press could not cast:
+`mana` not enough mana · `noTarget` a `target` spell found no enemy (4 m snap / ±45° cone) · `invalid` a `ground`
+spell aimed at void / blocked ground with no walkable cell within 2 m (a nearer walkable cell is used silently
+otherwise). Emitted ONCE per press (on the press, or when the cooldown ends during the press); never repeated while the
+button stays held; no mana spent and no cooldown started. → flash the slot / mana bar.
 
 New FxEntity kind:
 | kind | beh | fields | Visual |
@@ -1035,6 +1037,9 @@ Changed spell semantics (same kinds, same fields):
 - Bulwark (`EnemyStore.yaw` of a shielded bulwark) = its SHIELD direction: it turns toward the player at ≤ 1 rad/s and
   no longer follows its movement direction, so the shield visibly lags when the player circles it. Hits from more than
   60° off the shield do full damage; stoneSpires eruptions and lightning strikes always bypass the shield.
+  Its attack is now a telegraphed shield bash: a hostile `telegraphCone` (apex at the bulwark, axis = shield yaw,
+  `length` = body radius + 1.3 m, `data[0]` = half-angle 1.0 rad, warn 0.45 s) — damage only to a player still inside
+  the cone at the strike; it no longer deals passive contact damage.
 - POI touch / interact distances are measured from the device edge (collider footprint), not its centre: the core
   engine (collider r 6.8) is entered by touching it or pressing interact within 2.5 m of its edge.
 

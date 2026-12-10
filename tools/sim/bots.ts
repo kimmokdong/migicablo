@@ -160,7 +160,7 @@ export function botCast(sim: SimApi, out: InputState): void {
     const d = Math.hypot(e.x[i] - p.x, e.z[i] - p.z);
     if (d > 20) continue;
     CQ.push(i);
-    const w = d / (e.elite[i] ? 1.5 : 1);
+    const w = d / (e.elite[i] === 3 ? 4 : e.elite[i] ? 1.5 : 1);   // the boss is the focus when in range
     if (w < bd) { bd = w; best = i; }
   }
   out.cast = 0;
@@ -349,12 +349,14 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   }
   // --- honest dodge: step / dash out of hostile telegraphs that will hit us (only the visible FxEntity list)
   if (dodge(sim, w, px, pz, DODGE)) {
-    vx = DODGE.x; vz = DODGE.z;
+    // urgent (needs a dash): take the escape line; otherwise blend it with the enemy-aware choice
+    if (DODGE.dash) { vx = DODGE.x; vz = DODGE.z; }
+    else { const bx2 = vx * 0.35 + DODGE.x, bz2 = vz * 0.35 + DODGE.z, bl = Math.hypot(bx2, bz2) || 1; vx = bx2 / bl; vz = bz2 / bl; }
     if (DODGE.dash && p.dashCooldown <= 0 && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
   }
   out.moveX = vx; out.moveZ = vz;
   // dash when something is about to touch us (only along a walkable direction: 7 m)
-  if (closest < KITE.dashRange && p.dashCooldown <= 0 && walkable(w, px + vx * 7, pz + vz * 7) && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
+  if (!out.dash && !ringLive(sim) && closest < KITE.dashRange && p.dashCooldown <= 0 && walkable(w, px + vx * 7, pz + vz * 7) && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
   if (p.ultCharge >= 1 && threat > 0.5) out.ultimate = true;
   return out;
 }
@@ -364,20 +366,59 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
 // expanding ringShock band) and their remaining wind-up (life − age − strike flash). Escape = shortest way out of each
 // shape we stand in (or will stand in within the margin), weighted by urgency; dash when walking out cannot make it.
 const DODGE = { x: 0, z: 0, dash: false };
+/** 0 = (px,pz) is inside a ring gap; else ±1 = the angular direction toward the nearest gap centre. */
+function gapDir(f: { x: number; z: number; data: Float32Array }, px: number, pz: number): number {
+  const n = f.data[2] | 0;
+  if (n <= 0) return 1;
+  const a = Math.atan2(px - f.x, pz - f.z), half = f.data[1];
+  let best = Infinity, sign = 1;
+  for (let k = 0; k < n; k++) {
+    let da = f.data[3 + k] - a; da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) <= half * 0.8) return 0;
+    if (Math.abs(da) < best) { best = Math.abs(da); sign = da > 0 ? 1 : -1; }
+  }
+  return sign;
+}
 const DODGE_MARGIN = 0.6, STRIKE_FLASH = 0.12, PRAD = 0.4;
+function ringLive(sim: SimApi): boolean { for (const f of sim.fx) if (f.hostile && (f.kind === 'telegraphRing' || f.kind === 'ringShock' || f.kind === 'sweepBeam' || (f.kind === 'telegraphCone' && f.length > 15))) return true; return false; }
 function dodge(sim: SimApi, w: WorldData, px: number, pz: number, out: { x: number; z: number; dash: boolean }): boolean {
   let ex = 0, ez = 0, any = false, dash = false;
   const speed = 6;                                              // ≈ base run speed
   for (const f of sim.fx) {
     if (!f.hostile) continue;
     let need = 0, dx = 0, dz = 0, left = 0;
-    if (f.kind === 'ringShock') {
-      // expanding band (radius grows toward length): when it is about to reach us, dash THROUGH it (i-frames)
-      const d = Math.hypot(px - f.x, pz - f.z), band = (f.data[0] || 1.5) / 2;
-      const gap = d - f.radius - band - PRAD;
-      if (gap < 0 || gap > 1.6 || f.radius >= f.length) continue;
-      const l = d + 1e-3; dx = (f.x - px) / l; dz = (f.z - pz) / l;   // toward the centre (already passed there)
-      any = true; dash = true; ex += dx * 3; ez += dz * 3; continue;
+    if (f.kind === 'sweepBeam') {
+      // rotating beam from data[0] (start angle) to data[1] (end angle) over its life: when it is about to pass over
+      // us, dash THROUGH it toward the side it came from (i-frames); else keep normal movement
+      const d = Math.hypot(px - f.x, pz - f.z);
+      if (d > f.length + 1) continue;
+      const cur = Math.atan2(f.dx, f.dz), end = f.data[1], dir = Math.sign(Math.atan2(Math.sin(end - cur), Math.cos(end - cur))) || 1;
+      const ap = Math.atan2(px - f.x, pz - f.z);
+      const ahead = Math.atan2(Math.sin(ap - cur), Math.cos(ap - cur)) * dir;          // > 0: the beam has yet to reach us
+      const span = Math.abs(Math.atan2(Math.sin(f.data[1] - f.data[0]), Math.cos(f.data[1] - f.data[0])));
+      const omega = span / Math.max(0.1, f.life);
+      const lat = d * Math.sin(Math.max(0, ahead)) - f.radius - PRAD;               // metres until the beam edge
+      if (ahead < 0 || lat / Math.max(0.1, omega * d) > 0.16) continue;
+      const tx = Math.cos(ap) * -dir, tz = -Math.sin(ap) * -dir;                      // tangential, against the sweep
+      any = true; dash = true; ex += tx * 6; ez += tz * 6;
+      continue;
+    }
+    if (f.kind === 'telegraphCone' && f.length > 15) continue;                       // boss sweep: handled on the beam
+    if (f.kind === 'telegraphRing' || f.kind === 'ringShock') {
+      // expanding band with visible gaps (data[1] = gap half-angle, data[2] = count, data[3..] = gap centres).
+      // Inside a gap: stay. Else slide toward the nearest gap; when the band is about to reach us, dash through it.
+      const d = Math.hypot(px - f.x, pz - f.z);
+      const R = f.kind === 'ringShock' ? f.radius : 0, maxR = f.kind === 'ringShock' ? f.length : f.radius;
+      if (d > maxR + 1 || (f.kind === 'ringShock' && d < R - 1)) continue;   // outside its reach / already passed
+      const g = gapDir(f, px, pz);
+      if (g === 0) continue;                                                // standing in a gap
+      const a = Math.atan2(px - f.x, pz - f.z), tx = Math.cos(a) * g, tz = -Math.sin(a) * g;   // tangential
+      any = true; ex += tx * 2; ez += tz * 2;
+      if (f.kind === 'ringShock') {
+        const v = f.length / Math.max(0.1, f.life), band = (f.data[0] || 1.5) / 2;
+        if ((d - R - band - PRAD) / v < 0.14) { dash = true; const l = d + 1e-3; ex += (f.x - px) / l * 6; ez += (f.z - pz) / l * 6; }
+      }
+      continue;
     }
     if (f.phase !== 0 || !(f.kind === 'telegraphCircle' || f.kind === 'telegraphLine' || f.kind === 'telegraphCone' || f.kind === 'volatileBlast')) continue;
     left = f.life - f.age - STRIKE_FLASH;
