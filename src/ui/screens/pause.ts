@@ -7,7 +7,7 @@ import { navBtn, backBtn, escBack, pips } from './common';
 import type { ScreenFactory, ScreenCtx } from './types';
 import type { Settings, GraphicsPreset } from '../types';
 import { RELICS } from '../../data/relics';
-import { ACTIONS, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
+import { ACTIONS, BIND, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
 
 export const pauseScreen: ScreenFactory = (ctx) => {
   const run = ctx.getRun();
@@ -40,24 +40,42 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   const build = h('div', 'pause-build plate ornate');
   if (run) {
     const p = run.sim.player;
-    const total = Math.max(1, ...p.spells.map((s) => s.damageDealt));
+    // Spell rows: click one, then another, to swap their slots (= which button casts them); the right-hand toggle is
+    // that slot's auto-cast. Both go straight to the sim (rules: docs/GAME_DESIGN.md, control redesign).
     const spells = h('div', 'build-spells');
-    for (let i = 0; i < 5; i++) {
-      const s = p.spells[i];
-      if (!s) { spells.append(h('div', 'build-spell empty', null, h('span', 'build-dia empty'), h('span', 'caption', { text: t('hud.empty') }))); continue; }
-      const c = elUi(s.elements[0]);
-      const c2 = elUi(s.elements[1] ?? s.elements[0]);
-      spells.append(h('div', `build-spell tier${s.tier}${s.mastered ? ' mastered' : ''}`, { style: `--c:${c};--c2:${c2}` },
-        h('span', 'build-dia', { html: spellIcon(s.id) }),
-        h('div', 'build-spell-main', null,
-          h('div', 'build-spell-top', null,
-            h('span', 'build-spell-name display', { text: spellName(s.id) }),
-            s.tier ? h('span', 'build-tier caption', { text: t(`codex.tier.${s.tier}`) }) : null,
-            pips(s.level, s.maxLevel)),
-          h('div', 'build-dmg', null,
-            h('span', 'build-dmg-bar', null, h('span', 'build-dmg-fill', { style: `transform:scaleX(${(s.damageDealt / total).toFixed(3)})` })),
-            h('span', 'num build-dmg-v', { text: fmtNum(s.damageDealt) })))));
-    }
+    let picked = -1;
+    const renderSpells = (focus = -1): void => {
+      const total = Math.max(1, ...p.spells.map((s) => s.damageDealt));
+      spells.replaceChildren();
+      for (let i = 0; i < 5; i++) {
+        const s = p.spells[i];
+        const keyTag = h('span', 'build-key key', { text: keyLabel(BIND.slots[i] ?? '') });
+        if (!s) { spells.append(h('div', 'build-spell empty', null, keyTag, h('span', 'build-dia empty'), h('span', 'caption', { text: t('hud.empty') }))); continue; }
+        const c = elUi(s.elements[0]);
+        const c2 = elUi(s.elements[1] ?? s.elements[0]);
+        const row = h('button', `build-spell tier${s.tier}${s.mastered ? ' mastered' : ''}${picked === i ? ' picked' : ''}`, { 'data-nav': '', type: 'button', style: `--c:${c};--c2:${c2}`, title: t('pause.swapHint') },
+          keyTag,
+          h('span', 'build-dia', { html: spellIcon(s.id) }),
+          h('div', 'build-spell-main', null,
+            h('div', 'build-spell-top', null,
+              h('span', 'build-spell-name display', { text: spellName(s.id) }),
+              s.tier ? h('span', 'build-tier caption', { text: t(`codex.tier.${s.tier}`) }) : null,
+              pips(s.level, s.maxLevel)),
+            h('div', 'build-dmg', null,
+              h('span', 'build-dmg-bar', null, h('span', 'build-dmg-fill', { style: `transform:scaleX(${(s.damageDealt / total).toFixed(3)})` })),
+              h('span', 'num build-dmg-v', { text: fmtNum(s.damageDealt) }))));
+        row.addEventListener('click', () => {
+          if (picked < 0) { picked = i; ctx.sound('tick'); renderSpells(i); return; }
+          if (picked !== i) { run.sim.swapSlots?.(picked, i); ctx.sound('confirm'); } else ctx.sound('tick');
+          picked = -1; renderSpells(i);
+        });
+        const auto = h('button', `build-auto${s.auto ? ' on' : ''}`, { 'data-nav': '', type: 'button', title: t('pause.autoHint') }, t(s.auto ? 'pause.autoOn' : 'pause.autoOff'));
+        auto.addEventListener('click', () => { run.sim.setAutoCast?.(i, !s.auto); ctx.sound('tick'); renderSpells(); auto.blur(); });
+        spells.append(h('div', 'build-spell-wrap', null, row, auto));
+        if (focus === i) queueMicrotask(() => row.focus());
+      }
+    };
+    renderSpells();
     const passives = h('div', 'build-icons');
     for (let i = 0; i < 5; i++) {
       const ps = p.passives[i];
@@ -83,6 +101,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
       h('div', 'divider'),
       h('div', 'section-title', null, t('pause.spells'), h('span', 'section-aside caption', { text: t('pause.damage') })),
       spells,
+      h('div', 'caption build-swap-hint', { text: t('pause.swapHint') }),
       h('div', 'section-title', { text: t('pause.passives') }), passives,
       h('div', 'section-title', { text: t('pause.relics') }), relics);
   }

@@ -486,6 +486,9 @@ export const KO: Record<string, string> = {
   // ── Settings ──────────────────────────────────────────────────────────────────────────
   'settings.title': '설정',
   'settings.tab.graphics': '그래픽',
+  'pause.swapHint': '주문을 누른 뒤 다른 주문을 누르면 두 칸이 서로 바뀝니다. 오른쪽 버튼은 그 칸의 자동 시전입니다.',
+  'pause.autoHint': '켜면 재사용 대기가 끝날 때마다 커서 위치로 스스로 시전합니다 (마나 30%는 남겨 둡니다).',
+  'pause.autoOn': '자동 켜짐', 'pause.autoOff': '자동 꺼짐',
   'settings.tab.controls': '조작',
   'bind.slot1': '주문 1번 칸', 'bind.slot2': '주문 2번 칸', 'bind.slot3': '주문 3번 칸', 'bind.slot4': '주문 4번 칸', 'bind.slot5': '주문 5번 칸',
   'bind.dash': '대시', 'bind.ultimate': '원소 폭주', 'bind.interact': '상호작용',

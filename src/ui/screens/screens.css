@@ -189,6 +189,16 @@
 .build-meta-i.seed { font-family: var(--font-latin-display); letter-spacing: 0.16em; color: var(--gold); }
 .build-spells { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.6rem; }
 .build-spell { display: flex; align-items: center; gap: 1rem; }
+button.build-spell { flex: 1; min-width: 0; padding: 0.25rem 0.5rem; margin: -0.25rem -0.5rem; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
+button.build-spell:hover, button.build-spell:focus-visible { background: rgba(212, 176, 106, 0.08); outline: none; }
+button.build-spell.picked { background: rgba(212, 176, 106, 0.16); box-shadow: inset 0 0 0 1px var(--gold); }
+.build-spell-wrap { display: flex; align-items: center; gap: 1.2rem; }
+.build-spell-main { flex: 1; min-width: 0; }
+.build-key { flex: none; min-width: 2.6rem; text-align: center; }
+.build-auto { flex: none; min-width: 5.2rem; padding: 0.3rem 0.6rem; font: inherit; font-size: 0.85em; color: var(--text-3); background: rgba(10, 8, 14, 0.5); border: 0; box-shadow: inset 0 0 0 1px var(--gold-a18); cursor: pointer; white-space: nowrap; }
+.build-auto:hover, .build-auto:focus-visible { color: var(--text); box-shadow: inset 0 0 0 1px var(--gold-a35); outline: none; }
+.build-auto.on { color: #1a1207; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); font-weight: 700; }
+.build-swap-hint { margin: -0.2rem 0 0.6rem; }
 .build-dia {
   flex: none; position: relative; width: 3rem; height: 3rem; padding: 0.55rem; color: var(--c);
   background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 24%, #1a1224), #0d0913 75%);
