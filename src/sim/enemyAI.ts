@@ -138,7 +138,26 @@ export function updateEnemyAI(ctx: SimCtx): void {
     switch (beh) {
       case B_CHASE: chase(ctx, e, i, floating, spd, ux, uz); break;
       case B_DEFEND:
-        chase(ctx, e, i, floating, spd, ux, uz);
+        // shield bash (bulwark, params.bash): a 0.45 s telegraphCone wind-up in front, then the contact damage lands
+        // only on whoever is still inside the cone. Replaces its untelegraphed passive contact damage.
+        if (p.bash && e.aiState[i] === 1) {
+          setWant(e, i, 0, 0);
+          e.aiT[i] -= dt;
+          if (e.aiT[i] <= 0) { e.aiState[i] = 0; e.aiCd[i] = p.bashCooldown; }
+        } else {
+          chase(ctx, e, i, floating, spd, ux, uz);
+          if (p.bash && e.aiCd[i] <= 0 && dist <= e.radius[i] + PR + p.bashReach) {
+            e.aiState[i] = 1; e.aiT[i] = p.bashWarn;
+            setWant(e, i, 0, 0);
+            const fy = e.yaw[i];
+            const tf = spawnTelegraph(ctx, {
+              kind: 'telegraphCone', x: e.x[i], z: e.z[i], dx: Math.sin(fy), dz: Math.cos(fy),
+              radius: e.radius[i] + p.bashReach, length: e.radius[i] + p.bashReach, warn: p.bashWarn,
+              dmg: e.contactDmg[i] * e.dmgMul[i], dmgKind: DK_CONTACT, ownerIdx: i, ownerStates: 1 << 1,
+            });
+            if (tf) tf.data[0] = p.bashHalfAngle;
+          }
+        }
         if (p.frontalShield) {
           e.flags[i] |= EF.Shielded;
           // the shield turns toward the player at most turnRate rad/s (flanking by dashing around it works)
@@ -173,7 +192,7 @@ export function updateEnemyAI(ctx: SimCtx): void {
     }
 
     // contact damage: at most one damagePlayer call per step (player invulnerability gates the rest anyway)
-    if (!contactChecked) {
+    if (!contactChecked && !(beh === B_DEFEND && p.bash)) {
       const r = e.radius[i] + PR + 0.05;
       if (d2 < r * r) {
         contactChecked = true;

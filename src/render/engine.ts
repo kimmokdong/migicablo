@@ -54,6 +54,9 @@ class DistortionEffect extends Effect {
   }
 }
 
+/** fill light intensity as a fraction of the sun's */
+const FILL_RATIO = 0.14;
+
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -63,6 +66,9 @@ export class Engine {
   readonly sky: Sky;
   readonly sun = new THREE.DirectionalLight(0xffffff, 3);
   readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  /** Sky-coloured fill from the side opposite the sun (no shadows): keeps faces turned away from the sun — cliff sides,
+   *  the backs of enemies — from going black at low sun angles. */
+  readonly fill = new THREE.DirectionalLight(0xffffff, 0.4);
   /** Point the shadow frustum follows (usually the player). */
   readonly focus = new THREE.Vector3();
   quality: Quality = 'high';
@@ -95,7 +101,7 @@ export class Engine {
     // Shadows let ~20% of the sun through: at dusk / in rain a fully black shadow hid enemies and telegraphs standing in it
     // (readability first; the look stays contrasty because the hemisphere fill is low).
     this.sun.shadow.intensity = 0.8;
-    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.fill.target);
     this.distortRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.tod = this.sky.preset;
     this.setQuality(quality);
@@ -123,8 +129,8 @@ export class Engine {
     this.ao = null;
     if (q.ao) {
       const ao = new N8AOPostPass(this.scene, this.camera, 1, 1);
-      ao.configuration.aoRadius = 2.2; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 3.2;
-      ao.configuration.color = new THREE.Color(0.06, 0.03, 0.1);
+      ao.configuration.aoRadius = 2.2; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 2.3;
+      ao.configuration.color = new THREE.Color(0.11, 0.07, 0.19);   // never pure black: crevices beside paths were unreadable
       ao.configuration.halfRes = q.aoHalfRes; ao.configuration.depthAwareUpsampling = true;
       ao.configuration.gammaCorrection = false;
       ao.setQualityMode(this.quality === 'ultra' ? 'High' : 'Medium');
@@ -149,6 +155,7 @@ export class Engine {
     const p = (this.tod = this.sky.apply(tod, this.scene));
     this.sun.color.set(p.sunColor); this.sun.intensity = p.sunIntensity;
     this.hemi.color.set(p.hemiSky); this.hemi.groundColor.set(p.hemiGround); this.hemi.intensity = p.hemiIntensity;
+    this.fill.color.set(p.hemiSky); this.fill.intensity = p.sunIntensity * FILL_RATIO;
     this.applyGrade();
   }
   private applyGrade(): void {
@@ -181,6 +188,10 @@ export class Engine {
     this.sun.target.position.copy(this._l);
     this.sun.position.copy(this._l).addScaledVector(dir, 120);
     this.sun.target.updateMatrixWorld();
+    // fill: mirrored azimuth, fixed 35° elevation
+    const fh = Math.hypot(dir.x, dir.z) || 1;
+    this.fill.target.position.copy(this._l); this.fill.position.copy(this._l); this.fill.position.x -= (dir.x / fh) * 98; this.fill.position.z -= (dir.z / fh) * 98; this.fill.position.y += 69;
+    this.fill.target.updateMatrixWorld();
   }
 
   render(dt: number): void {

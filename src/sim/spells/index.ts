@@ -1,6 +1,7 @@
 // [W3] Spell framework: slots, cooldowns, targeting, behaviour dispatch, level/evolve/fuse/master rules.
 import type { SimCtx, SpellSlotRt } from '../ctx';
 import type { SpellSlotView } from '../api';
+import { Walk, walkAt } from '../../world/types';
 import type { ElementId } from '../../data/elements';
 import { pairKey } from '../../data/elements';
 import { CAST_PROFILES, EVOLUTIONS, FUSIONS, MANA, SPELLS, type CastProfile } from '../../data/spells';
@@ -173,16 +174,19 @@ export function updateSpells(ctx: SimCtx): void {
     const range = Math.min(legacy ? def.range : (prof?.range ?? def.range), rangeCap);
     const cost = legacy || pl.ultActive > 0 ? 0 : slot.manaCost;
     if (cost > pl.mana + 1e-6) {
-      // once per press: the first time a held press is blocked by mana (a press during the cooldown reports when
-      // the cooldown ends). Never repeats while the button stays held.
-      if (!auto && (ci.failSent & bit) === 0) { ci.failSent |= bit; ctx.events.push({ t: 'castFail', slot: s, reason: 'mana' }); }
+      // once per press: the first time a held press is blocked (a press during the cooldown reports when the cooldown
+      // ends). Never repeats while the button stays held.
+      if (!auto) castFail(ctx, s, 'mana');
       continue;
     }
     if (auto && cost > 0 && pl.mana - cost < MANA.autoReserve * pl.maxMana) continue;
     const targeting = def.tags?.includes('bestLine') ? 'bestLine' : def.targeting;
     const dr = def.levels[slot.level - 1].dr ?? 3;
     if (legacy) { if (!acquireTarget(ctx, targeting, range, T, dr)) { slot.cooldown = 0; continue; } }
-    else if (!resolveAim(ctx, prof, range, T)) { slot.cooldown = 0; continue; }
+    else {
+      const r = resolveAim(ctx, prof, range, T);
+      if (r !== AIM_OK) { slot.cooldown = 0; if (!auto) castFail(ctx, s, r === AIM_NO_TARGET ? 'noTarget' : 'invalid'); continue; }
+    }
     if (auto && !usefulAt(ctx, prof, range, T)) { slot.cooldown = 0; continue; }
     castSlot(ctx, s, slot, range);
     if (cost > 0) pl.mana = Math.max(0, pl.mana - cost);
@@ -190,7 +194,7 @@ export function updateSpells(ctx: SimCtx): void {
     if (prof && prof.channel > 0 && !legacy) pl.channelT = prof.channel;
     // relic rule: echoCast — 15 % chance to cast once more (combat stream), free
     if (ctx.mods?.rules.has('echoCast') && ctx.rng.combat.next() < COMBAT.echoCastChance) {
-      const ok = legacy ? acquireTarget(ctx, targeting, range, T, dr) : resolveAim(ctx, prof, range, T);
+      const ok = legacy ? acquireTarget(ctx, targeting, range, T, dr) : resolveAim(ctx, prof, range, T) === AIM_OK;
       if (ok) castSlot(ctx, s, slot, range);
     }
     slot.cooldownMax = cooldownFor(ctx, slot);
@@ -205,7 +209,35 @@ const QA = new Int32Array(2048);
 /** Manual aim resolution: aim point (input, else nearest enemy, else ahead) clamped to `range` from the player.
  *  target: enemy nearest the clamped aim point within MANA.snap, else the nearest enemy within ±45° of the aim
  *  direction and `range`; none → false (cast held). self: centred on the player, direction = aim. */
-export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: number, t: Target): boolean {
+export const AIM_OK = 0, AIM_NO_TARGET = 1, AIM_INVALID = 2;
+
+function castFail(ctx: SimCtx, slot: number, reason: 'mana' | 'noTarget' | 'invalid'): void {
+  const ci = ctx.cast, bit = 1 << slot;
+  if (!ci || (ci.failSent & bit) !== 0) return;
+  ci.failSent |= bit;
+  ctx.events.push({ t: 'castFail', slot, reason });
+}
+
+/** Ground aim: the aim point if walkable, else the nearest walkable cell centre within GROUND_SNAP m (written to t).
+ *  false = nothing walkable nearby. */
+const GROUND_SNAP = 2;
+function snapGround(ctx: SimCtx, t: Target): boolean {
+  const w = ctx.world;
+  if (walkAt(w, t.x, t.z) === Walk.Open) return true;
+  const c = w.cell, n = Math.ceil(GROUND_SNAP / c);
+  let bd = Infinity, bx = 0, bz = 0;
+  for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) {
+    const x = t.x + dx * c, z = t.z + dz * c;
+    const d = Math.hypot(dx * c, dz * c);
+    if (d > GROUND_SNAP || d >= bd || walkAt(w, x, z) !== Walk.Open) continue;
+    bd = d; bx = x; bz = z;
+  }
+  if (bd === Infinity) return false;
+  t.x = bx; t.z = bz;
+  return true;
+}
+
+export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: number, t: Target): number {
   const p = ctx.player, ci = ctx.cast;
   let ax: number, az: number;
   if (ci && ci.hasAim) { ax = ci.aimX; az = ci.aimZ; }
@@ -220,7 +252,8 @@ export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: nu
   if (d > range) d = range;
   t.dx = dx; t.dz = dz; t.dist = d; t.x = p.x + dx * d; t.z = p.z + dz * d; t.idx = -1; t.id = -1;
   const type = prof?.castType ?? 'aimed';
-  if (type === 'self') { t.x = p.x; t.z = p.z; t.dist = 0; return true; }
+  if (type === 'self') { t.x = p.x; t.z = p.z; t.dist = 0; return AIM_OK; }
+  if (type === 'ground' && !snapGround(ctx, t)) return AIM_INVALID;
   let i = nearestEnemy(ctx, t.x, t.z, MANA.snap);
   if (i >= 0) {
     const e = ctx.enemies;
@@ -237,15 +270,15 @@ export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: nu
         if (el < bd) { bd = el; i = k; }
       }
     }
-    if (i < 0) return false;
+    if (i < 0) return AIM_NO_TARGET;
     const e = ctx.enemies;
     t.idx = i; t.id = e.id[i]; t.x = e.x[i]; t.z = e.z[i];
     const tx = t.x - p.x, tz = t.z - p.z, tl = Math.hypot(tx, tz);
     t.dist = tl; if (tl > 1e-3) { t.dx = tx / tl; t.dz = tz / tl; }
-    return true;
+    return AIM_OK;
   }
   if (i >= 0) { t.idx = i; t.id = ctx.enemies.id[i]; }
-  return true;
+  return AIM_OK;
 }
 
 /** Auto-cast guard: a living enemy inside the spell's useful area at the resolved aim. */

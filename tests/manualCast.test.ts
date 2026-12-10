@@ -101,3 +101,68 @@ test('legacy callers (no cast field) still auto-cast without mana', () => {
   const ev = run(sim, { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false }, 120);
   assert.ok(casts(ev) >= 3);
 });
+
+test('ground spell at void: snaps to walkable ground within 2 m, else castFail invalid without mana', () => {
+  const seed = 'mc-void';
+  const world = makeArenaWorld(seed);
+  const sim = createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world, dev: { noSpawn: true, invincible: true, startSpells: [{ id: 'stoneSpires', level: 1 }] } });
+  const p = sim.player, n = world.cells, half = (n * world.cell) / 2;
+  const tx = p.x, tz = p.z + 8;
+  const setVoid = (r: number) => {
+    for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
+      const x = (cx + 0.5) * world.cell - half, z = (cz + 0.5) * world.cell - half;
+      if (Math.hypot(x - tx, z - tz) <= r) world.walk[cz * n + cx] = 0;
+    }
+  };
+  setVoid(3.5);
+  const mana0 = p.mana;
+  const ev = run(sim, inp(2, tx, tz), 60);
+  const fails = ev.filter(e => e.t === 'castFail');
+  assert.equal(casts(ev, 'stoneSpires'), 0);
+  assert.equal(fails.length, 1);
+  assert.deepEqual(fails[0], { t: 'castFail', slot: 1, reason: 'invalid' });
+  assert.ok(p.mana >= mana0 - 1e-6, 'no mana spent');
+  // only a small hole: the cast lands on the nearest walkable ground (≤ 2 m away)
+  const sim2 = createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true, startSpells: [{ id: 'stoneSpires', level: 1 }] } });
+  const w2 = sim2.config.world;
+  for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
+    const x = (cx + 0.5) * w2.cell - half, z = (cz + 0.5) * w2.cell - half;
+    if (Math.hypot(x - tx, z - tz) <= 1.2) w2.walk[cz * n + cx] = 0;
+  }
+  let tel;
+  for (let k = 0; k < 40 && !tel; k++) { run(sim2, inp(2, tx, tz), 1); tel = sim2.fx.find(f => f.kind === 'spireTelegraph'); }
+  assert.ok(tel, 'cast happened');
+  const d = Math.hypot(tel.x - tx, tel.z - tz);
+  assert.ok(d > 1 && d <= 2.01, `snapped ${d}`);
+});
+
+test('target spell with no enemy: castFail noTarget once per press, no cooldown, no mana', () => {
+  const sim = mk('mc-notarget', 'stormWanderer');
+  const ev = run(sim, inp(1, 0, 8), 90);
+  assert.equal(casts(ev), 0);
+  assert.deepEqual(ev.filter(e => e.t === 'castFail'), [{ t: 'castFail', slot: 0, reason: 'noTarget' }]);
+  assert.equal(sim.player.spells[0].cooldown, 0);
+  // release and press again → reports again
+  run(sim, inp(0, 0, 8), 1);
+  assert.equal(run(sim, inp(1, 0, 8), 5).filter(e => e.t === 'castFail').length, 1);
+});
+
+test('bulwark bash: telegraphed cone wind-up (~0.45 s); stepping out of it avoids the hit', () => {
+  for (const dodge of [false, true]) {
+    const sim = mk('mc-bash');
+    const p = sim.ctx.player;
+    sim.dev.spawnEnemy('bulwark', p.x, p.z + 2.2);
+    let tele = -1, hit = -1;
+    for (let k = 0; k < 240 && hit < 0; k++) {
+      sim.ctx.dev.invincible = false;
+      run(sim, inp(0, p.x, p.z + 2), 1);
+      if (tele < 0 && sim.fx.some(f => f.kind === 'telegraphCone' && f.hostile)) tele = sim.time;
+      if (dodge && tele >= 0 && sim.time - tele > 0.15) { p.x = p.x + 0; p.z = p.z - 6; }
+      if (p.hp < p.maxHp) hit = sim.time;
+      if (dodge && tele >= 0 && sim.time - tele > 0.8) break;
+    }
+    assert.ok(tele >= 0, 'telegraph shown');
+    if (!dodge) assert.ok(hit - tele >= 0.4, `hit ${hit} after telegraph ${tele}`);
+    else assert.equal(hit, -1, 'dodged');
+  }
+});

@@ -347,11 +347,87 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   else {   // boxed in: head to the island centre
     const dx = bot.cx - px, dz = bot.cz - pz; l = Math.hypot(dx, dz) + 1e-3; vx = dx / l; vz = dz / l;
   }
+  // --- honest dodge: step / dash out of hostile telegraphs that will hit us (only the visible FxEntity list)
+  if (dodge(sim, w, px, pz, DODGE)) {
+    vx = DODGE.x; vz = DODGE.z;
+    if (DODGE.dash && p.dashCooldown <= 0 && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
+  }
   out.moveX = vx; out.moveZ = vz;
   // dash when something is about to touch us (only along a walkable direction: 7 m)
   if (closest < KITE.dashRange && p.dashCooldown <= 0 && walkable(w, px + vx * 7, pz + vz * 7) && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
   if (p.ultCharge >= 1 && threat > 0.5) out.ultimate = true;
   return out;
+}
+
+// =================================================================================================================
+// Dodge (2026-12-11): reads only what a player sees — hostile telegraph shapes (circle / line / cone, plus the
+// expanding ringShock band) and their remaining wind-up (life − age − strike flash). Escape = shortest way out of each
+// shape we stand in (or will stand in within the margin), weighted by urgency; dash when walking out cannot make it.
+const DODGE = { x: 0, z: 0, dash: false };
+const DODGE_MARGIN = 0.6, STRIKE_FLASH = 0.12, PRAD = 0.4;
+function dodge(sim: SimApi, w: WorldData, px: number, pz: number, out: { x: number; z: number; dash: boolean }): boolean {
+  let ex = 0, ez = 0, any = false, dash = false;
+  const speed = 6;                                              // ≈ base run speed
+  for (const f of sim.fx) {
+    if (!f.hostile) continue;
+    let need = 0, dx = 0, dz = 0, left = 0;
+    if (f.kind === 'ringShock') {
+      // expanding band (radius grows toward length): when it is about to reach us, dash THROUGH it (i-frames)
+      const d = Math.hypot(px - f.x, pz - f.z), band = (f.data[0] || 1.5) / 2;
+      const gap = d - f.radius - band - PRAD;
+      if (gap < 0 || gap > 1.6 || f.radius >= f.length) continue;
+      const l = d + 1e-3; dx = (f.x - px) / l; dz = (f.z - pz) / l;   // toward the centre (already passed there)
+      any = true; dash = true; ex += dx * 3; ez += dz * 3; continue;
+    }
+    if (f.phase !== 0 || !(f.kind === 'telegraphCircle' || f.kind === 'telegraphLine' || f.kind === 'telegraphCone' || f.kind === 'volatileBlast')) continue;
+    left = f.life - f.age - STRIKE_FLASH;
+    if (left < -0.02) continue;
+    const ox = px - f.x, oz = pz - f.z;
+    if (f.kind === 'telegraphLine') {
+      const t = Math.max(0, Math.min(f.length, ox * f.dx + oz * f.dz));
+      const qx = px - (f.x + f.dx * t), qz = pz - (f.z + f.dz * t), d = Math.hypot(qx, qz);
+      need = f.radius + PRAD + DODGE_MARGIN - d;
+      if (need <= 0) continue;
+      if (d > 1e-3) { dx = qx / d; dz = qz / d; } else { dx = -f.dz; dz = f.dx; }
+    } else if (f.kind === 'telegraphCone') {
+      const d = Math.hypot(ox, oz);
+      if (d > f.length + PRAD + DODGE_MARGIN) continue;
+      const half = f.data[0] || 0.5;
+      const ang = Math.atan2(ox, oz) - Math.atan2(f.dx, f.dz);
+      const a = Math.atan2(Math.sin(ang), Math.cos(ang));
+      const side = Math.abs(a) - half;                                     // > 0: outside the arc
+      const lateral = side >= 0 ? d * Math.sin(Math.min(side, Math.PI / 2)) : -d * Math.sin(Math.min(-side, Math.PI / 2));
+      need = PRAD + DODGE_MARGIN - lateral;
+      if (need <= 0) continue;
+      const out1 = f.length + PRAD + DODGE_MARGIN - d;                       // walking out of its reach instead
+      if (out1 < need) { need = out1; const l = d + 1e-3; dx = ox / l; dz = oz / l; }
+      else {                                                                  // sideways: the offset's part ⟂ the axis
+        const al = ox * f.dx + oz * f.dz; let qx = ox - f.dx * al, qz = oz - f.dz * al; const ql = Math.hypot(qx, qz);
+        if (ql > 1e-3) { qx /= ql; qz /= ql; } else { qx = f.dz; qz = -f.dx; }
+        dx = qx; dz = qz;
+      }
+    } else {
+      const d = Math.hypot(ox, oz);
+      need = f.radius + PRAD + DODGE_MARGIN - d;
+      if (need <= 0) continue;
+      if (d > 1e-3) { dx = ox / d; dz = oz / d; } else { dx = 1; dz = 0; }
+    }
+    any = true;
+    const urg = 1 / Math.max(0.1, left);
+    ex += dx * urg; ez += dz * urg;
+    if (need / speed > left - 0.05) dash = true;
+  }
+  if (!any) return false;
+  let l = Math.hypot(ex, ez);
+  if (l < 1e-4) { ex = 1; ez = 0; l = 1; }
+  ex /= l; ez /= l;
+  // keep to walkable ground: try the escape direction, then rotated ±45°, ±90°
+  const rots = [0, 0.785, -0.785, 1.571, -1.571];
+  for (const r of rots) {
+    const c = Math.cos(r), s = Math.sin(r), x = ex * c + ez * s, z = -ex * s + ez * c;
+    if (walkable(w, px + x * 1.5, pz + z * 1.5) && walkable(w, px + x * 0.6, pz + z * 0.6)) { out.x = x; out.z = z; out.dash = dash; return true; }
+  }
+  return false;
 }
 
 // =================================================================================================================
