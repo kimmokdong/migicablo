@@ -390,3 +390,6 @@ html {
 .reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
   animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
 }
+
+/* run in progress: the mouse aims spells */
+html.aiming, html.aiming canvas, html.aiming .ui-root { cursor: crosshair; }

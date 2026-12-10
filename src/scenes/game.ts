@@ -381,9 +381,13 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   if (params.get('run') === '1') await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
   else toTitle();
 
+  let wasAiming = false;
   return {
     update(dt: number) {
       const rig = stage.rig;
+      // crosshair while aiming; normal pointer over menus / cards (buttons keep their own cursor)
+      const aiming = !!run && !run.paused && !run.ended && !run.sim.pendingOffer;
+      if (aiming !== wasAiming) { wasAiming = aiming; document.documentElement.classList.toggle('aiming', aiming); }
       if (run) {
         if (!inRunCam) { inRunCam = true; rig.maxDistance = 38; rig.distance = 23; rig.pitch = THREE.MathUtils.degToRad(42); rig.yaw = 0; const p = run.sim.player; rig.snap(p.x, p.y, p.z); }
         const events = run.update(dt);
