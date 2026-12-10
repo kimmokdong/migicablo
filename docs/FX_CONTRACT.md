@@ -1031,7 +1031,12 @@ Changed spell semantics (same kinds, same fields):
   aim point after the telegraph, then a ring of 6–8 small `stoneSpire`s (radius 1) 0.08 s later; Lv5 star = 8 short
   lines of small spires radiating from the impact. Pillar = the centre spire.
 - New starter spell `emberBolt` (emberPilgrim's slot 0, 0 mana): uses `fxKind`/kind `fireball` with a small blast
-  (r1.2–1.9) — the VFX can reuse the fireball visual at a smaller scale (`radius`). Not in the offer pool.
+  (r1.2–2.2) — the VFX can reuse the fireball visual at a smaller scale (`radius`). Not in the offer pool.
+- Bulwark (`EnemyStore.yaw` of a shielded bulwark) = its SHIELD direction: it turns toward the player at ≤ 1 rad/s and
+  no longer follows its movement direction, so the shield visibly lags when the player circles it. Hits from more than
+  60° off the shield do full damage; stoneSpires eruptions and lightning strikes always bypass the shield.
+- POI touch / interact distances are measured from the device edge (collider footprint), not its centre: the core
+  engine (collider r 6.8) is entered by touching it or pressing interact within 2.5 m of its edge.
 
 ---
 
