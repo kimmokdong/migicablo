@@ -24,8 +24,11 @@ interface Voice {
 }
 interface LoopSlot extends Voice { key: number; free: number; target: number; lastSet: number }
 
-const SFX_VOICES = 30, UI_VOICES = 4, LOOP_SLOTS = 8;   // ≈ 40 voices total
-const MASTER_TRIM = dbToGain(-4);                      // headroom into the dynamics chain (tuned by the stress mix)
+const SFX_VOICES = 28, UI_VOICES = 4, AMB_VOICES = 4, LOOP_SLOTS = 8;   // ≈ 40 voices total (+ music notes, scheduled separately)
+const MASTER_TRIM = dbToGain(-3);                       // headroom into the dynamics chain (tuned by the stress mix)
+// Chrome's DynamicsCompressorNode applies automatic make-up gain ((1/gain@0dBFS)^0.6). Undo it after the glue stage so
+// quiet passages are not inflated (measured: reference mix pre/post delta ≈ 0 dB with this compensation).
+const GLUE_MAKEUP_DB = 5.3;
 
 export class AudioEngine {
   readonly ok: boolean;
@@ -36,7 +39,7 @@ export class AudioEngine {
   analyser!: AnalyserNode;
   sfxBus!: GainNode; sfxTone!: BiquadFilterNode; uiBus!: GainNode; musicBus!: GainNode; musicTone!: BiquadFilterNode; ambBus!: GainNode;
   duckMusic!: GainNode; duckAmb!: GainNode; hallIn!: GainNode; voidIn!: GainNode;
-  private sfxPool: Voice[] = []; private uiPool: Voice[] = []; loops: LoopSlot[] = [];
+  private sfxPool: Voice[] = []; private uiPool: Voice[] = []; private ambPool: Voice[] = []; loops: LoopSlot[] = [];
   // state
   listenerX = 0; listenerZ = 0; listenerYaw = 0;
   timeScale = 1; private timeRate = 1;
@@ -46,6 +49,8 @@ export class AudioEngine {
   // spatial scratch (no allocation)
   private sPan = 0; private sGain = 1; private sCut = 18000;
   private meterBuf: Float32Array<ArrayBuffer> | null = null;
+  // per-sound retrigger state lives in the engine (ctx-time based), not in the shared library
+  private lastTime = new Float64Array(4096).fill(-1e9); private lastVar = new Int8Array(4096).fill(-1);
 
   constructor(ctx: BaseAudioContext | null, lib: SoundLibrary, opts: { destination?: AudioNode; preTap?: AudioNode; volumes?: Partial<Volumes> } = {}) {
     this.ctx = ctx; this.lib = lib; this.ok = !!ctx;
@@ -55,13 +60,14 @@ export class AudioEngine {
     const G = (v = 1): GainNode => { const g = c.createGain(); g.gain.value = v; return g; };
     this.preMaster = G();
     this.glue = c.createDynamicsCompressor();
-    this.glue.threshold.value = -20; this.glue.ratio.value = 3; this.glue.knee.value = 8; this.glue.attack.value = 0.006; this.glue.release.value = 0.25;
+    this.glue.threshold.value = -18; this.glue.ratio.value = 2.5; this.glue.knee.value = 10; this.glue.attack.value = 0.006; this.glue.release.value = 0.25;
+    const glueComp = G(dbToGain(-GLUE_MAKEUP_DB));
     this.limiter = c.createDynamicsCompressor();
-    this.limiter.threshold.value = -6; this.limiter.ratio.value = 20; this.limiter.knee.value = 0; this.limiter.attack.value = 0.001; this.limiter.release.value = 0.12;
+    this.limiter.threshold.value = -2; this.limiter.ratio.value = 20; this.limiter.knee.value = 0; this.limiter.attack.value = 0.001; this.limiter.release.value = 0.1;
     this.clipPre = G(0.5);
     this.clip = c.createWaveShaper(); this.clip.curve = softClipCurve(dbToGain(-1.2), 0.5); this.clip.oversample = '4x';
     this.analyser = c.createAnalyser(); this.analyser.fftSize = 2048; this.analyser.smoothingTimeConstant = 0;
-    this.preMaster.connect(this.glue); this.glue.connect(this.limiter); this.limiter.connect(this.clipPre); this.clipPre.connect(this.clip);
+    this.preMaster.connect(this.glue); this.glue.connect(glueComp); glueComp.connect(this.limiter); this.limiter.connect(this.clipPre); this.clipPre.connect(this.clip);
     this.clip.connect(this.analyser); this.analyser.connect(opts.destination ?? c.destination);
     if (opts.preTap) this.preMaster.connect(opts.preTap);
 
@@ -90,6 +96,7 @@ export class AudioEngine {
     };
     for (let i = 0; i < SFX_VOICES; i++) this.sfxPool.push(mkVoice(this.sfxBus));
     for (let i = 0; i < UI_VOICES; i++) this.uiPool.push(mkVoice(this.uiBus));
+    for (let i = 0; i < AMB_VOICES; i++) this.ambPool.push(mkVoice(this.ambBus));
     for (let i = 0; i < LOOP_SLOTS; i++) this.loops.push({ ...mkVoice(this.sfxBus), key: -1, free: 0, target: 0, lastSet: 0 });
     this.applyVolumes();
   }
@@ -169,12 +176,12 @@ export class AudioEngine {
     if (this.playsThisFrame >= this.maxPlaysPerFrame && prio < 4 && when === 0) { this.stats.dropped++; return -1; }
     const now = c.currentTime;
     let t = when > now ? when : now;
-    if (t - def.lastTime < (r.gap ?? 0.02)) { this.stats.dropped++; return -1; }
+    if (idx < 4096 && t - this.lastTime[idx] < (r.gap ?? 0.02)) { this.stats.dropped++; return -1; }
     this.spatial(x, z);
     const g = gain * (r.vol ?? 0.7) * this.sGain;
     if (g < 0.003) { this.stats.culled++; return -1; }
 
-    const pool = r.bus === 'ui' ? this.uiPool : this.sfxPool;
+    const pool = r.bus === 'ui' ? this.uiPool : r.bus === 'amb' || r.bus === 'music' ? this.ambPool : this.sfxPool;
     // per-sound concurrency: steal the oldest instance of the same sound
     let same = 0, oldestSame = -1;
     for (let i = 0; i < pool.length; i++) {
@@ -203,13 +210,13 @@ export class AudioEngine {
     // variant (never the same twice in a row)
     const nb = def.buffers.length;
     let vr = (Math.random() * nb) | 0;
-    if (nb > 1 && vr === def.lastVariant) vr = (vr + 1) % nb;
-    def.lastVariant = vr; def.lastTime = t;
+    if (nb > 1 && idx < 4096 && vr === this.lastVar[idx]) vr = (vr + 1) % nb;
+    if (idx < 4096) { this.lastVar[idx] = vr; this.lastTime[idx] = t; }
     const buf = def.buffers[vr];
     const src = c.createBufferSource();
     src.buffer = buf;
     const rr = rate * (1 + (Math.random() * 2 - 1) * 0.03);
-    src.playbackRate.value = rr * (r.bus === 'ui' ? 1 : this.timeRate);
+    src.playbackRate.value = rr * (r.bus === undefined || r.bus === 'sfx' ? this.timeRate : 1);
     src.connect(v.lpf);
     const gj = g * (1 + (Math.random() * 2 - 1) * 0.1);
     v.gain.gain.cancelScheduledValues(t); v.gain.gain.setValueAtTime(gj, t);
@@ -283,6 +290,7 @@ export class AudioEngine {
     const t = this.now; let n = 0;
     for (const v of this.sfxPool) if (v.end > t) n++;
     for (const v of this.uiPool) if (v.end > t) n++;
+    for (const v of this.ambPool) if (v.end > t) n++;
     for (const v of this.loops) if (v.key >= 0) n++;
     return n;
   }

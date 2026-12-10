@@ -40,6 +40,7 @@ export const KO: Record<string, string> = {
   'common.on': '켜기',
   'common.off': '끄기',
   'common.lv': 'Lv.{n}',
+  'unit.sec': '초',
   'common.seconds': '{n}초',
   'key.esc': 'Esc',
 
@@ -169,6 +170,7 @@ export const KO: Record<string, string> = {
   'hud.lowHp': '위험',
   'hud.empty': '빈 슬롯',
   'hud.lockedSlot': '잠긴 슬롯',
+  'hud.resonance': '{element} 공명',
 
   // ── Announcements ─────────────────────────────────────────────────────────────────────
   'announce.collapseWarning': '세계 붕괴까지 2분',
@@ -258,6 +260,7 @@ export const KO: Record<string, string> = {
   'stat.armor': '방어', 'stat.regen': '초당 회복', 'stat.pickupRadius': '획득 반경', 'stat.dashCharges': '돌진 충전', 'stat.dashCooldown': '돌진 대기 감소',
   'stat.xpGain': '경험치 획득', 'stat.shieldOnKill': '처치 시 보호막', 'stat.lifesteal': '흡혈', 'stat.ultCharge': '궁극기 충전', 'stat.offerCards': '선택지 카드',
   'stat.luck': '행운',
+  'statBonus.cooldown': '재사용 대기 감소', 'statBonus.armor': '받는 피해 감소',
   'bonus.elemDamage': '{element} 피해 +{to}',
   'bonus.maxHpMul': '최대 생명력 ×{to}',
   'card.mastery': '마스터 — 진화·융합이 열립니다',
@@ -571,4 +574,8 @@ export const KO: Record<string, string> = {
   'error.title': '세계가 무너졌습니다',
   'error.desc': '예기치 못한 오류가 발생했습니다. 아래 내용을 개발자에게 알려 주십시오.',
   'error.reload': '다시 불러오기',
+
+  // ── screens (screens worker) ──────────────────────────────────────────────────────────
+  'brief.environment': '환경',
+  'codex.progress': '발견 현황',
 };

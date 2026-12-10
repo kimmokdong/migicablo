@@ -40,6 +40,7 @@ export interface Recipe {
   stereo?: boolean;                // loops and wide stingers
   loop?: boolean; xfade?: number;  // seamless loop with equal-power crossfade
   peak?: number;                   // normalise variant peak to this dBFS (default −3)
+  sr?: number;                     // render sample rate override (low-content sounds use 24 kHz)
   // runtime defaults
   bus?: Bus; vol?: number; send?: number; voidSend?: number;
   prio?: number;                   // 0 ambience … 5 critical

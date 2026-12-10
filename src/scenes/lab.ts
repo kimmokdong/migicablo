@@ -68,10 +68,11 @@ function projectile(w: LabWorld, kind: string, from: THREE.Vector3, to: THREE.Ve
 const SCENARIOS: Record<string, Scenario> = {
   infernoTornado: {
     period: Infinity, defaults: { level: 3, tier: 3 },
-    spawn(w, o, _P, C) {
+    spawn(w, o, P) {
+      // beside the player (like the concept framing) so the full ~10 m column fits the gameplay camera
       const R = o.radius > 0 ? o.radius : TORNADO_R[Math.min(3, Math.max(1, o.level))] ?? 4;
-      const e = w.ent('infernoTornado', { elements: ['fire', 'wind'], level: o.level, tier: 3, radius: R, x: C.x, z: C.z, y: w.h(C.x, C.z), life: o.life });
-      const cx = C.x, cz = C.z;
+      const cx = P.x + 2.5 + R * 0.3, cz = P.z - 0.5;
+      const e = w.ent('infernoTornado', { elements: ['fire', 'wind'], level: o.level, tier: 3, radius: R, x: cx, z: cz, y: w.h(cx, cz), life: o.life });
       w.actors.push((t, dt) => {
         e.age += dt;
         if (o.roam > 0) { const a = e.age * o.roam * 0.25; e.x = cx + Math.sin(a) * 4; e.z = cz + Math.sin(a * 2) * 2; e.y = w.h(e.x, e.z); }
@@ -191,7 +192,7 @@ export async function createLabScene(engine: Engine, params: URLSearchParams): P
   const rig = new CameraRig(engine.camera);
   rig.maxDistance = 120;
   const P = new THREE.Vector3(0, 0, 9);               // "player" (camera focus)
-  const C = new THREE.Vector3(0, 0, 1);               // effect centre (~8 m ahead of the player)
+  const C = new THREE.Vector3(2.5, 0, 2.5);           // effect centre (~7 m ahead, slightly right of the player)
   P.y = h(P.x, P.z); C.y = h(C.x, C.z);
   rig.snap(P.x, P.y, P.z);
   if (params.get('dist')) rig.distance = +params.get('dist')!;
@@ -200,6 +201,9 @@ export async function createLabScene(engine: Engine, params: URLSearchParams): P
 
   const vfx = new VfxSystem(engine, { heightAt: h, rig });
   registerAllVfx(vfx);
+  // debug: ?hide=ribbons,meshes,decals,particles,lights  (layer isolation for look-dev)
+  const hideLayers = (list: string) => { for (const c of vfx.root.children) c.visible = !list.split(',').some((k) => k && c.name.includes(k)); };
+  if (params.get('hide')) hideLayers(params.get('hide')!);
   vfx.setFocus(P.x, P.y, P.z);
 
   // stand-ins: player + a few dummy enemies so impacts have something to land on
@@ -334,6 +338,7 @@ export async function createLabScene(engine: Engine, params: URLSearchParams): P
     cam(yawDeg = 0, pitchDeg = 42, dist = 26) { rig.yaw = THREE.MathUtils.degToRad(yawDeg); rig.pitch = THREE.MathUtils.degToRad(pitchDeg); rig.distance = dist; },
     focus(x: number, z: number) { P.set(x, h(x, z), z); rig.snap(P.x, P.y, P.z); },
     dummies(v: boolean) { dummies.visible = v; pm.visible = v; },
+    hide: hideLayers,
   };
 
   // initial state from URL

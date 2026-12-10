@@ -74,7 +74,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   const tl = s.timeline.filter((e) => e.type !== 'level');
   const span = Math.max(s.time, 60);
   const axis = h('div', 'res-axis');
-  for (let m = 0; m * 60 <= span; m += 5) axis.append(h('span', 'res-tick', { style: `left:${((m * 60) / span) * 100}%` }, h('span', 'caption', { text: `${m}:00` })));
+  for (let m = 0; m * 60 <= span - span * 0.06; m += 5) axis.append(h('span', 'res-tick', { style: `left:${((m * 60) / span) * 100}%` }, h('span', 'caption', { text: `${m}:00` })));
   tl.forEach((e, i) => {
     const els = SPELLS[e.id]?.elements ?? catalogEntry(e.id)?.elements;
     const c = els ? elUi(els[0]) : 'var(--gold-hi)';

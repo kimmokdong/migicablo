@@ -3,14 +3,13 @@
 // (statuses.onKillSpread spawns fx 'darkBolt'), Lv5 two zones and stronger curse. Dark resonance: curse +0.1.
 // fx 'umbralField': zone, radius; phase 1 active; n[0..1] chase target point.
 // fx 'darkBolt': homing projectile (targetId), radius 0.35, hits once then dies.
-import { registerFx } from '../../fx';
 import { COMBAT } from '../../../data/reactions';
 import { EnemyState } from '../../api';
 import { resolveEnemy } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
 import { densestPoint, nearestEnemy, randomEnemy } from '../../spatial';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, envelope, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCircle, spawnSpellFx, envelope, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 export const umbralField: SpellBehaviour = {
   kind: 'umbralField',
@@ -32,7 +31,7 @@ export const umbralField: SpellBehaviour = {
 };
 
 const DP = { x: 0, z: 0 };
-registerFx('umbralField', (ctx, f) => {
+registerSpellFx('umbralField', (ctx, f) => {
   const p = f.params;
   f.power = envelope(f.age, f.life, 0.4, 0.5);
   if (p?.chase) {
@@ -52,7 +51,7 @@ registerFx('umbralField', (ctx, f) => {
   hitCircle(ctx, f.x, f.z, f.radius, s, null);
 });
 
-registerFx('darkBolt', (ctx, f) => {
+registerSpellFx('darkBolt', (ctx, f) => {
   const e = ctx.enemies;
   let i = f.targetId >= 0 ? resolveEnemy(e, f.targetId, f.targetIdx) : -1;
   if (i < 0) {
@@ -75,6 +74,6 @@ registerFx('darkBolt', (ctx, f) => {
   }
   f.dx = dx / l; f.dz = dz / l;
   f.x += f.dx * sp; f.z += f.dz * sp;
-  f.y = 1.1;
+  f.n[Y_OFF] = 1.1;
   f.power = 1;
 });

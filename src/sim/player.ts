@@ -1,5 +1,6 @@
 // [W1] Player: movement (acceleration), world collision with sliding, dash (charges, i-frames), damage intake
 // (armor, shield, brief invulnerability), regen, XP/level, ultimate charge & 원소 폭주 activation.
+import { playerSlowMul } from './enemyAI';
 import type { SimCtx, PlayerRt, Vec2 } from './ctx';
 import type { InputState } from './api';
 import type { ElementId } from '../data/elements';
@@ -37,7 +38,7 @@ export function createPlayer(ctx: SimCtx, ch: CharacterDef): PlayerRt {
     level: 1, xp: 0, xpNext: xpNext(1),
     dashCooldown: 0, dashCooldownMax: BALANCE.dashCooldown, dashing: 0,
     ultCharge: 0, ultActive: 0,
-    invuln: 0, alive: true,
+    invuln: 0, alive: true, chilled: 0,
     castPulse: 0,
     aimX: 0, aimZ: 1,
     spells: [], passives: [], relics: [],
@@ -80,7 +81,9 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
     const ratio = p.maxHp > 0 ? p.hp / p.maxHp : 1;
     p.maxHp = targetMax; p.hp = Math.min(targetMax, Math.max(0, ratio * targetMax));
   }
-  p.moveSpeed = p.baseMoveSpeed * (1 + m.moveSpeed);
+  const chillMul = playerSlowMul(ctx);
+  p.chilled = chillMul < 1 ? 1 - chillMul : 0;
+  p.moveSpeed = p.baseMoveSpeed * (1 + m.moveSpeed) * chillMul;
   p.pickupRadius = BALANCE.pickupRadius * (1 + m.pickupRadius);
   p.armor = Math.min(BALANCE.maxArmor, BALANCE.playerArmor + m.armor);
   p.dashChargesMax = Math.max(1, 1 + Math.floor(m.dashCharges));

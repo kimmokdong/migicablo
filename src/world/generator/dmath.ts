@@ -56,6 +56,14 @@ export function segDistT(px: number, pz: number, ax: number, az: number, bx: num
 export function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   return segDistT(px, pz, ax, az, bx, bz)[0];
 }
+/** Allocation-free segment distance; the projection parameter is left in `segT.t`. */
+export const segT = { t: 0 };
+export function segDistFast(px: number, pz: number, ax: number, az: number, dx: number, dz: number, il2: number): number {
+  let t = ((px - ax) * dx + (pz - az) * dz) * il2; t = t < 0 ? 0 : t > 1 ? 1 : t;
+  segT.t = t;
+  const qx = ax + dx * t - px, qz = az + dz * t - pz;
+  return Math.sqrt(qx * qx + qz * qz);
+}
 /** Proper segment intersection (shared endpoints do not count). */
 export function segmentsCross(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): boolean {
   const o = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);

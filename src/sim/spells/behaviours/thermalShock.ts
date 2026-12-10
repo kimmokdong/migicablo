@@ -5,11 +5,11 @@
 // flash 0..1. Each instant pulse also emits burst 'thermalPulseHot' / 'thermalPulseCold'.
 // fx 'thermalWave': expanding ring from the field centre; radius = current ring radius, data[0] = 1 hot / -1 cold,
 // data[1] = max radius, length = ring thickness.
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import type { SimCtx } from '../../ctx';
 import type { HitSpec } from '../../combat';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const FIRE: ['fire'] = ['fire'];
 const ICE: ['ice'] = ['ice'];
@@ -42,12 +42,12 @@ function pulse(ctx: SimCtx, f: FxRt, hot: boolean): void {
     if (c) { c.data[0] = hot ? 1 : -1; c.data[1] = f.radius; }
     return;
   }
-  ctx.events.push({ t: 'burst', kind: hot ? 'thermalPulseHot' : 'thermalPulseCold', x: f.x, y: 0.3, z: f.z, radius: f.radius, elements: hot ? FIRE : ICE, power: 0.8 });
+  ctx.events.push({ t: 'burst', kind: hot ? 'thermalPulseHot' : 'thermalPulseCold', x: f.x, y: f.y + 0.3, z: f.z, radius: f.radius, elements: hot ? FIRE : ICE, power: 0.8 });
   hitCircle(ctx, f.x, f.z, f.radius, pulseSpec(f, hot), null);
   worldReaction(ctx, f.x, f.z, f.radius, hot ? 'fire' : 'ice', f.depth);
 }
 
-registerFx('thermalShock', (ctx, f) => {
+registerSpellFx('thermalShock', (ctx, f) => {
   f.power = envelope(f.age, f.life, 0.3, 0.5);
   if (f.data[1] > 0) f.data[1] = Math.max(0, f.data[1] - ctx.dt * 3);
   f.tickT -= ctx.dt;
@@ -56,7 +56,7 @@ registerFx('thermalShock', (ctx, f) => {
   pulse(ctx, f, f.data[0] < 0);   // alternate: last was cold → hot
 });
 
-registerFx('thermalWave', (ctx, f) => {
+registerSpellFx('thermalWave', (ctx, f) => {
   const prev = f.radius;
   f.radius = 0.3 + (f.data[1] - 0.3) * Math.min(1, f.age / (f.life * 0.9));
   f.power = envelope(f.age, f.life, 0, 0.12);

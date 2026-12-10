@@ -14,35 +14,43 @@ import type { VLight } from '../core/lights';
 import type { VfxSystem } from '../system';
 import { clamp01, easeOut, smooth } from './common';
 
+// Colour depth first: fire ramp 0.1 maroon · 0.4 red · 0.6–0.7 saturated orange · 0.8 yellow-orange · 0.95 white.
+// Bodies are alpha-blended (they occlude, keep darks); additive only for the hot core, flash and sparks.
 const ORB_SHELL: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.35, rampHi: 0.92, rampGain: 1.8, intensity: 2.6,
-  noiseA: [2, 1.5, 0.15, -1.4], chanA: 'perlin', noiseB: [3, 2, 0.3, -0.8], chanB: 'swirl', mix: 0.55, distort: 0.5,
-  erode: [0.28, 0.22, 0.06, 0.2], fresnel: [1.6, 0.4, 0.2, 0.0],
+  ramp: RAMP.fire, rampLo: 0.2, rampHi: 0.78, rampGain: 2.0, intensity: 2.2, dark: 0.85,
+  noiseA: [3, 1.5, 0.15, -1.6], chanA: 'perlin', noiseB: [3, 2, 0.3, -0.9], chanB: 'swirl', mix: 0.6, distort: 0.5,
+  erode: [0.3, 0.18, 0.06, 0.08], fresnel: [1.6, 0, 0.35, 0.0], displace: [0.25, 2, 1.2],
 };
 const ORB_CORE: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.8, rampHi: 1, rampGain: 2, intensity: 6,
+  ramp: RAMP.fire, rampLo: 0.72, rampHi: 0.9, rampGain: 2, intensity: 2.4,
   noiseA: [3, 2, 0.4, -2], chanA: 'perlin', mix: 0.2, erode: [0.05, 0.3, 0.02, 0], fresnel: [1.5, 0, 0.7, 0],
 };
-const BLAST: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.15, rampHi: 0.95, rampGain: 1.6, intensity: 3.2,
-  noiseA: [3, 2, 0.1, -0.7], chanA: 'perlin', noiseB: [2, 2, -0.1, -0.4], chanB: 'worley', mix: 0.7, distort: 0.6,
-  erode: [0.2, 0.18, 0.08, 0.3], fresnel: [1.4, 0.3, 0.25, 0.0], displace: [0.18, 2, 0.6],
+const BLAST: SurfacePreset = {     // alpha fire body: maroon edges → orange, ragged by displacement + erosion
+  ramp: RAMP.fire, rampLo: 0.08, rampHi: 0.78, rampGain: 1.8, intensity: 2.4, dark: 0.9, heatV: [1.2, 0.8],
+  noiseA: [3, 2, 0.1, -0.9], chanA: 'perlin', noiseB: [2, 2, -0.1, -0.5], chanB: 'worley', mix: 0.75, distort: 0.7,
+  erode: [0.28, 0.15, 0.08, 0.06], fresnel: [1.2, 0.0, 0.85, 0.0], displace: [0.5, 2, 0.8],
+};
+const BLAST_HOT: SurfacePreset = { // additive inner heat, only in the first ~0.3 s
+  ramp: RAMP.fire, rampLo: 0.5, rampHi: 0.8, rampGain: 2, intensity: 1.8,
+  noiseA: [3, 2, 0.2, -1.2], chanA: 'perlin', noiseB: [2, 2, 0, -0.6], chanB: 'swirl', mix: 0.6, distort: 0.5,
+  erode: [0.3, 0.2, 0.05, 0.05], fresnel: [1.6, 0, 0.6, 0], displace: [0.3, 2, 1.0],
 };
 const BLAST_SMOKE: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.02, rampHi: 0.12, rampGain: 1, intensity: 0.6, dark: 0.85,
+  ramp: RAMP.dark, rampLo: 0.08, rampHi: 0.3, rampGain: 1, intensity: 0.9, dark: 0.85,
   noiseA: [3, 2, 0.05, -0.3], chanA: 'perlin', noiseB: [2, 2, 0.1, -0.2], chanB: 'swirl', mix: 0.7, distort: 0.5,
-  erode: [0.3, 0.25, 0.05, 0], fresnel: [1.5, 0, 0.3, 0], displace: [0.25, 2, 0.3],
+  erode: [0.3, 0.25, 0.05, 0], fresnel: [1.5, 0, 0.4, 0], displace: [0.4, 2, 0.3],
 };
-const FLASH: SurfacePreset = { ramp: RAMP.fire, rampLo: 0.96, rampHi: 1, intensity: 9, mix: 0, erode: [0, 0.2, 0.01, 0], fresnel: [1.3, 0, 0.8, 0], side: 'front' };
+const FLASH: SurfacePreset = { ramp: RAMP.fire, rampLo: 0.82, rampHi: 0.9, intensity: 2.5, mix: 0, erode: [0, 0.2, 0.01, 0], fresnel: [1.3, 0, 0.8, 0], side: 'front' };
 
-const TRAIL_EMBER: PSpec = { life: [0.35, 0.7], size: [0.08, 0.16], sizeEnd: 0.4, speed: [0.5, 2], gravity: 2, drag: 1.5, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.fire, ramp0: 1, ramp1: 0.55, intensity: [4, 7], turb: 0.12, turbFreq: 2, priority: 2 };
-const TRAIL_LICK: PSpec = { life: [0.18, 0.32], size: [0.5, 0.8], sizeEnd: 0.3, sprite: SPRG.flame, orient: Orient.Billboard, rot: [-0.4, 0.4], ramp: RAMP.fire, ramp0: 0.95, ramp1: 0.45, rampTex: 0.7, intensity: [2.2, 3.2], fadeIn: 0.05, fadeOut: 0.3, priority: 1 };
-const TRAIL_SMOKE: PSpec = { blend: 'alpha', life: [0.6, 1.0], size: [0.35, 0.6], sizeEnd: 2.2, sprite: SPRG.smoke, gravity: -1.2, drag: 1, ramp: RAMP.fire, ramp0: 0.12, ramp1: 0.04, intensity: 0.8, alpha: [0.25, 0.45], fadeIn: 0.1, fadeOut: 0.4, priority: 3 };
+const TRAIL_EMBER: PSpec = { life: [0.35, 0.7], size: [0.08, 0.14], sizeEnd: 0.4, speed: [0.5, 2], gravity: 2, drag: 1.5, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.fire, ramp0: [0.78, 0.9], ramp1: 0.5, intensity: [3, 5], turb: 0.12, turbFreq: 2, priority: 2 };
+const TRAIL_LICK: PSpec = { blend: 'alpha', life: [0.2, 0.36], size: [0.6, 1.0], sizeEnd: 0.3, sprite: SPRG.flame, orient: Orient.Billboard, rot: [-0.4, 0.4], ramp: RAMP.fire, ramp0: [0.66, 0.76], ramp1: 0.3, rampTex: 0.8, intensity: [1.8, 2.4], alpha: [0.7, 0.9], additive: 0.5, fadeIn: 0.05, fadeOut: 0.3, priority: 1 };
+const TRAIL_SMOKE: PSpec = { blend: 'alpha', life: [0.6, 1.0], size: [0.4, 0.7], sizeEnd: 2.4, sprite: SPRG.smoke, gravity: -1.2, drag: 1, ramp: RAMP.dark, ramp0: 0.28, ramp1: 0.12, intensity: 1, alpha: [0.3, 0.5], fadeIn: 0.1, fadeOut: 0.4, priority: 3 };
 
-const SPARK: PSpec = { life: [0.5, 1.1], size: [0.07, 0.14], sizeEnd: 0.5, speed: [7, 16], gravity: 14, drag: 1.4, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.045, ramp: RAMP.fire, ramp0: [0.9, 1], ramp1: 0.5, intensity: [5, 9], fadeOut: 0.6, ground: true, priority: 1 };
-const BURST_FLAME: PSpec = { life: [0.3, 0.55], size: [1.0, 1.8], sizeEnd: 1.5, speed: [2, 5], drag: 3, gravity: -2, sprite: SPRG.flame, rot: [-0.6, 0.6], ramp: RAMP.fire, ramp0: [0.9, 1], ramp1: 0.3, rampTex: 0.8, intensity: [2.5, 3.5], fadeIn: 0.05, fadeOut: 0.35, priority: 1 };
-const PUFF: PSpec = { blend: 'alpha', life: [1.6, 2.6], size: [1.2, 2], sizeEnd: [1.8, 2.6], speed: [1, 3], drag: 2.2, gravity: -0.9, sprite: SPRG.smoke, spin: [0.2, 0.7], ramp: RAMP.fire, ramp0: 0.14, ramp1: 0.03, rampTex: 0.6, intensity: 0.8, alpha: [0.5, 0.75], fadeIn: 0.12, fadeOut: 0.45, delay: [0.05, 0.2], priority: 2 };
-const PATCH_FLAME: PSpec = { life: [0.4, 0.8], size: [0.6, 1.1], sizeEnd: 0.4, sprite: SPRG.flame, orient: Orient.Upright, speed: [1, 2], ramp: RAMP.fire, ramp0: [0.85, 0.95], ramp1: 0.3, rampTex: 0.7, intensity: [2, 3], fadeIn: 0.15, fadeOut: 0.5, priority: 2 };
+const SPARK: PSpec = { life: [0.5, 1.1], size: [0.07, 0.13], sizeEnd: 0.5, speed: [7, 16], gravity: 14, drag: 1.4, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.045, ramp: RAMP.fire, ramp0: [0.8, 0.92], ramp1: 0.5, intensity: [3.5, 6], fadeOut: 0.6, ground: true, priority: 1 };
+const BURST_FLAME: PSpec = { blend: 'alpha', life: [0.35, 0.6], size: [1.1, 1.9], sizeEnd: 1.4, speed: [3, 6], drag: 3, gravity: -2, sprite: SPRG.flame, rot: [-0.8, 0.8], ramp: RAMP.fire, ramp0: [0.66, 0.78], ramp1: 0.2, rampTex: 0.85, intensity: [1.8, 2.4], alpha: [0.75, 0.95], additive: 0.45, fadeIn: 0.05, fadeOut: 0.35, priority: 1 };
+const PUFF: PSpec = { blend: 'alpha', life: [2.0, 3.0], size: [1.4, 2.3], sizeEnd: [1.8, 2.5], speed: [1.5, 3.5], drag: 2.2, gravity: -1.0, sprite: SPRG.smoke, spin: [0.2, 0.7], ramp: RAMP.dark, ramp0: [0.3, 0.38], ramp1: 0.14, rampTex: 0.6, intensity: 1, alpha: [0.6, 0.8], fadeIn: 0.15, fadeOut: 0.5, delay: [0.1, 0.3], priority: 2 };
+const PUFF_LIT: PSpec = { ...PUFF, life: [0.5, 0.8], ramp: RAMP.fire, ramp0: [0.4, 0.5], ramp1: 0.1, alpha: [0.5, 0.7], additive: 0.3, delay: [0.05, 0.12], priority: 3 };
+const PATCH_FLAME: PSpec = { life: [0.4, 0.8], size: [0.6, 1.1], sizeEnd: 0.4, sprite: SPRG.flame, orient: Orient.Upright, speed: [1, 2], ramp: RAMP.fire, ramp0: [0.66, 0.76], ramp1: 0.3, rampTex: 0.8, intensity: [1.6, 2.2], fadeIn: 0.15, fadeOut: 0.5, priority: 2 };
 
 export class FireballVisual extends EntityVisual {
   private shells: MeshFx[] = [];
@@ -55,14 +63,14 @@ export class FireballVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.35;
     this.lv = clamp01((s.level - 1) / 4);
-    this.size = 0.42 + this.lv * 0.28;
+    this.size = 0.5 + this.lv * 0.2;
     this.shells.length = 0;
     const n = this.lv >= 0.99 ? 3 : this.lv >= 0.5 ? 2 : 1;
-    for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(32, 20), ORB_SHELL); m.seed = i * 3.7 + this.rng.next(); this.shells.push(m); }
+    for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(32, 20), ORB_SHELL, 'alpha'); m.seed = i * 3.7 + this.rng.next(); this.shells.push(m); }
     this.core = this.mesh(Geo.sphere(24, 16), ORB_CORE);
     this.trail = this.ribbon(1);
     this.trail.tex = RibbonTex.Flame; this.trail.noise = 0.9; this.trail.scroll = 2.5; this.trail.uvScale = 0.6; this.trail.seed = this.rng.next();
-    this.trail.halo = [3.0, 0.9, 0.18]; this.trail.core = [5, 3.2, 1.2]; this.trail.coreWidth = 0.35; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.size * 1.3;
+    this.trail.halo = [2.0, 0.22, 0.03]; this.trail.core = [3.0, 1.0, 0.18]; this.trail.coreWidth = 0.3; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.size * 1.3;
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.5, 0.15, 30 + 20 * this.lv, 7, 0.05, 2, 0.4);
   }
   protected onUpdate(s: FxState, dt: number): void {
@@ -112,45 +120,58 @@ export class FireballExplosion extends OneShotVisual {
     this.duration = this.big ? 3.2 : 1.6;
     const y = Math.max(this.y, gy + 0.4);
     // meshes
-    this.flash = this.mesh(Geo.sphere(24, 16), FLASH);
+    this.flash = this.mesh(Geo.sphere(16, 12), FLASH);
     this.flash.mesh.position.set(this.x, y, this.z);
     this.shells.length = 0;
-    const n = this.big ? 3 : lvl >= 0.6 ? 2 : 1;
-    for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(40, 24), BLAST); m.seed = this.rng.next() * 9; m.mesh.position.set(this.x, y, this.z); m.mesh.rotation.set(this.rng.next() * 6, this.rng.next() * 6, 0); this.shells.push(m); }
-    this.smoke = this.mesh(Geo.sphere(32, 20), BLAST_SMOKE, 'alpha'); this.smoke.seed = this.rng.next() * 9; this.smoke.mesh.position.set(this.x, y, this.z);
+    const n = 1 + (this.big ? 3 : lvl >= 0.6 ? 2 : 1);   // shell 0 = additive heat, then 1–3 alpha fire bodies
+    for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(32, 20), i === 0 ? BLAST_HOT : BLAST, i === 0 ? 'add' : 'alpha', i <= 1 ? 1 : 2); m.seed = this.rng.next() * 9; m.mesh.position.set(this.x, y, this.z); m.mesh.rotation.set(this.rng.next() * 6, this.rng.next() * 6, 0); this.shells.push(m); }
+    this.smoke = this.mesh(Geo.sphere(24, 16), BLAST_SMOKE, 'alpha', 2); this.smoke.seed = this.rng.next() * 9; this.smoke.mesh.position.set(this.x, y, this.z);
     // ground
-    const shock = this.decal(DecalType.Shock); shock.x = this.x; shock.z = this.z; shock.size(R * 1.25); shock.color = [3.2, 1.3, 0.35]; shock.p2 = 0.15; shock.p3 = 0.07; shock.life = 0.45; shock.commit();
+    const shock = this.decal(DecalType.Shock); shock.x = this.x; shock.z = this.z; shock.size(R * 1.25); shock.color = [2.2, 0.45, 0.08]; shock.p2 = 0.15; shock.p3 = 0.07; shock.life = 0.45; shock.commit();
     const scorch = this.decal(DecalType.Scorch); scorch.x = this.x; scorch.z = this.z; scorch.size(R * 0.85); scorch.rot = this.rng.next() * 6;
-    scorch.color = [0.02, 0.012, 0.01]; scorch.color2 = [2.2, 0.6, 0.1]; scorch.p0 = 1; scorch.seed = this.rng.next(); scorch.fadeIn = 0.1; scorch.life = this.big ? 9 : 6; scorch.fadeOut = 2.5; scorch.commit();
-    const glow = this.decal(DecalType.Glow); glow.x = this.x; glow.z = this.z; glow.size(R * 1.6); glow.color = [2.2, 0.8, 0.2]; glow.life = 0.7; glow.fadeOut = 0.6; glow.commit();
+    scorch.color = [0.02, 0.012, 0.01]; scorch.color2 = [1.4, 0.18, 0.02]; scorch.p0 = 1; scorch.seed = this.rng.next(); scorch.fadeIn = 0.1; scorch.life = this.big ? 9 : 6; scorch.fadeOut = 2.5; scorch.commit();
+    const glow = this.decal(DecalType.Glow); glow.x = this.x; glow.z = this.z; glow.size(R * 1.6); glow.color = [1.2, 0.2, 0.03]; glow.life = 0.7; glow.fadeOut = 0.6; glow.commit();
     if (this.big) {
-      const p = this.decal(DecalType.Cracks); p.x = this.x; p.z = this.z; p.size(R * 0.8); p.cell = RAMP.fire; p.color = [3, 2.4, 1.8]; p.p0 = 1; p.seed = this.rng.next(); p.fadeIn = 0.3; p.life = 3.2; p.fadeOut = 1.2; p.commit();
+      const p = this.decal(DecalType.Cracks); p.x = this.x; p.z = this.z; p.size(R * 0.8); p.cell = RAMP.fire; p.color = [1.4, 0.9, 0.7]; p.p0 = 1; p.seed = this.rng.next(); p.fadeIn = 0.3; p.life = 3.2; p.fadeOut = 1.2; p.commit();
       this.patch = p;
     } else this.patch = null;
     sys.screen.shock(this.x, gy, this.z, R * 1.6, 0.05, 0.45, 0.12);
-    this.lamp = sys.lights.pulse(this.x, y + 0.8, this.z, 1, 0.5, 0.15, 160 + 120 * lvl, R * 4.5, 0.02, 0.06, 0.55, 1);
+    this.lamp = sys.lights.pulse(this.x, y + 1.5, this.z, 1, 0.35, 0.08, 60 + 50 * lvl, R * 4, 0.02, 0.08, 0.6, 1);
     // particles
     em.at(this.x, y, this.z); em.vx = em.vy = em.vz = 0;
     em.size = R / 2.5;
     P.sphere(SPARK, 40 + 80 * lvl, em, 0.3, 0.45);
-    P.sphere(BURST_FLAME, 14 + 10 * lvl, em, R * 0.25, 0.25);
-    P.sphere(PUFF, 6 + 6 * lvl, em, R * 0.35, 0.4);
+    P.sphere(BURST_FLAME, 18 + 12 * lvl, em, R * 0.3, 0.3);
+    P.sphere(PUFF, 8 + 8 * lvl, em, R * 0.4, 0.5);
+    P.sphere(PUFF_LIT, 4 + 4 * lvl, em, R * 0.3, 0.3);
     em.size = 1;
     sys.feedback.shake(0.1 + 0.1 * lvl);
     sys.feedback.flash(1, 0.55, 0.25, 0.05 + 0.04 * lvl);
   }
   protected override onTick(dt: number, t: number): void {
     const R = this.radius, a = this.age;
+    // meshes are fully eroded after ~1.1 s: hand the draw calls back early (particles/decals keep the tail alive)
+    if (a > 1.15 && this.flash.active) { this.flash.release(); for (const m of this.shells) m.release(); this.smoke.release(); }
+    if (!this.flash.active) { this.patchTick(dt); return; }
     // flash: 0 → 0.6R in 60 ms, gone by 180 ms
     const f = smooth(0, 0.06, a) * (1 - smooth(0.06, 0.18, a));
-    this.flash.mesh.scale.setScalar(R * (0.2 + 0.45 * easeOut(a / 0.08)) + 0.01);
+    this.flash.mesh.scale.setScalar(R * (0.12 + 0.25 * easeOut(a / 0.08)) + 0.01);
     this.flash.alpha = f;
     for (let i = 0; i < this.shells.length; i++) {
-      const m = this.shells[i], d = i * 0.06;
-      const g = easeOut((a - d) / (0.32 + i * 0.08));
-      m.mesh.scale.setScalar(Math.max(0.01, R * (0.25 + 0.8 * g) * (1 - i * 0.12)));
-      m.erode = 0.15 + smooth(0.08 + d, 0.9 + d, a) * 0.85;
-      m.intensity = 3.2 * (1 - smooth(0.2, 0.9, a) * 0.5);
+      const m = this.shells[i];
+      if (i === 0) {   // additive heat: fast, gone by ~0.35 s
+        const g = easeOut(a / 0.15);
+        m.mesh.scale.set(R * (0.15 + 0.4 * g), R * (0.15 + 0.32 * g), R * (0.15 + 0.4 * g));
+        m.erode = 0.25 + smooth(0.03, 0.3, a) * 0.75;
+        continue;
+      }
+      const d = (i - 1) * 0.05, g = easeOut((a - d) / (0.3 + i * 0.07)), k = 1 - (i - 1) * 0.14;
+      // squashed dome hugging the ground, rising a little as it burns out
+      m.mesh.scale.set(R * (0.3 + 0.72 * g) * k, R * (0.25 + 0.55 * g) * k, R * (0.3 + 0.72 * g) * k);
+      m.mesh.position.y = this.em.groundY + R * 0.18 + a * 0.6;
+      m.erode = 0.22 + smooth(0.1 + d, 0.75 + d, a) * 0.8;
+      m.u.uRamp.value.z = 0.8 - smooth(0.35, 1.0, a) * 0.35;     // cools from orange to deep red as it erodes
+      m.intensity = 2.1 - smooth(0.3, 1.0, a) * 0.6;
       m.alpha = a < d ? 0 : 1;
     }
     const sg = easeOut(a / 0.6);
@@ -158,9 +179,12 @@ export class FireballExplosion extends OneShotVisual {
     this.smoke.mesh.position.y += dt * 0.6;
     this.smoke.erode = 0.25 + smooth(0.25, 1.5, a) * 0.75;
     this.smoke.alpha = smooth(0.06, 0.25, a);
-    if (this.big && this.patch && a < 2.6) {
+    this.patchTick(dt);
+  }
+  private patchTick(dt: number): void {
+    if (this.big && this.patch && this.age < 2.6) {
       this.em.at(this.x, this.em.groundY + 0.1, this.z);
-      this.sys.particles.disc(PATCH_FLAME, 22 * dt, this.em, R * 0.7);
+      this.sys.particles.disc(PATCH_FLAME, 22 * dt, this.em, this.radius * 0.7);
     }
   }
 }

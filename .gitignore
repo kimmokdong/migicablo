@@ -9,3 +9,6 @@ tools/blender/_cache/
 # capture scratch (curated shots live in docs/screenshots)
 captures/
 .vite/
+__pycache__/
+tools/sim/out/
+tools/world/out/

@@ -11,14 +11,14 @@ import type { BoltStyle } from '../core/lightning';
 import type { VfxSystem } from '../system';
 import { clamp01 } from './common';
 
-const FLARE: PSpec = { life: [0.12, 0.18], size: [2.2, 2.8], sizeEnd: 1.3, sprite: SPR.lightning_flare, ramp: RAMP.lightning, ramp0: 1, ramp1: 0.8, intensity: [3, 4], fadeIn: 0.01, fadeOut: 0.3, priority: 0 };
-const FLARE_GLOW: PSpec = { life: [0.18, 0.25], size: [2.6, 3.4], sizeEnd: 1.4, sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.75, ramp1: 0.5, intensity: [1.6, 2.2], fadeIn: 0.01, priority: 1 };
+const FLARE: PSpec = { life: [0.1, 0.15], size: [1.6, 2.0], sizeEnd: 1.3, sprite: SPR.lightning_flare, ramp: RAMP.lightning, ramp0: 0.85, ramp1: 0.6, intensity: [2.2, 3], fadeIn: 0.01, fadeOut: 0.3, priority: 0 };
+const FLARE_GLOW: PSpec = { life: [0.15, 0.22], size: [1.6, 2.2], sizeEnd: 1.3, sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.55, ramp1: 0.35, intensity: [0.9, 1.2], fadeIn: 0.01, priority: 1 };
 const SPARK: PSpec = { life: [0.2, 0.45], size: [0.05, 0.1], speed: [5, 11], drag: 3, gravity: 6, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.lightning, ramp0: 1, ramp1: 0.7, intensity: [5, 8], fadeOut: 0.5, ground: true, priority: 1 };
 const MOTE: PSpec = { life: [0.4, 0.8], size: [0.12, 0.2], speed: [0.3, 1.2], sprite: SPR.star_4pt, ramp: RAMP.lightning, ramp0: 0.95, ramp1: 0.7, intensity: [3, 5], turb: 0.3, turbFreq: 3, fadeOut: 0.3, priority: 3 };
 
-const MAIN: Partial<BoltStyle> = { width: 0.2, halo: [1.3, 1.0, 4.6], core: [7, 6.6, 9.5], outer: [0.16, 0.11, 0.6], outerWidth: 1.3, roughness: 0.13, forks: 2, forkLen: 0.32, rejitter: 0.055, segments: 5, arch: 0.6 };
-const BIG: Partial<BoltStyle> = { ...MAIN, width: 0.28, outerWidth: 1.8, forks: 3, forkLen: 0.4 };
-const GROUND: Partial<BoltStyle> = { width: 0.07, halo: [0.7, 0.55, 2.6], core: [3, 2.8, 4.5], outer: [0, 0, 0], outerWidth: 0, roughness: 0.22, forks: 1, forkLen: 0.4, rejitter: 0.07, segments: 4, arch: 0 };
+const MAIN: Partial<BoltStyle> = { width: 0.3, halo: [0.55, 0.32, 3.2], core: [3.2, 3.0, 5.0], outer: [0.12, 0.05, 0.7], outerWidth: 1.5, roughness: 0.13, forks: 2, forkLen: 0.32, rejitter: 0.055, segments: 5, arch: 0.6 };
+const BIG: Partial<BoltStyle> = { ...MAIN, width: 0.38, outerWidth: 2.0, forks: 3, forkLen: 0.4 };
+const GROUND: Partial<BoltStyle> = { width: 0.08, halo: [0.35, 0.2, 1.6], core: [1.6, 1.5, 2.6], outer: [0, 0, 0], outerWidth: 0, roughness: 0.22, forks: 1, forkLen: 0.4, rejitter: 0.07, segments: 4, arch: 0 };
 
 const MAXN = 16;
 
@@ -45,9 +45,9 @@ export class ChainLightningVisual extends OneShotVisual {
       P.point(FLARE, 1, em); P.point(FLARE_GLOW, 1, em);
       P.sphere(SPARK, 10 + 8 * lvl, em, 0.1, 0.35);
       P.sphere(MOTE, 4 + 4 * lvl, em, 0.4, 0.5);
-      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(2.4); g.color = [0.8, 0.6, 2.6]; g.spawn = sys.time; g.life = 0.5; g.fadeOut = 0.4; g.commit();
-      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(1.6); rg.color = [1.2, 1.0, 3.6]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.3; rg.commit();
-      sys.lights.pulse(x, y + 0.5, z, 0.55, 0.5, 1, 60 + 40 * lvl, 7, 0.01, 0.05, 0.25, i === 0 ? 1 : 2);
+      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(2.2); g.color = [0.25, 0.15, 1.1]; g.spawn = sys.time; g.life = 0.5; g.fadeOut = 0.4; g.commit();
+      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(1.6); rg.color = [0.5, 0.35, 2.2]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.3; rg.commit();
+      sys.lights.pulse(x, y + 0.5, z, 0.45, 0.35, 1, 35 + 25 * lvl, 7, 0.01, 0.05, 0.25, i === 0 ? 1 : 2);
       this.fired++;
     }
     // afterglow: short ground arcs crawling around nodes (cosmetic)

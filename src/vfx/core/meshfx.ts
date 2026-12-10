@@ -30,11 +30,13 @@ export interface SurfacePreset {
   displace?: readonly [number, number, number];         // amp (m, object space), noise scale, scroll speed
   side?: 'double' | 'front' | 'back';
   dark?: number;                                        // alpha pool: occlusion strength (1 = opaque where a = 1)
+  heatV?: readonly [number, number];                    // heat × mix(bottom, top, v): hot base, cooler top
+  sway?: readonly [number, number, number, number];     // object-space bend: leanX·v², leanZ·v², wobble amp, wobble freq (per v)
 }
 
 const VERT = /* glsl */ `
 ${VFX_COMMON}
-uniform vec4 uDisplace; uniform float uSeed;
+uniform vec4 uDisplace; uniform vec4 uSway; uniform float uSeed;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main() {
   vUv = uv;
@@ -42,6 +44,11 @@ void main() {
   if (uDisplace.x != 0.0) {
     float n = texture2D(tNoise, uv * uDisplace.y + vec2(uSeed, -uVfxTime * uDisplace.z)).r - 0.5;
     p += normal * n * uDisplace.x;
+  }
+  if (uSway.x != 0.0 || uSway.y != 0.0 || uSway.z != 0.0) {
+    float h = uv.y;
+    p.x += uSway.x * h * h + uSway.z * h * sin(h * uSway.w * 6.2832 - uVfxTime * 2.1 + uSeed);
+    p.z += uSway.y * h * h + uSway.z * h * cos(h * uSway.w * 6.2832 - uVfxTime * 1.7 + uSeed * 1.3);
   }
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vN = normalize(mat3(modelMatrix) * normal);
@@ -52,7 +59,7 @@ void main() {
 const FRAG = /* glsl */ `
 ${VFX_COMMON}
 uniform vec4 uRamp; uniform float uIntensity, uAlpha, uTwist, uDistort, uSeed, uMix, uDark;
-uniform vec4 uNoiseA, uNoiseB, uA1, uA2, uB1, uB2, uErode, uFresnel, uMaskV; uniform vec3 uTint;
+uniform vec4 uNoiseA, uNoiseB, uA1, uA2, uB1, uB2, uErode, uFresnel, uMaskV; uniform vec3 uTint; uniform vec2 uHeatV;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main() {
   vec2 uv = vUv; uv.x += uv.y * uTwist;
@@ -70,7 +77,7 @@ void main() {
   float a = smoothstep(uErode.x, uErode.x + uErode.y, val);
   if (a * uAlpha < 0.003) discard;
   float edge = (1.0 - smoothstep(0.0, uErode.z, val - uErode.x)) * a;
-  float heat = clamp((val - uErode.x) * uRamp.w, 0.0, 1.0);
+  float heat = clamp((val - uErode.x) * uRamp.w * mix(uHeatV.x, uHeatV.y, v), 0.0, 1.0);
   vec3 col = ramp(uRamp.x, mix(uRamp.y, uRamp.z, heat) + edge * uErode.w) * uTint * uIntensity * (1.0 + rim * uFresnel.y);
 #ifdef ADDITIVE
   gl_FragColor = vec4(col * a * uAlpha, 0.0);
@@ -91,6 +98,7 @@ function makeUniforms() {
     uErode: { value: new THREE.Vector4(0.3, 0.2, 0.08, 0.2) }, uFresnel: { value: new THREE.Vector4(2, 0, 0, 0) },
     uMaskV: { value: new THREE.Vector4(-1, 0, 1, 2) }, uTint: { value: new THREE.Vector3(1, 1, 1) },
     uDisplace: { value: new THREE.Vector4(0, 1, 0, 0) }, uDark: { value: 1 },
+    uHeatV: { value: new THREE.Vector2(1, 1) }, uSway: { value: new THREE.Vector4(0, 0, 0, 1) },
   };
 }
 export type SurfaceUniforms = ReturnType<typeof makeUniforms>;
@@ -134,6 +142,8 @@ export class MeshFx {
     const t = p.tint ?? DEF_TI; u.uTint.value.set(t[0], t[1], t[2]);
     const d = p.displace ?? DEF_DI; u.uDisplace.value.set(d[0], d[1], d[2], 0);
     u.uDark.value = p.dark ?? 1;
+    const hv = p.heatV ?? DEF_HV; u.uHeatV.value.set(hv[0], hv[1]);
+    const sw = p.sway ?? DEF_SW; u.uSway.value.set(sw[0], sw[1], sw[2], sw[3]);
     this.mat.side = p.side === 'front' ? THREE.FrontSide : p.side === 'back' ? THREE.BackSide : THREE.DoubleSide;
     return this;
   }
@@ -147,13 +157,18 @@ export class MeshFx {
 }
 const Geo_EMPTY = new THREE.BufferGeometry();
 const DEF_NA = [2, 1, 0, -0.5] as const, DEF_NB = [1, 1, 0, -0.2] as const, DEF_ER = [0.3, 0.2, 0.08, 0.2] as const;
+const DEF_HV = [1, 1] as const, DEF_SW = [0, 0, 0, 1] as const;
 const DEF_FR = [2, 0, 0, 0] as const, DEF_MV = [-1, 0, 1, 2] as const, DEF_TI = [1, 1, 1] as const, DEF_DI = [0, 1, 0] as const;
 
 export class MeshFxPool {
   readonly group = new THREE.Group();
   private free_: { add: MeshFx[]; alpha: MeshFx[] } = { add: [], alpha: [] };
   used = 0; total = 0;
-  constructor() { this.group.name = 'vfx.meshes'; }
+  /** soft cap on live meshes (each is a draw call); used / budget feeds the budget manager */
+  budget = 160;
+  /** inert mesh handed out when the budget refuses an optional (priority ≥ 2) mesh layer */
+  readonly nullFx: MeshFx;
+  constructor() { this.group.name = 'vfx.meshes'; this.nullFx = new MeshFx(this, true); }
   /** Get a pooled mesh with geometry `geo`. Caller positions/scales `fx.mesh` and applies a preset. */
   acquire(geo: THREE.BufferGeometry, blend: 'add' | 'alpha' = 'add'): MeshFx {
     const list = this.free_[blend];
@@ -165,7 +180,7 @@ export class MeshFxPool {
     return fx;
   }
   free(fx: MeshFx): void {
-    if (!fx.active) return;
+    if (!fx.active || fx === this.nullFx) return;
     fx.active = false; fx.mesh.visible = false; this.used--;
     this.free_[fx.additive ? 'add' : 'alpha'].push(fx);
   }

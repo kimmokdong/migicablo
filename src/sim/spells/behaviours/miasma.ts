@@ -4,10 +4,10 @@
 // fx 'miasmaVial': lobbed (n[0..1] target, n[2..3] start, n[4] flight time); y follows an arc.
 // fx 'miasmaCloud': zone, radius = cloud r; data[0] = merged count (0 = never merged); phase 1 = active.
 import type { SimCtx } from '../../ctx';
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import { nearestEnemy, randomEnemy } from '../../spatial';
 import { addDynamicEnv, resonanceAmt, windDrift } from '../../environment';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const VIAL_T = 0.6;
 const MAX_R = 6;
@@ -36,17 +36,17 @@ export const miasma: SpellBehaviour = {
 
 function land(ctx: SimCtx, v: FxRt): void {
   const p = v.params!;
-  ctx.events.push({ t: 'burst', kind: 'miasmaSplash', x: v.x, y: 0.2, z: v.z, radius: v.n[5], elements: v.elements, power: 0.6 });
+  ctx.events.push({ t: 'burst', kind: 'miasmaSplash', x: v.x, y: gy(ctx, v.x, v.z) + 0.2, z: v.z, radius: v.n[5], elements: v.elements, power: 0.6 });
   const c = spawnChildFx(ctx, v, { kind: 'miasmaCloud', x: v.x, y: 0, z: v.z, radius: v.n[5], life: v.n[6], dmg: v.dmg, hitEvery: p.tick ?? 0.5, phase: 1 });
   if (!c) return;
   addDynamicEnv(ctx, 'poisonCloud', c.x, c.z, c.radius, c.life, c);
 }
 
-registerFx('miasmaVial', (ctx, f) => {
+registerSpellFx('miasmaVial', (ctx, f) => {
   const u = Math.min(1, f.age / f.n[4]);
   f.x = f.n[2] + (f.n[0] - f.n[2]) * u;
   f.z = f.n[3] + (f.n[1] - f.n[3]) * u;
-  f.y = 1.3 * (1 - u) + 3 * 4 * u * (1 - u);
+  f.n[Y_OFF] = 1.3 * (1 - u) + 3 * 4 * u * (1 - u);
   if (u >= 1) { land(ctx, f); ctx.fx.kill(f); }
 });
 
@@ -61,13 +61,13 @@ function tryMerge(ctx: SimCtx, f: FxRt): void {
     o.radius = Math.min(MAX_R, Math.max(o.radius, f.radius) + 0.5);
     o.life = Math.max(o.life, o.age + (f.life - f.age) + 1.5);
     o.data[0] += 1;
-    ctx.events.push({ t: 'burst', kind: 'miasmaMerge', x: (o.x + f.x) / 2, y: 0.3, z: (o.z + f.z) / 2, radius: o.radius, elements: f.elements, power: 0.5 });
+    ctx.events.push({ t: 'burst', kind: 'miasmaMerge', x: (o.x + f.x) / 2, y: gy(ctx, (o.x + f.x) / 2, (o.z + f.z) / 2) + 0.3, z: (o.z + f.z) / 2, radius: o.radius, elements: f.elements, power: 0.5 });
     ctx.fx.kill(f);
     return;
   }
 }
 
-registerFx('miasmaCloud', (ctx, f) => {
+registerSpellFx('miasmaCloud', (ctx, f) => {
   const p = f.params;
   f.power = envelope(f.age, f.life, 0.3, 0.6);
   // drift: chase (Lv4+) toward nearest enemy + wind

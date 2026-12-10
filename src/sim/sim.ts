@@ -8,7 +8,8 @@ import { RngStreams } from '../core/rng';
 import { BALANCE, xpNext } from '../data/balance';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
 import { ENEMY_INDEX } from '../data/enemies';
-import { OBJECTIVES } from '../data/director';
+import { OBJECTIVES, DIRECTOR } from '../data/director';
+import type { ElementId } from '../data/elements';
 import { Walk } from '../world/types';
 import { EventQueue } from './events';
 import { createEnemyStore, reapEnemies } from './enemyStore';
@@ -159,6 +160,9 @@ export class Sim implements SimApi {
   get bossActive(): boolean { return this.ctx.progress.bossActive; }
   get pendingOffer(): Offer | null { return this.ctx.offers.pending; }
   get stats(): RunStats { return this.ctx.stats; }
+  get elementPool(): readonly ElementId[] { return offers.elementPool(this.ctx); }
+  get collapseIn(): number { return OBJECTIVES_COLLAPSE_AT - this.ctx.time; }
+  useCatalyst(): boolean { return offers.useCatalyst(this.ctx); }
 
   step(raw: InputState): void {
     const ctx = this.ctx;
@@ -248,6 +252,8 @@ export class Sim implements SimApi {
   banishOffer(cardKey: string): void { offers.banishOffer(this.ctx, cardKey); }
   skipOffer(): void { offers.skipOffer(this.ctx); this.refreshViews(); }
 }
+
+const OBJECTIVES_COLLAPSE_AT = DIRECTOR.collapseAt;
 
 export function createSim(cfg: RunConfig): Sim { return new Sim(cfg); }
 

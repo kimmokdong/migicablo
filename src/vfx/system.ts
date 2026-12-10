@@ -165,7 +165,7 @@ export class VfxSystem {
     for (const b of this.bolts) if (b.alive) { b.update(dt); if (!b.alive) b.reserved = false; }
     this.lights.update(dt, this.focus.x, this.focus.z);
     this.feedback.update(dt);
-    this.budget.update(dt, this.particles.pressure(), this.ribbons.pressure());
+    this.budget.update(dt, this.particles.pressure(), this.ribbons.pressure(), this.meshes.used / this.meshes.budget);
     this.particles.flush(); this.ribbons.flush(); this.decals.flush();
   }
 

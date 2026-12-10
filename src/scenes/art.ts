@@ -5,7 +5,8 @@ import { Terrain } from '../render/terrain';
 import { Assets } from '../render/assets';
 import { PropRenderer } from '../render/props';
 import { Grass } from '../render/grass';
-import { EnemyRenderer } from '../render/enemies';
+import { EnemyRenderer, ENEMY_PACKS } from '../render/enemies';
+import { ENEMY_TYPES } from '../data/enemies';
 import type { EnemyStore } from '../sim/api';
 import { PlayerView } from '../render/player';
 import { GU } from '../render/globals';
@@ -23,7 +24,7 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
   const terrain = new Terrain(world);
   engine.scene.add(terrain.group);
   const assets = new Assets();
-  await Promise.all(['env_arch', 'env_nature', 'env_landmarks', 'enemies', 'char_player'].map((p) => assets.loadPack(p)));
+  await Promise.all(['env_arch', 'env_nature', 'env_landmarks', ...ENEMY_PACKS, 'char_player'].map((p) => assets.loadPack(p)));
   const props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
   engine.scene.add(props.group);
   const cloudSea = new CloudSea(engine.sky);
@@ -31,8 +32,8 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
   const grass = new Grass(world, engine.q.grass);
   engine.scene.add(grass.group);
   // --- demo enemies (static fake store until the sim drives this scene) ---
-  const typeIds: string[] = (assets.manifests.get('enemies')?.enemies ?? []).map((e: any) => e.id);
-  const enemyR = new EnemyRenderer(assets, typeIds);
+  const typeIds: string[] = ENEMY_TYPES.map((e) => e.id);
+  const enemyR = new EnemyRenderer(assets, ENEMY_TYPES.map((e) => ({ model: e.id, radius: e.radius })));
   engine.scene.add(enemyR.group);
   const N = params.get('enemies') ? +params.get('enemies')! : 46;
   const F = () => new Float32Array(N);
@@ -40,14 +41,15 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
     x: F(), y: F(), z: F(), vx: F(), vz: F(), yaw: F(), radius: F(), scale: F().fill(1), hp: F(), maxHp: F(), shield: F(), anim: F(), attack: F(), hitFlash: F(),
     burn: F(), wet: F(), chill: F(), frozen: F(), shock: F(), poison: F(), curse: F(), airborne: F(), elite: new Uint8Array(N), deathElement: new Uint8Array(N) };
   {
-    const order = ['shardling', 'shardling', 'shardling', 'dartling', 'shardling', 'geode', 'ringOrb', 'shardling', 'wisp', 'splitter', 'shardling', 'ringOrb', 'dartling'];
+    const crowd = (params.get('crowd') ?? 'shardling,shardling,shardling,dartling,shardling,geode,ringOrb,hexwisp,wisp,splitter,bulwark,blinker,bloomwisp,devourer,prismCore,broodrift').split(',');
+    const hero = params.get('hero') ?? 'sentinel';
     let seedv = 7; const rnd = () => { seedv = (Math.imul(seedv, 1103515245) + 12345) & 0x7fffffff; return seedv / 0x7fffffff; };
     for (let i = 0; i < N; i++) {
-      let id = order[i % order.length]; let x: number, z: number;
-      if (i === 0) { id = 'sentinel'; x = -9; z = -9; } else { const a = rnd() * Math.PI * 2, r = 5 + rnd() * 15; x = Math.sin(a) * r; z = 2 + Math.cos(a) * r * 0.8 - 2; }
-      const info = enemyR.info.get(id);
-      store.id[i] = i + 1; store.type[i] = Math.max(0, typeIds.indexOf(id)); store.x[i] = x; store.z[i] = z; store.y[i] = heightAt(world, x, z) + (info?.hover ?? 0);
-      store.radius[i] = (info?.radius ?? 0.6) * (id === 'sentinel' ? 1 : id === 'ringOrb' || id === 'wisp' ? 1.3 : 1.55);
+      let id = crowd[i % crowd.length]; let x: number, z: number;
+      if (i === 0) { id = hero; x = -9; z = -9; } else { const a = rnd() * Math.PI * 2, r = 5 + rnd() * 15; x = Math.sin(a) * r; z = Math.cos(a) * r * 0.8; }
+      const def = ENEMY_TYPES[Math.max(0, typeIds.indexOf(id))];
+      store.id[i] = i + 1; store.type[i] = def.index; store.x[i] = x; store.z[i] = z; store.y[i] = heightAt(world, x, z) + def.hoverHeight;
+      store.radius[i] = def.radius;
       store.yaw[i] = Math.atan2(0 - x, 8 - z); store.vx[i] = Math.sin(store.yaw[i]) * 2; store.vz[i] = Math.cos(store.yaw[i]) * 2; store.anim[i] = rnd() * 5;
     }
   }

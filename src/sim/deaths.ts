@@ -51,7 +51,7 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
     if (loot.chance(LOOT.healChance)) spawnPickup(ctx, PickupKind.Heal, x + 0.4, z, LOOT.healFraction);
     if (elite === 1 || elite === 2) {
       const d = ctx.director, p = ctx.progress;
-      const chance = LOOT.catalystChance + LOOT.catalystGrowth * d.catalystMisses;
+      const chance = (LOOT.catalystChance + LOOT.catalystGrowth * d.catalystMisses) * (ctx.mods.rules.has('eliteCatalystUp') ? 1.5 : 1);
       if (p.eliteCatalystPity >= LOOT.catalystGuarantee || loot.chance(chance)) {
         spawnPickup(ctx, PickupKind.Catalyst, x - 0.4, z, 1);
         d.catalystMisses = 0; p.eliteCatalystPity = 0;

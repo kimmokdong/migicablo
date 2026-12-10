@@ -22,7 +22,7 @@ export function t(key: string, params?: Record<string, string | number>): string
   let s = TABLES[lang][key] ?? KO[key];
   if (s === undefined) return key;
   if (params) s = s.replace(/\{(\w+)\}/g, (_, k: string) => (k in params ? fmtParam(k, params[k]) : `{${k}}`));
-  return s;
+  return lang === 'ko' ? josa(s) : s;
 }
 
 function fmtParam(k: string, v: string | number): string {
@@ -74,6 +74,11 @@ export function formatLine(line: string): string {
     }
   }
   if (key.startsWith('bonus.') && key !== 'bonus.elemDamage' && key !== 'bonus.maxHpMul') return formatBonus(key.slice(6), params);
+  if (key === 'stat.cooldown' || key === 'stat.damage') {
+    const u = key === 'stat.cooldown' ? t('unit.sec') : '';
+    const v = (x: string | number) => fmtNumber(Number(x)) + u;
+    return params.from !== undefined ? `${t(key)} ${v(params.from)} → ${v(params.to)}` : `${t(key)} ${v(params.to)}`;
+  }
   if (has(key)) return t(key, params);
   // Not pre-formatted keys — treat as free text if it contains spaces or Hangul.
   if (/[\s가-힣]/.test(line)) return line;
@@ -82,7 +87,7 @@ export function formatLine(line: string): string {
 
 const FLAT = new Set(['maxHp', 'projectiles', 'pierce', 'chains', 'dashCharges', 'offerCards', 'regen', 'shieldOnKill']);
 function formatBonus(stat: string, p: Record<string, string | number>): string {
-  const label = t(`stat.${stat}`);
+  const label = has(`statBonus.${stat}`) ? t(`statBonus.${stat}`) : t(`stat.${stat}`);
   const fmt = (v: string | number | undefined): string => {
     if (v === undefined) return '';
     const n = Number(v);
@@ -98,4 +103,23 @@ function formatBonus(stat: string, p: Record<string, string | number>): string {
 export function splitStatLine(s: string): { label: string; value: string } | null {
   const m = /^(.+?)\s([-+]?[\d.]+(?:%|초)?(?:\s→\s[-+]?[\d.]+(?:%|초)?)?)$/.exec(s);
   return m ? { label: m[1], value: m[2] } : null;
+}
+
+/** Resolve Korean particle pairs written as 을(를), 이(가), 은(는), 와(과), (으)로 from the preceding syllable. */
+const JOSA: Array<[RegExp, string, string]> = [
+  [/(.)을\(를\)/g, '을', '를'], [/(.)이\(가\)/g, '이', '가'], [/(.)은\(는\)/g, '은', '는'], [/(.)와\(과\)/g, '과', '와'],
+];
+function hasBatchim(ch: string): boolean {
+  const c = ch.charCodeAt(0);
+  if (c < 0xac00 || c > 0xd7a3) return /[0-9LMNlmn]$/.test(ch) ? !/[2459]/.test(ch) : false;
+  return (c - 0xac00) % 28 !== 0;
+}
+export function josa(s: string): string {
+  if (!s.includes('(')) return s;
+  for (const [re, withB, without] of JOSA) s = s.replace(re, (_, p: string) => p + (hasBatchim(p) ? withB : without));
+  return s.replace(/(.)\(으\)로/g, (_, p: string) => {
+    const c = p.charCodeAt(0);
+    const jong = c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 : 0;
+    return p + (jong === 0 || jong === 8 ? '로' : '으로');
+  });
 }

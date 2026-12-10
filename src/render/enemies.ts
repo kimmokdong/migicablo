@@ -24,7 +24,7 @@ const SURF: Record<string, Surf> = {
   M_Gold:        { tint: [1.0, 0.74, 0.40], rough: 0.38, metal: 1, mode: 0, emis: [0, 0, 0] },
   M_Metal:       { tint: [0.34, 0.35, 0.42], rough: 0.48, metal: 1, mode: 0, emis: [0, 0, 0] },
   M_Ethereal:    { tint: [0.65, 0.85, 1.0], rough: 0.3, metal: 0, mode: 1, emis: [0.3, 0.75, 1.25] },
-  M_Void:        { tint: [0.03, 0.02, 0.05], rough: 0.45, metal: 0, mode: 3, emis: [1.3, 0.45, 2.2] },
+  M_Void:        { tint: [0.03, 0.02, 0.05], rough: 0.38, metal: 0, mode: 3, emis: [0.62, 0.14, 1.25] },
 };
 
 const ANIM_PARS = /* glsl */ `
@@ -112,7 +112,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           float fr = pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 2.4);
           vec3 em = vEmis; if (vSurf.z > 0.5) em = mix(em, vITint.rgb * dot(em, vec3(0.4)), vITint.a);
           float e = 0.0;
-          if (vSurf.z > 2.5) { e = fr * 2.0 + smoothstep(0.6, 0.8, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.4, 0.0))) * 1.3; }
+          if (vSurf.z > 2.5) { e = fr * fr * 1.6 + smoothstep(0.62, 0.8, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.4, 0.0))) * 1.5; }
           else if (vSurf.z > 1.5) { vec3 rd = refract(-V, wn, 0.72); float inner = aaNoise3(vObj * 3.4 + rd * 1.3); e = 0.18 + inner * inner * inner * 3.0 + fr * 1.4; }
           else if (vSurf.z > 0.5) { e = 1.0 + 0.25 * sin(uTime * 3.1 + vSeed * 40.0) + fr; }
           vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7);
@@ -149,10 +149,15 @@ function depthMaterial(u: Record<string, THREE.IUniform>): THREE.MeshDepthMateri
 }
 
 interface TypeRender {
-  id: string; baseRadius: number; mesh: THREE.InstancedMesh; capacity: number; count: number;
+  id: string; visScale: number; mesh: THREE.InstancedMesh; capacity: number; count: number;
   iAnim: THREE.InstancedBufferAttribute; iFx: THREE.InstancedBufferAttribute; iStatus: THREE.InstancedBufferAttribute; iStatus2: THREE.InstancedBufferAttribute; iTint: THREE.InstancedBufferAttribute;
   hover: number;
 }
+
+export const ENEMY_PACKS = ['enemies', 'enemies2'];
+/** Visual size multiplier applied to a model's native size (pack 1 was modelled small; pack 2 at gameplay size). */
+const VIS: Record<string, number> = { shardling: 1.3, dartling: 1.2, geode: 1.2, splitter: 1.25, splitterling: 1.6, wisp: 1.0, ringOrb: 1.0, sentinel: 0.62, warden: 1.25, shatteredGuardian: 1.5 };
+const BIG = new Set(['sentinel', 'warden', 'shatteredGuardian']);
 
 export interface EnemyVisualInfo { id: string; radius: number; height: number; hover: number; }
 
@@ -164,15 +169,24 @@ export class EnemyRenderer {
   /** mutation bit → tint colour (rgb) + amount; set by the game from data */
   mutationTint: (mutation: number) => [number, number, number, number] | null = () => null;
 
-  /** @param typeIds enemy type index → model id (same order as the sim's ENEMY_TYPES) */
-  constructor(assets: Assets, typeIds: string[], capacityPerType = 640) {
-    const gltf = assets.gltf.get('enemies'); const manifest = assets.manifests.get('enemies');
-    if (!gltf || !manifest) { console.warn('[enemies] pack not loaded'); return; }
-    gltf.scene.updateMatrixWorld(true);
-    const defs = new Map<string, any>(); for (const e of manifest.enemies) defs.set(e.id, e);
-    typeIds.forEach((id, typeIndex) => {
-      const def = defs.get(id); const root = gltf.scene.getObjectByName(id);
+  /**
+   * @param types enemy type index → { model id, collision radius at scale 1 } (same order as the sim's ENEMY_TYPES)
+   * Convention: instance y = ground + the type's hover height; hovering models are re-centred so their body sits at y.
+   */
+  constructor(assets: Assets, types: Array<{ model: string; radius: number }>, capacityPerType = 640, packs: string[] = ENEMY_PACKS) {
+    const defs = new Map<string, any>(); const roots = new Map<string, THREE.Object3D>();
+    for (const pack of packs) {
+      const gltf = assets.gltf.get(pack); const manifest = assets.manifests.get(pack);
+      if (!gltf || !manifest) continue;
+      gltf.scene.updateMatrixWorld(true);
+      for (const e of manifest.enemies) { const r = gltf.scene.getObjectByName(e.id); if (r) { defs.set(e.id, e); roots.set(e.id, r); } }
+    }
+    if (!defs.size) { console.warn('[enemies] no enemy pack loaded'); return; }
+    types.forEach((ty, typeIndex) => {
+      const id = defs.has(ty.model) ? ty.model : 'shardling';
+      const def = defs.get(id); const root = roots.get(id);
       if (!def || !root) { this.types[typeIndex] = null; return; }
+      const hoverShift: number = def.hover || 0;
       this.info.set(id, { id, radius: def.radius, height: def.height, hover: def.hover });
       const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
       const pos: number[] = [], nor: number[] = [], part: number[] = [], tint: number[] = [], surf: number[] = [], emis: number[] = [], idx: number[] = [];
@@ -183,7 +197,7 @@ export class EnemyRenderer {
       def.parts.slice(0, MAX_PARTS).forEach((pd: any, pi: number) => {
         const node = root.children.find((c) => c.name === pd.name) ?? root.children.find((c) => c.name.replace(/[^A-Za-z0-9_]/g, '') === String(pd.name).replace(/[^A-Za-z0-9_]/g, ''));
         if (!node) { console.warn('[enemies] part missing', id, pd.name); return; }
-        uPivot[pi].setFromMatrixPosition(m4.multiplyMatrices(inv, node.matrixWorld));
+        uPivot[pi].setFromMatrixPosition(m4.multiplyMatrices(inv, node.matrixWorld)); uPivot[pi].y -= hoverShift;
         uAxis[pi].copy(b2t(pd.axis ?? [0, 0, 1])).normalize();
         uMotion[pi].set(MOTION[pd.motion] ?? 0, pd.amp ?? 0, pd.speed ?? 1, pd.phase ?? 0);
         if (pd.attack) { uAtkAxis[pi].copy(b2t(pd.attack.axis ?? [0, 0, 1])).normalize(); uAtk[pi].set(ATTACK[pd.attack.motion] ?? 0, pd.attack.amp ?? 0); }
@@ -195,7 +209,7 @@ export class EnemyRenderer {
           const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('aaColor') ?? g.getAttribute('color');
           const base = pos.length / 3;
           for (let i = 0; i < p.count; i++) {
-            v.fromBufferAttribute(p, i).applyMatrix4(m4); pos.push(v.x, v.y, v.z);
+            v.fromBufferAttribute(p, i).applyMatrix4(m4); pos.push(v.x, v.y - hoverShift, v.z);
             v.fromBufferAttribute(n, i).applyMatrix3(nrmM).normalize(); nor.push(v.x, v.y, v.z);
             part.push(pi); tint.push(...sf.tint); emis.push(...sf.emis);
             const ao = c ? Math.pow(Math.max(0, c.getX(i)), 1 / 2.2) : 1;
@@ -211,9 +225,9 @@ export class EnemyRenderer {
       geo.setAttribute('aSurf', new THREE.Float32BufferAttribute(surf, 4)); geo.setAttribute('aEmis', new THREE.Float32BufferAttribute(emis, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
       geo.setIndex(idx);
-      const cap = id === 'sentinel' ? 64 : capacityPerType;
+      const cap = BIG.has(id) ? 24 : capacityPerType;
       const mk = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
-      const tr: TypeRender = { id, capacity: cap, count: 0, iAnim: mk(4), iFx: mk(4), iStatus: mk(4), iStatus2: mk(4), iTint: mk(4), hover: def.hover, baseRadius: def.radius || 1, mesh: null as unknown as THREE.InstancedMesh };
+      const tr: TypeRender = { id, capacity: cap, count: 0, iAnim: mk(4), iFx: mk(4), iStatus: mk(4), iStatus2: mk(4), iTint: mk(4), hover: def.hover, visScale: (VIS[id] ?? 1) / Math.max(0.05, ty.radius), mesh: null as unknown as THREE.InstancedMesh };
       geo.setAttribute('iAnim', tr.iAnim); geo.setAttribute('iFx', tr.iFx); geo.setAttribute('iStatus', tr.iStatus); geo.setAttribute('iStatus2', tr.iStatus2); geo.setAttribute('iTint', tr.iTint);
       const u = { uPivot: { value: uPivot }, uAxis: { value: uAxis }, uMotion: { value: uMotion }, uAtkAxis: { value: uAtkAxis }, uAtk: { value: uAtk } };
       const material = enemyMaterial(u, id);
@@ -233,7 +247,7 @@ export class EnemyRenderer {
       const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
       const k = t.count++;
       const im = t.mesh.instanceMatrix.array as Float32Array; const o = k * 16;
-      const yaw = e.yaw[i], s = e.radius[i] > 0 ? e.radius[i] / t.baseRadius : e.scale[i], c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s;
+      const yaw = e.yaw[i], s = e.radius[i] > 0 ? e.radius[i] * t.visScale : e.scale[i], c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s;
       im[o] = c; im[o + 1] = 0; im[o + 2] = -sn; im[o + 3] = 0;
       im[o + 4] = 0; im[o + 5] = s; im[o + 6] = 0; im[o + 7] = 0;
       im[o + 8] = sn; im[o + 9] = 0; im[o + 10] = c; im[o + 11] = 0;

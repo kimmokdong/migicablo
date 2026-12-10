@@ -47,8 +47,10 @@ export abstract class LayerOwner {
   private _x: DistortFx[] = []; private _xg: number[] = [];
   private _b: LightningBolt[] = []; private _bg: number[] = [];
 
-  protected mesh(geo: THREE.BufferGeometry, preset: SurfacePreset, blend: 'add' | 'alpha' = 'add'): MeshFx {
-    const m = this.sys.meshes.acquire(geo, blend).apply(preset); this._m.push(m); this._mg.push(m.gen); return m;
+  /** Pooled FX-surface mesh. priority ≥ 2 meshes are optional: under budget stress an inert mesh is returned. */
+  protected mesh(geo: THREE.BufferGeometry, preset: SurfacePreset, blend: 'add' | 'alpha' = 'add', priority: 0 | 1 | 2 | 3 = 1): MeshFx {
+    const pool = this.sys.meshes;
+    const m = (priority >= 2 && !this.sys.budget.allow(priority) ? pool.nullFx : pool.acquire(geo, blend)).apply(preset); this._m.push(m); this._mg.push(m.gen); return m;
   }
   protected ribbon(priority: 0 | 1 | 2 | 3 = 1, blend: 'add' | 'alpha' = 'add'): Ribbon {
     const r = this.sys.ribbons.alloc(priority, blend); r.spawn = this.sys.time; this._r.push(r); this._rg.push(r.gen); return r;

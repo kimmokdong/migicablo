@@ -1,28 +1,54 @@
-// [W3] Status application & ticking (burn, wet, chill→freeze, shock, poison stacks/contagion, curse, stagger, airborne, pull).
-// Authoritative timers live in EnemyRt internals; public 0..1 intensities + slowMul are derived every step.
-// DoTs (burn, poison) tick every COMBAT.dotInterval through hitEnemy({dot:true}); the tick phase is staggered by index.
-// Extra SoA columns (burnSrc/poisonSrc/curseSrc: interned spell-id index + 1) attribute DoT damage to the spell.
+// [W3] Status application & ticking — docs/ELEMENTAL_INTERACTIONS.md §1 (status table, buckets, Tenacity).
+// Authoritative timers live in EnemyRt internals + the extra columns below; public 0..1 intensities, `grounded`,
+// `stagger`, `shieldMax` and `slowMul` are derived every step. DoTs (burn, poison) tick every 0.5 s through
+// hitEnemy({dot:true}) with the tick phase staggered by index.
+//
+// Units: burn power = dps · poison power = stacks added · chill power = stacks added · curse power = damage-taken bonus
+// · crush power = bonus · pull power = m/s · others: power unused.
 import type { SimCtx } from './ctx';
-import type { StatusId } from '../data/defs';
-import { MutationFlag, REACTION_N } from '../data/defs';
 import type { ElementId } from '../data/elements';
-import { COMBAT, STATUS } from '../data/reactions';
+import { MutationFlag } from '../data/defs';
+import { COMBAT, REACTION_COUNT, STATUS, type ExtStatusId } from '../data/reactions';
+import { RESONANCE } from '../data/environment';
 import { SIM_DT, EnemyState } from './api';
 import { EF, type EnemyRt } from './enemyStore';
-import { hitEnemy, type HitSpec } from './combat';
-import { weatherMul, resonanceAmt } from './environment';
-import { nearestEnemy, queryCircle } from './spatial';
+import { hitEnemy, KILL, type HitSpec } from './combat';
+import { weatherMul, weatherAdd, resonanceFactor } from './environment';
+import { queryCircle } from './spatial';
 
 // ---------------------------------------------------------------------------------------------------------------
-// Extra columns + source interning
+// Extra SoA columns (attached before the first allocEnemy so enemyStore swap-removes them)
 
-export interface StatusColumns { burnSrc: Uint8Array; poisonSrc: Uint8Array; curseSrc: Uint8Array }
-export function statusColumns(store: EnemyRt): EnemyRt & StatusColumns {
-  if ('burnSrc' in store) return store as EnemyRt & StatusColumns;
-  const cols: StatusColumns = {
-    burnSrc: new Uint8Array(store.capacity), poisonSrc: new Uint8Array(store.capacity), curseSrc: new Uint8Array(store.capacity),
+export interface StatusColumns {
+  burnSrc: Uint8Array; poisonSrc: Uint8Array; curseSrc: Uint8Array;
+  heat: Float32Array;          // Burn Heat stacks (0..3(+1))
+  pitHeat: Float32Array;       // hellfire pit Heat (combust at 5)
+  freezeImmT: Float32Array; stunIcd: Float32Array; airIcd: Float32Array; staggerIcd: Float32Array;
+  groundedT: Float32Array; crushT: Float32Array; markT: Float32Array; blightT: Float32Array; magnetT: Float32Array;
+  tenImmT: Float32Array; statueT: Float32Array; poisonCap: Float32Array; collideN: Float32Array;
+  rIcd: Float32Array[];        // per-reaction ICD columns (index = REACTIONS index)
+}
+type ERt = EnemyRt & StatusColumns;
+
+export function statusColumns(store: EnemyRt): ERt {
+  if ('burnSrc' in store) return store as ERt;
+  const c = store.capacity;
+  const f = () => new Float32Array(c);
+  const cols: Record<string, unknown> = {
+    burnSrc: new Uint8Array(c), poisonSrc: new Uint8Array(c), curseSrc: new Uint8Array(c),
+    heat: f(), pitHeat: f(), freezeImmT: f(), stunIcd: f(), airIcd: f(), staggerIcd: f(), groundedT: f(), crushT: f(),
+    markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(),
   };
-  return Object.assign(store, cols);
+  const rIcd: Float32Array[] = [];
+  for (let r = 0; r < REACTION_COUNT; r++) { const a = f(); rIcd.push(a); cols['rIcd' + r] = a; }  // named → swap-removed
+  Object.assign(store, cols);
+  (store as ERt).rIcd = rIcd;
+  // public optional api.ts channels
+  const s = store as EnemyRt & { grounded?: Float32Array; stagger?: Float32Array; shieldMax?: Float32Array };
+  if (!s.grounded) s.grounded = f();
+  if (!s.stagger) s.stagger = f();
+  if (!s.shieldMax) s.shieldMax = f();
+  return store as ERt;
 }
 
 /** Intern a spell id for status attribution (1-based, 0 = none). */
@@ -42,43 +68,89 @@ export function statusSourceName(ctx: SimCtx, idx: number): string {
 let curSrc = 0;
 /** Set the spell source used by subsequent applyStatus calls; returns the previous value (restore it after). */
 export function setStatusSource(src: number): number { const p = curSrc; curSrc = src; return p; }
+/** Optional overrides for the next applyStatus calls (set by spells, reset by the caller). */
+export const STATUS_OVR = { freezeDur: 0, poisonCap: 0, isIce: false };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Helpers
+
+export function isBossLike(e: EnemyRt, i: number): boolean { return (e.flags[i] & EF.Boss) !== 0 || e.elite[i] === 2; }
+export function isBoss(e: EnemyRt, i: number): boolean { return (e.flags[i] & EF.Boss) !== 0; }
+
+/** Grounded = floating enemy forced down (pulled / frozen / slammed). */
+export function isGrounded(e: EnemyRt, i: number): boolean {
+  const x = e as ERt;
+  return x.groundedT[i] > 0 || e.frozenT[i] > 0;
+}
+
+function emitStatus(ctx: SimCtx, i: number, status: string): void {
+  const sc = ctx.stats?.statusCounts;
+  if (sc) sc[status] = (sc[status] ?? 0) + 1;
+  const sp = ctx.spells;
+  if (sp.statusEvents >= 30) return;          // docs §6: status events rate-limited to 30/s
+  sp.statusEvents++;
+  const e = ctx.enemies;
+  ctx.events.push({ t: 'status', enemy: e.id[i], status, x: e.x[i], y: e.y[i] + 1, z: e.z[i] });
+}
+
+/** Tenacity (docs §1.3) for mini-bosses/bosses: returns the control-duration multiplier (0 = immune) and counts it. */
+function controlMul(ctx: SimCtx, e: ERt, i: number): number {
+  if (!isBossLike(e, i)) return 1;
+  if (e.tenImmT[i] > 0) return 0;
+  const mul = 1 / (1 + COMBAT.tenacityK * e.statusDR[i]);
+  e.statusDR[i] += 1;
+  if (e.statusDR[i] >= COMBAT.tenacityImmuneAt) {
+    e.statusDR[i] = 0;
+    e.tenImmT[i] = COMBAT.tenacityImmune;
+    emitStatus(ctx, i, 'tenacity');          // floating label "저항"
+  }
+  return mul;
+}
+
+export function freezeThreshold(ctx: SimCtx, e: EnemyRt, i: number): number {
+  const elite = e.elite[i] > 0;
+  let t: number = elite ? STATUS.chill.eliteThreshold : STATUS.chill.threshold;
+  if (resonanceFactor(ctx, 'ice') > 0) t = elite ? RESONANCE.ice.eliteThreshold : RESONANCE.ice.threshold;
+  t += weatherAdd(ctx, 'freezeThresholdAdd');
+  if (ctx.mods?.rules.has('fastFreeze')) t -= 1;
+  return Math.max(2, t);
+}
+
+function freezeDuration(ctx: SimCtx, e: EnemyRt, i: number, base: number): number {
+  let d = e.elite[i] > 0 ? Math.min(base, STATUS.freeze.elite) : base;
+  d = (d + weatherAdd(ctx, 'freezeDurAdd')) * weatherMul(ctx, 'freezeDurMul');
+  if (resonanceFactor(ctx, 'ice') >= 2) d += RESONANCE.ice.boostedFreezeAdd;
+  return d;
+}
+
+/** Effective Burn dps (Heat bonus, boss DoT efficiency). */
+export function burnDps(e: EnemyRt, i: number): number {
+  const x = e as ERt;
+  return e.burnDps[i] * (1 + STATUS.burn.heatDps * x.heat[i]) * (isBoss(e, i) ? STATUS.burn.bossDot : 1);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 
-const CONDUCT_SPECS: HitSpec[] = [0, 1, 2, 3].map(() => ({ amount: 0, elements: ['lightning'] as ElementId[], spellId: '', slot: -1 }));
-const LIGHTNING: ElementId[] = ['lightning'];
-
-function emitStatus(ctx: SimCtx, i: number, status: string): void {
-  const e = ctx.enemies;
-  ctx.events.push({ t: 'status', enemy: e.id[i], status, x: e.x[i], y: e.y[i] + 1, z: e.z[i] });
-  const sc = ctx.stats?.statusCounts;
-  if (sc) sc[status] = (sc[status] ?? 0) + 1;
-}
-
-function freezeThreshold(ctx: SimCtx): number {
-  let t = ctx.mods?.rules.has('fastFreeze') ? STATUS.chill.fastFreezeAt : STATUS.chill.freezeAt;
-  t -= resonanceAmt(ctx, 'ice', 'chillThreshold');
-  return Math.max(0.4, t);
-}
-
-export function applyStatus(ctx: SimCtx, i: number, status: StatusId, power: number, duration: number, depth: number): void {
+export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: number, duration: number, depth: number): void {
   const e = statusColumns(ctx.enemies);
-  if (i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive) return;
+  if (i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive || e.ally[i]) return;
   const mods = ctx.mods;
-  const boss = (e.flags[i] & EF.Boss) !== 0;
+  const boss = isBoss(e, i);
+  const elite = e.elite[i] > 0;
   let dur = duration * (1 + (mods ? mods.statusDuration : 0));
   const potency = 1 + (mods ? mods.statusPotency : 0);
-  if (boss && status !== 'purge' && status !== 'pull') {
-    dur /= 1 + e.statusDR[i];
-    e.statusDR[i] = Math.min(COMBAT.bossDRCap, e.statusDR[i] + COMBAT.bossDRGain);
-  }
   let isNew = false;
   switch (status) {
     case 'burn': {
       dur *= weatherMul(ctx, 'burnDuration') * (mods?.rules.has('burnDuration') ? 1.15 : 1);
       const dps = power * potency * weatherMul(ctx, 'burnDps');
       isNew = e.burnT[i] <= 0;
-      e.burnDps[i] = isNew ? Math.min(STATUS.burn.cap, dps) : Math.min(STATUS.burn.cap, Math.max(e.burnDps[i], dps) + dps * STATUS.burn.stackGain);
+      if (isNew) { e.burnDps[i] = dps; e.heat[i] = 0; }
+      else {
+        e.burnDps[i] = Math.max(e.burnDps[i], dps);
+        const cap = STATUS.burn.heatCap + weatherAdd(ctx, 'heatCapAdd') + (resonanceFactor(ctx, 'fire') >= 2 ? 1 : 0);
+        e.heat[i] = Math.min(cap, e.heat[i] + 1);
+      }
       if (dur > e.burnT[i]) e.burnT[i] = dur;
       if (curSrc) e.burnSrc[i] = curSrc;
       break;
@@ -91,21 +163,30 @@ export function applyStatus(ctx: SimCtx, i: number, status: StatusId, power: num
     }
     case 'chill': {
       if (mods?.rules.has('longChill')) dur *= 1.2;
-      if (dur > e.chillT[i]) e.chillT[i] = dur;
+      const t = Math.max(STATUS.chill.duration, dur);
+      if (t > e.chillT[i]) e.chillT[i] = t;
       if (e.frozenT[i] > 0) break;
       isNew = e.chillAmt[i] <= 0;
-      e.chillAmt[i] += power * potency * weatherMul(ctx, 'chill');
-      if (e.chillAmt[i] >= freezeThreshold(ctx)) {
-        if (boss) e.chillAmt[i] = 1;
-        else { e.chillAmt[i] = 0; applyStatus(ctx, i, 'freeze', 1, STATUS.freeze.duration, depth); isNew = false; }
+      let add = power;
+      if (STATUS_OVR.isIce && e.wetT[i] > 0) add += STATUS.wet.extraChill;
+      const thr = freezeThreshold(ctx, e, i);
+      if (boss) { e.chillAmt[i] = Math.min(STATUS.chill.bossStackCap, e.chillAmt[i] + add); break; }
+      e.chillAmt[i] += add;
+      if (e.freezeImmT[i] > 0) { e.chillAmt[i] = Math.min(e.chillAmt[i], thr - 1); break; }
+      if (e.chillAmt[i] >= thr) {
+        e.chillAmt[i] = 0;
+        applyStatus(ctx, i, 'freeze', 1, STATUS_OVR.freezeDur || STATUS.freeze.duration, depth);
+        isNew = false;
       }
       break;
     }
     case 'freeze': {
-      if (boss) { e.chillAmt[i] = 1; if (e.chillT[i] < dur) e.chillT[i] = dur; break; }
-      if (e.elite[i] > 0) dur *= STATUS.freeze.eliteMul;
+      if (boss || e.freezeImmT[i] > 0) break;
+      const cm = controlMul(ctx, e, i);
+      if (cm <= 0) break;
+      const d = freezeDuration(ctx, e, i, dur) * cm;
       isNew = e.frozenT[i] <= 0;
-      if (dur > e.frozenT[i]) e.frozenT[i] = dur;
+      if (d > e.frozenT[i]) e.frozenT[i] = d;
       e.chillAmt[i] = 0;
       break;
     }
@@ -113,53 +194,73 @@ export function applyStatus(ctx: SimCtx, i: number, status: StatusId, power: num
       if (mods?.rules.has('longShock')) dur *= 1.2;
       isNew = e.shockT[i] <= 0;
       if (dur > e.shockT[i]) e.shockT[i] = dur;
-      if (!boss && e.staggerT[i] < STATUS.shock.stun) e.staggerT[i] = STATUS.shock.stun;
-      // short chance-based conduct to one neighbour (conductive hull always conducts)
-      if (depth < COMBAT.maxDepth) {
-        const conductive = (e.mutation[i] & MutationFlag.conductiveHull) !== 0;
-        if (conductive || ctx.rng.combat.next() < STATUS.shock.chance) {
-          const j = nearestEnemy(ctx, e.x[i], e.z[i], STATUS.shock.radius, e.id[i]);
-          if (j >= 0) {
-            ctx.events.push({ t: 'chain', kind: 'conduct', points: [e.x[i], e.y[i] + 1, e.z[i], e.x[j], e.y[j] + 1, e.z[j]], elements: LIGHTNING, power: 0.5 });
-            const s = CONDUCT_SPECS[Math.min(3, depth + 1)];
-            s.amount = STATUS.shock.conductDmg * potency; s.depth = depth + 1; s.noCrit = true; s.reaction = true;
-            s.spellId = statusSourceName(ctx, curSrc); s.slot = -1;
-            s.status = s.depth < COMBAT.maxDepth ? 'shock' : undefined;
-            hitEnemy(ctx, j, s);
-          }
-        }
+      // micro-stun (as a staggerT pulse) with a per-enemy ICD
+      if (!boss && e.stunIcd[i] <= 0) {
+        const cm = controlMul(ctx, e, i);
+        const st = (elite ? STATUS.shock.eliteStun : STATUS.shock.stun) * cm;
+        if (st > 0 && e.staggerT[i] < st) e.staggerT[i] = st;
+        e.stunIcd[i] = resonanceFactor(ctx, 'lightning') > 0 ? RESONANCE.lightning.stunIcd : STATUS.shock.stunIcd;
       }
+      break;
+    }
+    case 'stun': {
+      if (boss) break;
+      const cm = controlMul(ctx, e, i);
+      const d = dur * cm;
+      if (d > e.staggerT[i]) e.staggerT[i] = d;
       break;
     }
     case 'poison': {
       isNew = e.poisonN[i] <= 0;
-      e.poisonN[i] = Math.min(STATUS.poison.maxStacks, e.poisonN[i] + Math.max(1, Math.round(power)));
+      const cap = Math.max(e.poisonCap[i], STATUS_OVR.poisonCap, STATUS.poison.maxStacks) +
+        (resonanceFactor(ctx, 'poison') > 0 ? RESONANCE.poison.stackCap : 0);
+      if (STATUS_OVR.poisonCap > e.poisonCap[i]) e.poisonCap[i] = STATUS_OVR.poisonCap;
+      e.poisonN[i] = Math.min(cap, e.poisonN[i] + Math.max(1, Math.round(power)));
       e.poisonDps[i] = STATUS.poison.perStackDps * potency;
-      if (dur > e.poisonT[i]) e.poisonT[i] = dur;
+      const d = Math.max(dur, STATUS.poison.duration);
+      if (d > e.poisonT[i]) e.poisonT[i] = d;
       if (curSrc) e.poisonSrc[i] = curSrc;
       break;
     }
     case 'curse': {
-      const amt = power + resonanceAmt(ctx, 'dark', 'curse');
+      dur += weatherAdd(ctx, 'curseDurationAdd');
+      const amt = boss ? Math.min(power, STATUS.curse.boss) : power + (resonanceFactor(ctx, 'dark') >= 2 ? RESONANCE.dark.boostedCurse : 0);
       isNew = e.curseT[i] <= 0;
       e.curseAmt[i] = isNew ? amt : Math.max(e.curseAmt[i], amt);
       if (dur > e.curseT[i]) e.curseT[i] = dur;
       if (curSrc) e.curseSrc[i] = curSrc;
       break;
     }
+    case 'crush': {
+      isNew = e.crushT[i] <= 0;
+      if (dur > e.crushT[i]) e.crushT[i] = dur;
+      break;
+    }
     case 'stagger': {
-      dur += resonanceAmt(ctx, 'earth', 'stagger');
-      if (boss) dur *= 0.25;
+      if (boss || e.staggerIcd[i] > 0) break;
+      const cm = controlMul(ctx, e, i);
+      const d = (elite ? Math.min(dur, STATUS.stagger.elite) : dur) * cm;
+      if (d <= 0) break;
       isNew = e.staggerT[i] <= 0;
-      if (dur > e.staggerT[i]) e.staggerT[i] = dur;
+      if (d > e.staggerT[i]) e.staggerT[i] = d;
+      e.staggerIcd[i] = STATUS.stagger.icd;
+      e.attack[i] = 0;                         // interrupt the current attack
       break;
     }
     case 'airborne': {
       if (boss) break;
-      dur = Math.min(STATUS.airborne.max, Math.max(STATUS.airborne.min, dur)) * weatherMul(ctx, 'airborneDuration');
-      if ((e.mass[i] || 1) >= 2 || e.elite[i] > 0) dur *= 0.5;
+      if (elite) { applyStatus(ctx, i, 'stagger', 1, STATUS.stagger.duration, depth); break; }
+      if (e.airIcd[i] > 0) break;
+      const d = Math.min(STATUS.airborne.max, Math.max(STATUS.airborne.min, dur)) * weatherMul(ctx, 'airborneDuration');
       isNew = e.airT[i] <= 0;
-      if (dur > e.airT[i]) e.airT[i] = dur;
+      if (d > e.airT[i]) e.airT[i] = d;
+      e.airIcd[i] = STATUS.airborne.icd;
+      break;
+    }
+    case 'grounded': {
+      isNew = e.groundedT[i] <= 0 && (e.flags[i] & EF.Floating) !== 0;
+      if (dur > e.groundedT[i]) e.groundedT[i] = dur;
+      e.airT[i] = 0;
       break;
     }
     case 'pull': {
@@ -169,9 +270,8 @@ export function applyStatus(ctx: SimCtx, i: number, status: StatusId, power: num
     }
     case 'purge': {
       const had = e.shield[i] > 0;
-      e.shield[i] = 0;
-      // strip empowering buffs: restore the base outgoing damage multiplier if W2 keeps one
-      const ex = e as EnemyRt & { baseDamage?: Float32Array };
+      const ex = e as ERt & { baseDamage?: Float32Array; shieldQuiet?: Float32Array };
+      if (ex.shieldQuiet) ex.shieldQuiet[i] = 0;           // no shield regeneration for a while
       if (ex.baseDamage && ex.baseDamage[i] > 0 && e.dmgMul[i] > ex.baseDamage[i]) { e.dmgMul[i] = ex.baseDamage[i]; isNew = true; }
       if (had) isNew = true;
       break;
@@ -180,15 +280,36 @@ export function applyStatus(ctx: SimCtx, i: number, status: StatusId, power: num
   if (isNew) emitStatus(ctx, i, status);
 }
 
-/** Pull helper for spells: pull enemy i toward (x,z) at `str` m/s for `dur` s (mass-scaled, bosses immune). */
+/** Pull enemy i toward (x,z) at `str` m/s for `dur` s (elite ×0.33, mini-boss ×0.15, boss 0); pulled → Grounded. */
 export function applyPull(ctx: SimCtx, i: number, x: number, z: number, str: number, dur: number): void {
-  const e = ctx.enemies;
-  if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss) !== 0) return;
-  const mass = Math.max(1, e.mass[i] || 1);
-  const s = str / mass * (e.elite[i] > 0 ? 0.4 : 1);
-  if (e.pullT[i] > 0 && e.pullStr[i] > s) return;  // keep the stronger pull this step
+  const e = statusColumns(ctx.enemies);
+  if (e.state[i] !== EnemyState.Alive || e.ally[i] || isBoss(e, i)) return;
+  let s = str * weatherMul(ctx, 'pullStrength');
+  if (e.elite[i] === 1) s *= STATUS.pull.elite; else if (e.elite[i] === 2) s *= STATUS.pull.miniBoss;
+  if (e.magnetT[i] > 0) s *= 2;
+  if (e.pullT[i] > 0 && e.pullStr[i] > s) return;
   e.pullX[i] = x; e.pullZ[i] = z; e.pullStr[i] = s;
   if (e.pullT[i] < dur) e.pullT[i] = dur;
+  const g = dur + STATUS.pull.groundedAfter;
+  if (e.groundedT[i] < g) {
+    if (e.groundedT[i] <= 0 && (e.flags[i] & EF.Floating) !== 0) emitStatus(ctx, i, 'grounded');
+    e.groundedT[i] = g;
+  }
+}
+
+/** Vulnerability bucket (docs §1.2): curse + crush (+ extra), capped +50 % (mini-boss +40 %, boss +30 %). */
+export function vulnerability(e: EnemyRt, i: number): number {
+  const x = e as ERt;
+  let v = 0;
+  if (e.curseT[i] > 0) v += e.curseAmt[i];
+  if (x.crushT[i] > 0) v += isBoss(e, i) ? STATUS.crush.boss : STATUS.crush.power;
+  const cap = isBoss(e, i) ? COMBAT.vulnCapBoss : e.elite[i] === 2 ? COMBAT.vulnCapMiniBoss : COMBAT.vulnCap;
+  return Math.min(cap, v);
+}
+
+/** Lowest allowed slowMul (slow bucket cap) for enemy i. */
+export function slowFloor(e: EnemyRt, i: number): number {
+  return 1 - (isBoss(e, i) ? COMBAT.slowCapBoss : e.elite[i] > 0 ? COMBAT.slowCapElite : COMBAT.slowCap);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -198,67 +319,107 @@ const DOT: HitSpec = { amount: 0, elements: ['fire'], spellId: '', slot: -1, dot
 const FIRE: ElementId[] = ['fire'];
 const POISON: ElementId[] = ['poison'];
 const DOT_STEPS = Math.max(1, Math.round(COMBAT.dotInterval / SIM_DT));
+const QS = new Int32Array(2048);
 
 export function updateStatuses(ctx: SimCtx): void {
   const e = statusColumns(ctx.enemies);
   const dt = ctx.dt;
   const tick = ctx.tick;
-  const decay = STATUS.chill.decay * dt;
+  const sp = ctx.spells;
+  if (tick % 60 === 0) sp.statusEvents = 0;
+  const wetNoExpire = resonanceFactor(ctx, 'water') > 0;
+  const fireRes = resonanceFactor(ctx, 'fire') > 0;
+  const tenDecay = COMBAT.tenacityImmuneAt / COMBAT.tenacityWindow * dt;
+  const rIcd = e.rIcd;
+  const grounded = (e as EnemyRt).grounded!, stagger = (e as EnemyRt).stagger!, shieldMax = (e as EnemyRt).shieldMax!;
   for (let i = 0; i < e.count; i++) {
     const st = e.state[i];
     if (st !== EnemyState.Alive) {
       if (st === EnemyState.Spawning) e.slowMul[i] = 1;
       continue;
     }
-    // reaction ICDs
-    const base = i * REACTION_N;
-    for (let r = 0; r < REACTION_N; r++) if (e.icd[base + r] > 0) e.icd[base + r] -= dt;
-    if (e.statusDR[i] > 0) e.statusDR[i] = Math.max(0, e.statusDR[i] - COMBAT.bossDRDecay * dt);
+    for (let r = 0; r < rIcd.length; r++) if (rIcd[r][i] > 0) rIcd[r][i] -= dt;
+    if (e.statusDR[i] > 0) e.statusDR[i] = Math.max(0, e.statusDR[i] - tenDecay);
+    if (e.tenImmT[i] > 0) e.tenImmT[i] -= dt;
     // timers
-    if (e.burnT[i] > 0) { e.burnT[i] -= dt; if (e.burnT[i] <= 0) { e.burnT[i] = 0; e.burnDps[i] = 0; } }
-    if (e.wetT[i] > 0) { e.wetT[i] -= dt; if (e.wetT[i] < 0) e.wetT[i] = 0; }
-    if (e.chillT[i] > 0) { e.chillT[i] -= dt; if (e.chillT[i] < 0) e.chillT[i] = 0; }
-    else if (e.chillAmt[i] > 0) { e.chillAmt[i] -= decay; if (e.chillAmt[i] < 0) e.chillAmt[i] = 0; }
-    if (e.frozenT[i] > 0) { e.frozenT[i] -= dt; if (e.frozenT[i] < 0) e.frozenT[i] = 0; }
+    if (e.burnT[i] > 0) { e.burnT[i] -= dt; if (e.burnT[i] <= 0) { e.burnT[i] = 0; e.burnDps[i] = 0; e.heat[i] = 0; } }
+    if (e.wetT[i] > 0 && !wetNoExpire) { e.wetT[i] -= dt; if (e.wetT[i] < 0) e.wetT[i] = 0; }
+    if (e.chillT[i] > 0) { e.chillT[i] -= dt; if (e.chillT[i] <= 0) { e.chillT[i] = 0; e.chillAmt[i] = 0; } }
+    if (e.frozenT[i] > 0) { e.frozenT[i] -= dt; if (e.frozenT[i] <= 0) { e.frozenT[i] = 0; e.freezeImmT[i] = STATUS.freezeImmunity; } }
+    if (e.freezeImmT[i] > 0) e.freezeImmT[i] -= dt;
     if (e.shockT[i] > 0) { e.shockT[i] -= dt; if (e.shockT[i] < 0) e.shockT[i] = 0; }
-    if (e.poisonT[i] > 0) { e.poisonT[i] -= dt; if (e.poisonT[i] <= 0) { e.poisonT[i] = 0; e.poisonN[i] = 0; } }
+    if (e.stunIcd[i] > 0) e.stunIcd[i] -= dt;
+    if (e.poisonT[i] > 0) { e.poisonT[i] -= dt; if (e.poisonT[i] <= 0) { e.poisonT[i] = 0; e.poisonN[i] = 0; e.poisonCap[i] = 0; } }
     if (e.curseT[i] > 0) { e.curseT[i] -= dt; if (e.curseT[i] <= 0) { e.curseT[i] = 0; e.curseAmt[i] = 0; } }
+    if (e.crushT[i] > 0) e.crushT[i] -= dt;
     if (e.staggerT[i] > 0) { e.staggerT[i] -= dt; if (e.staggerT[i] < 0) e.staggerT[i] = 0; }
+    if (e.staggerIcd[i] > 0) e.staggerIcd[i] -= dt;
     if (e.airT[i] > 0) { e.airT[i] -= dt; if (e.airT[i] < 0) e.airT[i] = 0; }
+    if (e.airIcd[i] > 0) e.airIcd[i] -= dt;
     if (e.pullT[i] > 0) { e.pullT[i] -= dt; if (e.pullT[i] <= 0) { e.pullT[i] = 0; e.pullStr[i] = 0; } }
+    if (e.groundedT[i] > 0) e.groundedT[i] -= dt;
+    if (e.markT[i] > 0) e.markT[i] -= dt;
+    if (e.blightT[i] > 0) e.blightT[i] -= dt;
+    if (e.magnetT[i] > 0) e.magnetT[i] -= dt;
     // DoT ticks (phase staggered by index)
     if ((tick + i * 7) % DOT_STEPS === 0) {
       if (e.burnT[i] > 0 && e.burnDps[i] > 0) {
-        DOT.amount = e.burnDps[i] * COMBAT.dotInterval; DOT.elements = FIRE;
+        // fire resonance: Burn does not expire while another burning enemy is within 4 m
+        if (fireRes && e.burnT[i] < 0.6) {
+          const n = queryCircle(ctx, e.x[i], e.z[i], RESONANCE.fire.keepBurnRange, QS);
+          for (let j = 0; j < n; j++) { const k = QS[j]; if (k !== i && e.burnT[k] > 0) { e.burnT[i] = 0.6; break; } }
+        }
+        DOT.amount = burnDps(e, i) * COMBAT.dotInterval; DOT.elements = FIRE;
         DOT.spellId = statusSourceName(ctx, e.burnSrc[i]); DOT.slot = -1;
         hitEnemy(ctx, i, DOT);
       }
       if (e.state[i] === EnemyState.Alive && e.poisonN[i] > 0) {
-        DOT.amount = e.poisonN[i] * e.poisonDps[i] * COMBAT.dotInterval; DOT.elements = POISON;
+        DOT.amount = e.poisonN[i] * e.poisonDps[i] * COMBAT.dotInterval * (e.blightT[i] > 0 ? 1.5 : 1) *
+          (isBoss(e, i) ? STATUS.poison.bossDot : 1);
+        DOT.elements = POISON;
         DOT.spellId = statusSourceName(ctx, e.poisonSrc[i]); DOT.slot = -1;
         hitEnemy(ctx, i, DOT);
       }
       if (e.state[i] !== EnemyState.Alive) continue;
     }
     // public intensities
-    e.burn[i] = e.burnT[i] > 0 ? Math.min(1, 0.35 + e.burnDps[i] / 12) * Math.min(1, e.burnT[i] / 0.4) : 0;
+    const floating = (e.flags[i] & EF.Floating) !== 0;
+    e.burn[i] = e.burnT[i] > 0 ? Math.min(1, 0.35 + burnDps(e, i) / 16) * Math.min(1, e.burnT[i] / 0.4) : 0;
     e.wet[i] = e.wetT[i] > 0 ? Math.min(1, e.wetT[i] / 0.6) : 0;
-    e.chill[i] = Math.min(1, e.chillAmt[i]);
+    e.chill[i] = Math.min(1, e.chillAmt[i] / freezeThreshold(ctx, e, i));
     e.frozen[i] = e.frozenT[i] > 0 ? Math.min(1, e.frozenT[i] / 0.25) : 0;
     e.shock[i] = e.shockT[i] > 0 ? Math.min(1, e.shockT[i] / 0.5) : 0;
     e.poison[i] = e.poisonN[i] > 0 ? Math.min(1, e.poisonN[i] / STATUS.poison.maxStacks) : 0;
     e.curse[i] = e.curseT[i] > 0 ? Math.min(1, e.curseT[i] / 0.4) : 0;
     e.airborne[i] = e.airT[i] > 0 ? Math.min(1, e.airT[i] / 0.3) : 0;
-    // movement multiplier
+    grounded[i] = floating && (e.groundedT[i] > 0 || e.frozenT[i] > 0) ? 1 : 0;
+    stagger[i] = e.staggerT[i] > 0 ? Math.min(1, e.staggerT[i] / 0.15) : 0;
+    if (e.shield[i] > shieldMax[i]) shieldMax[i] = e.shield[i];
+    // movement multiplier: hard control → 0, otherwise the slow bucket (environment may multiply further)
     if (e.frozenT[i] > 0 || e.staggerT[i] > 0 || e.airT[i] > 0) e.slowMul[i] = 0;
-    else e.slowMul[i] = 1 - Math.min(1, e.chillAmt[i]) * STATUS.chill.maxSlow;
+    else {
+      let m = 1;
+      if (e.chillAmt[i] > 0) {
+        let c = e.chillAmt[i] * STATUS.chill.perStack;
+        if (e.elite[i] > 0) c = Math.min(c, STATUS.chill.eliteSlowCap);
+        m *= 1 - c;
+      }
+      if (e.wetT[i] > 0) m *= 1 - STATUS.wet.slow;
+      e.slowMul[i] = Math.max(slowFloor(e, i), m);
+    }
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Death spreads (registered by combat.installCombatHooks)
 
+export type DeathRule = (ctx: SimCtx, i: number, cause: 'kill' | 'burn' | 'poison' | 'curse', params: Readonly<Record<string, number>>, depth: number) => void;
+const DEATH_RULES = new Map<string, DeathRule>();
+/** Behaviour modules register spell-specific death effects (kindling, contagion clouds, wraiths, prism shards …). */
+export function registerDeathRule(spellId: string, fn: DeathRule): void { DEATH_RULES.set(spellId, fn); }
+
 const QD = new Int32Array(2048);
+const SH: HitSpec = { amount: 0, elements: ['ice'], spellId: '', slot: -1 };
 
 function slotParams(ctx: SimCtx, spellId: string): Readonly<Record<string, number>> | null {
   if (!spellId) return null;
@@ -269,62 +430,82 @@ function slotParams(ctx: SimCtx, spellId: string): Readonly<Record<string, numbe
   }
   return null;
 }
+function runRule(ctx: SimCtx, i: number, spellId: string, cause: 'kill' | 'burn' | 'poison' | 'curse', depth: number): void {
+  const fn = DEATH_RULES.get(spellId);
+  if (!fn) return;
+  const p = slotParams(ctx, spellId);
+  if (p) fn(ctx, i, cause, p, depth);
+}
+
+/** n nearest alive enemies (excluding i) within r of enemy i → QD[0..n). */
+function nearestN(ctx: SimCtx, i: number, r: number, n: number, filter?: (k: number) => boolean): number {
+  const e = ctx.enemies;
+  const m = queryCircle(ctx, e.x[i], e.z[i], r, QD);
+  // partial selection sort by distance
+  let w = 0;
+  for (let j = 0; j < m; j++) { const k = QD[j]; if (k !== i && (!filter || filter(k))) QD[w++] = k; }
+  const take = Math.min(n, w);
+  for (let a = 0; a < take; a++) {
+    let best = a, bd = Infinity;
+    for (let b = a; b < w; b++) {
+      const k = QD[b]; const dx = e.x[k] - e.x[i], dz = e.z[k] - e.z[i]; const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = b; }
+    }
+    const t = QD[a]; QD[a] = QD[best]; QD[best] = t;
+  }
+  return take;
+}
 
 export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null): void {
   const e = statusColumns(ctx.enemies);
-  const x = e.x[i], z = e.z[i];
   const prevSrc = curSrc;
-  // burn spreads on death: fireball Lv4+ / hellfire (params.spread), fire resonance, or relic rule burnSpreadsOnDeath
-  // (single implementation here — deaths.ts must not duplicate it)
+  const depth = Math.min(COMBAT.maxDepth, KILL.depth + 1);
+  // ---- Burn: fire resonance (1 neighbour, 2 boosted) / relic burnSpreadsOnDeath (3 within 3 m)
   if (e.burnT[i] > 0 && e.burnDps[i] > 0) {
-    const src = statusSourceName(ctx, e.burnSrc[i]);
-    const p = slotParams(ctx, src);
-    if ((p && p.spread) || resonanceAmt(ctx, 'fire', 'spread') > 0 || ctx.mods?.rules.has('burnSpreadsOnDeath')) {
-      const n = queryCircle(ctx, x, z, STATUS.burn.spreadRadius, QD);
-      let c = 0;
+    const rf = resonanceFactor(ctx, 'fire');
+    let n = rf > 0 ? (rf >= 2 ? RESONANCE.fire.boostedSpread : RESONANCE.fire.deathSpread) : 0;
+    if (ctx.mods?.rules.has('burnSpreadsOnDeath')) n = Math.max(n, 3);
+    if (n > 0) {
       curSrc = e.burnSrc[i];
-      for (let j = 0; j < n && c < STATUS.burn.spreadTargets; j++) {
-        const k = QD[j];
-        if (k === i || e.burnT[k] > 0) continue;
-        applyStatus(ctx, k, 'burn', e.burnDps[i], STATUS.burn.duration, 1);
-        c++;
-      }
+      const m = nearestN(ctx, i, 3, n, k => e.burnT[k] <= 0);
+      for (let j = 0; j < m; j++) applyStatus(ctx, QD[j], 'burn', e.burnDps[i], STATUS.burn.duration, depth);
     }
+    runRule(ctx, i, statusSourceName(ctx, e.burnSrc[i]), 'burn', depth);
   }
-  // poison contagion: half the stacks (miasma contagion 2 → all) to enemies within 3 m
+  // ---- Poison contagion: floor(stacks/2) to the 2 nearest within 3 m (resonance / blight: full stacks)
   if (e.poisonN[i] >= 1) {
-    const src = statusSourceName(ctx, e.poisonSrc[i]);
-    const p = slotParams(ctx, src);
-    const mul = p && p.contagion ? p.contagion : 1;
-    const stacks = Math.floor(e.poisonN[i] * 0.5 * mul);
+    const rf = resonanceFactor(ctx, 'poison');
+    const full = rf > 0 || e.blightT[i] > 0;
+    const stacks = full ? e.poisonN[i] : Math.floor(e.poisonN[i] / 2);
     if (stacks >= 1) {
-      const n = queryCircle(ctx, x, z, STATUS.poison.radius, QD);
       curSrc = e.poisonSrc[i];
-      for (let j = 0; j < n; j++) {
-        const k = QD[j];
-        if (k === i) continue;
-        applyStatus(ctx, k, 'poison', stacks, STATUS.poison.duration, 1);
-      }
+      const m = nearestN(ctx, i, rf >= 2 ? RESONANCE.poison.boostedRange : STATUS.poison.contagionRange, STATUS.poison.contagionTargets);
+      for (let j = 0; j < m; j++) applyStatus(ctx, QD[j], 'poison', stacks, STATUS.poison.duration, depth);
     }
+    runRule(ctx, i, statusSourceName(ctx, e.poisonSrc[i]), 'poison', depth);
   }
-  // umbralField Lv4+: cursed enemies dying release a dark bolt to a neighbour
+  // ---- Curse: dark resonance makes it contagious (2 nearest within 4 m)
   if (e.curseT[i] > 0) {
-    const src = statusSourceName(ctx, e.curseSrc[i]);
-    const p = slotParams(ctx, src);
-    if (p && p.deathBolt) {
-      const j = nearestEnemy(ctx, x, z, 7, e.id[i]);
-      if (j >= 0) {
-        let slot = -1; const slots = ctx.spells.slots;
-        for (let k = 0; k < slots.length; k++) if (slots[k].id === src) slot = k;
-        const s = slot >= 0 ? slots[slot] : null;
-        const f = ctx.fx.spawn(ctx.rng.combat.next(), {
-          kind: 'darkBolt', beh: 'darkBolt', spellId: src, elements: DARK, level: s?.level ?? 1, tier: 0,
-          x, y: 1.1, z, life: 1.5, radius: 0.35, owner: slot, dmg: p.dmg * 1.5, params: p,
-        });
-        if (f) { f.targetId = e.id[j]; f.targetIdx = j; }
-      }
+    if (resonanceFactor(ctx, 'dark') > 0) {
+      curSrc = e.curseSrc[i];
+      const m = nearestN(ctx, i, RESONANCE.dark.contagionRange, RESONANCE.dark.curseContagion, k => e.curseT[k] <= 0);
+      for (let j = 0; j < m; j++) applyStatus(ctx, QD[j], 'curse', e.curseAmt[i], STATUS.curse.duration, depth);
     }
+    runRule(ctx, i, statusSourceName(ctx, e.curseSrc[i]), 'curse', depth);
   }
+  // ---- Ice resonance: frozen enemies that die shatter (free Shatter at 50 %)
+  if (e.frozenT[i] > 0 && resonanceFactor(ctx, 'ice') > 0 && depth <= COMBAT.maxDepth) {
+    const m = nearestN(ctx, i, 3, 6);
+    const pts: number[] = [];
+    SH.amount = Math.max(6, KILL.dealt * RESONANCE.ice.deathShatter * 0.3); SH.elements = ['ice']; SH.spellId = KILL.spellId;
+    SH.slot = -1; SH.depth = depth; SH.noCrit = true; SH.reaction = true; SH.status = 'chill'; SH.statusPower = 1;
+    for (let j = 0; j < m; j++) { const k = QD[j]; pts.push(e.x[i], e.y[i] + 1, e.z[i], e.x[k], e.y[k] + 1, e.z[k]); }
+    for (let j = 0; j < m; j++) hitEnemy(ctx, QD[j], SH);
+    ctx.events.push({ t: 'reaction', kind: 'shatter', x: e.x[i], y: e.y[i] + 1, z: e.z[i], radius: 3, elements: ['ice'] });
+    if (pts.length) ctx.events.push({ t: 'chain', kind: 'iceShards', points: pts, elements: ['ice'], power: 0.7 });
+  }
+  // ---- killing spell's own death rule
+  if (KILL.spellId) runRule(ctx, i, KILL.spellId, 'kill', depth);
   curSrc = prevSrc;
+  void MutationFlag;
 }
-const DARK: ElementId[] = ['dark'];

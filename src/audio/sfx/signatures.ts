@@ -60,8 +60,8 @@ export function signatureRecipes(): Recipe[] {
       layers: [...scaleLayers(pal.fire.loop(), 0.9, 0, 0.8), noise('brown', 0.5, E(5, 0.01, 5), lp(180), { trem: { rate: 0.4, depth: 0.4 } })] },
 
     { id: 'sig.thunderstorm.loop', dur: 5, loop: true, stereo: true, vol: 0.7, send: 0.35, prio: 3, max: 1, group: 'sig',
-      layers: [noise('brown', 0.9, E(6, 0.01, 6), lp(260), { trem: { rate: 0.23, depth: 0.7 }, shape: 2 }),
-        noise('pink', 0.3, E(6, 0.01, 6), lp(900), { trem: { rate: 0.4, depth: 0.6 } }), crackle(20, 6, 0.3, hp(5000))] },
+      layers: [noise('brown', 0.9, E(6, 0.01, 6), lp(260), { trem: { rate: 0.2, depth: 0.45 }, shape: 2 }),
+        noise('pink', 0.3, E(6, 0.01, 6), lp(900), { trem: { rate: 0.4, depth: 0.4 } }), crackle(20, 6, 0.3, hp(5000))] },
     { id: 'sig.thunderstorm.strike', dur: 3.2, stereo: true, vol: 1, send: 0.45, prio: 4, max: 4, gap: 0.05, group: 'sig',
       layers: [...scaleLayers(pal.lightning.impact(1), 1), noise('brown', 0.8, E(2.8, 0.2, 0.2), lp(400, 80, 2.8), { at: 0.25, trem: { rate: 3, depth: 0.5 } })] },
 

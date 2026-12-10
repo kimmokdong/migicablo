@@ -12,7 +12,7 @@ import { EventQueue } from '../src/sim/events';
 import { FxPool, updateFx, getFxUpdater } from '../src/sim/fx';
 import { createGrid, rebuildGrid } from '../src/sim/spatial';
 import { createMods } from '../src/sim/mods';
-import { createEnv, updateEnv } from '../src/sim/environment';
+import { createEnv, updateEnv, spawnPuddle, worldReaction } from '../src/sim/environment';
 import { updateStatuses } from '../src/sim/statuses';
 import { installCombatHooks } from '../src/sim/combat';
 import { Rng } from '../src/core/rng';
@@ -185,7 +185,7 @@ test('ultimate nova hits everything within 9 m', () => {
   assert.ok((ctx.stats.damageBySpell.ultimate ?? 0) > 20 * 50);
 });
 
-test('reactions: wet + lightning electrocutes, burn + water steam-bursts', () => {
+test('reactions: wet + lightning electrocutes', () => {
   const ctx = makeCtx();
   spawnPack(ctx, 12, 2, 6);
   const e = ctx.enemies;
@@ -193,4 +193,29 @@ test('reactions: wet + lightning electrocutes, burn + water steam-bursts', () =>
   grantSpell(ctx, 'chainLightning', 1);
   for (let s = 0; s < 30; s++) { ctx.tick++; ctx.time += SIM_DT; rebuildGrid(ctx); updateSpells(ctx); updateFx(ctx); updateStatuses(ctx); }
   assert.ok((ctx.stats.reactionCounts.electrocute ?? 0) > 0);
+});
+
+test('reactions: burn + water → steamBurst removes burn', () => {
+  const ctx = makeCtx();
+  spawnPack(ctx, 8, 1.5, 5);
+  const e = ctx.enemies;
+  for (let i = 0; i < e.count; i++) { e.burnT[i] = 3; e.burnDps[i] = 3; }
+  grantSpell(ctx, 'tidalWave', 1);
+  for (let s = 0; s < 60; s++) { ctx.tick++; ctx.time += SIM_DT; rebuildGrid(ctx); updateSpells(ctx); updateFx(ctx); updateStatuses(ctx); }
+  assert.ok((ctx.stats.reactionCounts.steamBurst ?? 0) > 0);
+});
+
+test('world reaction: puddle + lightning electrifies and damages enemies standing in it', () => {
+  const ctx = makeCtx();
+  spawnPack(ctx, 4, 0.5, 6);
+  rebuildGrid(ctx);
+  spawnPuddle(ctx, 0, 6, 1.5, 6);
+  const before = ctx.env.count;
+  assert.ok(before >= 1);
+  worldReaction(ctx, 0, 6, 1, 'lightning', 0);
+  const ev = ctx.events.drain();
+  assert.ok(ev.some(x => x.t === 'env' && x.kind === 'puddleElectrified'));
+  for (let s = 0; s < 60; s++) { ctx.tick++; ctx.time += SIM_DT; updateFx(ctx); updateStatuses(ctx); updateEnv(ctx); }
+  assert.ok((ctx.stats.damageBySpell.world ?? 0) > 0);
+  assert.ok(ctx.fx.active.some(f => f.kind === 'puddleElectrified'));
 });

@@ -216,7 +216,7 @@ export const PALETTES: Record<ElementId, Palette> = {
       osc('sine', 440, undefined, 0.35, E(3, 0.01, 3), { stack: [-4, 4], trem: { rate: 6, depth: 0.15 } }),
       osc('sine', 660, undefined, 0.22, E(3, 0.01, 3), { stack: [-3, 3] }),
       osc('triangle', 220, undefined, 0.25, E(3, 0.01, 3), { filter: lp(1200) }),
-      noise('white', 0.12, E(3, 0.01, 3), hp(6000), { trem: { rate: 0.5, depth: 0.5 } }),
+      noise('white', 0.04, E(3, 0.01, 3), hp(6000), { trem: { rate: 0.5, depth: 0.5 } }),
     ],
     status: () => [bell(1568, [1, 2, 3], 0.5, E(0.3)), grains(6, 0.15, 5000, 9000, 0.4)],
   },

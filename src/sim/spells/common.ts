@@ -6,8 +6,11 @@ import type { ElementId } from '../../data/elements';
 import { SPELLS } from '../../data/spells';
 import { EnemyState } from '../api';
 import { MutationFlag } from '../../data/defs';
-import { fxCanHit, type FxRt, type FxSpawn } from '../fx';
-import { hitEnemy, type HitSpec } from '../combat';
+import { fxCanHit, registerFx, type FxRt, type FxSpawn, type FxUpdater } from '../fx';
+import { groundY } from '../worldQuery';
+import { hitEnemy, chainFalloff, type HitSpec } from '../combat';
+import { REACT_OUT } from '../reactions';
+import { weatherAdd } from '../environment';
 import { queryCapsule, queryCircle, queryRing } from '../spatial';
 
 /** Acquired target of a cast. Behaviours must copy what they need (the object is reused). */
@@ -55,17 +58,37 @@ export function visSeed(ctx: SimCtx): number {
   return v - Math.floor(v);
 }
 
-/** Spawn a spell FxEntity carrying the current cast's spell metadata (overridable via `s`). */
+// ---- heights: every W3 FxEntity.y / burst.y / chain point y is ABSOLUTE world height. Behaviours work with a
+// height OFFSET above the local ground stored in fx.n[Y_OFF]; the registerSpellFx wrapper writes
+// fx.y = groundY(x, z) + fx.n[Y_OFF] after every update (moving effects follow the terrain).
+export const Y_OFF = 15;
+/** Ground height at (x,z) (terrain, bilinear). */
+export function gy(ctx: SimCtx, x: number, z: number): number { return groundY(ctx, x, z); }
+
+/** Register an fx behaviour whose height is maintained from fx.n[Y_OFF] (see above). */
+export function registerSpellFx(beh: string, fn: FxUpdater): void {
+  registerFx(beh, (ctx, f) => {
+    fn(ctx, f);
+    if (f.alive) f.y = groundY(ctx, f.x, f.z) + f.n[Y_OFF];
+  });
+}
+function finishSpawn(ctx: SimCtx, f: FxRt | null, yOff: number): FxRt | null {
+  if (f) { f.n[Y_OFF] = yOff; f.y = groundY(ctx, f.x, f.z) + yOff; }
+  return f;
+}
+
+/** Spawn a spell FxEntity carrying the current cast's spell metadata (overridable via `s`). `s.y` = height offset
+ *  above the ground. */
 export function spawnSpellFx(ctx: SimCtx, slot: SpellSlotRt, s: FxSpawn): FxRt | null {
   s.spellId ??= slot.id; s.elements ??= slot.def.elements; s.level ??= slot.level; s.tier ??= slot.def.tier;
   s.owner ??= CAST.slotIdx; s.ownerId ??= slot.id; s.params ??= slot.def.levels[slot.level - 1];
-  return ctx.fx.spawn(visSeed(ctx), s);
+  return finishSpawn(ctx, ctx.fx.spawn(visSeed(ctx), s), s.y ?? 0);
 }
-/** Spawn a child fx inheriting spell metadata from a parent fx. */
+/** Spawn a child fx inheriting spell metadata from a parent fx. `s.y` = height offset above the ground. */
 export function spawnChildFx(ctx: SimCtx, parent: FxRt, s: FxSpawn): FxRt | null {
   s.spellId ??= parent.spellId; s.elements ??= parent.elements; s.level ??= parent.level; s.tier ??= parent.tier;
   s.owner ??= parent.owner; s.ownerId ??= parent.ownerId; s.params ??= parent.params; s.depth ??= parent.depth;
-  return ctx.fx.spawn(visSeed(ctx), s);
+  return finishSpawn(ctx, ctx.fx.spawn(visSeed(ctx), s), s.y ?? 0);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -78,12 +101,24 @@ function resetSpec(s: HitSpec): void {
   s.status2 = undefined; s.status2Power = undefined; s.status2Dur = undefined;
   s.knock = 0; s.knockX = undefined; s.knockZ = undefined; s.originX = undefined; s.originZ = undefined;
   s.purge = false; s.heavy = false; s.shatter = false; s.reaction = false; s.lifesteal = 0; s.fromReaction = undefined;
+  s.world = false; s.chain = false; s.conduct = false; s.split = undefined;
+}
+// fusion damage split: params.split = share of the first element (e.g. 0.6 → 60/40); cached arrays (no per-hit alloc)
+const SPLITS = new Map<number, number[]>();
+function splitFor(def: SpellDef | undefined, params: Readonly<Record<string, number>> | null | undefined): number[] | undefined {
+  if (!def || def.elements.length !== 2) return undefined;
+  const a = params?.split ?? 0.5;
+  let arr = SPLITS.get(a);
+  if (!arr) { arr = [a, 1 - a]; SPLITS.set(a, arr); }
+  return arr;
 }
 /** HitSpec for damage produced by fx `fx` (amount = fx.dmg unless overridden). */
 export function fxSpec(fx: FxRt, amount = fx.dmg): HitSpec {
   resetSpec(H);
   H.amount = amount; H.elements = fx.elements; H.spellId = fx.spellId; H.slot = fx.owner; H.depth = fx.depth;
-  H.groundOnly = !!SPELLS[fx.spellId]?.groundOnly;
+  const def = SPELLS[fx.spellId];
+  H.groundOnly = !!def?.groundOnly;
+  H.split = splitFor(def, fx.params);
   return H;
 }
 /** HitSpec for an instant hit of the slot being cast. */
@@ -91,6 +126,7 @@ export function slotSpec(slot: SpellSlotRt, amount: number): HitSpec {
   resetSpec(H);
   H.amount = amount; H.elements = slot.def.elements; H.spellId = slot.id; H.slot = CAST.slotIdx; H.depth = 0;
   H.groundOnly = !!slot.def.groundOnly;
+  H.split = splitFor(slot.def, slot.def.levels[slot.level - 1]);
   return H;
 }
 
@@ -166,9 +202,13 @@ export interface ChainOpts {
   jumps: number; jumpR: number; falloff: number; fork: number;   // fork: chance per jump to branch once
   fromX: number; fromY: number; fromZ: number;                    // bolt origin point (NaN = start at the first target)
   power?: number;
+  restrike?: number;                                              // fraction for re-strikes when no new target (0 = off)
 }
 /** Chain from `first`: hits first then jumps to the nearest unvisited enemy; emits one `chain` event (+1 per fork).
- *  `spec.amount` is the first hit's damage; each jump multiplies by falloff. Conductive-hull enemies add +1 jump.
+ *  `spec.amount` is the first hit's damage; each jump multiplies by falloff (lightning resonance: no falloff).
+ *  Jump bonuses: Shocked target +1 (Conduct), conductiveHull +1, Crystal Conduct reaction +2, mana storm +1;
+ *  fog −1 m jump range. Jumps after the first hit carry `spec.chain` (ignore bulwark fronts).
+ *  `restrike`: when no unvisited enemy is in range, strike the previous target again at that fraction (max 2).
  *  Does NOT reset the visited set (call chainReset() first for a fresh bolt). Returns targets hit. */
 export function chainStrike(ctx: SimCtx, first: number, spec: HitSpec, o: ChainOpts): number {
   const e = ctx.enemies;
@@ -176,31 +216,47 @@ export function chainStrike(ctx: SimCtx, first: number, spec: HitSpec, o: ChainO
   const pts: number[] = [];
   if (!Number.isNaN(o.fromX)) pts.push(o.fromX, o.fromY, o.fromZ);
   const base = spec.amount;
-  let cur = first; let jumps = o.jumps; let hits = 0; let amt = base;
+  const falloff = chainFalloff(ctx, o.falloff);
+  const jumpR = Math.max(1, o.jumpR + weatherAdd(ctx, 'chainRangeAdd'));
+  const cap = o.jumps + 6;
+  let cur = first; let jumps = o.jumps + weatherAdd(ctx, 'chainJumpsAdd'); let hits = 0; let amt = base;
+  let restrikes = 0;
+  const wasChain = spec.chain;
   for (let j = 0; j <= jumps && cur >= 0; j++) {
     const cx = e.x[cur], cy = e.y[cur] + 1, cz = e.z[cur];
     chainMark(e.id[cur]);
     pts.push(cx, cy, cz);
-    if ((e.mutation[cur] & MutationFlag.conductiveHull) !== 0 && jumps < o.jumps + 3) jumps++;
-    spec.amount = amt;
+    if (jumps < cap && ((e.mutation[cur] & MutationFlag.conductiveHull) !== 0)) jumps++;
+    if (jumps < cap && e.shockT[cur] > 0 && j > 0) jumps++;
+    spec.amount = amt; spec.chain = j > 0 || !!wasChain;
+    REACT_OUT.extraJumps = 0;
     hitEnemy(ctx, cur, spec);
+    if (REACT_OUT.extraJumps > 0) { jumps = Math.min(cap, jumps + REACT_OUT.extraJumps); REACT_OUT.extraJumps = 0; }
     hits++;
-    if (j === jumps) break;
-    const next = nearestUnvisited(ctx, cx, cz, o.jumpR);
+    if (j >= jumps) break;
+    let next = nearestUnvisited(ctx, cx, cz, jumpR);
     if (o.fork > 0 && next >= 0 && ctx.rng.combat.next() < o.fork) {
-      const f2 = nearestUnvisited(ctx, cx, cz, o.jumpR, next);
+      const f2 = nearestUnvisited(ctx, cx, cz, jumpR, next);
       if (f2 >= 0) {
         chainMark(e.id[f2]);
         ctx.events.push({ t: 'chain', kind: o.kind, points: [cx, cy, cz, e.x[f2], e.y[f2] + 1, e.z[f2]], elements: o.elements, power: (o.power ?? 1) * 0.7 });
-        spec.amount = amt * o.falloff;
+        spec.amount = amt * falloff; spec.chain = true;
         hitEnemy(ctx, f2, spec);
         hits++;
       }
     }
+    if (next < 0 && o.restrike && restrikes < 2 && e.state[cur] === EnemyState.Alive) {
+      // re-strike the previous target at a fraction (no new jump)
+      restrikes++;
+      spec.amount = amt * o.restrike; spec.chain = true;
+      hitEnemy(ctx, cur, spec);
+      pts.push(cx, cy + 0.4, cz);
+      next = -1;
+    }
     cur = next;
-    amt *= o.falloff;
+    amt *= falloff;
   }
-  spec.amount = base;
+  spec.amount = base; spec.chain = wasChain;
   if (pts.length >= 6 || (pts.length === 3 && Number.isNaN(o.fromX))) {
     ctx.events.push({ t: 'chain', kind: o.kind, points: pts, elements: o.elements, power: o.power ?? 1 });
   }

@@ -53,6 +53,8 @@ export interface Plan {
   params: PatternParams;
   outline: Outline;
   nodes: GNode[]; links: GLink[]; fills: FillTri[];
+  /** extra filler discs (chunky island bodies) — land only, not floor */
+  blobs: Array<{ x: number; z: number; r: number; island: number }>;
   islands: number;            // island count
   start: number; core: number;
   noiseSeed: number;

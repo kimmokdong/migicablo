@@ -4,12 +4,12 @@
 // fx 'stoneSpire': one spire. phase 0 = pending (erupts when age ≥ data[0] = delay; draw at most a faint crack),
 // 1 = erupting (0.3 s spike), 2 = pillar (Lv4+, until life). radius = hit/pillar radius. data[1] = index in line,
 // data[2] = 1 if last spire of its line. fx 'aftershock': expanding ring; radius = current ring r, data[0] = max r.
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import type { SimCtx } from '../../ctx';
 import { isVoid } from '../../worldQuery';
 import { queryCircle } from '../../spatial';
 import { resonanceAmt, worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCircle, hitRing, rot, spawnSpellFx, spawnChildFx, envelope, V, Q, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCircle, hitRing, rot, spawnSpellFx, spawnChildFx, envelope, V, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const ERUPT_T = 0.3;
 const START = 1.5;
@@ -55,7 +55,7 @@ function erupt(ctx: SimCtx, f: FxRt): void {
   }
 }
 
-registerFx('stoneSpire', (ctx, f) => {
+registerSpellFx('stoneSpire', (ctx, f) => {
   const delay = f.data[0];
   if (f.phase === 0) {
     f.power = 0.25;
@@ -80,7 +80,7 @@ registerFx('stoneSpire', (ctx, f) => {
   }
 });
 
-registerFx('aftershock', (ctx, f) => {
+registerSpellFx('aftershock', (ctx, f) => {
   const maxR = f.data[0];
   const prev = f.radius;
   f.radius = 0.5 + (maxR - 0.5) * Math.min(1, f.age / (f.life * 0.8));

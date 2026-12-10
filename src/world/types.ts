@@ -77,6 +77,21 @@ export interface WorldData {
   pois: Poi[]; envObjects: EnvObject[];
   environment: EnvironmentRoll; ecology: EcologyRoll; calamity: CalamityRoll;
   stats: { walkableCells: number; islands: number; genMs: number; repairs: number };
+  /** [worldgen, additive] the run's 7-element pool (세계의 마력), element-index order. Same algorithm as sim buildElementPool. */
+  elementPool?: ElementId[];
+  /** [worldgen, additive] generation bookkeeping (attempt / repairs / validation metrics). */
+  meta?: WorldGenMeta;
+}
+export interface WorldGenMeta {
+  genVersion: number;
+  attemptSeed: string;        // seed actually used for the layout (`seed`, `seed#n`, or a fallback)
+  attempt: number;            // 0 = first try
+  stageVariant: number;       // POI / dressing sub-seed index
+  fallback: boolean;
+  firstPass: boolean;         // validation passed without any repair / re-roll
+  repairLog: string[];
+  dominant: StructuralPattern; secondary: StructuralPattern; outline: string;
+  metrics?: Record<string, number | number[]>;
 }
 
 // ---- grid helpers (shared by sim and render) -------------------------------------------------------------------

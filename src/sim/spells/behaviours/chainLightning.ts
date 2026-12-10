@@ -3,10 +3,9 @@
 // Lightning resonance: +2 jumps. Conductive-hull enemies extend the chain by 1.
 // Emits `chain` events kind 'chainLightning' (player hand → targets). Sky bolt: fx 'skyBolt' (0.35 s, radius = AoE)
 // + burst 'skyBolt'.
-import { registerFx } from '../../fx';
 import { nearestEnemy } from '../../spatial';
 import { worldReaction, resonanceAmt } from '../../environment';
-import { CAST, chainReset, chainStrike, hitCircle, slotSpec, spawnSpellFx, envelope, type ChainOpts, type SpellBehaviour } from '../common';
+import { CAST, chainReset, chainStrike, hitCircle, slotSpec, spawnSpellFx, envelope, type ChainOpts, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const OPTS: ChainOpts = { kind: 'chainLightning', elements: ['lightning'], jumps: 3, jumpR: 5, falloff: 0.85, fork: 0, fromX: 0, fromY: 0, fromZ: 0 };
 
@@ -35,8 +34,8 @@ export const chainLightning: SpellBehaviour = {
     if (p.skyEvery && (slot.castCount + 1) % p.skyEvery === 0 && first >= 0) {
       const x = e.x[first], z = e.z[first];
       const r = (p.skyRadius ?? 3.4) * CAST.area;
-      ctx.events.push({ t: 'burst', kind: 'skyBolt', x, y: 0.2, z, radius: r, elements: slot.def.elements, power: 1 });
-      ctx.events.push({ t: 'chain', kind: 'skyBolt', points: [x, 16, z, x, e.y[first] + 0.5, z], elements: slot.def.elements, power: 1 });
+      ctx.events.push({ t: 'burst', kind: 'skyBolt', x, y: gy(ctx, x, z) + 0.2, z, radius: r, elements: slot.def.elements, power: 1 });
+      ctx.events.push({ t: 'chain', kind: 'skyBolt', points: [x, e.y[first] + 16, z, x, e.y[first] + 0.5, z], elements: slot.def.elements, power: 1 });
       spawnSpellFx(ctx, slot, { kind: 'skyBolt', x, y: 0, z, radius: r, length: 16, life: 0.35, dmg: 0 });
       const spec = slotSpec(slot, p.dmg * 2);
       spec.status = 'shock'; spec.originX = x; spec.originZ = z; spec.knock = 3;
@@ -46,4 +45,4 @@ export const chainLightning: SpellBehaviour = {
   },
 };
 
-registerFx('skyBolt', (_ctx, f) => { f.power = envelope(f.age, f.life, 0, 0.25); });
+registerSpellFx('skyBolt', (_ctx, f) => { f.power = envelope(f.age, f.life, 0, 0.25); });

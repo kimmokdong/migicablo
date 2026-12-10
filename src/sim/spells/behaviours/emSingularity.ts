@@ -4,13 +4,13 @@
 // fx 'emSingularity': radius = pull radius; data[0] = hold radius (arcs reach enemies inside it); data[1] = number of
 // enemies held (arced) at the last tick (0..params.held, drives intensity); phase 1 active, 2 collapsing (last 0.3 s).
 import type { SimCtx } from '../../ctx';
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { hitEnemy } from '../../combat';
 import { applyPull } from '../../statuses';
 import { queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, envelope, Q, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCircle, spawnSpellFx, envelope, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const HOLD_FRAC = 0.55;
 const MAX_HELD = 12;
@@ -27,14 +27,14 @@ export const emSingularity: SpellBehaviour = {
 };
 
 function nova(ctx: SimCtx, f: FxRt): void {
-  ctx.events.push({ t: 'burst', kind: 'emNova', x: f.x, y: 1, z: f.z, radius: f.radius, elements: f.elements, power: 1 });
+  ctx.events.push({ t: 'burst', kind: 'emNova', x: f.x, y: gy(ctx, f.x, f.z) + 1, z: f.z, radius: f.radius, elements: f.elements, power: 1 });
   const s = fxSpec(f, f.dmg * 2.5);
   s.status = 'shock'; s.status2 = 'stagger'; s.knock = 8; s.originX = f.x; s.originZ = f.z;
   hitCircle(ctx, f.x, f.z, f.radius, s, null);
   worldReaction(ctx, f.x, f.z, f.radius, 'gravity', f.depth);
 }
 
-registerFx('emSingularity', (ctx, f) => {
+registerSpellFx('emSingularity', (ctx, f) => {
   const p = f.params;
   if (f.phase === 1 && f.age >= f.life - COLLAPSE_T) {
     f.phase = 2;
@@ -50,7 +50,7 @@ registerFx('emSingularity', (ctx, f) => {
   if (f.tickT > 0) return;
   f.tickT += p?.tick ?? 0.48;
   const hr = f.data[0];
-  const pts: number[] = [f.x, 1.5, f.z];
+  const pts: number[] = [f.x, f.y + 0.3, f.z];
   const s = fxSpec(f);
   s.status = 'shock';
   let held = 0;

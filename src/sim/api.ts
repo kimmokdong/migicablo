@@ -45,7 +45,12 @@ export interface EnemyStore {
   burn: Float32Array; wet: Float32Array; chill: Float32Array; frozen: Float32Array; shock: Float32Array;
   poison: Float32Array; curse: Float32Array; airborne: Float32Array;
   elite: Uint8Array;                   // 0 normal, 1 elite, 2 mini-boss, 3 boss part
-  deathElement: Uint8Array;            // element index of the killing blow (valid in Dying) → per-element death VFX
+  deathElement: Uint8Array;            // element index of the killing blow (valid in Dying) → per-element death VFX; 255 = none (fell / despawn)
+  // ---- additive (sim v1; optional in the type so mock stores stay valid — the sim ALWAYS provides them) ----
+  ally?: Uint8Array;                    // 1 = fights for the player (summons/thralls): enemies and spells target accordingly
+  grounded?: Float32Array;              // 0..1 Grounded (floating enemy pulled/frozen down) — render at ground height
+  stagger?: Float32Array;               // 0..1 stagger/stun intensity (interrupted)
+  shieldMax?: Float32Array;             // max shield for shield-bar visuals (shield / shieldMax)
 }
 
 export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4, Catalyst = 5 }
@@ -123,6 +128,8 @@ export interface PlayerState {
   spells: SpellSlotView[]; passives: PassiveView[]; relics: RelicView[];
   rerolls: number; banishes: number; catalysts: number;
   shards: number;
+  // ---- additive (sim v1) ----
+  chilled: number;                                                      // 0..1 player slowed by frost (frostCore contact)
 }
 
 export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special';
@@ -160,10 +167,16 @@ export interface SimApi {
   readonly coreOpen: boolean; readonly bossActive: boolean;
   readonly pendingOffer: Offer | null;
   readonly stats: RunStats;
+  /** additive (sim v1): this run's 7-element pool (세계의 마력), fixed at run start. */
+  readonly elementPool: readonly ElementId[];
+  /** additive (sim v1): seconds until Collapse (negative once running); boss/collapse HUD. */
+  readonly collapseIn: number;
   step(input: InputState): void;                       // advance exactly SIM_DT (no-op while an offer is pending)
   drainEvents(): SimEvent[];                           // returns and clears the accumulated event list
   chooseOffer(cardKey: string): void;
   rerollOffer(): void; banishOffer(cardKey: string): void; skipOffer(): void;
+  /** additive (sim v1): spend one Catalyst to open the evolve/fuse choice (crucible-style offer). false if nothing eligible/no catalyst. */
+  useCatalyst(): boolean;
   /** Dev/test hooks (used by the Spell Lab and automated tests). */
   dev: {
     grantSpell(id: string, level?: number): void; removeSpell(id: string): void; setLevel(level: number): void;

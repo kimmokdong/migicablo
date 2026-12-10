@@ -4,15 +4,15 @@
 import { dbToGain, hashStr, mulberry32, normalizePeak, removeDc, seamless } from './core';
 import { buildLayer, type Recipe } from './layers';
 
-export const RENDER_SR = 44100;
+export const RENDER_SR = 32000;   // content is band-limited to ~14 kHz by design; saves ~27% memory vs 44.1 kHz
 
 export function variantCount(r: Recipe): number {
   if (r.variants) return r.variants;
   if (r.loop) return 1;
-  return r.dur < 0.6 ? 5 : r.dur < 1.5 ? 4 : r.dur < 3 ? 3 : 2;
+  return r.dur < 0.6 ? 4 : r.dur < 1.5 ? 3 : 2;
 }
 
-export async function renderRecipe(r: Recipe, sr = RENDER_SR): Promise<AudioBuffer[]> {
+export async function renderRecipe(r: Recipe, sr = r.sr ?? RENDER_SR): Promise<AudioBuffer[]> {
   const nv = variantCount(r);
   const ch = r.stereo || r.loop ? 2 : 1;
   const xf = r.loop ? (r.xfade ?? Math.min(0.6, r.dur * 0.25)) : 0;
@@ -38,9 +38,12 @@ export async function renderRecipe(r: Recipe, sr = RENDER_SR): Promise<AudioBuff
       for (let c = 0; c < ch; c++) { removeDc(chans[c], sr); chans[c] = seamless(chans[c], lenN, xfN); }
     } else {
       for (let c = 0; c < ch; c++) removeDc(chans[c], sr);
-      // trim trailing silence (−66 dB) and apply a 6 ms safety fade
+      // trim the tail below −54 dB re peak (inaudible after normalisation; the runtime reverb provides the space)
+      let pk0 = 0;
+      for (let c = 0; c < ch; c++) { const d = chans[c]; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > pk0) pk0 = a; } }
+      const thr = Math.max(1e-6, pk0 * 0.002);
       let last = 0;
-      for (let c = 0; c < ch; c++) { const d = chans[c]; for (let i = Math.min(d.length, lenN) - 1; i > last; i--) if (Math.abs(d[i]) > 5e-4) { last = i; break; } }
+      for (let c = 0; c < ch; c++) { const d = chans[c]; for (let i = Math.min(d.length, lenN) - 1; i > last; i--) if (Math.abs(d[i]) > thr) { last = i; break; } }
       outLen = Math.max(64, Math.min(lenN, last + Math.ceil(0.01 * sr)));
       const fN = Math.min(outLen, Math.ceil(0.006 * sr));
       for (let c = 0; c < ch; c++) for (let i = 0; i < fN; i++) chans[c][outLen - 1 - i] *= i / fN;

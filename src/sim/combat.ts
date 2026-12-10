@@ -1,24 +1,27 @@
-// [W3] Damage pipeline: final = base × mods × elementMatch × statusMods × envMods; split-element for fusions;
-// floating vs groundOnly; crits; armor; shields (purge); boss DR; reactions trigger; hit events; stats; lifesteal.
+// [W3] Damage pipeline — docs/SPELL_DATABASE.md §0.2 + docs/ELEMENTAL_INTERACTIONS.md §0–§2.
 //
-// final = Σ_parts (amount / nParts) × (1 + mods.damage + mods.elemDamage[e_p]) × elementMul(def, e_p)
-//         × statusMul (1 + curse) × envMul × groundOnlyMul × shieldFrontMul × (1 − armor) × takenMul × spellMul × crit
-// Shield HP (EnemyStore.shield) absorbs the final damage first (purge / light hits count ×3 against it).
+// final = Σ_parts (amount / nParts) × (1 + mods.damage + mods.elemDamage[e_p]) × elementMultiplier(type, mutation, e_p)
+//         × (1 + vulnerability bucket, capped) × phase/env × groundOnly(0.5 vs floating unless Grounded)
+//         × bulwark front (0.25) × (1 − armor) × takenMul × tier boosts × modifier reaction × crit
+// Shield HP (EnemyStore.shield) absorbs first; Light / purge hits count ×2 against it (R17 Barrier Break on break).
+// Order per hit (§0): reaction check vs PRE-hit statuses → damage → reaction effect → statuses → kill.
+// Allies (enemies.ally) are never damaged.
 import type { SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
 import { ELEMENTS } from '../data/elements';
-import type { StatusId } from '../data/defs';
 import { MutationFlag } from '../data/defs';
-import { ENEMY_TYPES, MUTATIONS } from '../data/enemies';
-import { COMBAT, STATUS } from '../data/reactions';
+import { elementMultiplier, CONDUCTIVE_CHAIN_FLAG } from '../data/enemies';
+import { COMBAT, STATUS, type ExtStatusId } from '../data/reactions';
+import { RESONANCE } from '../data/environment';
 import { SPELLS } from '../data/spells';
 import { EnemyState, HitFlag } from './api';
 import { EF } from './enemyStore';
 import { killEnemy } from './deaths';
 import { healPlayer } from './player';
-import { applyStatus, onKillSpread, setStatusSource, statusSourceIndex } from './statuses';
-import { tryReaction } from './reactions';
-import { weatherMul, resonanceAmt } from './environment';
+import { applyStatus, onKillSpread, setStatusSource, statusSourceIndex, vulnerability, isGrounded, STATUS_OVR } from './statuses';
+import { pickReaction, fireReaction, reactionHitMul, barrierBreak, R } from './reactions';
+import { weatherMul, weatherAdd, resonanceFactor, phaseDamageMul } from './environment';
+import { queryCircle } from './spatial';
 
 export interface HitSpec {
   amount: number;                      // base damage before mods
@@ -26,45 +29,29 @@ export interface HitSpec {
   spellId: string;                     // '' for world/reaction damage without a spell owner
   slot: number;                        // spell slot index or -1
   groundOnly?: boolean;
-  dot?: boolean;                       // damage-over-time tick (no crit, HitFlag.Dot)
+  dot?: boolean;                       // damage-over-time tick (no crit, no reaction, HitFlag.Dot)
   noCrit?: boolean;
-  depth?: number;                      // reaction depth of the source (0 direct, 1 reaction, 2 reaction-of-reaction)
-  status?: StatusId; statusPower?: number; statusDur?: number;  // optional status to apply on hit
-  knock?: number; knockX?: number; knockZ?: number;              // knockback impulse (m/s) along (knockX,knockZ) or away from hit origin
+  depth?: number;                      // reaction depth (0 direct, 1 reaction, 2 reaction-of-reaction)
+  status?: ExtStatusId; statusPower?: number; statusDur?: number;  // optional status to apply on hit
+  knock?: number; knockX?: number; knockZ?: number;                 // knockback impulse (m/s)
   originX?: number; originZ?: number;
-  purge?: boolean;                     // strips shields
+  purge?: boolean;                     // strips shields (×2 vs shield HP) + applies nothing else by itself
   // ---- additive W3 fields
-  heavy?: boolean;                     // counts as a heavy hit (shatter trigger) regardless of amount
-  shatter?: boolean;                   // frozen targets shatter even without earth (frostLances Lv4)
+  heavy?: boolean;                     // heavy hit (Shatter trigger, knockback ×) — Earth hits are always heavy
+  shatter?: boolean;                   // legacy alias of heavy for frozen targets
   reaction?: boolean;                  // damage produced by a reaction (HitFlag.Reaction)
-  lifesteal?: number;                  // extra lifesteal fraction vs cursed targets (umbralField drain)
-  status2?: StatusId; status2Power?: number; status2Dur?: number; // second status (fusions apply both)
-  fromReaction?: number;               // index in REACTIONS of the reaction that produced this hit (never re-triggers itself)
+  lifesteal?: number;                  // extra lifesteal fraction vs cursed targets
+  status2?: ExtStatusId; status2Power?: number; status2Dur?: number; // second status (fusions apply both)
+  fromReaction?: number;               // REACTIONS index that produced this hit (never re-triggers itself)
+  world?: boolean;                     // world-object damage (stats key 'world')
+  chain?: boolean;                     // lightning chain jump (ignores the bulwark frontal shield)
+  conduct?: boolean;                   // shock conduct arc (does not conduct again)
+  split?: readonly number[];           // fusion damage split per element part (defaults to even)
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Element multipliers
-
-const DEFAULT_ELEMENTS: ElementId[] = ['fire'];
-
-/** Weakness/resistance multiplier of enemy type `typeIdx` against `element` (1.25 weak, 0.75 resist, 1 neutral). */
-export function elementMul(typeIdx: number, element: ElementId): number {
-  const def = ENEMY_TYPES[typeIdx];
-  if (!def) return 1;
-  return def.elementMul[element] ?? 1;
-}
-
-/** Mutation-driven element multiplier (fireCore/frostCore/corrosiveHull resist, conductiveHull weakness). */
-function mutationMul(mask: number, element: ElementId): number {
-  if (mask === 0) return 1;
-  let m = 1;
-  for (let k = 0; k < MUTATIONS.length; k++) {
-    const def = MUTATIONS[k];
-    if ((mask & def.flag) === 0 || def.element !== element) continue;
-    if (def.params.resist) m *= def.params.resist;
-    if (def.params.weakness) m *= def.params.weakness;
-  }
-  return m;
+/** Weakness/resistance multiplier (W2 table + mutations). */
+export function elementMul(typeIdx: number, element: ElementId, mutation = 0): number {
+  return elementMultiplier(typeIdx, mutation, element);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -72,16 +59,15 @@ function mutationMul(mask: number, element: ElementId): number {
 
 export interface HitCalcArgs {
   amount: number;
-  /** element multiplier per damage part (length = number of elements; 1 entry for single-element hits) */
-  partMul: ArrayLike<number>;
-  /** mods.elemDamage bonus per part (optional) */
-  partBonus?: ArrayLike<number>;
+  partMul: ArrayLike<number>;          // element multiplier per damage part
+  partBonus?: ArrayLike<number>;       // mods.elemDamage bonus per part
+  partSplit?: ArrayLike<number>;       // share per part (default even)
   damageMod?: number;                  // mods.damage
-  statusMul?: number;                  // 1 + curse (default 1)
-  envMul?: number;                     // default 1
-  spellMul?: number;                   // relic tier boosts (default 1)
-  groundOnly?: boolean; floating?: boolean; grounded?: boolean; // grounded = airborne or pulled
-  frontal?: boolean;                   // origin inside a frontal shield arc
+  statusMul?: number;                  // 1 + vulnerability bucket (already capped)
+  envMul?: number;
+  spellMul?: number;                   // relic tier boosts × modifier reactions
+  groundOnly?: boolean; floating?: boolean; grounded?: boolean;
+  frontal?: boolean;                   // origin inside a bulwark frontal arc
   purge?: boolean;
   armor?: number; takenMul?: number;
   dot?: boolean; noCrit?: boolean;
@@ -93,13 +79,13 @@ const CALC: HitCalcResult = { damage: 0, flags: 0 };
 /** Pure damage formula. Returns a shared result object (copy the fields if you need to keep them). */
 export function computeHitDamage(a: HitCalcArgs): HitCalcResult {
   const n = Math.max(1, a.partMul.length);
-  const per = a.amount / n;
   const dmgMod = a.damageMod ?? 0;
   let sum = 0; let flags = 0;
   for (let p = 0; p < n; p++) {
     const m = a.partMul.length ? a.partMul[p] : 1;
     const bonus = a.partBonus ? a.partBonus[p] ?? 0 : 0;
-    sum += per * Math.max(0, 1 + dmgMod + bonus) * m;
+    const share = a.partSplit && a.partSplit.length === n ? a.partSplit[p] : 1 / n;
+    sum += a.amount * share * Math.max(0, 1 + dmgMod + bonus) * m;
     if (m > 1.0001) flags |= HitFlag.Weak;
     else if (m < 0.9999) flags |= HitFlag.Resist;
   }
@@ -123,9 +109,16 @@ export function computeHitDamage(a: HitCalcArgs): HitCalcResult {
 
 const PART_MUL = new Float32Array(4);
 const PART_BONUS = new Float32Array(4);
+const PART_SPLIT = new Float32Array(4);
 const ARGS: HitCalcArgs = { amount: 0, partMul: PART_MUL, partBonus: PART_BONUS };
 const PART_VIEW: Float32Array[] = [PART_MUL.subarray(0, 1), PART_MUL.subarray(0, 2), PART_MUL.subarray(0, 3), PART_MUL.subarray(0, 4)];
 const BONUS_VIEW: Float32Array[] = [PART_BONUS.subarray(0, 1), PART_BONUS.subarray(0, 2), PART_BONUS.subarray(0, 3), PART_BONUS.subarray(0, 4)];
+const SPLIT_VIEW: Float32Array[] = [PART_SPLIT.subarray(0, 1), PART_SPLIT.subarray(0, 2), PART_SPLIT.subarray(0, 3), PART_SPLIT.subarray(0, 4)];
+const DEFAULT_ELEMENTS: ElementId[] = ['fire'];
+const LIGHTNING: ElementId[] = ['lightning'];
+
+/** Info about the hit that killed the last enemy (read by death hooks). */
+export const KILL = { depth: 0, dealt: 0, spellId: '' };
 
 function slotFor(ctx: SimCtx, slot: number, spellId: string): number {
   const slots = ctx.spells.slots;
@@ -135,29 +128,40 @@ function slotFor(ctx: SimCtx, slot: number, spellId: string): number {
   return -1;
 }
 
-/** Deal damage to enemy i. Returns damage actually dealt (after mods). Handles kill via deaths.killEnemy. */
+function has(els: readonly ElementId[], el: ElementId): boolean {
+  for (let k = 0; k < els.length; k++) if (els[k] === el) return true;
+  return false;
+}
+
+const CONDUCT: HitSpec[] = [mkSpec(), mkSpec(), mkSpec(), mkSpec()];
+function mkSpec(): HitSpec { return { amount: 0, elements: LIGHTNING, spellId: '', slot: -1 }; }
+const QC = new Int32Array(512);
+
+/** Deal damage to enemy i. Returns damage actually dealt (after mods). */
 export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const e = ctx.enemies;
-  if (i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive) return 0;
+  if (i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive || e.ally[i]) return 0;
   const mods = ctx.mods;
   const els = spec.elements.length ? spec.elements : DEFAULT_ELEMENTS;
   const np = Math.min(4, els.length);
   const type = e.type[i];
-  const def = ENEMY_TYPES[type];
   const mut = e.mutation[i];
   let lightHit = false;
+  let phase = 1;
   for (let p = 0; p < np; p++) {
     const el = els[p];
-    PART_MUL[p] = (def ? def.elementMul[el] ?? 1 : 1) * mutationMul(mut, el);
+    PART_MUL[p] = elementMultiplier(type, mut, el);
     PART_BONUS[p] = mods ? mods.elemDamage[ELEMENTS[el].index] : 0;
+    PART_SPLIT[p] = spec.split && spec.split.length === np ? spec.split[p] : 1 / np;
     if (el === 'light') lightHit = true;
+    phase = Math.max(phase, phaseDamageMul(ctx, el));
   }
   const flagsE = e.flags[i];
   const boss = (flagsE & EF.Boss) !== 0;
   const ox = spec.originX ?? ctx.player.x, oz = spec.originZ ?? ctx.player.z;
-  const purge = !!spec.purge || (lightHit && resonanceAmt(ctx, 'light', 'pierceShield') > 0);
+  const purge = !!spec.purge || lightHit;
   let frontal = false;
-  if ((flagsE & EF.Shielded) !== 0 && !purge) {
+  if ((flagsE & EF.Shielded) !== 0 && !spec.purge && !spec.chain && !spec.dot) {
     const dx = ox - e.x[i], dz = oz - e.z[i];
     const l = Math.hypot(dx, dz);
     if (l > 1e-4) {
@@ -165,7 +169,6 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
       frontal = (dx * Math.sin(fy) + dz * Math.cos(fy)) / l >= COMBAT.frontCos;
     }
   }
-  const curse = e.curseT[i] > 0 ? Math.min(boss ? STATUS.curse.bossCap : STATUS.curse.cap, e.curseAmt[i]) : 0;
   let spellMul = 1;
   if (spec.spellId && mods && mods.rules.size > 0) {
     const sd = SPELLS[spec.spellId];
@@ -174,14 +177,18 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
       if ((sd.tier === 3 || sd.tier === 4) && mods.rules.has('fusionBoost')) spellMul += COMBAT.tierBoost;
     }
   }
+  // ---- reaction check against PRE-hit statuses (modifier reactions scale this hit)
+  const rk = pickReaction(ctx, i, spec, spec.amount);
+  spellMul *= reactionHitMul(ctx, rk);
+  const floating = (flagsE & EF.Floating) !== 0 || e.airT[i] > 0;
   const eligibleCrit = !spec.dot && !spec.noCrit;
   ARGS.amount = spec.amount;
-  ARGS.partMul = PART_VIEW[np - 1]; ARGS.partBonus = BONUS_VIEW[np - 1];
+  ARGS.partMul = PART_VIEW[np - 1]; ARGS.partBonus = BONUS_VIEW[np - 1]; ARGS.partSplit = SPLIT_VIEW[np - 1];
   ARGS.damageMod = mods ? mods.damage : 0;
-  ARGS.statusMul = 1 + curse; ARGS.envMul = 1; ARGS.spellMul = spellMul;
-  ARGS.groundOnly = !!spec.groundOnly; ARGS.floating = (flagsE & EF.Floating) !== 0;
-  ARGS.grounded = e.airT[i] > 0 || e.pullT[i] > 0;
-  ARGS.frontal = frontal; ARGS.purge = purge;
+  ARGS.statusMul = 1 + vulnerability(e, i); ARGS.envMul = phase; ARGS.spellMul = spellMul;
+  ARGS.groundOnly = !!spec.groundOnly && rk !== R.crushingSpire; ARGS.floating = floating;
+  ARGS.grounded = isGrounded(e, i);
+  ARGS.frontal = frontal; ARGS.purge = !!spec.purge;
   ARGS.armor = e.armor[i]; ARGS.takenMul = e.takenMul[i] || 1;
   ARGS.dot = !!spec.dot; ARGS.noCrit = !!spec.noCrit;
   ARGS.critChance = COMBAT.critChance + (mods ? mods.critChance : 0);
@@ -190,16 +197,17 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const res = computeHitDamage(ARGS);
   const dmg = res.damage;
   let flags = res.flags;
-  if (spec.reaction) flags |= HitFlag.Reaction;
+  if (spec.reaction || rk >= 0) flags |= HitFlag.Reaction;
 
-  // ---- shield HP absorbs first
+  // ---- shield HP absorbs first (Light / purge ×2 vs shield)
   let hpDmg = dmg;
+  let broke = false;
   if (e.shield[i] > 0) {
-    const strip = purge ? COMBAT.shieldStrip : 1;
+    const strip = purge ? COMBAT.lightVsShield : 1;
     const absorb = dmg * strip;
     flags |= HitFlag.Shield;
-    if (absorb <= e.shield[i]) { e.shield[i] -= absorb; hpDmg = 0; }
-    else { hpDmg = (absorb - e.shield[i]) / strip; e.shield[i] = 0; }
+    if (absorb < e.shield[i]) { e.shield[i] -= absorb; hpDmg = 0; }
+    else { hpDmg = (absorb - e.shield[i]) / strip; e.shield[i] = 0; broke = lightHit; }
   }
   e.hp[i] -= hpDmg;
   e.hitFlash[i] = 1;
@@ -207,12 +215,12 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
 
   // ---- stats
   const st = ctx.stats;
-  const key = spec.spellId || (spec.dot ? 'dot' : 'world');
+  const key = spec.spellId || (spec.dot ? 'dot' : spec.world ? 'world' : 'reaction');
   if (st) st.damageBySpell[key] = (st.damageBySpell[key] ?? 0) + dmg;
   const sIdx = slotFor(ctx, spec.slot, spec.spellId);
   if (sIdx >= 0) ctx.spells.slots[sIdx].damageDealt += dmg;
 
-  // ---- knockback
+  // ---- knockback (elite ×0.33, mini-boss ×0.15, boss 0; heavy mass ×0.55)
   const knock = spec.knock ?? 0;
   if (knock > 0 && !boss) {
     let kx = spec.knockX, kz = spec.knockZ;
@@ -223,50 +231,92 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     }
     const mass = Math.max(0.25, e.mass[i] || 1);
     let mul = 1 / mass;
-    if (mass >= 2 || (mut & MutationFlag.heavy) !== 0) mul *= COMBAT.heavyKnock;
-    if (e.elite[i] > 0) mul *= COMBAT.eliteKnock;
+    if (mass >= 2 || (mut & MutationFlag.heavy) !== 0) mul *= COMBAT.knockHeavy;
+    if (e.elite[i] === 1) mul *= COMBAT.knockElite; else if (e.elite[i] === 2) mul *= COMBAT.knockMiniBoss;
     mul *= weatherMul(ctx, 'knock');
     e.kx[i] += kx * knock * mul; e.kz[i] += kz * knock * mul;
   }
 
-  // ---- lifesteal (rate-limited through a per-second budget)
+  // ---- lifesteal (rate-limited budget): relic lifesteal + dark damage vs cursed (3 %)
   let ls = mods ? mods.lifesteal : 0;
-  if (spec.lifesteal && curse > 0) ls += spec.lifesteal;
+  if (e.curseT[i] > 0 && has(els, 'dark')) ls += STATUS.curse.heal + (spec.lifesteal ?? 0);
   if (ls > 0 && dmg > 0) {
     const sp = ctx.spells;
     const heal = Math.min(sp.lifestealBudget, dmg * ls);
     if (heal > 0.01) { sp.lifestealBudget -= heal; healPlayer(ctx, heal); }
   }
 
-  // ---- event + kill
   const dead = e.hp[i] <= 0;
   if (dead) flags |= HitFlag.Kill;
   ctx.events.push({ t: 'hit', enemy: e.id[i], x: e.x[i], y: e.y[i] + 1, z: e.z[i], amount: dmg, element: els[0], flags });
-  if (dead) {
-    killEnemy(ctx, i, els[0]);
+
+  // ---- reaction effect, barrier break
+  const depth = spec.depth ?? 0;
+  if (rk >= 0) fireReaction(ctx, rk, i, spec, dmg);
+  if (broke && e.state[i] === EnemyState.Alive) barrierBreak(ctx, i, spec);
+
+  // ---- statuses (only if still alive and not lethal)
+  if (e.state[i] === EnemyState.Alive && e.hp[i] > 0) {
+    const prev = setStatusSource(statusSourceIndex(ctx, spec.spellId));
+    STATUS_OVR.isIce = has(els, 'ice');
+    const noBurn = rk === R.evaporate;
+    if (spec.status && !(noBurn && spec.status === 'burn')) applyHitStatus(ctx, i, spec.status, spec.statusPower, spec.statusDur, depth);
+    if (spec.status2 && !(noBurn && spec.status2 === 'burn')) applyHitStatus(ctx, i, spec.status2, spec.status2Power, spec.status2Dur, depth);
+    if (!spec.dot) {
+      if (weatherAdd(ctx, 'windHitChill') > 0 && has(els, 'wind')) applyStatus(ctx, i, 'chill', weatherAdd(ctx, 'windHitChill'), STATUS.chill.duration, depth);
+      if (weatherAdd(ctx, 'waterLift') > 0 && has(els, 'water')) applyStatus(ctx, i, 'airborne', 1, weatherAdd(ctx, 'waterLift'), depth);
+    }
+    STATUS_OVR.isIce = false;
+    setStatusSource(prev);
   }
 
-  // ---- reactions (direct hits only, depth-limited) then statuses (if still alive)
-  const depth = spec.depth ?? 0;
-  if (!spec.dot && depth < COMBAT.maxDepth) tryReaction(ctx, i, spec, dmg);
-  if (e.state[i] === EnemyState.Alive) {
-    if (spec.status) {
-      const prev = setStatusSource(statusSourceIndex(ctx, spec.spellId));
-      const sd = STATUS[spec.status];
-      applyStatus(ctx, i, spec.status, spec.statusPower ?? sd.power, spec.statusDur ?? sd.duration, depth);
-      if (spec.status2) {
-        const sd2 = STATUS[spec.status2];
-        applyStatus(ctx, i, spec.status2, spec.status2Power ?? sd2.power, spec.status2Dur ?? sd2.duration, depth);
-      }
-      setStatusSource(prev);
-    }
+  // ---- shock conduct: 10 % of Lightning damage arcs to the nearest Shocked enemy within 4 m
+  if (!spec.dot && !spec.conduct && dmg > 0 && has(els, 'lightning') && depth < 3) conduct(ctx, i, spec, dmg, depth);
+
+  // ---- kill
+  if (e.state[i] === EnemyState.Alive && e.hp[i] <= 0) {
+    KILL.depth = depth; KILL.dealt = dmg; KILL.spellId = spec.spellId;
+    killEnemy(ctx, i, els[0]);
   }
   return dmg;
 }
 
+function applyHitStatus(ctx: SimCtx, i: number, s: ExtStatusId, power: number | undefined, dur: number | undefined, depth: number): void {
+  const sd = (STATUS as unknown as Record<string, { power: number; duration: number }>)[s];
+  applyStatus(ctx, i, s, power ?? sd?.power ?? 1, dur ?? sd?.duration ?? 1, depth);
+}
+
+function conduct(ctx: SimCtx, i: number, src: HitSpec, dmg: number, depth: number): void {
+  const e = ctx.enemies;
+  const x = e.x[i], z = e.z[i];
+  const n = queryCircle(ctx, x, z, STATUS.shock.conductRange, QC);
+  let best = -1, bd = Infinity;
+  for (let j = 0; j < n; j++) {
+    const k = QC[j];
+    if (k === i || e.shockT[k] <= 0) continue;
+    const dx = e.x[k] - x, dz = e.z[k] - z, d = dx * dx + dz * dz;
+    if (d < bd) { bd = d; best = k; }
+  }
+  if (best < 0) return;
+  const s = CONDUCT[Math.min(3, depth)];
+  s.amount = dmg * STATUS.shock.conductFrac; s.elements = LIGHTNING; s.spellId = src.spellId; s.slot = src.slot;
+  s.depth = depth; s.noCrit = true; s.conduct = true; s.chain = true; s.reaction = false; s.status = undefined; s.status2 = undefined;
+  s.dot = false; s.groundOnly = false; s.knock = 0; s.purge = false; s.heavy = false; s.world = false; s.fromReaction = undefined;
+  ctx.events.push({ t: 'chain', kind: 'conduct', points: [x, e.y[i] + 1, z, e.x[best], e.y[best] + 1, e.z[best]], elements: LIGHTNING, power: 0.4 });
+  hitEnemy(ctx, best, s);
+}
+
+/** Chain-jump helpers for spells: conductiveHull enemies give +1 jump. */
+export function conductiveBonus(ctx: SimCtx, i: number): number {
+  return (ctx.enemies.mutation[i] & CONDUCTIVE_CHAIN_FLAG) !== 0 ? 1 : 0;
+}
+/** Lightning resonance: chains keep full damage. */
+export function chainFalloff(ctx: SimCtx, falloff: number): number {
+  return resonanceFactor(ctx, 'lightning') > 0 && RESONANCE.lightning.noFalloff ? 1 : falloff;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
-// Hooks: death spreads (burn spread / poison contagion / umbral dark bolt), see statuses.onKillSpread.
-// (The dashNova relic rule is implemented by offers.ts (W4) through onDash.)
+// Hooks: death spreads (burn / poison contagion / curse contagion / ice shatter / spell death rules).
 
 export function installCombatHooks(ctx: SimCtx): void {
   ctx.hooks.onKill.push(onKillSpread);

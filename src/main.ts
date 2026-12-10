@@ -31,6 +31,16 @@ async function boot(): Promise<void> {
       scene = await createGameScene(engine, params);
       break;
     }
+    case 'ui': {
+      const { createUiSandbox } = await import('./scenes/uiSandbox');
+      scene = await createUiSandbox(engine, params);
+      break;
+    }
+    case 'audio': {
+      const { createAudioLab } = await import('./scenes/audioLab');
+      scene = await createAudioLab(params);
+      break;
+    }
     case 'art':
     default: {
       const { createArtScene } = await import('./scenes/art');

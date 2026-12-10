@@ -14,9 +14,9 @@ import { clamp01, easeOut, smooth, TAU } from './common';
 // ---- hits: 1 flash sprite + a few element-shaped bits. ~6–12 particles, no meshes/decals/lights ------------------
 const R = RAMP;
 const hitFlash = (sprite: number, ramp: number, size: number, intensity: number): PSpec =>
-  ({ life: [0.1, 0.14], size: [size, size * 1.15], sizeEnd: 1.4, sprite, ramp, ramp0: 1, ramp1: 0.75, intensity, fadeIn: 0.01, fadeOut: 0.3, priority: 1 });
+  ({ life: [0.1, 0.14], size: [size * 0.7, size * 0.8], sizeEnd: 1.4, sprite, ramp, ramp0: 0.8, ramp1: 0.6, intensity: intensity * 0.6, fadeIn: 0.01, fadeOut: 0.3, priority: 1 });
 const HIT_FLASH: Record<ElementId, PSpec> = {
-  fire: hitFlash(SPR.glow_tight, R.fire, 1.1, 3), water: hitFlash(SPR.splash_crown_1, R.water, 1.2, 2.2), ice: hitFlash(SPR.star_4pt, R.ice, 1.3, 3),
+  fire: hitFlash(SPR.star_4pt, R.fire, 1.3, 3), water: hitFlash(SPR.splash_crown_1, R.water, 1.2, 2.2), ice: hitFlash(SPR.star_4pt, R.ice, 1.3, 3),
   lightning: hitFlash(SPR.lightning_flare, R.lightning, 1.6, 3.2), poison: hitFlash(SPR.bubble, R.poison, 0.9, 2), wind: hitFlash(SPR.wind_streak_2, R.wind, 1.4, 2),
   earth: hitFlash(SPR.star_4pt, R.earth, 1.0, 2.4), light: hitFlash(SPR.star_6pt, R.light, 1.4, 3.2), dark: hitFlash(SPR.glow_ring_soft, R.dark, 1.1, 2.4),
   gravity: hitFlash(SPR.ring, R.gravity, 1.2, 2.6),
@@ -34,7 +34,7 @@ const HIT_BITS: Record<ElementId, PSpec> = {
   dark: bits({ blend: 'alpha', sprite: SPR.smoke_wisp, ramp: R.dark, orient: Orient.Billboard, size: [0.3, 0.5], gravity: -1, ramp0: 0.15, ramp1: 0.05, intensity: 1, alpha: 0.7 }),
   gravity: bits({ sprite: SPR.spark_core, ramp: R.gravity, speed: [-6, -3], gravity: 0 }),
 };
-const CRIT_STAR: PSpec = { life: [0.16, 0.2], size: [2.2, 2.6], sizeEnd: 1.3, sprite: SPR.flare_cross, ramp: R.light, ramp0: 1, ramp1: 0.9, intensity: 3.5, fadeIn: 0.01, priority: 1 };
+const CRIT_STAR: PSpec = { life: [0.14, 0.18], size: [1.2, 1.4], sizeEnd: 1.3, sprite: SPR.star_4pt, ramp: R.light, ramp0: 0.8, ramp1: 0.65, intensity: 1.4, fadeIn: 0.01, priority: 1 };
 
 const em = new Emitter();
 function hit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
@@ -61,7 +61,7 @@ const K = {
   wispIn: { blend: 'alpha', life: [0.6, 0.8], size: [0.6, 0.9], sizeEnd: 0.2, sprite: SPR.smoke_wisp, spin: [1, 3], ramp: R.dark, ramp0: 0.12, ramp1: 0.03, intensity: 1, alpha: 0.85, fadeIn: 0.2, priority: 1 } as PSpec,
   wispRim: { life: [0.6, 0.8], size: [0.08, 0.12], sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: R.dark, ramp0: 0.95, ramp1: 0.75, intensity: [3, 5], fadeIn: 0.2, priority: 2 } as PSpec,
   mote: { life: [0.9, 1.5], size: [0.1, 0.18], speed: [1.2, 2.8], drag: 1.2, gravity: -1.5, sprite: SPRG.sparkle, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: [3, 5], turb: 0.15, priority: 2 } as PSpec,
-  rays: { life: [0.25, 0.35], size: [2.2, 2.8], sizeEnd: 1.2, sprite: SPR.star_6pt, ramp: R.light, ramp0: 1, ramp1: 0.9, intensity: 3, fadeIn: 0.02, priority: 1 } as PSpec,
+  rays: { life: [0.25, 0.35], size: [1.4, 1.8], sizeEnd: 1.2, sprite: SPR.star_6pt, ramp: R.light, ramp0: 0.85, ramp1: 0.7, intensity: 1.8, fadeIn: 0.02, priority: 1 } as PSpec,
   rock: { blend: 'alpha', life: [0.7, 1.1], size: [0.2, 0.4], speed: [3, 6], gravity: 14, drag: 0.5, sprite: SPRG.rock, spin: [3, 8], ramp: R.earth, ramp0: 0.45, ramp1: 0.35, rampTex: 0.5, intensity: 1, ground: true, fadeOut: 0.75, priority: 1 } as PSpec,
   dust: { blend: 'alpha', life: [0.8, 1.3], size: [0.8, 1.3], sizeEnd: 2, speed: [0.6, 1.8], drag: 2, gravity: -0.3, sprite: SPRG.smoke, spin: [0.3, 0.8], ramp: R.earth, ramp0: 0.5, ramp1: 0.4, intensity: 0.9, alpha: [0.3, 0.45], ground: true, priority: 3 } as PSpec,
   crush: { life: [0.22, 0.28], size: [2.6, 3], sizeEnd: 0.1, sprite: SPR.glow_ring_soft, ramp: R.gravity, ramp0: 0.9, ramp1: 1, intensity: 3, fadeIn: 0.05, fadeOut: 0.9, priority: 1 } as PSpec,
@@ -130,7 +130,7 @@ class TelegraphVisual extends EntityVisual {
       d.x = s.x + s.dx * L * 0.5; d.z = s.z + s.dz * L * 0.5; d.hx = s.radius; d.hz = L * 0.5; d.rot = rot;
     } else { d.x = s.x; d.z = s.z; d.hx = d.hz = s.radius; d.rot = rot; d.p2 = this.type === DecalType.TeleCone ? (s.dataLen > 0 ? s.data[0] : 0.55) : (s.dataLen > 0 ? s.data[0] : 0.6); }
     d.p0 = clamp01(s.power); d.commit();
-    this.glow.x = d.x; this.glow.z = d.z; this.glow.hx = d.hx * 1.3; this.glow.hz = d.hz * 1.3; this.glow.rot = rot; this.glow.alpha = 0.4 + 0.6 * s.power; this.glow.commit();
+    this.glow.x = d.x; this.glow.z = d.z; this.glow.hx = d.hx * 1.3; this.glow.hz = d.hz * 1.3; this.glow.rot = rot; this.glow.alpha = 0.15 + 0.25 * s.power; this.glow.commit();
   }
   protected onUpdate(s: FxState): void { this.place(s); }
   protected override onEnd(): void { this.d.fadeAway(this.sys.time, 0.15); this.glow.fadeAway(this.sys.time, 0.15); }
@@ -138,11 +138,11 @@ class TelegraphVisual extends EntityVisual {
 
 // ---- level-up pillar of light ----------------------------------------------------------------------------------
 const PILLAR: SurfacePreset = {
-  ramp: R.light, rampLo: 0.6, rampHi: 1, rampGain: 1.8, intensity: 3.2,
+  ramp: R.light, rampLo: 0.45, rampHi: 0.85, rampGain: 1.8, intensity: 2.0,
   noiseA: [4, 0.6, 0.1, -1.6], chanA: 'streaks', noiseB: [2, 1, 0, -0.6], chanB: 'perlin', mix: 0.5, distort: 0.2,
   erode: [0.25, 0.25, 0.04, 0.2], fresnel: [1.5, 0, 0.5, 0], maskV: [0, 0.05, 0.3, 1.0],
 };
-const PILLAR_CORE: SurfacePreset = { ...PILLAR, rampLo: 0.9, intensity: 5, noiseA: [2, 0.5, 0, -2.4], erode: [0.15, 0.3, 0.02, 0], maskV: [0, 0.05, 0.2, 0.85] };
+const PILLAR_CORE: SurfacePreset = { ...PILLAR, rampLo: 0.8, rampHi: 0.95, intensity: 2.6, noiseA: [2, 0.5, 0, -2.4], erode: [0.15, 0.3, 0.02, 0], maskV: [0, 0.05, 0.2, 0.85] };
 const LV_MOTE: PSpec = { life: [1.0, 1.6], size: [0.12, 0.2], sprite: SPRG.sparkle, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: [3, 5], turb: 0.2, fadeOut: 0.6, priority: 2 };
 const LV_RING: PSpec = { life: [0.5, 0.6], size: [1, 1.2], sizeEnd: 7, sprite: SPR.shockwave_thin, orient: Orient.Ground, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: 2.5, fadeIn: 0.02, priority: 1 };
 class LevelUpVisual extends OneShotVisual {

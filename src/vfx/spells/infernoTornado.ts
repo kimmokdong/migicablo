@@ -1,11 +1,15 @@
 // 지옥불 토네이도 (infernoTornado, fire + wind fusion) — the hero effect.
-// FxEntity: x/z = base centre (roams), radius = gameplay pull/damage radius R (VFX matches it: ground fire ring at R),
-// level 1..3 (fusion tier-relative), power 0..1, age/life.
-// Build (per ART_DIRECTION §4): MESH 3–5 nested twisting vortex shells (+ dark soot shell) · RIBBONS 4–8 flame ribbons
-// spiralling up + 2–3 wide ground-sweep arcs · GROUND fire ring at R, scorch, sigil, glowing cracks, fake-light glow ·
-// PARTICLES embers flung out, embers spiralling up, debris sucked in, base flame tongues, base dust, top smoke ·
-// LIGHT flickering orange point light · SCREEN heat-haze column, start shock.
-// Phases: start 0.7 s (funnel grows out of the ground, sigil draws in) → sustain → end 1.1 s (funnel lifts & erodes).
+// FxEntity: x/z = base centre (roams), radius = gameplay pull/damage radius R (a crisp fire ring on the ground marks it),
+// level 1..3 (fusion tier-relative), age/life.
+// Form: a leaning, twisting column ~9–11 m tall (fits the gameplay camera), narrow waist at the ground flaring upward.
+// MESH   4–5 nested vortex shells: dark smoke skin + 2 alpha-blended flame shells (deep red edges → saturated orange) +
+//        additive white-hot core near the base; noise displacement for a ragged silhouette, per-height sway/wobble.
+// RIBBON a few broken flame arcs as accents + low ground skirts.
+// PART.  embers spiralling up the funnel, dark rock chunks orbiting the base, dust/flame skirt sucked inward,
+//        charcoal-violet smoke shearing off the top third.
+// GROUND scorch (lingers), hot inner contact ring, fire ring at R (hit radius), glowing cracks, fake-light glow.
+// LIGHT  strong flickering orange point light.  SCREEN heat-haze column, ignition shock.
+// Phases: ignition (column rises in 0.4 s) → sustain (breathing) → end 1.2 s (collapses upward into smoke + sparks).
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -18,227 +22,251 @@ import type { DistortFx } from '../core/screen';
 import type { VfxSystem } from '../system';
 import { clamp01, easeOut, smooth, TAU } from './common';
 
-// ---- surfaces -----------------------------------------------------------------------------------------------------
-const SOOT: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.02, rampHi: 0.16, rampGain: 1.2, intensity: 0.55, alpha: 0.85, dark: 0.9,
-  noiseA: [2, 1.3, 0.18, -0.55], chanA: 'perlin', noiseB: [3, 2, -0.1, -0.35], chanB: 'swirl', mix: 0.75, twist: 1.6, distort: 0.45,
-  erode: [0.36, 0.22, 0.05, 0.0], fresnel: [1.5, 0, 0.0, 0.0], maskV: [0.0, 0.22, 0.6, 1.0],
+// ---- surfaces (fire ramp: 0.1 maroon · 0.4 red · 0.6–0.7 saturated orange · 0.8 yellow-orange · 0.95 white) -------
+const SMOKE_SKIN: SurfacePreset = {
+  ramp: RAMP.fire, rampLo: 0.04, rampHi: 0.22, rampGain: 1.2, intensity: 0.6, dark: 0.6,
+  noiseA: [4, 1.1, 0.12, -0.35], chanA: 'perlin', noiseB: [3, 1.5, -0.06, -0.25], chanB: 'swirl', mix: 0.8, twist: 0.45, distort: 0.5,
+  erode: [0.42, 0.2, 0.05, 0.0], maskV: [0.4, 0.7, 0.82, 1.0], displace: [0.18, 2, 0.3],
 };
 const OUTER: SurfacePreset = {
-  ramp: RAMP.hellfire, rampLo: 0.3, rampHi: 0.86, rampGain: 1.7, intensity: 2.4,
-  noiseA: [3, 1.1, 0.32, -0.85], chanA: 'streaks', noiseB: [2, 1.6, -0.05, -0.45], chanB: 'swirl', mix: 0.6, twist: 1.9, distort: 0.4,
-  erode: [0.34, 0.2, 0.07, 0.18], fresnel: [1.4, 0.3, 0.35, 0.0], maskV: [0.0, 0.1, 0.72, 0.98],
+  ramp: RAMP.fire, rampLo: 0.1, rampHi: 0.74, rampGain: 2.0, intensity: 2.2, dark: 0.92, heatV: [1.25, 0.75],
+  noiseA: [6, 1.0, 0.2, -0.75], chanA: 'streaks', noiseB: [3, 1.4, -0.05, -0.4], chanB: 'swirl', mix: 0.7, twist: 0.6, distort: 0.5,
+  erode: [0.3, 0.14, 0.07, 0.06], fresnel: [1.4, 0.0, 0.3, 0.0], maskV: [0.0, 0.06, 0.6, 0.97], displace: [0.14, 2, 0.5],
 };
 const MID: SurfacePreset = {
-  ramp: RAMP.hellfire, rampLo: 0.45, rampHi: 0.95, rampGain: 1.9, intensity: 3.0,
-  noiseA: [4, 1.4, 0.5, -1.15], chanA: 'streaks', noiseB: [3, 2, 0.1, -0.7], chanB: 'perlin', mix: 0.65, twist: 2.4, distort: 0.35,
-  erode: [0.38, 0.18, 0.06, 0.2], fresnel: [1.6, 0.2, 0.45, 0.0], maskV: [0.0, 0.08, 0.6, 0.92],
+  ramp: RAMP.fire, rampLo: 0.25, rampHi: 0.8, rampGain: 2.2, intensity: 2.5, dark: 0.7, heatV: [1.35, 0.7],
+  noiseA: [7, 1.3, 0.32, -1.0], chanA: 'streaks', noiseB: [3, 2, 0.1, -0.6], chanB: 'perlin', mix: 0.65, twist: 0.8, distort: 0.4,
+  erode: [0.34, 0.13, 0.06, 0.08], fresnel: [1.6, 0.0, 0.4, 0.0], maskV: [0.0, 0.05, 0.5, 0.88], displace: [0.1, 3, 0.7],
 };
-const CORE: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.7, rampHi: 1.0, rampGain: 2.2, intensity: 4.2,
-  noiseA: [3, 2.2, 0.9, -1.6], chanA: 'streaks', noiseB: [2, 2, 0.2, -1.0], chanB: 'swirl', mix: 0.5, twist: 3.0, distort: 0.3,
-  erode: [0.4, 0.2, 0.05, 0.1], fresnel: [2.0, 0.0, 0.6, 0.0], maskV: [0.0, 0.05, 0.42, 0.8],
+const INNER: SurfacePreset = {   // Lv2+: additive inner sheet (adds depth between body and core)
+  ramp: RAMP.fire, rampLo: 0.35, rampHi: 0.8, rampGain: 2.0, intensity: 1.3, heatV: [1.3, 0.6],
+  noiseA: [5, 1.5, 0.5, -1.25], chanA: 'streaks', noiseB: [2, 2, 0.2, -0.8], chanB: 'swirl', mix: 0.6, twist: 1.0, distort: 0.35,
+  erode: [0.45, 0.15, 0.05, 0.05], fresnel: [1.8, 0.0, 0.5, 0.0], maskV: [0.0, 0.05, 0.5, 0.85],
 };
-const WISP: SurfacePreset = {   // Lv3 extra: loose outer wind shell, pale gold streaks (wind shape language)
-  ramp: RAMP.hellfire, rampLo: 0.55, rampHi: 0.98, rampGain: 2.5, intensity: 1.8,
-  noiseA: [5, 0.8, 0.6, -0.5], chanA: 'streaks', noiseB: [2, 1, 0.1, -0.2], chanB: 'perlin', mix: 0.9, twist: 1.2, distort: 0.6,
-  erode: [0.5, 0.12, 0.04, 0.3], fresnel: [1.2, 0.2, 0.55, 0.0], maskV: [0.05, 0.25, 0.7, 0.95],
+const CORE: SurfacePreset = {    // white-hot core only near the base
+  ramp: RAMP.fire, rampLo: 0.6, rampHi: 0.96, rampGain: 2.2, intensity: 2.4, heatV: [1.4, 0.35],
+  noiseA: [4, 1.6, 0.6, -1.5], chanA: 'streaks', noiseB: [2, 2, 0.2, -1.0], chanB: 'swirl', mix: 0.5, twist: 1.1, distort: 0.3,
+  erode: [0.4, 0.18, 0.05, 0.05], fresnel: [2.0, 0.0, 0.6, 0.0], maskV: [0.0, 0.04, 0.3, 0.62],
 };
 
 // ---- particles ----------------------------------------------------------------------------------------------------
-const EMBER_OUT: PSpec = {
-  life: [0.7, 1.4], size: [0.1, 0.2], sizeEnd: 0.5, speed: [5, 10], gravity: 7, drag: 0.6, sprite: SPR.spark_core,
-  orient: Orient.Stretch, stretch: 0.05, ramp: RAMP.fire, ramp0: [0.85, 1], ramp1: 0.45, intensity: [4, 7], fadeOut: 0.6, ground: true, priority: 2,
-};
 const EMBER_UP: PSpec = {
-  life: [1.2, 2.2], size: [0.1, 0.2], sizeEnd: 0.4, sprite: SPR.ember, orient: Orient.Stretch, stretch: 0.03,
-  ramp: RAMP.fire, ramp0: [0.85, 1], ramp1: 0.5, intensity: [4, 8], fadeOut: 0.65, turb: 0.25, turbFreq: 1.5, priority: 2,
+  life: [1.0, 1.8], size: [0.09, 0.16], sizeEnd: 0.4, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.035,
+  ramp: RAMP.fire, ramp0: [0.78, 0.9], ramp1: 0.45, intensity: [2.5, 4.5], fadeOut: 0.6, turb: 0.2, turbFreq: 1.5, priority: 2,
 };
-const DEBRIS_IN: PSpec = {
-  blend: 'alpha', life: [1.2, 1.8], size: [0.25, 0.5], sizeEnd: 0.8, sprite: SPRG.rock, spin: [1, 4],
-  ramp: RAMP.earth, ramp0: 0.18, ramp1: 0.1, rampTex: 0.6, intensity: 1, alpha: 1, additive: 0, fadeIn: 0.1, fadeOut: 0.8, priority: 3,
+const EMBER_OUT: PSpec = {
+  life: [0.7, 1.3], size: [0.08, 0.14], sizeEnd: 0.5, gravity: 7, drag: 0.6, sprite: SPR.spark_core,
+  orient: Orient.Stretch, stretch: 0.045, ramp: RAMP.fire, ramp0: [0.8, 0.9], ramp1: 0.45, intensity: [2.5, 4], fadeOut: 0.6, ground: true, priority: 3,
 };
-const DEBRIS_GLOW: PSpec = {   // burning edge of debris (additive, follows the same orbit with a tiny size)
-  life: [1.2, 1.8], size: [0.12, 0.22], sprite: SPR.glow_tight, ramp: RAMP.fire, ramp0: 0.85, ramp1: 0.6, intensity: [3, 5], fadeOut: 0.7, priority: 3,
+const ROCK: PSpec = {
+  blend: 'alpha', life: [2.0, 2.8], size: [0.3, 0.6], sizeEnd: 0.9, sprite: SPRG.rock, spin: [1, 3],
+  ramp: RAMP.fire, ramp0: 0.1, ramp1: 0.05, rampTex: 0.7, intensity: 1, fadeIn: 0.1, fadeOut: 0.8, priority: 3,
 };
-const TONGUE: PSpec = {
-  life: [0.5, 0.9], size: [1.0, 1.8], sizeEnd: [0.4, 0.7], sprite: SPRG.flame, orient: Orient.Upright,
-  ramp: RAMP.hellfire, ramp0: [0.85, 0.98], ramp1: 0.3, rampTex: 0.7, intensity: [2.2, 3.2], fadeIn: 0.15, fadeOut: 0.45, priority: 1,
+const SKIRT_DUST: PSpec = {
+  blend: 'alpha', life: [1.0, 1.6], size: [1.4, 2.4], sizeEnd: 0.6, sprite: SPRG.smoke, spin: [0.4, 1.0],
+  ramp: RAMP.earth, ramp0: 0.3, ramp1: 0.18, rampTex: 0.5, intensity: 0.85, alpha: [0.3, 0.45], fadeIn: 0.25, fadeOut: 0.6, ground: true, priority: 3,
 };
-const DUST: PSpec = {
-  blend: 'alpha', life: [1.6, 2.6], size: [2.0, 3.5], sizeEnd: [1.4, 1.9], sprite: SPRG.smoke, spin: [0.2, 0.6],
-  ramp: RAMP.earth, ramp0: 0.42, ramp1: 0.3, rampTex: 0.5, intensity: 0.75, alpha: [0.25, 0.4], fadeIn: 0.2, fadeOut: 0.5, ground: true, drag: 0.8, priority: 3,
+const SKIRT_FLAME: PSpec = {
+  life: [0.45, 0.75], size: [0.9, 1.5], sizeEnd: 0.5, sprite: SPRG.flame, orient: Orient.Upright,
+  ramp: RAMP.fire, ramp0: [0.66, 0.76], ramp1: 0.35, rampTex: 0.8, intensity: [1.8, 2.6], fadeIn: 0.2, fadeOut: 0.5, priority: 2,
 };
-const TOP_SMOKE: PSpec = {
-  blend: 'alpha', life: [2, 3], size: [2.5, 4], sizeEnd: [1.6, 2.2], sprite: SPRG.smoke, spin: [0.1, 0.4], gravity: -0.6, drag: 0.4,
-  ramp: RAMP.fire, ramp0: 0.12, ramp1: 0.03, rampTex: 0.6, intensity: 0.8, alpha: [0.35, 0.55], fadeIn: 0.15, fadeOut: 0.5, priority: 3,
+const SMOKE_TOP: PSpec = {
+  blend: 'alpha', life: [1.6, 2.4], size: [1.6, 2.6], sizeEnd: [1.8, 2.4], sprite: SPRG.smoke, spin: [0.1, 0.4], speed: [0.8, 1.8], drag: 0.5, gravity: -0.8,
+  ramp: RAMP.dark, ramp0: 0.3, ramp1: 0.15, rampTex: 0.6, intensity: 1.0, alpha: [0.3, 0.45], fadeIn: 0.12, fadeOut: 0.5, priority: 2,
 };
-const BASE_FLARE: PSpec = {
-  life: [0.4, 0.7], size: [2.5, 4], sizeEnd: 1.4, sprite: SPR.glow_soft, ramp: RAMP.fire, ramp0: 0.95, ramp1: 0.6, intensity: [1.5, 2.2], fadeIn: 0.2, priority: 2,
+const SMOKE_LIT: PSpec = {        // underside of the smoke catching the fire light
+  blend: 'alpha', life: [1.2, 1.8], size: [1.8, 2.6], sizeEnd: 1.8, sprite: SPRG.smoke, spin: [0.1, 0.4], speed: [0.6, 1.4], drag: 0.6, gravity: -0.8,
+  ramp: RAMP.fire, ramp0: 0.28, ramp1: 0.08, rampTex: 0.7, intensity: 1.0, alpha: [0.25, 0.4], additive: 0.15, fadeIn: 0.1, fadeOut: 0.4, priority: 3,
+};
+const IGNITE: PSpec = {
+  life: [0.35, 0.6], size: [1.6, 2.6], sizeEnd: 1.6, speed: [3, 7], drag: 3, gravity: -3, sprite: SPRG.flame, rot: [-0.5, 0.5],
+  ramp: RAMP.fire, ramp0: [0.75, 0.85], ramp1: 0.3, rampTex: 0.8, intensity: [2, 3], fadeIn: 0.05, fadeOut: 0.4, priority: 1,
+};
+const BODY_FLAME: PSpec = {      // big flame sprites riding the shell: gives the column mass between the mesh sheets
+  blend: 'alpha', life: [0.4, 0.7], size: [1.4, 2.4], sizeEnd: 0.6, sprite: SPRG.flame, orient: Orient.Upright,
+  ramp: RAMP.fire, ramp0: [0.6, 0.72], ramp1: 0.3, rampTex: 0.85, intensity: [1.6, 2.2], alpha: [0.6, 0.85], additive: 0.55, fadeIn: 0.2, fadeOut: 0.5, priority: 1,
+};
+const END_SPARK: PSpec = {
+  life: [0.8, 1.4], size: [0.08, 0.15], speed: [3, 8], drag: 1, gravity: 3, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04,
+  ramp: RAMP.fire, ramp0: 0.88, ramp1: 0.5, intensity: [3, 5], fadeOut: 0.6, priority: 1,
 };
 
-const RIB_PTS = 40;
+const RIB_PTS = 28;
 
 export class InfernoTornadoVisual extends EntityVisual {
   private shells: MeshFx[] = [];
   private shellK: number[] = [];          // radius multiplier per shell
   private shellE: number[] = [];          // base erosion threshold per shell
+  private shellI: number[] = [];          // base intensity per shell
   private ribs: Ribbon[] = [];
-  private ribPhase: number[] = [];
+  private ribP: number[] = [];            // per-arc params: phase, height0, height span, radius mult
   private sweeps: Ribbon[] = [];
-  private ring!: Decal; private scorch!: Decal; private sigil!: Decal; private glow!: Decal; private cracks!: Decal;
-  private lamp!: VLight; private hazeFx!: DistortFx; private grounds: Decal[] = [];
-  private R = 3; private H = 9; private lv = 0; private spinA = 0; private grow = 0;
+  private ring!: Decal; private contact!: Decal; private scorch!: Decal; private glow!: Decal; private cracks!: Decal; private grounds: Decal[] = [];
+  private lamp!: VLight; private hazeFx!: DistortFx;
+  private R = 3; private H = 9; private rb = 1; private rt = 3; private lv = 0; private leanA = 0;
 
   protected onInit(s: FxState): void {
-    this.endDuration = 1.1;
-    this.R = Math.max(1, s.radius); this.H = this.R * 3;
+    this.endDuration = 1.2;
+    const R = (this.R = Math.max(1, s.radius));
     this.lv = clamp01((s.level - 1) / 2);              // 0 at Lv1 … 1 at Lv3
-    const R = this.R, lv = this.lv;
-    this.shells.length = 0; this.shellK.length = 0; this.shellE.length = 0; this.ribs.length = 0; this.ribPhase.length = 0; this.sweeps.length = 0;
-    // mesh shells: outer → inner. Geometry is unit (radius ≈ 1 at top, height 1) and leans; scale per shell.
-    const lean = 0.22;
-    const add = (geo: ReturnType<typeof Geo.vortex>, p: SurfacePreset, k: number, blend: 'add' | 'alpha' = 'add') => {
-      const m = this.mesh(geo, p, blend); m.seed = this.rng.next() * 10; this.shells.push(m); this.shellK.push(k); this.shellE.push(p.erode ? p.erode[0] : 0.3); return m;
+    this.H = Math.min(10.5, 6.5 + 0.6 * R);            // 8.3 m at R=3 … 10.1 m at R=6
+    this.rb = 0.45 + 0.1 * R;                          // waist radius at the ground
+    this.rt = 1.1 + 0.36 * R;                          // flare radius at the top
+    const lv = this.lv, rt = this.rt;
+    this.shells.length = this.shellK.length = this.shellE.length = this.shellI.length = 0;
+    this.ribs.length = this.ribP.length = this.sweeps.length = 0;
+    const rbN = this.rb / rt;                          // geometry is unit-top-radius; base radius normalised
+    const add = (p: SurfacePreset, k: number, curve: number, blend: 'add' | 'alpha') => {
+      const m = this.mesh(Geo.vortex(+Math.min(0.9, rbN / k).toFixed(2), 1, curve, 0.0, 48, 40), p, blend);
+      m.seed = this.rng.next() * 10; this.shells.push(m); this.shellK.push(k);
+      this.shellE.push(p.erode ? p.erode[0] : 0.3); this.shellI.push(p.intensity ?? 1);
     };
-    add(Geo.vortex(0.24, 1, 1.35, 0.05, 48, 40, lean), SOOT, 1.22, 'alpha');
-    if (lv > 0.5) add(Geo.vortex(0.3, 1.05, 1.2, 0.08, 48, 32, lean), WISP, 1.38);
-    add(Geo.vortex(0.2, 1, 1.4, 0.04, 48, 40, lean), OUTER, 1.08);
-    add(Geo.vortex(0.16, 0.92, 1.55, 0.0, 48, 40, lean), MID, 0.78);
-    if (lv > 0.25) add(Geo.vortex(0.14, 0.85, 1.6, 0.0, 40, 32, lean), MID, 0.56);
-    add(Geo.vortex(0.08, 0.6, 1.8, 0.0, 32, 32, lean), CORE, 0.42);
-    // helical flame ribbons
-    const nr = 4 + Math.round(lv * 3);
+    add(SMOKE_SKIN, 1.18, 1.5, 'alpha');
+    add(OUTER, 1.0, 1.6, 'alpha');
+    add(MID, 0.74, 1.7, 'alpha');
+    if (lv > 0.25) add(INNER, 0.55, 1.8, 'add');
+    add(CORE, 0.36, 2.0, 'add');
+    // flame arcs (accents, broken by noise)
+    const nr = 2 + Math.round(lv);
     for (let i = 0; i < nr; i++) {
-      const r = this.ribbon(1);
-      r.tex = RibbonTex.Flame; r.noise = 0.85; r.scroll = 1.4; r.uvScale = 0.22; r.seed = this.rng.next();
-      r.halo = [3.2, 1.05, 0.22]; r.core = [4.5, 2.6, 0.9]; r.coreWidth = 0.28; r.taper0 = 0.35; r.taper1 = 1; r.tipSoft = 0.18;
-      this.ribs.push(r); this.ribPhase.push((i / nr) * TAU + this.rng.sym(0.3));
-    }
-    // wide ground-sweep arcs (concept: spirals sweeping around the base)
-    const ns = 2 + Math.round(lv);
-    for (let i = 0; i < ns; i++) {
       const r = this.ribbon(2);
-      r.tex = RibbonTex.Flame; r.noise = 0.9; r.scroll = 1.8; r.uvScale = 0.16; r.seed = this.rng.next();
-      r.halo = [2.6, 0.8, 0.15]; r.core = [4, 2.2, 0.7]; r.coreWidth = 0.22; r.taper0 = 0.0; r.taper1 = 1; r.tipSoft = 0.25;
+      r.tex = RibbonTex.Flame; r.noise = 1; r.scroll = 1.6; r.uvScale = 0.6; r.seed = this.rng.next();
+      r.halo = [1.8, 0.2, 0.02]; r.core = [2.6, 0.7, 0.1]; r.coreWidth = 0.15; r.taper0 = 0.2; r.taper1 = 1; r.tipSoft = 0.3;
+      this.ribs.push(r);
+      this.ribP.push(this.rng.next() * TAU, this.rng.range(0.15, 0.45), this.rng.range(0.35, 0.55), this.rng.range(1.05, 1.3));
+    }
+    // ground skirts: low arcs sucked toward the waist
+    const ns = 1 + Math.round(lv);
+    for (let i = 0; i < ns; i++) {
+      const r = this.ribbon(3);
+      r.tex = RibbonTex.Flame; r.noise = 1; r.scroll = 2.0; r.uvScale = 0.25; r.seed = this.rng.next();
+      r.halo = [2.0, 0.22, 0.02]; r.core = [2.6, 0.8, 0.1]; r.coreWidth = 0.18; r.taper0 = 0; r.taper1 = 1; r.tipSoft = 0.3;
       this.sweeps.push(r);
     }
     // ground
-    const gx = s.x, gz = s.z;
-    this.scorch = this.decal(DecalType.Scorch); this.scorch.hx = this.scorch.hz = R * 1.25; this.scorch.color = [0.02, 0.012, 0.01]; this.scorch.color2 = [2.5, 0.7, 0.12]; this.scorch.p0 = 1; this.scorch.seed = this.rng.next(); this.scorch.fadeIn = 0.8;
-    this.glow = this.decal(DecalType.Glow); this.glow.hx = this.glow.hz = R * 2.0; this.glow.color = [0.9, 0.3, 0.06];
-    this.cracks = this.decal(DecalType.Cracks); this.cracks.hx = this.cracks.hz = R * 0.95; this.cracks.cell = RAMP.fire; this.cracks.color = [3.2, 2.6, 2.0]; this.cracks.p0 = 0; this.cracks.seed = this.rng.next();
-    this.ring = this.decal(DecalType.FireRing); this.ring.hx = this.ring.hz = R * 1.12; this.ring.cell = RAMP.hellfire; this.ring.p2 = 0.14; this.ring.p3 = 2.5; this.ring.color = [2.4, 2.0, 1.8]; this.ring.fadeIn = 0.5; this.ring.spin = 0.6;
-    this.sigil = this.decal(DecalType.Sigil); this.sigil.hx = this.sigil.hz = R * 0.98; this.sigil.cell = 0; this.sigil.color = [3.4, 1.7, 0.45]; this.sigil.color2 = [1.2, 0.35, 0.05]; this.sigil.spin = -0.35; this.sigil.p0 = 0; this.sigil.p3 = 3; this.sigil.alpha = 0.85;
-    this.grounds.length = 0; this.grounds.push(this.scorch, this.glow, this.cracks, this.ring, this.sigil);
-    for (const d of this.grounds) { d.x = gx; d.z = gz; d.commit(); }
-    // light + haze
+    this.scorch = this.decal(DecalType.Scorch); this.scorch.size(R * 1.05); this.scorch.color = [0.015, 0.01, 0.01]; this.scorch.color2 = [1.3, 0.16, 0.02]; this.scorch.p0 = 1; this.scorch.seed = this.rng.next(); this.scorch.fadeIn = 0.6;
+    this.glow = this.decal(DecalType.Glow); this.glow.size(R * 1.3); this.glow.color = [0.4, 0.06, 0.008];
+    this.cracks = this.decal(DecalType.Cracks); this.cracks.size(R * 0.55); this.cracks.cell = RAMP.fire; this.cracks.color = [1.0, 0.6, 0.5]; this.cracks.p0 = 0; this.cracks.seed = this.rng.next();
+    this.contact = this.decal(DecalType.GlowRing); this.contact.size(this.rb * 1.6); this.contact.p2 = 0.35; this.contact.color = [3.0, 0.55, 0.08];
+    this.ring = this.decal(DecalType.FireRing); this.ring.size(R * 1.04); this.ring.cell = RAMP.fire; this.ring.p2 = 0.07; this.ring.p3 = 2.5; this.ring.color = [1.5, 1.0, 1.0]; this.ring.fadeIn = 0.3; this.ring.spin = 0.5;
+    this.grounds.length = 0; this.grounds.push(this.scorch, this.glow, this.cracks, this.contact, this.ring);
+    for (const d of this.grounds) { d.x = s.x; d.z = s.z; d.commit(); }
     const gy = this.em.groundY;
-    this.lamp = this.light(gx, gy + this.H * 0.3, gz, 1, 0.45, 0.12, 90 * R, R * 7, 0.4, 0, 0.7);
-    this.hazeFx = this.haze(gx, gy, gz, R * 2.6, this.H * 1.05, 0.0, 2);
-    // start: ground shock + base flare burst
-    this.sys.screen.shock(gx, gy, gz, R * 2.2, 0.035, 0.6, 0.1);
-    this.em.at(gx, gy + 0.6, gz);
-    this.sys.particles.ring(BASE_FLARE, 6 + 4 * lv, this.em, R * 0.4, 1, 0.2);
-    this.sys.particles.ring(DUST, 10 + 8 * lv, this.em.at(gx, gy + 0.4, gz), R * 0.7, 1, 0.1, 0.6, R * 0.2);
-    this.sys.feedback.shake(0.12 + 0.08 * lv);
-    this.spinA = this.rng.next() * TAU; this.grow = 0;
+    this.lamp = this.light(s.x, gy + 2.5, s.z, 1, 0.32, 0.07, 55 * R, R * 4.5, 0.25, 0, 0.8);
+    this.hazeFx = this.haze(s.x, gy, s.z, rt * 2.6, this.H * 1.15, 0, 2);
+    // ignition burst
+    this.sys.screen.shock(s.x, gy, s.z, R * 1.8, 0.03, 0.5, 0.1);
+    this.em.at(s.x, gy + 0.5, s.z); this.em.size = R / 4;
+    this.sys.particles.ring(IGNITE, 10 + 8 * lv, this.em, this.rb, 1, 0.4);
+    this.em.size = 1;
+    this.sys.feedback.shake(0.1 + 0.08 * lv);
+    this.leanA = this.rng.next() * TAU;
   }
 
-  protected onUpdate(s: FxState, dt: number): void { this.animate(s, dt, 0); }
+  protected onUpdate(s: FxState, dt: number): void { this.animate(s, dt); }
   protected override onEnd(s: FxState): void {
     const now = this.sys.time;
-    for (const r of this.ribs) r.fadeAway(now, 0.7);
-    for (const r of this.sweeps) r.fadeAway(now, 0.5);
-    this.ring.fadeAway(now, 0.8); this.sigil.fadeAway(now, 0.9); this.glow.fadeAway(now, 1.0); this.cracks.fadeAway(now, 1.6);
-    this.scorch.fadeAway(now, 4.5);
-    this.lamp.release(1.0);
-    // dissipating puff of smoke from the top
-    this.em.at(s.x, this.em.groundY + this.H * 0.85, s.z);
-    this.sys.particles.disc(TOP_SMOKE, 6 + 6 * this.lv, this.em, this.R * 0.8, 0.5);
+    for (const r of this.ribs) r.fadeAway(now, 0.5);
+    for (const r of this.sweeps) r.fadeAway(now, 0.4);
+    this.ring.fadeAway(now, 0.6); this.contact.fadeAway(now, 0.5); this.glow.fadeAway(now, 1.0); this.cracks.fadeAway(now, 2.0);
+    this.scorch.fadeAway(now, 5);
+    this.lamp.release(0.9);
+    // collapse upward: a burst of smoke + sparks from the top third
+    const em = this.em, P = this.sys.particles, gy = this.sys.ground(s.x, s.z);
+    em.at(s.x, gy + this.H * 0.75, s.z); em.vx = em.vz = 0; em.vy = 2;
+    P.disc(SMOKE_TOP, 6 + 4 * this.lv, em, this.rt * 0.7, 0.4);
+    P.sphere(END_SPARK, 30 + 20 * this.lv, em, this.rt * 0.6, 0.8);
+    em.vy = 0;
   }
-  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.animate(s, dt, t); }
+  protected override onEndUpdate(s: FxState, dt: number): void { this.animate(s, dt); }
 
-  private animate(s: FxState, dt: number, endT: number): void {
-    const R = this.R, H = this.H, lv = this.lv, P = this.sys.particles, em = this.em, rng = this.rng;
+  private animate(s: FxState, dt: number): void {
+    const R = this.R, H = this.H, rb = this.rb, rt = this.rt, lv = this.lv, P = this.sys.particles, em = this.em, rng = this.rng, t = this.sys.time;
     const gy = this.sys.ground(s.x, s.z);
     em.groundY = gy;
-    const start = smooth(0, 0.7, this.age);
-    this.grow = easeOut(this.age / 0.7);
-    const live = this.ending ? 1 - endT : 1;
-    this.spinA += dt * 0.9;
-    // shells: height grows during start, lifts during end; erosion from dissolve-in / dissolve-out
-    const lift = this.ending ? endT * H * 0.25 : 0;
-    const hh = H * (0.15 + 0.85 * this.grow) * (1 + endT * 0.1);
+    const rise = easeOut(this.age / 0.4);               // ignition: the column shoots up
+    const endT = this.ending ? this.endT : 0;
+    const live = 1 - endT;
+    const breathe = 1 + 0.035 * Math.sin(t * 3.1) + 0.02 * Math.sin(t * 7.3);
+    // lean precesses slowly; wobble travels up the column
+    this.leanA += dt * 0.5;
+    const leanX = Math.cos(this.leanA) * 0.22 * rt, leanZ = Math.sin(this.leanA) * 0.22 * rt;
+    const lift = endT * endT * H * 0.6;                 // end: the column lifts off and stretches upward
+    const hh = H * (0.08 + 0.92 * rise) * (1 + endT * 0.35);
     for (let i = 0; i < this.shells.length; i++) {
-      const m = this.shells[i], k = this.shellK[i];
-      m.mesh.position.set(s.x, gy - 0.2 + lift, s.z);
-      m.mesh.scale.set(R * k, hh, R * k);
-      m.mesh.rotation.y = this.spinA * 0.6;          // same precession for all shells → coherent lean
-      const base = this.shellE[i];
-      m.erode = base + (1 - start) * (1 - base) * 0.9 + endT * (1 - base);
+      const m = this.shells[i], k = this.shellK[i], e0 = this.shellE[i];
+      m.mesh.position.set(s.x, gy - 0.15 + lift, s.z);
+      m.mesh.scale.set(rt * k * breathe, hh, rt * k * breathe);
+      // sway in object units (object x/z are scaled by rt·k) → divide so all shells bend together
+      const sc = 1 / (rt * k);
+      m.u.uSway.value.set(leanX * sc, leanZ * sc, 0.12 * rt * sc, 0.8);
+      m.erode = e0 + (1 - rise) * (1 - e0) * 0.6 + endT * (1 - e0) * 1.1;
+      m.intensity = this.shellI[i] * (0.92 + 0.08 * Math.sin(t * 9 + i * 1.7)) * (1 - endT * 0.5);
     }
-    // ribbons: helices hugging the funnel, rotating faster near the top
-    const spin = this.sys.time * (2.2 + lv * 0.6);
+    // flame arcs: broken helical accents hugging the shell at varying radius / height
+    const spin = t * (2.0 + lv * 0.5);
     for (let k = 0; k < this.ribs.length; k++) {
-      const r = this.ribs[k], ph = this.ribPhase[k];
-      const turns = 1.6 + (k % 2) * 0.4;
-      const span = 0.12 + 0.82 * this.grow;
+      const r = this.ribs[k], o = k * 4, ph = this.ribP[o], h0 = this.ribP[o + 1], hs = this.ribP[o + 2], rm = this.ribP[o + 3];
       for (let i = 0; i < RIB_PTS; i++) {
-        const v = (i / (RIB_PTS - 1)) * span + 0.04;
-        const rad = R * (0.3 + 0.95 * Math.pow(v, 1.3)) * (1.12 + 0.1 * Math.sin(ph * 3 + v * 7 + this.sys.time * 2));
-        const a = ph + v * turns * TAU + spin * (0.8 + v * 0.6);
-        const lx = 0.22 * R * v * v * Math.cos(this.spinA * 0.6);     // follow the lean of the shells
-        const lz = 0.22 * R * v * v * -Math.sin(this.spinA * 0.6);
-        r.setPoint(i, s.x + Math.cos(a) * rad + lx, gy + v * hh * 0.98 + lift, s.z + Math.sin(a) * rad + lz);
+        const u = i / (RIB_PTS - 1), v = Math.min(1, h0 + u * hs * rise);
+        const rad = (rb + (rt - rb) * Math.pow(v, 1.6)) * rm;
+        const a = ph + u * 0.55 * TAU + spin * (1 + v * 0.5);
+        r.setPoint(i, s.x + Math.cos(a) * rad + leanX * v * v, gy + v * hh + lift, s.z + Math.sin(a) * rad + leanZ * v * v);
       }
-      r.n = RIB_PTS; r.width = R * (0.2 + 0.06 * lv); r.alpha = start; r.commit();
+      r.n = RIB_PTS; r.width = 0.18 + 0.04 * R; r.alpha = rise * live; r.commit();
     }
     for (let k = 0; k < this.sweeps.length; k++) {
-      const r = this.sweeps[k], ph = k * (TAU / this.sweeps.length) + 0.5;
+      const r = this.sweeps[k], ph = k * Math.PI + 0.7;
       for (let i = 0; i < RIB_PTS; i++) {
-        const v = i / (RIB_PTS - 1);
-        const a = ph + v * 1.35 * TAU + spin * 0.9;
-        const rad = R * (1.55 - 0.65 * v) * (0.85 + 0.15 * this.grow);
-        r.setPoint(i, s.x + Math.cos(a) * rad, gy + 0.35 + v * v * H * 0.28, s.z + Math.sin(a) * rad);
+        const u = i / (RIB_PTS - 1);
+        const a = ph + u * 0.55 * TAU + spin * 0.8;
+        const rad = rb * 1.2 + (R * 0.85 - rb * 1.2) * (1 - u);
+        r.setPoint(i, s.x + Math.cos(a) * rad, gy + 0.25 + u * u * 1.6, s.z + Math.sin(a) * rad);
       }
-      r.n = RIB_PTS; r.width = R * 0.22; r.alpha = start * 0.9; r.commit();
+      r.n = RIB_PTS; r.width = 0.22 + 0.04 * R; r.alpha = rise * live * 0.8; r.commit();
     }
     // ground decals follow the (roaming) tornado
     if (!this.ending) {
-      this.sigil.p0 = clamp01(this.age / 0.6);
-      this.cracks.p0 = smooth(0.1, 0.9, this.age) * 1.0;
+      this.cracks.p0 = smooth(0.1, 0.8, this.age);
+      this.contact.alpha = 0.85 + 0.15 * Math.sin(t * 11);
       for (const d of this.grounds) { d.x = s.x; d.z = s.z; d.commit(); }
     }
-    // light & haze
-    this.lamp.set(s.x, gy + H * 0.3, s.z); this.lamp.intensity = 90 * R * (0.4 + 0.6 * start);
-    this.hazeFx.at(s.x, gy, s.z); this.hazeFx.u.uStrength.value = 0.018 * live * start;
+    this.lamp.set(s.x + leanX * 0.2, gy + 2.5, s.z + leanZ * 0.2); this.lamp.intensity = 55 * R * (0.3 + 0.7 * rise);
+    this.hazeFx.at(s.x, gy, s.z); this.hazeFx.u.uStrength.value = 0.016 * live * rise;
     // particles (rates per second × dt; P.count() applies quality + budget)
     em.vx = s.vx; em.vz = s.vz; em.vy = 0;
-    const rs = (R / 3) * (1 + lv * 0.6) * live * dt;
+    const rs = (0.6 + R / 7.5) * (1 + lv * 0.5) * live * rise * dt;
+    // embers spiralling up the funnel: orbit near the shell, slightly inward, rising
     em.at(s.x, gy, s.z);
-    // embers flung outward from random heights
-    const nOut = P.count(55 * rs, 2);
-    for (let i = 0; i < nOut; i++) {
-      const v = rng.next() * 0.6, a = rng.next() * TAU, rad = R * (0.3 + 0.9 * Math.pow(v, 1.3));
-      const sp = rng.range(5, 10) * (R / 4 + 0.4), c = Math.cos(a), sn = Math.sin(a);
-      P.spawn(EMBER_OUT, em, s.x + c * rad, gy + v * hh, s.z + sn * rad, (c - sn * 0.8) * sp + s.vx, sp * 0.45, (sn + c * 0.8) * sp + s.vz);
+    P.orbit(EMBER_UP, 80 * rs, em, rb * 0.9, rb * 1.6, [2.8, 4.2], [0.2, 0.6], [H * 0.2, H * 0.35], 0, H * 0.4);
+    // body flames: spawned on the funnel surface in height bands, swirling with the column
+    for (let b = 0; b < 4 && !this.ending; b++) {
+      const v0 = 0.08 + b * 0.18, rad = rb + (rt - rb) * Math.pow(v0 + 0.09, 1.6);
+      em.at(s.x + leanX * v0 * v0, gy + v0 * hh, s.z + leanZ * v0 * v0); em.size = 0.5 + rad * 0.16;
+      P.orbit(BODY_FLAME, 16 * rs * (1.2 - b * 0.2), em, rad * 0.8, rad * 1.05, [2.2, 3.2], [0.1, 0.4], [1.0, 2.0], 0, hh * 0.18);
     }
-    em.size = 0.9 + R / 10;
-    P.orbit(EMBER_UP, 70 * rs, em, R * 0.25, R * 1.05, [2.6, 4.2], [R * 0.08, R * 0.25], [H * 0.18, H * 0.32], 0, H * 0.3);
+    em.size = 1; em.at(s.x, gy, s.z);
+    // a few embers flung out of the top half
+    const nOut = P.count(14 * rs, 3);
+    for (let i = 0; i < nOut; i++) {
+      const v = rng.range(0.4, 0.9), a = rng.next() * TAU, rad = (rb + (rt - rb) * Math.pow(v, 1.6));
+      const sp = rng.range(4, 8), c = Math.cos(a), sn = Math.sin(a);
+      P.spawn(EMBER_OUT, em, s.x + c * rad + leanX * v * v, gy + v * hh, s.z + sn * rad + leanZ * v * v, (c - sn) * sp + s.vx, sp * 0.3, (sn + c) * sp + s.vz);
+    }
+    // dark rock chunks orbiting the base
+    P.orbit(ROCK, 4 * rs, em, rb * 1.4, rb * 2.4, [1.6, 2.4], [-0.3, 0.1], [0.4, 1.2], 0.3, 1.6);
+    // skirt: dust + low flames sucked inward from the hit radius toward the waist
+    em.at(s.x, gy + 0.3, s.z);
+    P.orbit(SKIRT_DUST, 9 * rs, em, R * 0.75, R * 1.0, [1.0, 1.6], [-(R - rb) * 0.7, -(R - rb) * 0.5], [0, 0.4], 0, 0.3);
+    em.size = 0.7 + R / 10;
+    P.orbit(SKIRT_FLAME, 26 * rs, em, rb * 1.1, R * 0.7, [1.6, 2.4], [-R * 0.5, -R * 0.3], [1.0, 2.0], 0, 0.4);
     em.size = 1;
-    P.orbit(DEBRIS_IN, 8 * rs, em, R * 1.6, R * 2.3, [1.2, 2.0], [-R * 1.1, -R * 0.8], [0.6, 2.2], 0.2, 1.0);
-    P.orbit(DEBRIS_GLOW, 6 * rs, em, R * 1.6, R * 2.3, [1.2, 2.0], [-R * 1.1, -R * 0.8], [0.6, 2.2], 0.2, 1.0);
-    em.size = R / 3;
-    em.at(s.x, gy + 0.1, s.z);
-    P.ring(TONGUE, 22 * rs, em, R * 0.55, 0.15, 2.4, 1.2, R * 0.35);
-    em.size = R / 3.2;
-    P.ring(DUST, 7 * rs, em.at(s.x, gy + 0.3, s.z), R * 1.05, 0.6, 0.05, 1.3, R * 0.25);
-    em.size = R / 3.5;
-    P.disc(TOP_SMOKE, 3.5 * rs, em.at(s.x + 0.22 * R * Math.cos(this.spinA * 0.6), gy + hh * 0.95 + lift, s.z - 0.22 * R * Math.sin(this.spinA * 0.6)), R * 0.9, 0.6);
-    em.size = 1;
+    // smoke shearing off the top third (drifts with the wind side)
+    em.at(s.x + leanX, gy + hh * 0.82 + lift, s.z + leanZ); em.vx = s.vx + 1.2; em.vz = s.vz + 0.4;
+    P.ring(SMOKE_TOP, 7 * rs, em, rt * 0.75, 0.8, 0.5, 0.6, rt * 0.2);
+    P.ring(SMOKE_LIT, 3 * rs, em.at(s.x + leanX * 0.6, gy + hh * 0.65 + lift, s.z + leanZ * 0.6), rt * 0.7, 0.5, 0.4, 0.5);
+    em.vx = em.vz = 0;
   }
-
 }
 
 export function registerInfernoTornado(sys: VfxSystem): void {

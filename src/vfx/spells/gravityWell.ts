@@ -28,11 +28,11 @@ const DISC: SurfacePreset = {
 
 const TORUS: SurfacePreset = { ...DISC, maskV: [-1, 0, 1, 2], intensity: 2.2, twist: 0, noiseA: [8, 1, -1.4, 0] };
 
-const DEBRIS: PSpec = { blend: 'alpha', life: [1.0, 1.6], size: [0.18, 0.4], sizeEnd: 0.4, sprite: SPRG.rock, spin: [2, 6], ramp: RAMP.earth, ramp0: 0.22, ramp1: 0.12, rampTex: 0.6, intensity: 1, fadeIn: 0.15, fadeOut: 0.8, priority: 2 };
+const DEBRIS: PSpec = { blend: 'alpha', life: [1.0, 1.6], size: [0.3, 0.6], sizeEnd: 0.4, sprite: SPRG.rock, spin: [2, 6], ramp: RAMP.earth, ramp0: 0.22, ramp1: 0.12, rampTex: 0.6, intensity: 1, fadeIn: 0.15, fadeOut: 0.8, priority: 2 };
 const SPARK: PSpec = { life: [0.8, 1.4], size: [0.08, 0.14], sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.gravity, ramp0: 1, ramp1: 0.7, intensity: [4, 7], fadeIn: 0.1, fadeOut: 0.8, priority: 2 };
 const DUST: PSpec = { blend: 'alpha', life: [1.0, 1.4], size: [1.0, 1.6], sizeEnd: 0.3, sprite: SPRG.smoke, spin: [1, 2], ramp: RAMP.gravity, ramp0: 0.2, ramp1: 0.05, rampTex: 0.5, intensity: 0.9, alpha: [0.25, 0.4], fadeIn: 0.3, fadeOut: 0.8, priority: 3 };
-const STREAK_IN: PSpec = { life: [0.3, 0.36], size: [0.12, 0.2], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.06, ramp: RAMP.gravity, ramp0: 1, ramp1: 0.8, intensity: [5, 8], fadeIn: 0.2, fadeOut: 0.8, priority: 1 };
-const POP: PSpec = { life: [0.18, 0.25], size: [3, 4], sizeEnd: 1.8, sprite: SPR.glow_ring_soft, ramp: RAMP.gravity, ramp0: 1, ramp1: 0.8, intensity: [3, 4], fadeIn: 0.01, priority: 0 };
+const STREAK_IN: PSpec = { life: [0.3, 0.36], size: [0.12, 0.2], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.06, ramp: RAMP.gravity, ramp0: 0.82, ramp1: 0.7, intensity: [2.5, 4], fadeIn: 0.2, fadeOut: 0.8, priority: 1 };
+const POP: PSpec = { life: [0.15, 0.22], size: [2.4, 3], sizeEnd: 1.8, sprite: SPR.glow_ring_soft, ramp: RAMP.gravity, ramp0: 0.8, ramp1: 0.6, intensity: [1.6, 2], fadeIn: 0.01, priority: 0 };
 const BURST_SPARK: PSpec = { life: [0.4, 0.8], size: [0.08, 0.14], speed: [8, 15], drag: 2.5, gravity: 4, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.gravity, ramp0: 1, ramp1: 0.7, intensity: [5, 8], fadeOut: 0.6, ground: true, priority: 1 };
 
 export class GravityWellVisual extends EntityVisual {
@@ -106,10 +106,10 @@ export class GravityWellVisual extends EntityVisual {
     if (!this.imploded && t >= 0.45) {
       this.imploded = true;
       const sys = this.sys, R = s.radius, P = sys.particles, em = this.em, gy = sys.ground(s.x, s.z);
-      const sh = sys.decals.alloc(DecalType.Shock); sh.x = s.x; sh.z = s.z; sh.size(R * 1.15); sh.color = [3, 0.8, 2.6]; sh.p2 = 0.05; sh.p3 = 0.04; sh.spawn = sys.time; sh.life = 0.4; sh.commit();
-      const cr = sys.decals.alloc(DecalType.Cracks); cr.x = s.x; cr.z = s.z; cr.size(R * 0.55); cr.cell = RAMP.gravity; cr.color = [2.2, 1.6, 2.2]; cr.p0 = 1; cr.seed = this.rng.next(); cr.spawn = sys.time; cr.fadeIn = 0.05; cr.life = 1.6; cr.fadeOut = 1.2; cr.commit();
+      const sh = sys.decals.alloc(DecalType.Shock); sh.x = s.x; sh.z = s.z; sh.size(R * 1.15); sh.color = [2.0, 0.35, 1.6]; sh.p2 = 0.05; sh.p3 = 0.04; sh.spawn = sys.time; sh.life = 0.4; sh.commit();
+      const cr = sys.decals.alloc(DecalType.Cracks); cr.x = s.x; cr.z = s.z; cr.size(R * 0.55); cr.cell = RAMP.gravity; cr.color = [1.2, 0.8, 1.2]; cr.p0 = 1; cr.seed = this.rng.next(); cr.spawn = sys.time; cr.fadeIn = 0.05; cr.life = 1.6; cr.fadeOut = 1.2; cr.commit();
       sys.screen.shock(s.x, gy, s.z, R * 1.4, 0.06, 0.4, 0.08);
-      sys.lights.pulse(s.x, s.y, s.z, 1, 0.4, 0.9, 140, R * 3, 0.01, 0.05, 0.35, 1);
+      sys.lights.pulse(s.x, s.y, s.z, 1, 0.3, 0.8, 60, R * 3, 0.01, 0.05, 0.35, 1);
       em.at(s.x, s.y, s.z); em.groundY = gy;
       P.point(POP, 1, em);
       P.sphere(BURST_SPARK, 30 + 20 * this.lv, em, 0.2, 0.1);

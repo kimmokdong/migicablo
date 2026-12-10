@@ -91,7 +91,7 @@ html {
 }
 .ui-root * { box-sizing: border-box; }
 .ui-root .interactive, .ui-root button, .ui-root input, .ui-root select, .ui-root [data-interactive] { pointer-events: auto; }
-.ui-root button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:where(.ui-root) :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .ui-root svg { display: block; overflow: visible; }
 .layer { position: absolute; inset: 0; }
 .hidden { display: none !important; }

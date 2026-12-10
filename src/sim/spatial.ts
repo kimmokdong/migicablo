@@ -53,7 +53,7 @@ export function rebuildGrid(ctx: SimCtx): void {
   cursor.fill(0);
   g.largeCount = 0;
   for (let i = 0; i < e.count; i++) {
-    if (e.state[i] !== EnemyState.Alive) {
+    if (e.state[i] !== EnemyState.Alive || e.ally[i] !== 0) {   // allies are never targeted by player spells
       g.enemyCells[i] = -1;
       continue;
     }

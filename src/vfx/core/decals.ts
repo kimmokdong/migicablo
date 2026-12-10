@@ -87,7 +87,7 @@ void main() {
     float m = 1.0 - smoothstep(grow - 0.2, grow, e);
     float cr = texture2D(tNoise2, vW * 0.22 + seed).b;
     float wo = texture2D(tNoise, vW * 0.35 + seed * 1.3).g;
-    a = m * (0.35 + 0.45 * cr + 0.2 * wo) * 0.8;
+    a = m * (0.12 + 0.6 * cr + 0.18 * wo) * 0.8;
     float sp = pow(texture2D(tNoise, vW * 1.7 + floor(t * 6.0) * 0.13).g, 8.0) * 6.0;
     rgb = vCol.rgb * a + vCol2 * (cr * 0.6 + sp) * m;
   } else if (type < 4.5) {                            // Glowing cracks

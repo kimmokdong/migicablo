@@ -1,0 +1,350 @@
+// GameUI — the single entry point the game scene talks to. Plain DOM over the WebGL canvas.
+//
+//   const ui = new GameUI(document.getElementById('ui')!, hooks);
+//   ui.setScreen('title');                      // menus
+//   ui.bindRun(sim, world, { characterId, difficulty });  ui.setScreen('briefing');
+//   per frame: ui.handleEvents(sim.drainEvents()); ui.update(dt);
+//   ui.setWorldToScreen((x, y, z, out) => { …project with the camera… });
+//
+// Offers are shown automatically from sim.pendingOffer and resolved through hooks.onOfferChoice / onReroll /
+// onBanish / onSkip. Escape / Tab in-run calls hooks.onPause(true) and opens the pause screen.
+import type { SimApi, SimEvent } from '../sim/api';
+import type { WorldData } from '../world/types';
+import { ELEMENT_IDS, type ElementId } from '../data/elements';
+import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
+import { ENEMY_TYPES } from '../data/enemies';
+import { installTheme, setUiScale } from './theme';
+import { h, prefersReducedMotion } from './dom';
+import { setLang, t } from '../i18n/index';
+import { saveStore } from './saveStore';
+import { Hud } from './hud';
+import { OfferView } from './offer';
+import { DamageNumbers, type WorldToScreen } from './damageNumbers';
+import { SCREENS, setLoadingProgress } from './screens/index';
+import type { Screen, ScreenCtx, RunContext, EndInfo } from './screens/types';
+import type { UiHooks, ScreenId, Settings } from './types';
+
+export type { UiHooks, ScreenId, Settings, StartRunOptions } from './types';
+export type { WorldToScreen } from './damageNumbers';
+export { saveStore } from './saveStore';
+
+const IN_RUN_OVERLAYS = new Set<ScreenId>(['pause', 'settings']);
+const HISTORY_CAP = 20;
+
+export interface BindRunOptions { characterId?: string; difficulty?: number; elementPool?: ElementId[]; unlockedSlots?: number; }
+
+interface StackEntry { id: ScreenId; screen: Screen; params?: Record<string, unknown>; }
+
+export class GameUI {
+  readonly root: HTMLElement;
+  readonly hud = new Hud();
+  readonly offer: OfferView;
+  readonly damage = new DamageNumbers();
+  private screensLayer: HTMLElement;
+  private stack: StackEntry[] = [];
+  private run: RunContext | null = null;
+  private end: EndInfo | null = null;
+  private ctx: ScreenCtx;
+  private endTimer: ReturnType<typeof setTimeout> | null = null;
+  private codexKills = new Map<string, number>();
+  private codexSeen = new Set<string>();
+  private codexFlushT = 0;
+  private pad = { prev: [] as boolean[], axisT: 0 };
+  private fsT = 0;
+  private keyHandler = (e: KeyboardEvent) => this.handleKey(e);
+  /** When true (default), runEnd events open the gameover/victory screen after a short beat. */
+  autoEndScreens = true;
+
+  constructor(container: HTMLElement, readonly hooks: UiHooks) {
+    installTheme();
+    this.root = h('div', 'ui-root');
+    container.append(this.root);
+    this.offer = new OfferView(hooks, (c) => this.sound(c));
+    this.screensLayer = h('div', 'layer ui-screens');
+    const dmgLayer = h('div', 'layer');
+    dmgLayer.append(this.damage.canvas);
+    this.root.append(dmgLayer, this.hud.el, this.offer.el, this.screensLayer);
+    this.ctx = {
+      hooks,
+      nav: { show: (id, params, push) => this.setScreen(id, params, push), back: () => this.back() },
+      getRun: () => this.run,
+      getEnd: () => this.end,
+      settings: () => saveStore.settings,
+      applySettings: (p) => this.applySettings(p),
+      sound: (c) => this.sound(c),
+      pending: { characterId: DEFAULT_CHARACTER, difficulty: 0 },
+    };
+    this.applySettings({}, false);
+    window.addEventListener('keydown', this.keyHandler);
+  }
+
+  // ── Screens ──────────────────────────────────────────────────────────────────────
+  get screen(): ScreenId { return this.stack.length ? this.stack[this.stack.length - 1].id : this.run ? 'hud' : 'none'; }
+
+  /** Show a screen. 'hud' / 'none' clear every menu. `push` keeps the current screen underneath (back() returns). */
+  setScreen(id: ScreenId, params?: Record<string, unknown>, push = false): void {
+    if (id === 'hud' || id === 'none') { this.clearStack(); this.refreshHud(); return; }
+    const f = SCREENS[id];
+    if (!f) { console.warn('[ui] unknown screen', id); return; }
+    if (!push) this.clearStack();
+    else for (const s of this.stack) s.screen.el.style.display = 'none';
+    let screen: Screen;
+    try { screen = f(this.ctx, params); }
+    catch (err) { console.error(err); if (id !== 'error') this.showError(err); return; }
+    screen.el.dataset.screen = id;
+    this.stack.push({ id, screen, params });
+    this.screensLayer.append(screen.el);
+    this.refreshHud();
+    this.focusFirst(screen.el);
+  }
+  back(): void {
+    const top = this.stack.pop();
+    if (top) { top.screen.dispose?.(); top.screen.el.remove(); }
+    const nt = this.stack[this.stack.length - 1];
+    if (nt) { nt.screen.el.style.display = ''; this.focusFirst(nt.screen.el); }
+    else if (this.run) this.hooks.onPause?.(false);
+    this.sound('back');
+    this.refreshHud();
+  }
+  private clearStack(): void {
+    for (const s of this.stack) { s.screen.dispose?.(); s.screen.el.remove(); }
+    this.stack.length = 0;
+  }
+  private refreshHud(): void {
+    const inRun = !!this.run && this.stack.every(s => IN_RUN_OVERLAYS.has(s.id));
+    this.hud.setVisible(inRun);
+    this.offer.el.style.visibility = this.stack.length && !this.stack.every(s => IN_RUN_OVERLAYS.has(s.id)) ? 'hidden' : '';
+  }
+
+  showLoading(progress = 0, stepKey?: string): void {
+    if (this.screen !== 'loading') this.setScreen('loading', { progress, step: stepKey });
+    setLoadingProgress(progress, stepKey);
+  }
+  showError(err: unknown): void {
+    const e = err as { message?: string; stack?: string };
+    this.setScreen('error', { message: e?.message ?? String(err), stack: e?.stack ?? '' });
+  }
+
+  // ── Run binding ──────────────────────────────────────────────────────────────────
+  bindRun(sim: SimApi, world: WorldData, opts: BindRunOptions = {}): void {
+    const characterId = opts.characterId ?? sim.config?.characterId ?? this.ctx.pending.characterId;
+    const difficulty = opts.difficulty ?? sim.config?.difficulty ?? this.ctx.pending.difficulty;
+    const pool = opts.elementPool ?? (sim.elementPool?.length ? sim.elementPool : derivePool(world, characterId));
+    this.run = { sim, world, elementPool: [...pool], characterId, difficulty };
+    this.end = null;
+    if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
+    this.hud.bind(sim, world, { characterId, unlockedSlots: opts.unlockedSlots });
+    this.damage.clearAll();
+    this.codexKills.clear();
+    saveStore.updateMeta(m => { m.lastSeed = world.seed; });
+    this.refreshHud();
+  }
+  unbindRun(): void {
+    this.flushCodex();
+    this.run = null;
+    this.hud.unbind();
+    this.offer.hide();
+    this.damage.clearAll();
+    this.refreshHud();
+  }
+  setWorldToScreen(fn: WorldToScreen | null): void { this.damage.setWorldToScreen(fn); }
+  setInteractPrompt(text: string | null | undefined): void { this.hud.setInteractPrompt(text); }
+  /** Low-HP intensity callback (0..1), e.g. for a post-processing vignette or heartbeat audio. */
+  set onLowHp(fn: ((intensity: number) => void) | null) { this.hud.onLowHp = fn; }
+  /** Show a HUD banner manually (i18n'd strings). */
+  announce(title: string, sub?: string, danger = false): void { this.hud.banner_(title, sub, danger ? 'danger' : ''); }
+
+  // ── Per frame ────────────────────────────────────────────────────────────────────
+  update(dt: number): void {
+    this.pollGamepad(dt);
+    const run = this.run;
+    if (run) {
+      this.hud.update(dt);
+      this.offer.sync(run.sim.pendingOffer, run.sim.player);
+      this.hud.el.classList.toggle('dim', this.offer.isOpen);
+      this.codexFlushT += dt;
+      if (this.codexFlushT > 15) { this.codexFlushT = 0; this.flushCodex(); }
+    }
+    if ((this.fsT -= dt) <= 0) { this.fsT = 1; this.damage.remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; }
+    this.damage.update(dt);
+    const top = this.stack[this.stack.length - 1];
+    top?.screen.update?.(dt);
+  }
+
+  handleEvents(events: SimEvent[]): void {
+    if (!events.length) return;
+    this.damage.handleEvents(events);
+    for (const e of events) {
+      this.hud.handleEvent(e);
+      switch (e.t) {
+        case 'spellChange':
+          this.discover(e.spellId);
+          if (e.change === 'master') saveStore.updateCodex(c => { if (!c.mastered.includes(e.spellId)) c.mastered.push(e.spellId); });
+          break;
+        case 'cast': if (!this.codexSeen.has(e.spellId)) this.discover(e.spellId); break;
+        case 'kill': {
+          const id = ENEMY_TYPES[e.enemyType]?.id;
+          if (id) this.codexKills.set(id, (this.codexKills.get(id) ?? 0) + 1);
+          break;
+        }
+        case 'runEnd': this.onRunEnd(e.victory); break;
+        default: break;
+      }
+    }
+  }
+
+  private discover(id: string): void {
+    if (!id || this.codexSeen.has(id)) return;
+    this.codexSeen.add(id);
+    saveStore.discoverSpell(id, 2);
+  }
+  private flushCodex(): void {
+    if (!this.codexKills.size) return;
+    const kills = new Map(this.codexKills);
+    this.codexKills.clear();
+    saveStore.updateCodex(c => { for (const [id, n] of kills) c.enemies[id] = (c.enemies[id] ?? 0) + n; });
+  }
+
+  private onRunEnd(victory: boolean): void {
+    const run = this.run; if (!run) return;
+    this.flushCodex();
+    const s = run.sim.stats;
+    const shards = s.sealsActivated * 10 + (victory ? 60 : 0) + Math.floor(s.kills / 150) + Math.floor(s.time / 120);
+    this.end = {
+      victory, seed: run.world.seed, stats: s, player: run.sim.player, world: run.world, elementPool: run.elementPool,
+      shardsEarned: shards, characterId: run.characterId, difficulty: run.difficulty,
+    };
+    saveStore.updateMeta(m => {
+      m.runs++; m.shards += shards; m.totalKills += s.kills; m.lastSeed = run.world.seed;
+      if (victory) { m.wins++; if (!m.bestWinTime || s.time < m.bestWinTime) m.bestWinTime = s.time; }
+      if (victory && run.difficulty >= 1 && !m.unlockedDifficulties.includes(2)) m.unlockedDifficulties.push(2);
+      m.history.unshift({ seed: run.world.seed, characterId: run.characterId, difficulty: run.difficulty, victory, time: s.time, level: s.level, kills: s.kills, date: Date.now() });
+      if (m.history.length > HISTORY_CAP) m.history.length = HISTORY_CAP;
+    });
+    if (this.autoEndScreens) {
+      this.endTimer = setTimeout(() => { this.offer.hide(); this.setScreen(victory ? 'victory' : 'gameover'); }, victory ? 2200 : 1400);
+    }
+  }
+  /** Inject an end-of-run summary directly (sandbox / tests / game-driven end flow). */
+  setEndInfo(info: EndInfo): void { this.end = info; }
+
+  // ── Settings ─────────────────────────────────────────────────────────────────────
+  get settings(): Settings { return saveStore.settings; }
+  applySettings(patch: Partial<Settings>, notify = true): void {
+    const s = Object.keys(patch).length ? saveStore.setSettings(patch) : saveStore.settings;
+    setUiScale(s.uiScale);
+    setLang(s.language);
+    this.root.classList.toggle('no-keyhints', !s.keyHints);
+    this.root.classList.toggle('reduced-motion', prefersReducedMotion());
+    this.root.classList.toggle('reduce-flash', s.flashReduction);
+    this.damage.enabled = s.damageNumbers;
+    if (!s.damageNumbers) this.damage.clearAll();
+    if (notify) this.hooks.onSettingsChanged?.(s);
+  }
+
+  // ── Input: keyboard + gamepad, spatial focus navigation ─────────────────────────
+  private sound(cue: string): void { this.hooks.onUiSound?.(cue); }
+
+  handleKey(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement | null;
+    const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') && (target as HTMLInputElement).type !== 'range';
+    const top = this.stack[this.stack.length - 1];
+    const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    // offers sit above the HUD but below in-run overlays
+    if (this.offer.isOpen && (!top)) {
+      if (this.offer.onKey(e)) { e.preventDefault(); return; }
+      if (arrow) { this.moveFocus(this.offer.el, e.key); e.preventDefault(); }
+      return;
+    }
+    if (top) {
+      if (typing && e.key !== 'Escape' && e.key !== 'Enter') return;
+      if (top.screen.onKey?.(e)) { e.preventDefault(); return; }
+      if (arrow && !typing) { this.moveFocus(top.screen.el, e.key); e.preventDefault(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); this.back(); }
+      return;
+    }
+    if (this.run && (e.key === 'Escape' || e.key === 'Tab')) {
+      e.preventDefault();
+      this.hooks.onPause?.(true);
+      this.setScreen('pause');
+    }
+  }
+
+  private focusFirst(container: HTMLElement): void {
+    requestAnimationFrame(() => {
+      const el = container.querySelector<HTMLElement>('[data-autofocus]:not([disabled])') ?? container.querySelector<HTMLElement>('[data-nav]:not([disabled])');
+      el?.focus({ preventScroll: true });
+    });
+  }
+  /** Move focus to the nearest [data-nav] element in the arrow direction (rect-centre based). */
+  moveFocus(container: HTMLElement, key: string): void {
+    const items = Array.from(container.querySelectorAll<HTMLElement>('[data-nav]:not([disabled])')).filter(el => el.offsetParent !== null);
+    if (!items.length) return;
+    const cur = document.activeElement as HTMLElement | null;
+    if (!cur || !items.includes(cur)) { items[0].focus({ preventScroll: false }); return; }
+    const r0 = cur.getBoundingClientRect();
+    const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+    const dx0 = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
+    const dy0 = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0;
+    let best: HTMLElement | null = null, bestScore = Infinity;
+    for (const el of items) {
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect();
+      const dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy;
+      const along = dx * dx0 + dy * dy0;
+      if (along <= 2) continue;
+      const across = Math.abs(dx * dy0) + Math.abs(dy * dx0);
+      const score = along + across * 2.2;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (best) { best.focus({ preventScroll: false }); this.sound('hover'); }
+  }
+
+  private pollGamepad(dt: number): void {
+    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = pads && Array.from(pads).find(p => p && p.connected);
+    if (!gp) return;
+    const pressed = gp.buttons.map(b => b.pressed);
+    const edge = (i: number) => pressed[i] && !this.pad.prev[i];
+    const fire = (key: string, code = key) => this.handleKey(new KeyboardEvent('keydown', { key, code }));
+    const menuOpen = this.stack.length > 0 || this.offer.isOpen;
+    if (menuOpen) {
+      if (edge(0)) (document.activeElement as HTMLElement | null)?.click();
+      if (edge(1)) fire('Escape');
+      if (edge(2) && this.offer.isOpen) fire('r', 'KeyR');
+      if (edge(3) && this.offer.isOpen) fire('b', 'KeyB');
+      if (edge(12)) fire('ArrowUp'); if (edge(13)) fire('ArrowDown'); if (edge(14)) fire('ArrowLeft'); if (edge(15)) fire('ArrowRight');
+      const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
+      this.pad.axisT -= dt;
+      if ((Math.abs(ax) > 0.6 || Math.abs(ay) > 0.6) && this.pad.axisT <= 0) {
+        this.pad.axisT = 0.22;
+        fire(Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'ArrowRight' : 'ArrowLeft') : (ay > 0 ? 'ArrowDown' : 'ArrowUp'));
+      } else if (Math.abs(ax) < 0.3 && Math.abs(ay) < 0.3) this.pad.axisT = 0;
+    }
+    if (edge(9)) fire('Escape');
+    this.pad.prev = pressed;
+  }
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.keyHandler);
+    this.clearStack();
+    this.unbindRun();
+    this.root.remove();
+  }
+}
+
+/** Fallback element pool when the sim doesn't expose one: 7 of 10, always incl. resonance + character element. */
+function derivePool(world: WorldData, characterId: string): ElementId[] {
+  const must = new Set<ElementId>([world.environment.resonance, CHARACTERS[characterId]?.element ?? 'fire']);
+  let hsh = 2166136261;
+  for (const ch of world.seed) hsh = Math.imul(hsh ^ ch.charCodeAt(0), 16777619);
+  const rest = ELEMENT_IDS.filter(e => !must.has(e));
+  const out = [...must];
+  while (out.length < 7 && rest.length) {
+    hsh = Math.imul(hsh ^ (hsh >>> 13), 2246822507) >>> 0;
+    out.push(rest.splice(hsh % rest.length, 1)[0]);
+  }
+  return ELEMENT_IDS.filter(e => out.includes(e));
+}
+
+export function uiText(key: string, params?: Record<string, string | number>): string { return t(key, params); }

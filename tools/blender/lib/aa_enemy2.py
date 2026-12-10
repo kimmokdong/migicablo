@@ -151,9 +151,13 @@ def place(loc, rot=(0, 0, 0), scale=1.0):
     return Matrix.Translation(Vector(loc)) @ Euler(rot).to_matrix().to_4x4() @ Matrix.Diagonal((*s, 1))
 
 
-def prism_ring(part, mat, center, radius, height, sides=8, a0=0.0, top_scale=1.0, bevel=0.0):
-    """Faceted n-gon slab (plinth/disc). bevel>0 adds a chamfer ring at top and bottom."""
-    C = Vector(center)
+def prism_ring(part, mat, center, radius, height, sides=8, a0=0.0, top_scale=1.0, bevel=0.0, chips=0, chip_depth=0.08,
+               rng=None, normal=None):
+    """Faceted n-gon slab (plinth/disc/hex plate) about +Z (or `normal`). bevel>0 adds chamfer rings; chips = planar
+    corner cuts so it never reads as a clean primitive."""
+    rng = rng or random.Random(5)
+    tmp = Part("_tmp")
+    C = Vector((0, 0, 0))
     rings = []
     rr = [radius] * sides
     if bevel > 0:
@@ -164,7 +168,39 @@ def prism_ring(part, mat, center, radius, height, sides=8, a0=0.0, top_scale=1.0
     else:
         rings.append(ae.ring_pts(C - Z * (height / 2), Z, rr, a0))
         rings.append(ae.ring_pts(C + Z * (height / 2), Z, [r * top_scale for r in rr], a0))
-    loft(part, mat, rings)
+    loft(tmp, mat, rings)
+    for _ in range(chips):
+        a = rng.uniform(0, TAU); sz = rng.choice((-1, 1))
+        nv = Vector((math.cos(a), math.sin(a), sz * rng.uniform(0.5, 1.2))).normalized()
+        p = Vector((math.cos(a) * radius, math.sin(a) * radius, sz * height / 2))
+        ae._cut(tmp.bm, p - nv * chip_depth * rng.uniform(0.6, 1.3), nv, 0)
+    R = Matrix()
+    if normal is not None:
+        R = Z.rotation_difference(Vector(normal).normalized()).to_matrix().to_4x4()
+    merge_part(part, tmp, Matrix.Translation(Vector(center)) @ R)
+
+
+def lathe(part, mat, profile, segs, center=(0, 0, 0), rmod=None, zmod=None, a0=0.0, mats=None):
+    """Revolve a CLOSED (r, z) profile polygon about +Z -> closed manifold solid (lips, bowls, collars).
+    rmod(angle)/zmod(angle) modulate radius scale / z offset per angle (asymmetry)."""
+    C = Vector(center)
+    rings = []
+    for i in range(segs):
+        a = a0 + TAU * i / segs
+        rs = rmod(a) if rmod else 1.0
+        dz = zmod(a) if zmod else 0.0
+        ca, sa = math.cos(a), math.sin(a)
+        rings.append([C + Vector((ca * r * rs, sa * r * rs, z + dz)) for r, z in profile])
+    # loft connects ring i -> i+1 around the profile; closed=True wraps the angular direction
+    bm = part.bm
+    vr = [[bm.verts.new(p) for p in ring] for ring in rings]
+    n = len(profile)
+    m = part.mi(mat)
+    for i in range(segs):
+        r0, r1 = vr[i], vr[(i + 1) % segs]
+        for j in range(n):
+            f = bm.faces.new((r0[j], r1[j], r1[(j + 1) % n], r0[(j + 1) % n]))
+            f.material_index = part.mi(mats[j]) if mats else m
 
 
 # ----------------------------------------------------------------------------------------------- manifest
@@ -219,7 +255,7 @@ def preview_materials():
     M_Void gets a facing-ratio driven emission to mimic the in-game fresnel void shader."""
     tw = {"M_Crystal": ((0.42, 0.22, 0.85), (0.55, 0.25, 1.0), 0.9), "M_CrystalCore": ((1.0, 0.75, 0.5), (1.0, 0.6, 0.3), 4.0),
           "M_Rune": ((0.9, 0.6, 0.3), (1.0, 0.55, 0.2), 2.5), "M_Ethereal": ((0.5, 0.75, 1.0), (0.45, 0.75, 1.0), 1.4),
-          "M_Void": ((0.025, 0.015, 0.04), (0.75, 0.25, 1.0), 2.2)}
+          "M_Void": ((0.02, 0.012, 0.03), (0.75, 0.25, 1.0), 3.0)}
     for n, (base, emi, st) in tw.items():
         m = bpy.data.materials.get(n)
         if not m:
@@ -231,9 +267,11 @@ def preview_materials():
             if x.type == "RGB":
                 x.outputs[0].default_value = (*base, 1)
         if n == "M_Void" and not any(x.type == "LAYER_WEIGHT" for x in nt.nodes):
-            lw = nt.nodes.new("ShaderNodeLayerWeight"); lw.inputs["Blend"].default_value = 0.35
+            lw = nt.nodes.new("ShaderNodeLayerWeight"); lw.inputs["Blend"].default_value = 0.5
+            pw = nt.nodes.new("ShaderNodeMath"); pw.operation = "POWER"; pw.inputs[1].default_value = 3.0
             mr = nt.nodes.new("ShaderNodeMath"); mr.operation = "MULTIPLY"; mr.inputs[1].default_value = st
-            nt.links.new(lw.outputs["Facing"], mr.inputs[0])
+            nt.links.new(lw.outputs["Facing"], pw.inputs[0])
+            nt.links.new(pw.outputs[0], mr.inputs[0])
             nt.links.new(mr.outputs[0], b.inputs["Emission Strength"])
             b.inputs["Roughness"].default_value = 0.4
 

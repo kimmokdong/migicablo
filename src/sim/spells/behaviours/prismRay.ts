@@ -5,14 +5,14 @@
 // radius = beam half-width; data[0] = start angle, data[1] = end angle, data[2] = current angle (yaw rad, 0 = +Z),
 // data[3] = sweep progress 0..1. Each enemy is hit once per sweep.
 // fx 'prismRefract': static side beam from the refraction point; dx,dz direction, length, radius; hits once on spawn.
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import type { SimCtx } from '../../ctx';
 import { EnemyState } from '../../api';
 import { fxCanHit } from '../../fx';
 import { hitEnemy } from '../../combat';
 import { queryCapsule } from '../../spatial';
 import { worldReactionLine } from '../../environment';
-import { CAST, fxSpec, hitCapsule, spawnSpellFx, spawnChildFx, envelope, Q, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCapsule, spawnSpellFx, spawnChildFx, envelope, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const REFRACT_LEN = 8;
 const REFRACT_ANG = 0.5;
@@ -52,7 +52,7 @@ function refract(ctx: SimCtx, f: FxRt, x: number, z: number): void {
   }
 }
 
-registerFx('prismRay', (ctx, f) => {
+registerSpellFx('prismRay', (ctx, f) => {
   const pl = ctx.player;
   f.x = pl.x; f.z = pl.z;
   const u = Math.min(1, f.age / Math.max(0.05, f.life - 0.08));
@@ -81,4 +81,4 @@ registerFx('prismRay', (ctx, f) => {
   if (f.tickT <= 0) { f.tickT += 0.1; worldReactionLine(ctx, x0, z0, x1, z1, f.radius, 'light', f.depth); }
 });
 
-registerFx('prismRefract', (_ctx, f) => { f.power = envelope(f.age, f.life, 0, 0.15); });
+registerSpellFx('prismRefract', (_ctx, f) => { f.power = envelope(f.age, f.life, 0, 0.15); });

@@ -5,11 +5,11 @@
 // radius = pull radius; data[0] = implosion radius; data[1..2] = linked partner position (NaN-free; equals own pos when
 // unlinked); data[3] = 1 when linked. fx 'crushField': zone; radius.
 import type { SimCtx } from '../../ctx';
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import { applyPull } from '../../statuses';
 import { queryCircle, randomEnemy } from '../../spatial';
 import { resonanceAmt, weatherMul, worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, Q, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const THROW_T = 0.4;
 const IMPLODE_T = 0.35;
@@ -54,7 +54,7 @@ function implode(ctx: SimCtx, f: FxRt): void {
   const r = f.data[0];
   const n = queryCircle(ctx, f.x, f.z, r, Q);
   const bonus = p?.collide ? 1 + p.collide * Math.min(8, Math.max(0, n - 1)) : 1;
-  ctx.events.push({ t: 'burst', kind: 'gravityImplode', x: f.x, y: 0.8, z: f.z, radius: r, elements: f.elements, power: Math.min(1, 0.5 + n / 16) });
+  ctx.events.push({ t: 'burst', kind: 'gravityImplode', x: f.x, y: gy(ctx, f.x, f.z) + 0.8, z: f.z, radius: r, elements: f.elements, power: Math.min(1, 0.5 + n / 16) });
   const s = fxSpec(f, f.dmg * bonus);
   s.heavy = true; s.status = 'stagger'; s.statusDur = 0.5;
   hitCircle(ctx, f.x, f.z, r, s, null);
@@ -62,13 +62,13 @@ function implode(ctx: SimCtx, f: FxRt): void {
   if (p?.crush) spawnChildFx(ctx, f, { kind: 'crushField', x: f.x, y: 0, z: f.z, radius: r * 0.9, life: 1, dmg: f.dmg * 0.08, phase: 1 });
 }
 
-registerFx('gravityWell', (ctx, f) => {
+registerSpellFx('gravityWell', (ctx, f) => {
   if (f.phase === 0) {
     const u = Math.min(1, f.age / THROW_T);
     f.x = f.n[2] + (f.n[0] - f.n[2]) * u; f.z = f.n[3] + (f.n[1] - f.n[3]) * u;
-    f.y = 1.2 + 2.5 * 4 * u * (1 - u) * 0.5 + (1 - u) * 0;
+    f.n[Y_OFF] = 1.2 + 2.5 * 4 * u * (1 - u) * 0.5 + (1 - u) * 0;
     f.power = 0.4;
-    if (u >= 1) { f.phase = 1; f.y = 1; }
+    if (u >= 1) { f.phase = 1; f.n[Y_OFF] = 1; }
     return;
   }
   if (f.phase === 1) {
@@ -94,7 +94,7 @@ registerFx('gravityWell', (ctx, f) => {
   f.power = envelope(f.age, f.life, 0, IMPLODE_T);
 });
 
-registerFx('crushField', (ctx, f) => {
+registerSpellFx('crushField', (ctx, f) => {
   f.power = envelope(f.age, f.life, 0.05, 0.3);
   f.tickT -= ctx.dt;
   if (f.tickT > 0) return;

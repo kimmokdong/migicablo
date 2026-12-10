@@ -1,0 +1,2074 @@
+{
+ "file": "enemies2.glb",
+ "axisSpace": "blender (glTF = [x, z, -y])",
+ "motionSpec": {
+  "bob": " offset = axis*amp*sin(ph), ph = 2*pi*(speed*t+phase)",
+  "spin": " rotate about axis by 2*pi*(speed*t+phase)",
+  "swing": " rotate about axis by amp*sin(ph)",
+  "scuttle": " speed*=moveFactor; rotate about axis by amp*sin(ph); lift +up by 0.5*amp*pivot.z*max(0,cos(ph))",
+  "pulse": " uniform scale 1+amp*sin(ph)",
+  "orbit": " rotate position and orientation about root up axis by 2*pi*speed*t; offset up by amp*sin(ph)",
+  "wobble": " tilt about the two axes perpendicular to axis by amp*sin(ph) and amp*sin(1.37*ph+1.7)",
+  "attack": " a in 0..1..0; swing = rotate about attack.axis by amp*a; lunge = translate along attack.axis by amp*a; flare = lunge + scale 1+0.25*a"
+ },
+ "enemies": [
+  {
+   "id": "hexwisp",
+   "tris": 920,
+   "radius": 0.484,
+   "height": 1.555,
+   "hover": 1.2,
+   "bottom": 0.52,
+   "parts": [
+    {
+     "name": "hexwisp_bladeA",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.22,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.2
+     ],
+     "tris": 150
+    },
+    {
+     "name": "hexwisp_bladeB",
+     "motion": "spin",
+     "axis": [
+      0.5155,
+      -0.7362,
+      0.4384
+     ],
+     "amp": 0.0,
+     "speed": -0.17,
+     "phase": 0.33,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.2
+     ],
+     "tris": 150
+    },
+    {
+     "name": "hexwisp_bladeC",
+     "motion": "spin",
+     "axis": [
+      -0.5155,
+      -0.7362,
+      0.4384
+     ],
+     "amp": 0.0,
+     "speed": 0.13,
+     "phase": 0.66,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.2
+     ],
+     "tris": 150
+    },
+    {
+     "name": "hexwisp_eye",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.55,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.14
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      1.2
+     ],
+     "tris": 230
+    },
+    {
+     "name": "hexwisp_mote0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.3,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.3118,
+      0.18,
+      1.38
+     ],
+     "tris": 44
+    },
+    {
+     "name": "hexwisp_mote1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": -0.2,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.3545,
+      0.0625,
+      1.02
+     ],
+     "tris": 44
+    },
+    {
+     "name": "hexwisp_tendrils",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.14,
+     "speed": 0.8,
+     "phase": 0.2,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.1
+     ],
+     "tris": 152
+    }
+   ]
+  },
+  {
+   "id": "bloomwisp",
+   "tris": 924,
+   "radius": 0.529,
+   "height": 1.534,
+   "hover": 1.2,
+   "bottom": 0.64,
+   "parts": [
+    {
+     "name": "bloomwisp_calyx",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.08,
+     "speed": 0.5,
+     "phase": 0.3,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.02
+     ],
+     "tris": 66
+    },
+    {
+     "name": "bloomwisp_crown",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": 0.7,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.2
+     ],
+     "tris": 310
+    },
+    {
+     "name": "bloomwisp_heart",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.45,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.1
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      1.12
+     ],
+     "tris": 68
+    },
+    {
+     "name": "bloomwisp_petal0",
+     "motion": "swing",
+     "axis": [
+      0.9659,
+      0.2588,
+      -0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.32,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.9659,
+       0.2588,
+       -0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      0.0233,
+      -0.0869,
+      1.08
+     ],
+     "tris": 60
+    },
+    {
+     "name": "bloomwisp_petal1",
+     "motion": "swing",
+     "axis": [
+      0.2588,
+      0.9659,
+      -0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.32,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.2588,
+       0.9659,
+       -0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      0.0869,
+      -0.0233,
+      1.08
+     ],
+     "tris": 60
+    },
+    {
+     "name": "bloomwisp_petal2",
+     "motion": "swing",
+     "axis": [
+      -0.7071,
+      0.7071,
+      0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.32,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.7071,
+       0.7071,
+       0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      0.0636,
+      0.0636,
+      1.08
+     ],
+     "tris": 60
+    },
+    {
+     "name": "bloomwisp_petal3",
+     "motion": "swing",
+     "axis": [
+      -0.9659,
+      -0.2588,
+      0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.32,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.9659,
+       -0.2588,
+       0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      -0.0233,
+      0.0869,
+      1.08
+     ],
+     "tris": 60
+    },
+    {
+     "name": "bloomwisp_petal4",
+     "motion": "swing",
+     "axis": [
+      -0.2588,
+      -0.9659,
+      0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.32,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.2588,
+       -0.9659,
+       0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      -0.0869,
+      0.0233,
+      1.08
+     ],
+     "tris": 60
+    },
+    {
+     "name": "bloomwisp_petal5",
+     "motion": "swing",
+     "axis": [
+      0.7071,
+      -0.7071,
+      0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.32,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.7071,
+       -0.7071,
+       0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      -0.0636,
+      -0.0636,
+      1.08
+     ],
+     "tris": 60
+    },
+    {
+     "name": "bloomwisp_pollen0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.16,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.3021,
+      -0.36,
+      1.37
+     ],
+     "tris": 40
+    },
+    {
+     "name": "bloomwisp_pollen1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.21,
+     "phase": 0.3333,
+     "attack": null,
+     "pivot": [
+      0.1607,
+      0.4417,
+      1.17
+     ],
+     "tris": 40
+    },
+    {
+     "name": "bloomwisp_pollen2",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.26,
+     "phase": 0.6667,
+     "attack": null,
+     "pivot": [
+      -0.4629,
+      -0.0816,
+      0.97
+     ],
+     "tris": 40
+    }
+   ]
+  },
+  {
+   "id": "bulwark",
+   "tris": 2020,
+   "radius": 0.812,
+   "height": 2.168,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "bulwark_body",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.02,
+     "speed": 1.2,
+     "phase": 0.1,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.14,
+      0.9
+     ],
+     "tris": 694
+    },
+    {
+     "name": "bulwark_head",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.3,
+     "speed": 0.22,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      -0.02,
+      1.74
+     ],
+     "tris": 66
+    },
+    {
+     "name": "bulwark_legL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.28,
+     "speed": 1.1,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.28,
+      0.14,
+      0.5
+     ],
+     "tris": 130
+    },
+    {
+     "name": "bulwark_legR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.28,
+     "speed": 1.1,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.28,
+      0.14,
+      0.5
+     ],
+     "tris": 130
+    },
+    {
+     "name": "bulwark_shield",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.02,
+     "speed": 1.2,
+     "phase": 0.1,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.4
+     },
+     "pivot": [
+      0.0,
+      -0.2,
+      0.9
+     ],
+     "tris": 1000
+    }
+   ]
+  },
+  {
+   "id": "warden",
+   "tris": 4458,
+   "radius": 1.219,
+   "height": 3.263,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "warden_arm0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.05,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      0.6894,
+      -0.6894,
+      2.38
+     ],
+     "tris": 308
+    },
+    {
+     "name": "warden_arm1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.05,
+     "phase": 0.25,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      0.6894,
+      0.6894,
+      2.38
+     ],
+     "tris": 290
+    },
+    {
+     "name": "warden_arm2",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.05,
+     "phase": 0.5,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      -0.6894,
+      0.6894,
+      2.38
+     ],
+     "tris": 298
+    },
+    {
+     "name": "warden_arm3",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.05,
+     "phase": 0.75,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      -0.6894,
+      -0.6894,
+      2.38
+     ],
+     "tris": 278
+    },
+    {
+     "name": "warden_core",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.9,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.15
+     },
+     "pivot": [
+      0.0,
+      -0.32,
+      1.96
+     ],
+     "tris": 168
+    },
+    {
+     "name": "warden_halo",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.05,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      1.98
+     ],
+     "tris": 736
+    },
+    {
+     "name": "warden_head",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.04,
+     "speed": 0.3,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      2.4
+     ],
+     "tris": 514
+    },
+    {
+     "name": "warden_pedestal",
+     "motion": "none",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.0,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      0.2
+     ],
+     "tris": 660
+    },
+    {
+     "name": "warden_shard0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": -0.09,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.6894,
+      0.1216,
+      0.95
+     ],
+     "tris": 64
+    },
+    {
+     "name": "warden_shard1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": -0.09,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.6894,
+      -0.1216,
+      1.2
+     ],
+     "tris": 72
+    },
+    {
+     "name": "warden_torso",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.035,
+     "speed": 0.35,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -0.12
+     },
+     "pivot": [
+      0.0,
+      0.05,
+      1.86
+     ],
+     "tris": 1070
+    }
+   ]
+  },
+  {
+   "id": "blinker",
+   "tris": 444,
+   "radius": 0.475,
+   "height": 1.42,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "blinker_bladeL",
+     "motion": "swing",
+     "axis": [
+      -0.0,
+      -1.0,
+      -0.0
+     ],
+     "amp": 0.1,
+     "speed": 0.9,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      -0.08,
+      0.03,
+      0.26
+     ],
+     "tris": 90
+    },
+    {
+     "name": "blinker_bladeR",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "amp": 0.1,
+     "speed": 0.9,
+     "phase": 0.5,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "amp": 0.45
+     },
+     "pivot": [
+      0.08,
+      0.03,
+      0.26
+     ],
+     "tris": 74
+    },
+    {
+     "name": "blinker_core",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 2.4,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      0.72
+     ],
+     "tris": 54
+    },
+    {
+     "name": "blinker_fin0",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.35,
+     "speed": 3.3,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.1,
+      1.0
+     ],
+     "tris": 14
+    },
+    {
+     "name": "blinker_fin1",
+     "motion": "swing",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 2.7,
+     "phase": 0.3,
+     "attack": null,
+     "pivot": [
+      -0.04,
+      0.1,
+      0.55
+     ],
+     "tris": 14
+    },
+    {
+     "name": "blinker_leg0",
+     "motion": "scuttle",
+     "axis": [
+      0.766,
+      -0.6428,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 2.2,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.0514,
+      -0.016,
+      0.34
+     ],
+     "tris": 22
+    },
+    {
+     "name": "blinker_leg1",
+     "motion": "scuttle",
+     "axis": [
+      0.766,
+      0.6428,
+      -0.0
+     ],
+     "amp": 0.35,
+     "speed": 2.2,
+     "phase": 0.3333,
+     "attack": null,
+     "pivot": [
+      0.0514,
+      -0.016,
+      0.34
+     ],
+     "tris": 22
+    },
+    {
+     "name": "blinker_leg2",
+     "motion": "scuttle",
+     "axis": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 2.2,
+     "phase": 0.6667,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.09,
+      0.34
+     ],
+     "tris": 22
+    },
+    {
+     "name": "blinker_shards",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.35,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      0.72
+     ],
+     "tris": 132
+    }
+   ]
+  },
+  {
+   "id": "devourer",
+   "tris": 1684,
+   "radius": 0.85,
+   "height": 0.802,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "devourer_body",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.5,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.05
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      0.3
+     ],
+     "tris": 696
+    },
+    {
+     "name": "devourer_pit",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": 0.8,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.15
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      0.2
+     ],
+     "tris": 280
+    },
+    {
+     "name": "devourer_teethInner",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": -0.07,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      0.35
+     ],
+     "tris": 198
+    },
+    {
+     "name": "devourer_teethOuter",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.04,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.06
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      0.5
+     ],
+     "tris": 342
+    },
+    {
+     "name": "devourer_tendril0",
+     "motion": "scuttle",
+     "axis": [
+      0.8935,
+      0.4491,
+      -0.0
+     ],
+     "amp": 0.35,
+     "speed": 1.3,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.2245,
+      -0.4467,
+      0.16
+     ],
+     "tris": 28
+    },
+    {
+     "name": "devourer_tendril1",
+     "motion": "scuttle",
+     "axis": [
+      -0.1241,
+      0.9923,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 1.3,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.4961,
+      0.062,
+      0.16
+     ],
+     "tris": 28
+    },
+    {
+     "name": "devourer_tendril2",
+     "motion": "scuttle",
+     "axis": [
+      -0.8133,
+      0.5819,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 1.3,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.2909,
+      0.4066,
+      0.16
+     ],
+     "tris": 28
+    },
+    {
+     "name": "devourer_tendril3",
+     "motion": "scuttle",
+     "axis": [
+      -0.8878,
+      -0.4603,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 1.3,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.2301,
+      0.4439,
+      0.16
+     ],
+     "tris": 28
+    },
+    {
+     "name": "devourer_tendril4",
+     "motion": "scuttle",
+     "axis": [
+      -0.0831,
+      -0.9965,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 1.3,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.4983,
+      0.0416,
+      0.16
+     ],
+     "tris": 28
+    },
+    {
+     "name": "devourer_tendril5",
+     "motion": "scuttle",
+     "axis": [
+      0.8448,
+      -0.535,
+      0.0
+     ],
+     "amp": 0.35,
+     "speed": 1.3,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.2675,
+      -0.4224,
+      0.16
+     ],
+     "tris": 28
+    }
+   ]
+  },
+  {
+   "id": "broodrift",
+   "tris": 1468,
+   "radius": 0.82,
+   "height": 1.667,
+   "hover": 0.0,
+   "bottom": -0.022,
+   "parts": [
+    {
+     "name": "broodrift_cocoon",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.035,
+     "speed": 0.35,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.05,
+      0.3
+     ],
+     "tris": 412
+    },
+    {
+     "name": "broodrift_pod0",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.07,
+     "speed": 0.6,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.433,
+      -0.25,
+      0.02
+     ],
+     "tris": 128
+    },
+    {
+     "name": "broodrift_pod1",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.07,
+     "speed": 0.6,
+     "phase": 0.3,
+     "attack": null,
+     "pivot": [
+      0.2983,
+      -0.426,
+      0.02
+     ],
+     "tris": 128
+    },
+    {
+     "name": "broodrift_pod2",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.07,
+     "speed": 0.6,
+     "phase": 0.55,
+     "attack": null,
+     "pivot": [
+      0.1642,
+      0.4511,
+      0.02
+     ],
+     "tris": 128
+    },
+    {
+     "name": "broodrift_pod3",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.07,
+     "speed": 0.6,
+     "phase": 0.8,
+     "attack": null,
+     "pivot": [
+      -0.2957,
+      0.3524,
+      0.02
+     ],
+     "tris": 128
+    },
+    {
+     "name": "broodrift_roots",
+     "motion": "none",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.0,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      0.1
+     ],
+     "tris": 276
+    },
+    {
+     "name": "broodrift_seed0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.2,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.33,
+      -0.5716,
+      0.6
+     ],
+     "tris": 68
+    },
+    {
+     "name": "broodrift_seed1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.26,
+     "phase": 0.3333,
+     "attack": null,
+     "pivot": [
+      0.33,
+      0.5716,
+      0.9
+     ],
+     "tris": 68
+    },
+    {
+     "name": "broodrift_seed2",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.32,
+     "phase": 0.6667,
+     "attack": null,
+     "pivot": [
+      -0.66,
+      0.0,
+      1.2
+     ],
+     "tris": 68
+    },
+    {
+     "name": "broodrift_tear",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.9,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      0.03,
+      -0.3195,
+      0.86
+     ],
+     "tris": 64
+    }
+   ]
+  },
+  {
+   "id": "prismCore",
+   "tris": 1216,
+   "radius": 0.646,
+   "height": 1.9,
+   "hover": 1.3,
+   "bottom": 0.74,
+   "parts": [
+    {
+     "name": "prismCore_core",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 1.0,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.04
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      1.3
+     ],
+     "tris": 20
+    },
+    {
+     "name": "prismCore_frameA",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.1,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.3
+     ],
+     "tris": 272
+    },
+    {
+     "name": "prismCore_frameB",
+     "motion": "spin",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.0,
+     "speed": -0.13,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.3
+     ],
+     "tris": 272
+    },
+    {
+     "name": "prismCore_frameC",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "amp": 0.0,
+     "speed": 0.09,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.3
+     ],
+     "tris": 400
+    },
+    {
+     "name": "prismCore_mote0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.22,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.5326,
+      -0.3075,
+      1.6
+     ],
+     "tris": 44
+    },
+    {
+     "name": "prismCore_mote1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.22,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.5326,
+      0.3075,
+      1.0
+     ],
+     "tris": 44
+    },
+    {
+     "name": "prismCore_prism",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": 0.12,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.3
+     ],
+     "tris": 164
+    }
+   ]
+  },
+  {
+   "id": "collapseWraith",
+   "tris": 498,
+   "radius": 0.399,
+   "height": 1.189,
+   "hover": 1.0,
+   "bottom": 0.32,
+   "parts": [
+    {
+     "name": "collapseWraith_core",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 1.6,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      0.0,
+      -0.13,
+      1.0
+     ],
+     "tris": 174
+    },
+    {
+     "name": "collapseWraith_ribbon0",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.3,
+     "speed": 1.1,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.08,
+      -0.01,
+      0.94
+     ],
+     "tris": 30
+    },
+    {
+     "name": "collapseWraith_ribbon1",
+     "motion": "swing",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.3,
+     "speed": 1.3,
+     "phase": 0.3333,
+     "attack": null,
+     "pivot": [
+      0.06,
+      -0.01,
+      0.91
+     ],
+     "tris": 30
+    },
+    {
+     "name": "collapseWraith_ribbon2",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.3,
+     "speed": 1.5,
+     "phase": 0.6667,
+     "attack": null,
+     "pivot": [
+      0.0,
+      -0.01,
+      0.88
+     ],
+     "tris": 30
+    },
+    {
+     "name": "collapseWraith_shroud",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "amp": 0.08,
+     "speed": 1.2,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      -0.08,
+      1.0
+     ],
+     "tris": 234
+    }
+   ]
+  },
+  {
+   "id": "shatteredGuardian",
+   "tris": 10384,
+   "radius": 2.802,
+   "height": 7.76,
+   "hover": 1.7,
+   "bottom": 1.055,
+   "parts": [
+    {
+     "name": "shatteredGuardian_core",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.5,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.35
+     },
+     "pivot": [
+      0.0,
+      -0.35,
+      4.4
+     ],
+     "tris": 304
+    },
+    {
+     "name": "shatteredGuardian_coreRing",
+     "motion": "spin",
+     "axis": [
+      -0.0,
+      -1.0,
+      -0.0
+     ],
+     "amp": 0.0,
+     "speed": 0.08,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.25
+     },
+     "pivot": [
+      0.0,
+      -0.65,
+      4.4
+     ],
+     "tris": 430
+    },
+    {
+     "name": "shatteredGuardian_debris0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": 0.05,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      3.3
+     ],
+     "tris": 304
+    },
+    {
+     "name": "shatteredGuardian_debris1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": -0.04,
+     "phase": 0.3333,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      3.85
+     ],
+     "tris": 314
+    },
+    {
+     "name": "shatteredGuardian_debris2",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": 0.035,
+     "phase": 0.6667,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      2.8
+     ],
+     "tris": 306
+    },
+    {
+     "name": "shatteredGuardian_fistL",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": 0.3,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.2007,
+       -0.6021,
+       -0.7727
+      ],
+      "amp": 2.0
+     },
+     "pivot": [
+      -1.8,
+      -0.1,
+      4.5
+     ],
+     "tris": 770
+    },
+    {
+     "name": "shatteredGuardian_fistR",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.12,
+     "speed": 0.3,
+     "phase": 0.5,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -1.15
+     },
+     "pivot": [
+      1.8,
+      -0.1,
+      4.5
+     ],
+     "tris": 784
+    },
+    {
+     "name": "shatteredGuardian_halo",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "amp": 0.035,
+     "speed": 0.15,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      1.05,
+      4.85
+     ],
+     "tris": 1728
+    },
+    {
+     "name": "shatteredGuardian_haloInner",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "amp": 0.0,
+     "speed": -0.05,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      1.05,
+      4.85
+     ],
+     "tris": 464
+    },
+    {
+     "name": "shatteredGuardian_lowerFrag",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.2,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.15,
+      3.2
+     ],
+     "tris": 306
+    },
+    {
+     "name": "shatteredGuardian_mask",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.18,
+     "phase": 0.1,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": 0.22
+     },
+     "pivot": [
+      0.0,
+      -0.12,
+      5.6
+     ],
+     "tris": 1004
+    },
+    {
+     "name": "shatteredGuardian_shoulderL",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.25,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -1.6,
+      0.2,
+      5.1
+     ],
+     "tris": 608
+    },
+    {
+     "name": "shatteredGuardian_shoulderR",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.25,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      1.6,
+      0.2,
+      5.1
+     ],
+     "tris": 664
+    },
+    {
+     "name": "shatteredGuardian_torso",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.08,
+     "speed": 0.22,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -0.08
+     },
+     "pivot": [
+      0.0,
+      0.15,
+      4.3
+     ],
+     "tris": 2398
+    }
+   ]
+  }
+ ]
+}

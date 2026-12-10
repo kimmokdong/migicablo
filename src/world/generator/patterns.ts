@@ -19,10 +19,10 @@ const PRESETS: Record<StructuralPattern, Preset> = {
     outlines: { round: 3, elongated: 1.2, crescent: 0.8 },
   },
   splitIsles: {
-    nodeCount: 15, islandTarget: 6, margin: 3.5, minVoid: 12, loopRatio: 0.5, elevAmp: 4.5, noiseAmp: 0.8, ridge: 0, ridgeAmp: 0,
+    nodeCount: 15, islandTarget: 6, margin: 5, minVoid: 12, loopRatio: 0.5, elevAmp: 4.5, noiseAmp: 0.8, ridge: 0, ridgeAmp: 0,
     fillMaxEdge: 30, wallDensity: 0.35, crystalDensity: 0.4, pillarDensity: 0.8, rockDensity: 0.7, bridgePref: 0.85, linkWidth: [8, 11],
     kindWeights: { islet: 1, plaza: 0.8, ruinPlaza: 1, temple: 0.9, highland: 1.1, cliffEdge: 1.2, crystalField: 0.8, terrace: 0.7, shallows: 0.5, colonnade: 0.5 },
-    outlines: { round: 2, ring: 1.6, clusters: 2, crescent: 1 },
+    outlines: { round: 2, ring: 1.8, clusters: 1.2, crescent: 1 },
   },
   canyon: {
     nodeCount: 15, islandTarget: 1.3, margin: 13, minVoid: 14, loopRatio: 0.35, elevAmp: 2.2, noiseAmp: 0.6, ridge: 1, ridgeAmp: 8,
@@ -62,7 +62,7 @@ export function rollPatterns(rng: Rng, force?: Partial<Record<StructuralPattern,
   }
   const blend = (f: (p: Preset) => number) => { let v = 0; for (const p of PATTERNS) v += weights[p] * f(PRESETS[p]); return v; };
   // outline: mostly the dominant pattern's preference, sometimes the secondary's
-  const op = PRESETS[rng.chance(0.75) ? dominant : secondary].outlines;
+  const op = PRESETS[dominant].outlines;
   const outlineKinds = Object.keys(op) as OutlineKind[];
   const outline = rng.weighted(outlineKinds, (k) => op[k] ?? 0);
   const kindWeights: Partial<Record<NodeKind, number>> = {};

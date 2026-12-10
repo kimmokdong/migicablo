@@ -1,7 +1,8 @@
-// [W3] The ten base spells (tier 0, Lv1–5). Seconds, metres, base damage per hit (before mods).
-// Every level row is ABSOLUTE (not a delta). Common keys: cd (s), dmg (per hit / per tick). Spell-specific keys are
-// documented above each spell. A numeric flag = 1 enables a rule; absent/0 = off. `levelLines[i]` = i18n key
-// `spell.<id>.lv<i+1>` describing what changes at that level (meanings listed in tools/sim/fx_fragments/W3.md).
+// [W3] The ten base spells (tier 0, Lv1–5) — transcribed from docs/SPELL_DATABASE.md §1.
+// Every level row is ABSOLUTE (LDM 1.00/1.10/1.22/1.36/1.50 already applied to damage numbers that the doc lists as
+// Lv1 values; numbers the doc marks "absolute" are not scaled). Seconds, metres, damage per hit / per tick, angles in
+// radians. A numeric flag = 1 enables a rule; absent/0 = off. `dr` = Densest(r) cluster radius for targeting.
+// `levelLines[i]` = i18n key `spell.<id>.lv<i+1>`.
 import type { SpellDef, SpellLevel, StatusId, Targeting } from '../defs';
 import type { ElementId } from '../elements';
 
@@ -19,99 +20,126 @@ export function spell(
   };
 }
 
+/** Level Damage Multiplier (SPELL_DATABASE §0.2). */
+export const LDM = [1, 1.1, 1.22, 1.36, 1.5] as const;
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const deg = (d: number) => d * Math.PI / 180;
+/** Build 5 absolute rows: `base` (Lv1) + per-level overrides; keys in `scaled` are multiplied by LDM. */
+function rows(base: SpellLevel, scaled: string[], lv: Array<Partial<SpellLevel>>): SpellLevel[] {
+  const out: SpellLevel[] = [];
+  let cur: SpellLevel = { ...base };
+  for (let l = 0; l < 5; l++) {
+    cur = { ...cur, ...(lv[l] ?? {}) } as SpellLevel;
+    const row: SpellLevel = { ...cur };
+    for (const k of scaled) if (row[k] !== undefined) row[k] = r1(row[k] * LDM[l]);
+    out.push(row);
+  }
+  return out;
+}
+
 export const BASE_SPELLS: SpellDef[] = [
-  // fireball — arcing homing orbs → explosion. count: orbs · radius: blast r · speed: m/s · burn: burn DPS (3 s) ·
-  // ember: ember patch life (s, 0 = none) · spread: burn spreads on death · split: mini-explosions on impact.
-  spell('fireball', '화염구', ['fire'], 0, 'densest', 14, ['burn'], [
-    { cd: 1.7, dmg: 21, count: 1, radius: 2.5, speed: 15, burn: 3 },
-    { cd: 1.65, dmg: 22, count: 2, radius: 2.5, speed: 15, burn: 3 },
-    { cd: 1.6, dmg: 23, count: 2, radius: 2.5, speed: 15, burn: 3.5, ember: 2 },
-    { cd: 1.55, dmg: 25, count: 2, radius: 2.6, speed: 16, burn: 4, ember: 2, spread: 1 },
-    { cd: 1.5, dmg: 28, count: 2, radius: 3, speed: 16, burn: 4.5, ember: 2, spread: 1, split: 3 },
-  ], { fxKind: 'fireball', tags: ['projectile', 'aoe'] }),
-  // tidalWave — crescent wave sweeping outward. reach: m · width: crest thickness · arc: rad · speed: m/s ·
-  // knock: m/s impulse · puddles: puddles left at the end · reverse: 2nd wave opposite · arc 2π = full ring.
-  spell('tidalWave', '해일', ['water'], 0, 'aim', 11, ['wet'], [
-    { cd: 2.1, dmg: 27, reach: 10, width: 0.8, arc: 1.25, speed: 14, knock: 6 },
-    { cd: 2.05, dmg: 30, reach: 10, width: 0.9, arc: 1.8, speed: 14, knock: 6 },
-    { cd: 2, dmg: 34, reach: 10, width: 0.9, arc: 1.8, speed: 14, knock: 7, puddles: 3 },
-    { cd: 1.95, dmg: 40, reach: 10, width: 1, arc: 1.8, speed: 14, knock: 7, puddles: 3, reverse: 1 },
-    { cd: 1.85, dmg: 54, reach: 11, width: 1.2, arc: 6.283185307179586, speed: 15, knock: 8, puddles: 5 },
-  ], { fxKind: 'tidalWave', tags: ['wave', 'aoe'] }),
-  // frostLances — fan of piercing lances. count · radius: capsule r · speed · reach: max travel · pierce: extra
-  // targets · chill: chill per hit · fan: total fan angle (rad) · shatter: frozen targets shatter without earth ·
-  // split: lances in the second fan spawned at the last pierce.
-  spell('frostLances', '서리 창', ['ice'], 0, 'nearest', 13, ['chill', 'freeze'], [
-    { cd: 1.5, dmg: 20, count: 3, radius: 0.42, speed: 22, reach: 13, pierce: 4, chill: 0.28, fan: 0.3 },
-    { cd: 1.5, dmg: 19, count: 5, radius: 0.42, speed: 22, reach: 13, pierce: 4, chill: 0.28, fan: 0.48 },
-    { cd: 1.5, dmg: 19, count: 5, radius: 0.44, speed: 23, reach: 14, pierce: 6, chill: 0.4, fan: 0.48 },
-    { cd: 1.45, dmg: 21, count: 5, radius: 0.46, speed: 23, reach: 14, pierce: 6, chill: 0.4, fan: 0.48, shatter: 1 },
-    { cd: 1.4, dmg: 25, count: 5, radius: 0.48, speed: 24, reach: 15, pierce: 6, chill: 0.5, fan: 0.5, shatter: 1, split: 3 },
-  ], { fxKind: 'frostLance', tags: ['projectile', 'pierce'] }),
-  // chainLightning — instant strike + jumps. chains: jumps · radius: jump range · falloff: dmg × per jump ·
-  // strikes: strikes per cast · fork: each jump may branch once (35 %) · skyEvery: every Nth cast a sky bolt (skyRadius).
-  spell('chainLightning', '연쇄 번개', ['lightning'], 0, 'strongest', 14, ['shock'], [
-    { cd: 1.25, dmg: 28, chains: 5, radius: 5, falloff: 0.9, strikes: 1 },
-    { cd: 1.25, dmg: 30, chains: 7, radius: 5, falloff: 0.9, strikes: 1 },
-    { cd: 1.2, dmg: 33, chains: 7, radius: 5.2, falloff: 0.9, strikes: 1, fork: 1 },
-    { cd: 1.2, dmg: 36, chains: 7, radius: 5.4, falloff: 0.9, strikes: 2, fork: 1 },
-    { cd: 1.15, dmg: 40, chains: 7, radius: 5.7, falloff: 0.9, strikes: 2, fork: 1, skyEvery: 4, skyRadius: 3.4 },
-  ], { fxKind: 'chainLightning', tags: ['chain', 'instant'] }),
-  // miasma — lobbed vial → drifting poison cloud. count: vials · radius: cloud r · life: s · stacks: poison stacks
-  // per tick · tick: s · chase: m/s drift toward nearest enemy · merge: overlapping clouds merge & linger ·
-  // contagion: death-spread multiplier (1 = half the stacks, 2 = all).
-  spell('miasma', '독안개', ['poison'], 0, 'densest', 13, ['poison'], [
-    { cd: 3.1, dmg: 4, count: 1, radius: 3, life: 3.8, stacks: 1, tick: 0.5 },
-    { cd: 3, dmg: 4.6, count: 1, radius: 3.8, life: 4, stacks: 1, tick: 0.5 },
-    { cd: 2.9, dmg: 5.1, count: 2, radius: 3.8, life: 4.2, stacks: 1, tick: 0.5 },
-    { cd: 2.8, dmg: 6.4, count: 2, radius: 3.9, life: 4.5, stacks: 1, tick: 0.5, chase: 2.1 },
-    { cd: 2.7, dmg: 7.9, count: 2, radius: 4.2, life: 5.5, stacks: 2, tick: 0.5, chase: 2.5, merge: 1, contagion: 2 },
-  ], { fxKind: 'miasmaCloud', tags: ['zone', 'dot'] }),
-  // galeBlades — boomerang blades. count · reach: out distance · radius: blade r · life: total flight s ·
-  // knock: m/s · lift: airborne s on hit (Lv3+) · orbit: orbit the player once before returning · cyclone: cyclone life.
-  spell('galeBlades', '바람 칼날', ['wind'], 0, 'self', 9, ['airborne'], [
-    { cd: 1.8, dmg: 18, count: 2, reach: 7, radius: 0.95, life: 0.95, knock: 5 },
-    { cd: 1.75, dmg: 20, count: 3, reach: 7, radius: 0.95, life: 0.95, knock: 5 },
-    { cd: 1.7, dmg: 23, count: 3, reach: 7, radius: 1.05, life: 0.95, knock: 5, lift: 0.9 },
-    { cd: 1.65, dmg: 27, count: 3, reach: 7.5, radius: 1.05, life: 1.35, knock: 6, lift: 1, orbit: 1 },
-    { cd: 1.6, dmg: 31, count: 3, reach: 8, radius: 1.18, life: 1.35, knock: 6, lift: 1, orbit: 1, cyclone: 3 },
-  ], { fxKind: 'galeBlade', tags: ['projectile', 'knockback'] }),
-  // stoneSpires — lines of erupting spires (groundOnly, heavy). count: spires per line · lines · spacing: m ·
-  // radius: spire r · delay: s between spires · fan: angle between lines (rad) · pillar: spires stay as pillars (s) ·
-  // aftershock: ring radius at the end of each line.
-  spell('stoneSpires', '대지 송곳', ['earth'], 0, 'nearest', 13, ['stagger'], [
-    { cd: 2.1, dmg: 34, count: 5, lines: 1, spacing: 1.55, radius: 0.98, delay: 0.055 },
-    { cd: 2.1, dmg: 34, count: 7, lines: 1, spacing: 1.55, radius: 0.98, delay: 0.05 },
-    { cd: 2.05, dmg: 37, count: 7, lines: 3, spacing: 1.55, radius: 1.02, delay: 0.05, fan: 0.66 },
-    { cd: 2, dmg: 41, count: 7, lines: 3, spacing: 1.55, radius: 1.1, delay: 0.045, fan: 0.66, pillar: 3 },
-    { cd: 1.9, dmg: 50, count: 8, lines: 3, spacing: 1.55, radius: 1.2, delay: 0.04, fan: 0.72, pillar: 3, aftershock: 4 },
-  ], { groundOnly: true, fxKind: 'stoneSpire', tags: ['line', 'heavy'] }),
-  // prismRay — sweeping piercing beam from the player. radius: beam half-width · reach: length · arc: sweep (rad) ·
-  // life: sweep duration · rays: 2 = twin rays sweeping in opposite directions · refract: side beams on the first hit.
-  spell('prismRay', '프리즘 광선', ['light'], 0, 'farthest', 18, ['purge'], [
-    { cd: 2, dmg: 21, radius: 0.56, reach: 16, arc: 1.0472, life: 0.56, rays: 1 },
-    { cd: 1.95, dmg: 23, radius: 0.81, reach: 16, arc: 1.0472, life: 0.56, rays: 1 },
-    { cd: 1.9, dmg: 25, radius: 0.81, reach: 17, arc: 1.7453, life: 0.6, rays: 1 },
-    { cd: 1.85, dmg: 29, radius: 0.9, reach: 17, arc: 1.7453, life: 0.6, rays: 1, refract: 2 },
-    { cd: 1.8, dmg: 30, radius: 1, reach: 18, arc: 1.7453, life: 0.64, rays: 2, refract: 2 },
-  ], { fxKind: 'prismRay', tags: ['beam', 'pierce'] }),
-  // umbralField — curse zone. radius · life · count: zones · tick: s · curse: +damage taken · chase: m/s toward
-  // densest cluster · deathBolt: cursed enemies dying release a dark bolt to a neighbour.
-  spell('umbralField', '저주의 장', ['dark'], 0, 'densest', 14, ['curse'], [
-    { cd: 3.8, dmg: 6.5, radius: 3.5, life: 4, count: 1, tick: 0.55, curse: 0.2 },
-    { cd: 3.7, dmg: 7.5, radius: 4.4, life: 4, count: 1, tick: 0.55, curse: 0.2 },
-    { cd: 3.6, dmg: 8.7, radius: 4.4, life: 4.2, count: 1, tick: 0.5, curse: 0.2, chase: 2 },
-    { cd: 3.5, dmg: 9, radius: 4.5, life: 4.4, count: 1, tick: 0.5, curse: 0.2, chase: 2, deathBolt: 1 },
-    { cd: 3.4, dmg: 8.5, radius: 4.6, life: 4.6, count: 2, tick: 0.5, curse: 0.3, chase: 2.2, deathBolt: 1 },
-  ], { fxKind: 'umbralField', tags: ['zone', 'debuff', 'lifesteal'] }),
-  // gravityWell — thrown singularity: pull, then implode (dmg = implosion). count · radius: pull r · life: pull s ·
-  // pull: m/s · crush: crush field after implosion · collide: bonus fraction per neighbour at implosion · link: wells
-  // pull toward their common midpoint.
-  spell('gravityWell', '중력장', ['gravity'], 0, 'densest', 14, ['pull'], [
-    { cd: 3.2, dmg: 39, count: 1, radius: 4.1, life: 2, pull: 9 },
-    { cd: 3.15, dmg: 43, count: 1, radius: 5.3, life: 2, pull: 10 },
-    { cd: 3.05, dmg: 48, count: 1, radius: 5.3, life: 2, pull: 11, crush: 1 },
-    { cd: 2.95, dmg: 55, count: 1, radius: 5.55, life: 2, pull: 12, crush: 1, collide: 0.14 },
-    { cd: 2.85, dmg: 63, count: 2, radius: 5.8, life: 2, pull: 13, crush: 1, collide: 0.14, link: 1 },
-  ], { fxKind: 'gravityWell', tags: ['zone', 'pull'] }),
+  // 1.1 fireball — homing orb(s) → blast. count [+N] · radius: blast r · speed 14 m/s · burn: dps (3 s, +1 Heat) ·
+  // kindling: burning enemies dying burst r2 for kindleDmg + Burn (cap 8/s) · pool: ember pool life (r2, poolDps, [G]) ·
+  // greatEvery: every Nth cast one Great Orb (greatDmg abs, greatR) leaving a Fire Ring (annulus 4.5–5, ring s, ringDps [G]).
+  spell('fireball', '화염구', ['fire'], 0, 'nearest', 14, ['burn'], rows(
+    { cd: 1.3, dmg: 26, count: 1, radius: 2.5, speed: 14, burn: 4 },
+    ['dmg', 'burn', 'kindleDmg', 'poolDps', 'ringDps'],
+    [{}, { count: 2 }, { radius: 3, kindling: 1, kindleDmg: 10 }, { count: 3, pool: 3, poolDps: 6 },
+      { greatEvery: 4, greatDmg: 80, greatR: 5, ring: 4, ringDps: 10 }],
+  ), { fxKind: 'fireball', tags: ['projectile', 'aoe'] }),
+
+  // 1.2 tidalWave — expanding annulus sector [G]. arc · reach · width 1.5 · speed 12 · knock (m; elite 1, boss 0) ·
+  // wet (s) · puddles [+N] (puddleR, puddleLife) · undertow: return pass fraction · twin: opposite wave ·
+  // springEvery: every Nth cast a 360° Spring Tide (springReach, ×springMul dmg, springKnock, 6 puddles on a 10 m ring).
+  spell('tidalWave', '해일', ['water'], 0, 'densest', 11, ['wet'], rows(
+    { cd: 2.2, dmg: 14, dr: 4, arc: deg(70), reach: 10, width: 1.5, speed: 12, knock: 3, wet: 4, puddles: 1, puddleR: 1.5, puddleLife: 6 },
+    ['dmg'],
+    [{}, { arc: deg(110), reach: 12, puddles: 2 }, { undertow: 0.6 }, { twin: 1, puddleR: 2, puddles: 3 },
+      { springEvery: 3, springReach: 14, springMul: 1.4, springKnock: 4, puddleLife: 8, wet: 6 }],
+  ), { groundOnly: true, fxKind: 'tidalWave', tags: ['wave', 'aoe'] }),
+
+  // 1.3 frostLances — fan of piercing lances (chest height). count [+N] · fan (total angle) · speed 24 · reach 16 ·
+  // pierce · width (capsule r) · chill: stacks per hit · splinter: shards on Frozen hit / pierce spent (3, 30°, 5 m,
+  // shardDmg, +1 Chill, pierce 1) · frostLine: [G] line life (w 0.8, +1 Chill / 0.5 s) · glacierEvery: Glacier Spear
+  // every Nth cast (glacierDmg abs, w 1.6, 20 m, Freeze non-elites 1.5 s / elites +3 Chill, 8 shards 6 m glacierShard dmg).
+  spell('frostLances', '서리 창', ['ice'], 0, 'aim', 16, ['chill', 'freeze'], rows(
+    { cd: 1.1, dmg: 12, count: 3, fan: deg(15), speed: 24, reach: 16, pierce: 3, width: 0.25, chill: 1 },
+    ['dmg', 'shardDmg'],
+    [{}, { count: 5, fan: deg(40), pierce: 4 }, { splinter: 3, shardDmg: 5 }, { pierce: 999, frostLine: 2 },
+      { glacierEvery: 3, glacierDmg: 45, glacierShard: 8 }],
+  ), { fxKind: 'frostLance', tags: ['projectile', 'pierce'] }),
+
+  // 1.4 chainLightning — instant chain from Strongest. chains: jumps (targets − 1) [+N] · jumpR · falloff · restrike:
+  // fraction when no unhit target (max 2) · bolts: per cast (2nd from Nearest) · fork: chance per jump (cap 12 targets) ·
+  // overcharge: first target ×2 + re-strike 0.5 s later at 40 % · skyEvery: Sky Bolt every Nth cast on Strongest ≤ 16 m
+  // (skyDmg abs + r3 blast skyBlast abs) · revisit: chains may revisit each hit target once at that fraction.
+  spell('chainLightning', '연쇄 번개', ['lightning'], 0, 'strongest', 12, ['shock'], rows(
+    { cd: 1.2, dmg: 18, chains: 3, jumpR: 5, falloff: 0.88, restrike: 0.35, bolts: 1 },
+    ['dmg'],
+    [{}, { bolts: 2 }, { fork: 0.35, jumpR: 6 }, { overcharge: 1, chains: 5 },
+      { skyEvery: 5, skyDmg: 90, skyBlast: 30, revisit: 0.5 }],
+  ), { fxKind: 'chainLightning', tags: ['chain', 'instant'] }),
+
+  // 1.5 miasma — lobbed vial (0.7 s) → drifting poison cloud. dmg = impact (r3) · count [+N] (2nd ≥ 6 m apart) ·
+  // radius · life · tick 0.5 (+stacks per tick) · drift 0.6 m/s toward the enemy centroid ≤ 8 m · contagion: deaths
+  // with ≥ 3 stacks spawn mini-clouds (r1.5, 2.5 s, cap 8) · merge: overlapping clouds merge (cap r5, 10 s) ·
+  // stackCap · pulse: every N s a ring r+1 adds +2 stacks · burst: on expiry dmg per stack, −30 % stacks.
+  spell('miasma', '독안개', ['poison'], 0, 'densest', 12, ['poison'], rows(
+    { cd: 3, dmg: 8, dr: 3, count: 1, radius: 3, life: 5, tick: 0.5, stacks: 1, drift: 0.6 },
+    ['dmg', 'burst'],
+    [{}, { radius: 3.6, count: 2 }, { contagion: 1 }, { merge: 1, stackCap: 15 }, { pulse: 2, burst: 3 }],
+  ), { fxKind: 'miasmaCloud', tags: ['zone', 'dot'] }),
+
+  // 1.6 galeBlades — boomerang blades (Aim ±30°). count [+N] · reach (out) · speed 12 out / 14 back · radius 0.6 ·
+  // knock (m, outbound, non-elite) · spiral: widening spiral + Airborne `lift` s when hit out & back · orbit: returning
+  // blades orbit r2.5 for 0.8 s (orbitDmg, knock 2) · cycloneEvery: Cyclone every N s (r2.5, roams 4 m/s 4 s,
+  // cycloneDmg abs per 0.5 s, pull 1.5, Airborne; blades through it ×2 speed, +50 %).
+  spell('galeBlades', '바람 칼날', ['wind'], 0, 'self', 9, ['airborne'], rows(
+    { cd: 1.6, dmg: 8, count: 2, reach: 7, speed: 12, back: 14, radius: 0.6, knock: 1.5 },
+    ['dmg', 'orbitDmg'],
+    [{}, { count: 3, reach: 8 }, { spiral: 1, lift: 0.6 }, { count: 4, orbit: 1, orbitDmg: 8 },
+      { cycloneEvery: 6, cycloneDmg: 12 }],
+  ), { fxKind: 'galeBlade', tags: ['projectile', 'knockback'] }),
+
+  // 1.7 stoneSpires — lines of eruptions [G], heavy, Stagger. count per line · lines [+N] · fan (between lines) ·
+  // spacing 1.2 · start 1.5 · radius 1 · delay 0.06 · pillar: last spire stays (s; obstacle r0.8, 3 hits, max 6) ·
+  // aftershock: line re-erupts 0.5 s later at that fraction · starEvery: radial star of 8 lines (10 m) every Nth cast ·
+  // pillarBlast: expiring pillars explode r2.5 (abs, Stagger).
+  spell('stoneSpires', '대지 송곳', ['earth'], 0, 'aim', 10, ['stagger'], rows(
+    { cd: 1.8, dmg: 34, count: 6, lines: 1, fan: 0, spacing: 1.2, start: 1.5, radius: 1, delay: 0.06 },
+    ['dmg'],
+    [{}, { lines: 2, fan: deg(20), count: 7 }, { pillar: 4 }, { lines: 3, fan: deg(25), aftershock: 0.5 },
+      { starEvery: 4, pillarBlast: 30 }],
+  ), { groundOnly: true, fxKind: 'stoneSpire', tags: ['line', 'heavy'] }),
+
+  // 1.8 prismRay — sweeping beam on Best line(14, 0.8). reach · width 0.8 · sweep (angle over sweepT 0.5 s) · hold 0.5 s
+  // (holdDmg per 0.1 s) · Purge · refract: once per sweep split at the first elite/shielded/reflective (±30°, 8 m, 50 %) ·
+  // twin: mirrored beam · verdict: the hold becomes a lance on Strongest (1.2 s, verdictDmg per 0.1 s, +5 %/tick) ·
+  // shards: kills burst into N homing shards (8 m, 10 dmg).
+  spell('prismRay', '프리즘 광선', ['light'], 0, 'aim', 14, ['purge'], rows(
+    { cd: 2, dmg: 16, reach: 14, width: 0.8, sweep: deg(40), sweepT: 0.5, hold: 0.5, holdDmg: 3 },
+    ['dmg', 'holdDmg', 'verdictDmg'],
+    [{}, { sweep: deg(70), reach: 18 }, { refract: 1 }, { twin: 1 }, { verdict: 1.2, verdictDmg: 6, shards: 3 }],
+  ), { fxKind: 'prismRay', tags: ['beam', 'pierce', 'bestLine'] }),
+
+  // 1.9 umbralField — curse zone (fade-in 0.4 s, tick 0.5 s). dmg per tick · radius · life · count [+N] (2nd ≥ 6 m) ·
+  // curse (+15 % taken, linger 2 s after leaving) · slow inside · wraiths: deaths inside release a homing wraith
+  // (9 m/s, 3 s, 12 dmg + Curse, cap 6) · collapse: on expiry each enemy inside ≥ 1 s takes that fraction of the damage
+  // it received inside (cap 80 + 8/min, elites ×3).
+  spell('umbralField', '저주의 장', ['dark'], 0, 'densest', 10, ['curse'], rows(
+    { cd: 3.5, dmg: 6, dr: 3.5, radius: 3.5, life: 4, count: 1, tick: 0.5, curse: 0.15, linger: 2 },
+    ['dmg'],
+    [{}, { radius: 4.2, slow: 0.2 }, { wraiths: 1 }, { count: 2 }, { collapse: 0.2 }],
+  ), { fxKind: 'umbralField', tags: ['zone', 'debuff', 'lifesteal'] }),
+
+  // 1.10 gravityWell — thrown (0.5 s) → pull zone → implosion (heavy). dmg = implosion base (+perEnemy per enemy
+  // inside, bonus ≤ +100 %) · radius: pull r · pull m/s · life 2.5 · tickDmg per 0.5 s · implR · count [+N] ·
+  // debris: implosion throws N shards (6 m, 10 dmg ×LDM, pierce 2, Stagger) · tether: wells ≤ 10 m linked (1 m, −50 %,
+  // 6 dps) · repulse: 0.4 s later a wave r6 (knock 4 m, Stagger) · crush: implosion hits are Crushed (s, +20 %).
+  spell('gravityWell', '중력장', ['gravity'], 0, 'densest', 12, ['pull'], rows(
+    { cd: 4, dmg: 16, dr: 5, count: 1, radius: 5, pull: 3, life: 2.5, tickDmg: 2, implR: 2.5, perEnemy: 2 },
+    ['dmg', 'tickDmg', 'perEnemy', 'debrisDmg', 'tetherDps'],
+    [{}, { radius: 6, implR: 3 }, { debris: 6, debrisDmg: 10 }, { count: 2, tether: 1, tetherDps: 6 },
+      { repulse: 6, crush: 3 }],
+  ), { fxKind: 'gravityWell', tags: ['zone', 'pull'] }),
 ];

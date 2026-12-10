@@ -23,12 +23,13 @@ function elementRecipes(): Recipe[] {
   const R: Recipe[] = [];
   for (const el of ELEMENT_IDS) {
     const p = PALETTES[el];
-    R.push({ id: `cast.${el}`, dur: p.castDur, layers: p.cast(0), vol: 0.55, send: 0.15, prio: 3, max: 4, gap: 0.04, group: 'cast' });
-    R.push({ id: `cast.${el}.big`, dur: p.castDur * 1.6, layers: p.cast(1), stereo: true, vol: 0.7, send: 0.25, prio: 3, max: 3, gap: 0.05, group: 'castBig' });
-    R.push({ id: `impact.${el}`, dur: p.impactDur, layers: p.impact(0), vol: 0.7, send: 0.25, prio: 3, max: 5, gap: 0.03, group: 'impact' });
-    R.push({ id: `impact.${el}.big`, dur: p.impactDur * 1.7, layers: p.impact(1), stereo: true, vol: 0.9, send: 0.35, prio: 4, max: 3, gap: 0.05, group: 'impactBig' });
-    R.push({ id: `hit.${el}`, dur: 0.3, layers: p.hit(), vol: 0.26, send: 0.05, prio: 1, max: 4, gap: 0.03, group: 'hit' });
-    R.push({ id: `loop.${el}`, dur: 3.5, loop: true, stereo: true, layers: p.loop(), vol: 0.5, send: 0.2, prio: 2, max: 2, group: 'loop' });
+    const sr = el === 'earth' || el === 'gravity' || el === 'dark' ? 24000 : undefined;
+    R.push({ sr, id: `cast.${el}`, dur: p.castDur, layers: p.cast(0), vol: 0.55, send: 0.15, prio: 3, max: 4, gap: 0.04, group: 'cast' });
+    R.push({ sr, id: `cast.${el}.big`, dur: p.castDur * 1.6, layers: p.cast(1), vol: 0.7, send: 0.25, prio: 3, max: 3, gap: 0.05, group: 'castBig' });
+    R.push({ sr, id: `impact.${el}`, dur: p.impactDur, layers: p.impact(0), vol: 0.7, send: 0.25, prio: 3, max: 5, gap: 0.03, group: 'impact' });
+    R.push({ sr, id: `impact.${el}.big`, dur: p.impactDur * 1.7, layers: p.impact(1), stereo: true, vol: 0.9, send: 0.35, prio: 4, max: 3, gap: 0.05, group: 'impactBig' });
+    R.push({ sr, id: `hit.${el}`, dur: 0.3, layers: p.hit(), vol: 0.26, send: 0.05, prio: 1, max: 4, gap: 0.03, group: 'hit' });
+    R.push({ sr, id: `loop.${el}`, dur: 3.5, loop: true, stereo: true, layers: p.loop(), vol: 0.5, send: 0.2, prio: 2, max: 2, group: 'loop' });
   }
   return R;
 }
@@ -49,6 +50,13 @@ function loopify(r: Recipe): Recipe {
   return { ...r, layers };
 }
 
+/** Long, dark, low-centroid sounds rendered at 24 kHz (measured centroid < 1 kHz; nothing above 12 kHz worth keeping). */
+const LOW_SR = new Set(['core.open', 'amb.thunderFar', 'boss.intro', 'death.boss', 'boss.defeat', 'amb.riftGroan', 'run.defeat', 'warn.collapse',
+  'warn.collapseStart', 'warn.weather', 'poi.sealHum', 'poi.altar', 'poi.cursed', 'poi.tablet', 'amb.rift.loop', 'amb.heat.loop', 'amb.eclipse.loop',
+  'amb.lowGrav.loop', 'amb.fog.loop', 'player.death', 'prog.curse', 'prog.mastery', 'hostile.summon', 'hostile.zone.loop', 'sig.thunderstorm.loop',
+  'sig.infernoTornado.loop', 'sig.hellfire.loop', 'seal.pause', 'seal.progress', 'player.hurt', 'player.heartbeat', 'run.victory', 'death.elite',
+  'mus.bass.33', 'mus.bass.39', 'mus.bass.45', 'mus.taiko', 'mus.frame', 'mus.str.45', 'mus.str.51', 'mus.str.57']);
+
 const PRIORITY_PREFIX = ['hit.', 'ui.', 'cast.', 'impact.', 'kill.', 'player.', 'pickup.', 'mus.', 'loop.', 'amb.'];
 
 export class SoundLibrary {
@@ -67,6 +75,7 @@ export class SoundLibrary {
   register(r: Recipe): SoundDef {
     const ex = this.byId.get(r.id);
     if (ex) return ex;
+    if (r.sr === undefined && LOW_SR.has(r.id)) r = { ...r, sr: 24000 };
     const d: SoundDef = { idx: this.defs.length, id: r.id, recipe: loopify(r), buffers: null, pending: false, lastVariant: -1, lastTime: -1 };
     this.defs.push(d); this.byId.set(r.id, d);
     return d;

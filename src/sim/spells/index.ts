@@ -3,11 +3,12 @@ import type { SimCtx, SpellSlotRt } from '../ctx';
 import type { ElementId } from '../../data/elements';
 import { pairKey } from '../../data/elements';
 import { EVOLUTIONS, FUSIONS, SPELLS } from '../../data/spells';
-import { COMBAT } from '../../data/reactions';
+import { COMBAT, REACTION_COUNT } from '../../data/reactions';
+import { RESONANCE, MANA_PHASE } from '../../data/environment';
 import { BEHAVIOURS } from './behaviours/index';
 import { beginCast, CAST, slotSpec, hitCircle, type Target } from './common';
 import { densestPoint, nearestEnemy, queryCircle, randomEnemy, strongestEnemy } from '../spatial';
-import { weatherMul } from '../environment';
+import { weatherAdd, manaPhaseElement, resonanceFactor } from '../environment';
 import { statusColumns } from '../statuses';
 
 export const MAX_SPELL_SLOTS = 5;
@@ -17,11 +18,17 @@ export interface SpellRt {
   lifestealBudget: number;             // HP that lifesteal may still heal (refills at COMBAT.lifestealCapPerSecond)
   srcNames: string[];                  // interned spell ids for status attribution (statuses.ts)
   castSeq: number;                     // monotonically increasing (visual seeds)
+  statusEvents: number;                // status events emitted this second (cap 30/s)
+  reactStepTick: number; reactStep: number;      // reactions processed this step (cap 64)
+  reactSec: number; reactEvt: Int32Array;        // reaction events per kind this second (cap 40)
 }
 
 export function createSpells(ctx: SimCtx): SpellRt {
   if (ctx.enemies) statusColumns(ctx.enemies);
-  return { slots: [], lifestealBudget: COMBAT.lifestealCapPerSecond, srcNames: [], castSeq: 0 };
+  return {
+    slots: [], lifestealBudget: COMBAT.lifestealCapPerSecond, srcNames: [], castSeq: 0, statusEvents: 0,
+    reactStepTick: -1, reactStep: 0, reactSec: -1, reactEvt: new Int32Array(REACTION_COUNT + 1),
+  };
 }
 
 /** Called by W1's sim creation if present (kept for the hook convention; spells currently need no hooks). */
@@ -56,7 +63,7 @@ function fromIdx(ctx: SimCtx, i: number, t: Target): boolean {
 }
 
 /** Resolve the target of `def` from the player's position. False = nothing in range (cast is held). */
-export function acquireTarget(ctx: SimCtx, targeting: string, range: number, t: Target): boolean {
+export function acquireTarget(ctx: SimCtx, targeting: string, range: number, t: Target, densestR = 3): boolean {
   const p = ctx.player;
   t.idx = -1; t.id = -1;
   switch (targeting) {
@@ -74,12 +81,37 @@ export function acquireTarget(ctx: SimCtx, targeting: string, range: number, t: 
       return fromIdx(ctx, best, t);
     }
     case 'densest': {
-      const n = densestPoint(ctx, p.x, p.z, range, 3, DP);
-      if (n <= 0) return false;
+      const n = densestPoint(ctx, p.x, p.z, range, densestR, DP);
+      if (n <= 0) return fromIdx(ctx, nearestEnemy(ctx, p.x, p.z, range), t);
       t.x = DP.x; t.z = DP.z;
       const i = nearestEnemy(ctx, DP.x, DP.z, 4);
       if (i >= 0) { t.idx = i; t.id = ctx.enemies.id[i]; }
       setDir(ctx, t);
+      return true;
+    }
+    case 'bestLine': {
+      // of 8 directions (+ aim), the one whose capsule(range, 1.2) contains the most enemies
+      const e = ctx.enemies;
+      const n = queryCircle(ctx, p.x, p.z, range, QT);
+      if (n === 0) return false;
+      let bx = 0, bz = 1, bc = -1;
+      const al = Math.hypot(p.aimX, p.aimZ);
+      for (let d = 0; d <= 8; d++) {
+        let dx: number, dz: number;
+        if (d < 8) { dx = Math.sin(d * Math.PI / 4); dz = Math.cos(d * Math.PI / 4); }
+        else if (al > 1e-4) { dx = p.aimX / al; dz = p.aimZ / al; } else continue;
+        let c = 0;
+        for (let j = 0; j < n; j++) {
+          const i = QT[j]; const ex = e.x[i] - p.x, ez = e.z[i] - p.z;
+          const along = ex * dx + ez * dz;
+          if (along < 0) continue;
+          const perp = Math.abs(ex * dz - ez * dx);
+          if (perp <= 1.2 + e.radius[i]) c++;
+        }
+        if (c > bc) { bc = c; bx = dx; bz = dz; }
+      }
+      if (bc <= 0) return fromIdx(ctx, nearestEnemy(ctx, p.x, p.z, range), t);
+      t.dx = bx; t.dz = bz; t.x = p.x + bx * range * 0.5; t.z = p.z + bz * range * 0.5; t.dist = range * 0.5;
       return true;
     }
     case 'self': default: {
@@ -102,15 +134,17 @@ export function acquireTarget(ctx: SimCtx, targeting: string, range: number, t: 
 export function cooldownFor(ctx: SimCtx, slot: SpellSlotRt): number {
   const cd = slot.def.levels[slot.level - 1].cd;
   const red = Math.min(0.6, ctx.mods ? ctx.mods.cooldown : 0);
-  return cd * (1 - red) / (ctx.player.ultActive > 0 ? 2 : 1) * weatherMul(ctx, 'cooldown');
+  const phase = manaPhaseElement(ctx) === slot.def.elements[0] ? MANA_PHASE.cooldown : 1;
+  return cd * (1 - red) / (ctx.player.ultActive > 0 ? 2 : 1) * phase * (ctx.env ? ctx.env.deviceCast : 1);
 }
 
 export function updateSpells(ctx: SimCtx): void {
   const sp = ctx.spells;
   const dt = ctx.dt;
-  sp.lifestealBudget = Math.min(COMBAT.lifestealCapPerSecond, sp.lifestealBudget + COMBAT.lifestealCapPerSecond * dt);
+  const lsCap = COMBAT.lifestealCapPerSecond * (resonanceFactor(ctx, 'dark') > 0 ? RESONANCE.dark.lifestealCap : 1);
+  sp.lifestealBudget = Math.min(lsCap, sp.lifestealBudget + lsCap * dt);
   if (!ctx.player.alive) { refreshSpellViews(ctx); return; }
-  const rangeMul = weatherMul(ctx, 'range');
+  const rangeCap = weatherAdd(ctx, 'targetRangeCap') || Infinity;      // dense fog: auto-target ≤ 12 m
   for (let s = 0; s < sp.slots.length; s++) {
     const slot = sp.slots[s];
     if (slot.cooldown > 0) slot.cooldown -= dt;
@@ -118,12 +152,14 @@ export function updateSpells(ctx: SimCtx): void {
     const def = slot.def;
     const beh = BEHAVIOURS[def.kind];
     if (!beh) { slot.cooldown = 1; continue; }
-    const range = def.range * rangeMul;
-    if (!acquireTarget(ctx, def.targeting, range, T)) { slot.cooldown = 0; continue; }
+    const range = Math.min(def.range, rangeCap);
+    const targeting = def.tags?.includes('bestLine') ? 'bestLine' : def.targeting;
+    const dr = def.levels[slot.level - 1].dr ?? 3;
+    if (!acquireTarget(ctx, targeting, range, T, dr)) { slot.cooldown = 0; continue; }
     castSlot(ctx, s, slot, range);
     // relic rule: echoCast — 15 % chance to cast once more (combat stream)
     if (ctx.mods?.rules.has('echoCast') && ctx.rng.combat.next() < COMBAT.echoCastChance) {
-      if (acquireTarget(ctx, def.targeting, range, T)) castSlot(ctx, s, slot, range);
+      if (acquireTarget(ctx, targeting, range, T, dr)) castSlot(ctx, s, slot, range);
     }
     slot.cooldownMax = cooldownFor(ctx, slot);
     slot.cooldown += slot.cooldownMax;

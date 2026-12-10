@@ -4,12 +4,12 @@
 // fx 'stormCloud': follows the player at y = 9; radius = strike area radius around the player; data[0] = strike flash
 // 0..1 (1 at a strike, decays) — strikes emit `chain` kind 'thunderstorm' (cloud → targets) + burst 'thunderStrike'.
 import type { SimCtx } from '../../ctx';
-import { registerFx, type FxRt } from '../../fx';
+import { type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { hitEnemy } from '../../combat';
 import { queryCircle, randomEnemy } from '../../spatial';
 import { resonanceAmt, worldReaction } from '../../environment';
-import { CAST, chainReset, chainStrike, chainVisited, fxSpec, spawnSpellFx, envelope, Q, type ChainOpts, type SpellBehaviour } from '../common';
+import { CAST, chainReset, chainStrike, chainVisited, fxSpec, spawnSpellFx, envelope, Q, type ChainOpts, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const CLOUD_Y = 9;
 const OPTS: ChainOpts = { kind: 'thunderstorm', elements: ['lightning'], jumps: 5, jumpR: 5, falloff: 0.85, fork: 0, fromX: 0, fromY: CLOUD_Y, fromZ: 0 };
@@ -23,7 +23,7 @@ export const thunderstorm: SpellBehaviour = {
   },
 };
 
-registerFx('stormCloud', (ctx, f) => {
+registerSpellFx('stormCloud', (ctx, f) => {
   const pl = ctx.player;
   f.x = pl.x; f.z = pl.z;
   f.power = envelope(f.age, f.life, 0.4, 0.5);
@@ -45,9 +45,9 @@ function strike(ctx: SimCtx, f: FxRt): void {
   OPTS.elements = f.elements as typeof OPTS.elements;
   OPTS.jumps = (p?.chains ?? 5) + f.n[0] + Math.round(resonanceAmt(ctx, 'lightning', 'chains'));
   OPTS.jumpR = p?.reach ?? 5;
-  OPTS.fromX = f.x; OPTS.fromZ = f.z;
-  const tx = e.x[i], tz = e.z[i];
-  ctx.events.push({ t: 'burst', kind: 'thunderStrike', x: tx, y: 0.2, z: tz, radius: 1.2, elements: f.elements, power: 1 });
+  OPTS.fromX = f.x; OPTS.fromY = f.y; OPTS.fromZ = f.z;
+  const tx = e.x[i], tz = e.z[i], ty = e.y[i] + 1;
+  ctx.events.push({ t: 'burst', kind: 'thunderStrike', x: tx, y: gy(ctx, tx, tz) + 0.2, z: tz, radius: 1.2, elements: f.elements, power: 1 });
   chainReset();
   const s = fxSpec(f);
   s.status = 'shock'; s.originX = tx; s.originZ = tz;
@@ -61,7 +61,7 @@ function strike(ctx: SimCtx, f: FxRt): void {
     for (let j = 0; j < n && c < 10; j++) {
       const k = Q[j];
       if (e.state[k] !== EnemyState.Alive || e.shockT[k] <= 0 || chainVisited(e.id[k])) continue;
-      pts.push(tx, 1, tz, e.x[k], e.y[k] + 1, e.z[k]);
+      pts.push(tx, ty, tz, e.x[k], e.y[k] + 1, e.z[k]);
       hitEnemy(ctx, k, s2);
       c++;
     }

@@ -1,72 +1,118 @@
-// [W3] Status, combat and reaction tuning tables (pure data). Seconds, metres, damage points.
-// STATUS.<id>.power meaning: burn = DPS, poison = DPS per stack, chill = chill amount added (1 → freeze),
-// curse = extra damage taken fraction, airborne/stagger/freeze/wet/shock = unused (1), pull = m/s.
-import type { ReactionId, StatusId } from './defs';
+// [W3] Status, combat and reaction tuning tables (pure data) — aligned to docs/ELEMENTAL_INTERACTIONS.md §1–§2.
+// Seconds, metres, damage points. Elite = EnemyStore.elite 1, mini-boss = elite 2, boss = flags & EF.Boss.
+import type { StatusId } from './defs';
 import type { ElementId } from './elements';
 
 export const STATUS = {
-  burn: { duration: 3, power: 3, cap: 24, stackGain: 0.35, spreadRadius: 3.5, spreadTargets: 3 },
-  wet: { duration: 3, power: 1 },
-  chill: { duration: 3, power: 0.28, maxSlow: 0.5, freezeAt: 1, fastFreezeAt: 0.7, decay: 0.25 },
-  freeze: { duration: 1.5, power: 1, eliteMul: 0.6 },
-  shock: { duration: 1.25, power: 1, stun: 0.12, chance: 0.18, radius: 3.5, conductDmg: 4 },
-  poison: { duration: 4, power: 1, maxStacks: 10, radius: 3, perStackDps: 1 },
-  curse: { duration: 2, power: 0.2, cap: 0.5, bossCap: 0.3 },
-  stagger: { duration: 0.4, power: 1 },
-  airborne: { duration: 1, power: 1, min: 0.8, max: 1.2 },
-  pull: { duration: 0.12, power: 5 },
-  purge: { duration: 0, power: 1 },
+  // Burn: dps = max(current, new), duration = max; each re-application +1 Heat (+15 % dps per Heat, max 3).
+  burn: { duration: 3, power: 4, heatDps: 0.15, heatCap: 3, bossDot: 0.75 },
+  // Wet: −10 % move speed; +1 extra Chill stack on Ice hits.
+  wet: { duration: 4, power: 1, slow: 0.1, extraChill: 1 },
+  // Chill: power = stacks added. −8 % speed per stack; threshold → Freeze; stacks expire 3 s after the last application.
+  chill: { duration: 3, power: 1, perStack: 0.08, threshold: 5, eliteThreshold: 8, eliteSlowCap: 0.3, bossStackCap: 3 },
+  // Freeze: 1.5 s (elite 0.8, boss immune); 3 s freeze immunity afterwards; frozen floaters are Grounded.
+  freeze: { duration: 1.5, power: 1, elite: 0.8, immunity: 3 },
+  // Shock: micro-stun on application (per-enemy ICD), conduct: 10 % of Lightning damage arcs to the nearest Shocked ≤ 4 m.
+  shock: { duration: 3, power: 1, stun: 0.15, eliteStun: 0.08, stunIcd: 1.0, conductFrac: 0.1, conductRange: 4 },
+  // Poison: dps per stack × potency, new stack refreshes all, contagion floor(stacks/2) to the 2 nearest within 3 m.
+  poison: { duration: 5, power: 1, perStackDps: 2, maxStacks: 10, contagionRange: 3, contagionTargets: 2, bossDot: 0.75 },
+  // Airborne: lifted, cannot act, counts as floating; ICD 2 s; elite → Stagger instead; boss immune.
+  airborne: { duration: 0.8, power: 1, icd: 2, min: 0.4, max: 1.2 },
+  // Stagger: interrupt + stop 0.4 s; ICD 2 s; elite 0.2 s; boss none.
+  stagger: { duration: 0.4, power: 1, icd: 2, elite: 0.2 },
+  // Curse: +15 % damage taken (boss +10 %); Dark damage to cursed enemies heals 3 % (cap 2 HP/s).
+  curse: { duration: 5, power: 0.15, boss: 0.1, heal: 0.03 },
+  // Purge: strips buffs and shield regeneration; Light ×2 vs shield HP.
+  purge: { duration: 3, power: 1 },
+  // Pull: m/s toward the field centre (elite ×0.33, mini-boss ×0.15, boss 0); Grounded while pulled + 1 s.
+  pull: { duration: 0.12, power: 3, elite: 0.33, miniBoss: 0.15, groundedAfter: 1 },
+  // Crush: +20 % damage taken (boss +10 %).
+  crush: { duration: 3, power: 0.2, boss: 0.1 },
+  freezeImmunity: 3,
 } as const;
+
+/** Status ids accepted by applyStatus beyond defs.StatusId (W3 extension). */
+export type ExtStatusId = StatusId | 'grounded' | 'crush' | 'stun';
 
 export const COMBAT = {
   critChance: 0.05, critMul: 1.5,
-  groundOnlyMul: 0.5,          // floating enemy vs groundOnly hit (unless airborne/pulled)
+  groundOnlyMul: 0.5,          // floating (or airborne) enemy vs groundOnly hit, unless Grounded
   frontShieldMul: 0.25,        // bulwark frontal shield
-  frontCos: 0.5,               // cos(60°): origin within ±60° of the enemy's facing
-  shieldStrip: 3,              // purge/light hits deal ×3 to shield HP
-  bossDRGain: 0.25, bossDRCap: 4, bossDRDecay: 0.35,  // boss status-duration diminishing returns (per application / per s)
-  dotInterval: 0.5,            // DoT tick period (s)
-  maxDepth: 2,                 // reaction depth limit
-  heavyHit: 25,                // base amount ≥ this counts as a heavy hit (shatter)
-  lifestealCapPerSecond: 2,    // max HP/s healed through lifesteal (all sources)
-  darkLifesteal: 0.04,         // umbralField drain fraction of damage dealt to cursed enemies
-  heavyKnock: 0.55, bossKnock: 0.0, eliteKnock: 0.5,  // knockback multipliers
-  echoCastChance: 0.15, tierBoost: 0.2,               // relic rules echoCast / evolveBoost / fusionBoost
+  frontCos: 0.5,               // cos 60°
+  lightVsShield: 2,            // Light / purge hits deal ×2 to shield HP
+  vulnCap: 0.5, vulnCapMiniBoss: 0.4, vulnCapBoss: 0.3,           // vulnerability bucket caps
+  slowCap: 0.7, slowCapElite: 0.5, slowCapBoss: 0.3,              // slow bucket caps (fraction removed)
+  knockElite: 0.33, knockMiniBoss: 0.15, knockHeavy: 0.55,        // knockback multipliers (boss 0)
+  tenacityWindow: 8, tenacityK: 0.5, tenacityImmuneAt: 4, tenacityImmune: 5,
+  dotInterval: 0.5,
+  maxDepth: 2,
+  heavyHit: 25,
+  lifestealCapPerSecond: 2,
+  echoCastChance: 0.15, tierBoost: 0.2,
+  reactionsPerStep: 64, reactionEventsPerKindPerSecond: 40,
 } as const;
 
-/** Reaction rule: when a hit whose elements include `element` lands on an enemy that has `status`, the reaction fires.
- *  Damage = potency × trigger base amount × (1 + mods.reactionPotency) (floored at `minDmg`). */
+/** One reaction rule. `status` = what must be present on the target BEFORE the hit; `element` = incoming element
+ *  ('heavy' = any heavy hit). `hitMul` multiplies the triggering hit (modifier reactions). */
 export interface ReactionRule {
-  id: ReactionId;
-  status: StatusId;            // required status on the target ('freeze' = frozen, 'airborne' = lifted …)
-  element: ElementId;          // triggering hit element
-  elements: ElementId[];       // elements of the reaction damage
-  icd: number;                 // per-target internal cooldown (s)
-  radius: number;              // AoE / search radius (0 = single target)
-  maxTargets: number;          // neighbour cap (primary excluded)
-  potency: number;
-  minDmg: number;
+  id: string;
+  status: 'freeze' | 'poison' | 'poison3' | 'wet' | 'burn' | 'curse' | 'airborne' | 'shock' | 'chill2OrFreeze' | 'groundedPull';
+  element: ElementId | 'heavy';
+  icd: number;
+  radius: number;
+  maxTargets: number;
+  hitMul: number;
+  event: boolean;              // emits a `reaction` event (evaporate does not)
 }
 
-// Order = priority (first matching rule whose ICD is ready fires; one reaction per hit).
+// Priority order (docs §2.2). Index in this array = ICD column index.
 export const REACTIONS: readonly ReactionRule[] = [
-  { id: 'thermalShock', status: 'freeze', element: 'fire', elements: ['fire', 'ice'], icd: 1.4, radius: 3.5, maxTargets: 6, potency: 2, minDmg: 15 },
-  { id: 'shatter', status: 'freeze', element: 'earth', elements: ['ice'], icd: 0.8, radius: 5, maxTargets: 3, potency: 1.5, minDmg: 12 },
-  { id: 'electrocute', status: 'wet', element: 'lightning', elements: ['lightning'], icd: 0.8, radius: 6, maxTargets: 12, potency: 0.6, minDmg: 6 },
-  { id: 'flashFreeze', status: 'wet', element: 'ice', elements: ['ice'], icd: 1.2, radius: 0, maxTargets: 0, potency: 0, minDmg: 0 },
-  { id: 'steamBurst', status: 'burn', element: 'water', elements: ['water', 'fire'], icd: 1, radius: 3.5, maxTargets: 12, potency: 0.9, minDmg: 8 },
-  { id: 'toxicBlast', status: 'poison', element: 'fire', elements: ['poison', 'fire'], icd: 1.2, radius: 3.5, maxTargets: 12, potency: 1, minDmg: 6 },
-  { id: 'purgeBurst', status: 'curse', element: 'light', elements: ['light'], icd: 1, radius: 3.5, maxTargets: 12, potency: 0.8, minDmg: 8 },
-  { id: 'slam', status: 'airborne', element: 'gravity', elements: ['gravity', 'earth'], icd: 1.1, radius: 3, maxTargets: 10, potency: 1.25, minDmg: 10 },
-  { id: 'wildfire', status: 'burn', element: 'wind', elements: ['fire'], icd: 1.5, radius: 6, maxTargets: 3, potency: 0.3, minDmg: 4 },
+  { id: 'shatter', status: 'freeze', element: 'heavy', icd: 2.0, radius: 3, maxTargets: 6, hitMul: 1, event: true },
+  { id: 'toxicDetonation', status: 'poison3', element: 'fire', icd: 1.5, radius: 3, maxTargets: 8, hitMul: 1, event: true },
+  { id: 'conductiveSurge', status: 'wet', element: 'lightning', icd: 1.2, radius: 6, maxTargets: 10, hitMul: 1, event: true },
+  { id: 'flashFreeze', status: 'wet', element: 'ice', icd: 1.5, radius: 0, maxTargets: 1, hitMul: 1, event: true },
+  { id: 'steamBurst', status: 'burn', element: 'water', icd: 1.0, radius: 2.5, maxTargets: 8, hitMul: 1, event: true },
+  { id: 'purgingFlare', status: 'curse', element: 'light', icd: 2.0, radius: 3, maxTargets: 6, hitMul: 1, event: true },
+  { id: 'gravitySlam', status: 'airborne', element: 'gravity', icd: 2.0, radius: 2, maxTargets: 6, hitMul: 1, event: true },
+  { id: 'overload', status: 'shock', element: 'fire', icd: 1.5, radius: 2, maxTargets: 6, hitMul: 1, event: true },
+  { id: 'crystalConduct', status: 'freeze', element: 'lightning', icd: 1.0, radius: 0, maxTargets: 1, hitMul: 1.4, event: true },
+  { id: 'thermalCrack', status: 'chill2OrFreeze', element: 'fire', icd: 1.0, radius: 0, maxTargets: 1, hitMul: 1.6, event: true },
+  { id: 'crushingSpire', status: 'groundedPull', element: 'earth', icd: 1.0, radius: 0, maxTargets: 1, hitMul: 1.5, event: true },
+  { id: 'wildfire', status: 'burn', element: 'wind', icd: 1.0, radius: 4, maxTargets: 4, hitMul: 1, event: true },
+  { id: 'windChill', status: 'wet', element: 'wind', icd: 1.5, radius: 0, maxTargets: 1, hitMul: 1, event: true },
+  { id: 'corrosiveSpread', status: 'poison', element: 'water', icd: 1.5, radius: 3, maxTargets: 5, hitMul: 1, event: true },
+  { id: 'blight', status: 'curse', element: 'poison', icd: 3.0, radius: 0, maxTargets: 1, hitMul: 1, event: true },
+  { id: 'magnetize', status: 'shock', element: 'gravity', icd: 1.0, radius: 1.5, maxTargets: 6, hitMul: 1, event: true },
+  { id: 'evaporate', status: 'wet', element: 'fire', icd: 0, radius: 0, maxTargets: 1, hitMul: 1.3, event: false },
 ];
+export const REACTION_COUNT = REACTIONS.length;
+export function reactionIndex(id: string): number { return REACTIONS.findIndex(r => r.id === id); }
 
-/** Extra numbers for specific reactions. */
+/** Numbers of individual reactions (docs §2.1). */
 export const REACTION_PARAMS = {
-  toxicBlast: { perStack: 4 },               // detonation damage per poison stack (added to potency × amount)
-  shatter: { shards: 3, shardMul: 0.35 },    // ice shards to 3 neighbours at 35% of the shatter damage
-  slam: { stagger: 0.6 },
-  wildfire: { burnDps: 4, burnDur: 3, cone: 0.5 }, // cos of the downwind cone half-angle (60°)
-  electrocute: { primaryBonus: 0.5 },        // extra damage on the primary at ×0.5 of the trigger amount
-  wideReactions: 1.15,                       // relic radius multiplier
+  shatter: { bonus: 1.0, shards: 6, shardFrac: 0.3 },
+  toxicDetonation: { minStacks: 3, perStack: 5, splash: 0.5 },
+  conductiveSurge: { frac: 0.5 },
+  flashFreeze: { freeze: 1.2, eliteChill: 4 },
+  steamBurst: { base: 10, burnFrac: 1.5, cap: 120, capPerMin: 5, cloudRadius: 3, cloudLife: 2 },
+  purgingFlare: { base: 30, maxHp: 0.1, maxHpElite: 0.03, maxHpBoss: 0.01, capHit: 3, healPer: 1, healCap: 5 },
+  gravitySlam: { base: 25, maxHp: 0.08, splash: 0.5, grounded: 2 },
+  overload: { base: 20, frac: 0.4 },
+  crystalConduct: { jumps: 2 },
+  thermalCrack: { wet: 2 },
+  crushingSpire: { stagger: 0.2 },
+  wildfire: { cone: 0.5, burnFrac: 0.75, galeBonusRange: 0 },
+  windChill: { chill: 2 },
+  corrosiveSpread: { frac: 0.5 },
+  blight: { duration: 3, tickMul: 1.5 },
+  magnetize: { pullMul: 2, arc: 15, duration: 3 },
+  barrierBreak: { stun: 0.6, eliteStun: 0.3, flash: 20 },
+  wideReactions: 1.15,
 } as const;
+
+/** Spell-specific reaction exclusions (docs §2.2): a spell's own mechanic replaces a generic reaction. */
+export const REACTION_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = {
+  stormDeluge: ['conductiveSurge'],
+  thermalShock: ['thermalCrack'],
+  infernoTornado: ['wildfire'],
+};

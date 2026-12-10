@@ -3,12 +3,12 @@
 // fx 'frostLance': straight projectile; radius = capsule radius; length = visual lance length (1.4 m);
 // data[0] = 1 for split shards (smaller visual); n[0] = remaining travel distance, n[1] = speed, n[2] = split count.
 import type { SimCtx } from '../../ctx';
-import { registerFx, fxCanHit, type FxRt } from '../../fx';
+import { fxCanHit, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { hitEnemy } from '../../combat';
 import { queryCapsule } from '../../spatial';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, rot, spawnSpellFx, spawnChildFx, V, Q, type SpellBehaviour } from '../common';
+import { CAST, fxSpec, rot, spawnSpellFx, spawnChildFx, V, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const LANCE_LEN = 1.4;
 
@@ -50,7 +50,7 @@ function split(ctx: SimCtx, f: FxRt): void {
   }
 }
 
-registerFx('frostLance', (ctx, f) => {
+registerSpellFx('frostLance', (ctx, f) => {
   const step = f.n[1] * ctx.dt;
   const x0 = f.x, z0 = f.z;
   const x1 = x0 + f.dx * step, z1 = z0 + f.dz * step;

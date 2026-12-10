@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Engine } from '../render/engine';
 import { Assets } from '../render/assets';
 import { WorldView, WORLD_PACKS } from '../render/worldView';
-import { EnemyRenderer } from '../render/enemies';
+import { EnemyRenderer, ENEMY_PACKS } from '../render/enemies';
 import { PlayerView } from '../render/player';
 import { PickupRenderer } from '../render/pickups';
 import { FxDebug } from '../render/fxDebug';
@@ -19,18 +19,14 @@ import { makeArenaWorld } from '../world/testWorld';
 import { makeArtWorld } from '../world/artWorld';
 import type { WorldData } from '../world/types';
 import { randomSeedString } from '../core/rng';
+import { AudioDirector } from '../audio';
+import { WeatherFx } from '../render/weather';
 import type { SceneController } from '../main';
-
-/** Enemy types that do not have their own model yet borrow the closest silhouette. */
-const MODEL_FALLBACK: Record<string, string> = {
-  hexwisp: 'wisp', bloomwisp: 'wisp', bulwark: 'sentinel', warden: 'sentinel', blinker: 'dartling', devourer: 'geode', broodrift: 'geode',
-  prismCore: 'ringOrb', collapseWraith: 'wisp',
-};
 
 /** Optional presentation layers. They are attached by the scene once those modules exist; the loop works without them. */
 export interface GameLayers {
   vfx?: { sync(sim: SimApi, dt: number): void; handleEvents(ev: SimEvent[], sim: SimApi): void };
-  audio?: { handleEvents(ev: SimEvent[], sim: SimApi): void; update(dt: number): void };
+  audio?: AudioDirector;
   ui?: { update(dt: number): void; handleEvents(ev: SimEvent[]): void };
 }
 
@@ -45,6 +41,7 @@ export class Game {
   private acc = 0; private castAnimT = 0; private keys = new Set<string>(); private edges = { dash: false, ultimate: false, interact: false };
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3();
   private fxDebug: FxDebug | null = null; private ended = false;
+  readonly weather: WeatherFx;
   private offs: Array<() => void> = [];
 
   constructor(readonly engine: Engine, readonly assets: Assets, opts: GameOptions, params: URLSearchParams) {
@@ -54,10 +51,10 @@ export class Game {
     this.sim = createSim({ seed, characterId: opts.characterId ?? DEFAULT_CHARACTER, difficulty: opts.difficulty ?? 0, world: this.world, dev });
     engine.setTimeOfDay(this.world.environment.timeOfDay);
     const env = this.world.environment;
-    GU.uWind.value.set(Math.sin(env.windDir), 0.25 + env.windStrength * 0.75, Math.cos(env.windDir), 0);
+    this.weather = new WeatherFx(engine); this.weather.syncBase(); this.weather.set(env.weather, env.windDir, env.windStrength, true);
 
     this.view = new WorldView(engine, this.world, assets);
-    this.enemies = new EnemyRenderer(assets, ENEMY_TYPES.map((e) => (assets.manifests.get('enemies')?.enemies ?? []).some((m: any) => m.id === e.id) ? e.id : MODEL_FALLBACK[e.id] ?? 'shardling'));
+    this.enemies = new EnemyRenderer(assets, ENEMY_TYPES.map((e) => ({ model: e.id, radius: e.radius })));
     this.player = new PlayerView(assets);
     engine.scene.add(this.enemies.group, this.player.root, this.pickups.group);
     if (params.get('fxdebug')) { this.fxDebug = new FxDebug(); engine.scene.add(this.fxDebug.group); }
@@ -148,19 +145,25 @@ export class Game {
     this.rig.update(dtReal, p.x, p.y, p.z, p.vx, p.vz);
     this.engine.focus.set(p.x, p.y, p.z);
     const hurt = this.engine.grade.uniforms.get('uHurt')!; hurt.value = Math.max(p.alive && p.hp / p.maxHp < 0.3 ? 0.16 + 0.06 * Math.sin(performance.now() * 0.006) : 0, hurt.value - dtReal * 2.2);
-    this.view.update(dt);
+    this.view.update(dt); this.weather.update(dtReal);
+    const au = this.layers.audio; if (au) { au.setListener(p.x, p.y, p.z, this.rig.yaw); au.syncFx(sim.fx); au.setTimeScale(this.hitStop > 0 ? 0.3 : this.timeScale); }
     this.layers.audio?.update(dtReal); this.layers.ui?.update(dtReal);
   }
 
-  dispose(): void { for (const f of this.offs) f(); this.view.dispose(); this.engine.scene.remove(this.enemies.group, this.player.root, this.pickups.group); if (this.fxDebug) this.engine.scene.remove(this.fxDebug.group); }
+  dispose(): void { for (const f of this.offs) f(); this.view.dispose(); this.weather.dispose(); this.engine.scene.remove(this.enemies.group, this.player.root, this.pickups.group); if (this.fxDebug) this.engine.scene.remove(this.fxDebug.group); }
 }
 
 export async function createGameScene(engine: Engine, params: URLSearchParams): Promise<SceneController> {
   const assets = new Assets();
-  await Promise.all([...WORLD_PACKS, 'enemies', 'char_player'].map((p) => assets.loadPack(p)));
+  await Promise.all([...WORLD_PACKS, ...ENEMY_PACKS, 'char_player'].map((p) => assets.loadPack(p)));
   const seed = params.get('seed') ?? undefined;
   const world = params.get('world') === 'art' ? makeArtWorld() : undefined;
   const game = new Game(engine, assets, { seed, world }, params);
+  if (params.get('mute') !== '1') {
+    const audio = new AudioDirector({ seed: game.sim.config.seed });
+    audio.setEnvironment({ timeOfDay: game.world.environment.timeOfDay, weather: game.world.environment.weather, windStrength: game.world.environment.windStrength });
+    game.layers.audio = audio;
+  }
   await Promise.all(texturesPending);
 
   // --- temporary dev HUD + offer picker (replaced by src/ui once it lands) ---------------------------------------

@@ -1,4 +1,4 @@
-// Original inline-SVG icon set for ARCANE ASCENSION. Every icon is drawn in a 64×64 box as a filled silhouette with a
+﻿// Original inline-SVG icon set for ARCANE ASCENSION. Every icon is drawn in a 64×64 box as a filled silhouette with a
 // thin dark outline (readable over the 3D scene) plus engraved inner detail and a soft highlight — the "engraved
 // game icon" look. Colours: `o.color` = main (default currentColor), `o.accent` = secondary (elements default to
 // their ELEMENTS colour). Functions return SVG strings; nothing here touches the DOM except iconImage().
@@ -134,16 +134,16 @@ export function elementIcon(e: ElementId, o?: IconOpts): string { return wrap(el
 const BASE_SPELL: Record<string, { el: ElementId; draw: (a: string) => string }> = {
   fireball: { el: 'fire', draw: (a) =>
     S('M33 29 C25 37 14 42 5 58 C15 52 22 50 29 48 C24 53 22 56 21 59 C31 53 39 46 42 36 Z', a, 0.85) +
-    CS(41, 23, 13, a) + Ci(45, 19, 5, W, 0.5) + E('M33 27 C36 33 44 34 48 28') +
+    CS(41, 23, 13, a) + Ci(45, 19, 5, W, 0.5) + E('M30 20 C29 27 32 33 38 35') +
     S(dia(14, 30, 2.5, 4), a) + S(dia(24, 56, 2, 3), a) },
   tidalWave: { el: 'water', draw: (a) =>
     S('M4 51 C11 50 15 44 18 36 C23 21 36 11 49 14 C58 16 61 26 55 31 C51 35 44 32 46 26 C39 26 34 32 34 40 C34 46 39 50 46 50 L60 50 L60 58 L4 58 Z', a) +
     L('M20 34 C25 22 35 16 46 17', W, 2.6, 0.5) + E('M38 40 C38 45 42 47 47 47') + E('M8 54 H56', 1.8) +
     CS(57, 40, 2.5, a) + CS(52, 44, 1.8, a) },
   frostLances: { el: 'ice', draw: (a) =>
-    S(lance(24, 58, 9, 12, 4), a) + E('M24 58 L9 12', 1.6) +
-    S(lance(40, 58, 55, 12, 4), a) + E('M40 58 L55 12', 1.6) +
-    S(lance(32, 61, 32, 3, 5.5), a) + H(poly(32, 61, 26.5, 44, 32, 3), 0.35) + E('M32 61 V3', 1.8) },
+    S(lance(24, 58, 8, 12, 6), a) + E('M24 58 L9 12', 1.6) +
+    S(lance(40, 58, 56, 12, 6), a) + E('M40 58 L55 12', 1.6) +
+    S(lance(32, 61, 32, 3, 8), a) + H(poly(32, 61, 24, 44.8, 32, 3), 0.35) + E('M32 61 V3', 1.8) },
   chainLightning: { el: 'lightning', draw: (a) =>
     L('M9 51 L20 36 L16 33 L30 17 L34 31 L39 27 L55 43', DK, 8) + L('M9 51 L20 36 L16 33 L30 17 L34 31 L39 27 L55 43', a, 5) +
     L('M9 51 L20 36 L16 33 L30 17 L34 31 L39 27 L55 43', W, 1.6, 0.8) +
@@ -292,7 +292,7 @@ export function spellIcon(id: string, o?: IconOpts): string {
 type Draw = (c: string, a: string) => string;
 const GLYPH: Record<string, Draw> = {
   hourglass: (c, a) => S(HOURGLASS, c) + F(poly(22, 12, 42, 12, 32, 28), a, 0.9) + F(poly(24, 54, 40, 54, 32, 45), a, 0.9) + E('M16 11 H48 M16 53 H48') + H('M19 13 C21 20 26 24 28 27', 0.4),
-  heart: (c, a) => S(HEART, c) + H('M14 22 C14 16 18 13 22 13', 0.5) + E('M32 22 L28 32 L35 36 L31 46', 2),
+  heart: (c, a) => S(HEART, c) + F('M14 22 C14 16 18 13 22 13 C18 16 17 19 17 24 Z', W, 0.45) + E('M40 44 C46 39 50 33 50 26', 2),
   shield: (c, a) => S(SHIELD, c) + F('M32 12 L46 16.5 C46 31 42 42 32 50 Z', a, 0.55) + E('M32 12 V50 M18 26 H46', 2) + H('M16 15 L30 10.5 V20 L17 23 Z', 0.3),
   crown: (c, a) => S(CROWN, c) + S('M8 46 H56 V54 H8 Z', c) + S(dia(32, 50, 3), a) + S(dia(18, 50, 2.2), a) + S(dia(46, 50, 2.2), a) + Ci(6, 17, 3, a) + Ci(58, 17, 3, a) + Ci(32, 9, 3.2, a),
   crystal: (c, a) => S(CRYSTAL, c) + F(poly(32, 4, 46, 18, 32, 24, 18, 18), a, 0.65) + E('M18 18 L32 24 L46 18 M32 24 L32 60') + H(poly(18, 18, 32, 24, 28, 54, 22, 52), 0.25),
@@ -438,7 +438,7 @@ const WEATHER: Record<string, Draw> = {
   lowGravity: (c, a) => S(poly(10, 44, 18, 36, 28, 40, 26, 50, 14, 52), c) + S(poly(36, 24, 46, 18, 54, 26, 50, 34, 40, 34), c) + LS('M20 30 V16 M14 22 L20 16 L26 22 M46 14 V4', a, 3),
   manaStorm: (c, a) => S(CLOUD, c) + S(poly(36, 38, 24, 52, 32, 52, 26, 62, 42, 46, 34, 46, 40, 38), a),
   crystalResonance: (c, a) => S(poly(32, 14, 40, 24, 37, 48, 32, 54, 27, 48, 24, 24), a) + L('M14 18 A24 24 0 0 0 14 50 M50 18 A24 24 0 0 1 50 50', c, 3) + L('M6 12 A32 32 0 0 0 6 56 M58 12 A32 32 0 0 1 58 56', c, 2.4, 0.6),
-  dimensionalRift: (c, a) => S('M34 4 C30 16 40 22 34 32 C28 42 38 48 30 60 C24 48 20 42 26 32 C32 22 22 14 34 4 Z', DK) + LS('M34 4 C30 16 40 22 34 32 C28 42 38 48 30 60', a, 2.6) + S(dia(46, 18, 3), c) + S(dia(16, 44, 2.6), c),
+  dimensionalRift: (c, a) => S('M36 4 C28 16 44 22 36 32 C28 42 42 48 30 60 C20 48 16 42 24 32 C32 22 20 14 36 4 Z', a, 0.35) + LS('M34 4 C30 16 40 22 34 32 C28 42 38 48 30 60', a, 2.6) + S(dia(46, 18, 3), c) + S(dia(16, 44, 2.6), c),
 };
 export function weatherIcon(w: string, o?: IconOpts): string {
   const c = main(o), a = o?.accent ?? (w === 'rain' ? '#7fd0ff' : w === 'coldSnap' ? '#cfefff' : w === 'heatWave' || w === 'clear' ? '#ffd27a' : w === 'manaStorm' || w === 'dimensionalRift' ? '#b89cff' : w === 'crystalResonance' ? '#c9a7ff' : c);
@@ -477,7 +477,7 @@ const SILH: Record<string, Draw> = {
   blinker: (c, a) => S(dia(20, 32, 7, 12), c, 0.25) + S(dia(30, 32, 8, 14), c, 0.5) + S(dia(44, 32, 12, 22), c) + Ci(44, 32, 3.4, a) + LS('M44 12 V4 M44 52 V60', a, 2),
   devourer: (c, a) => S('M32 6 C48 6 58 18 58 32 C58 46 48 58 32 58 C16 58 6 46 6 32 C6 18 16 6 32 6 Z', c) + Ci(32, 34, 13, DK) +
     [0, 1, 2, 3, 4, 5, 6, 7].map(i => G(`rotate(${i * 45} 32 34)`, F(poly(30, 21, 34, 21, 32, 28), a))).join('') + Ci(32, 34, 4, a, 0.8),
-  broodrift: (c, a) => S('M32 4 C26 16 36 24 30 34 C24 44 34 50 28 60 C42 52 46 40 40 30 C34 20 44 14 32 4 Z', c) + LS('M32 6 C28 18 36 24 32 34 C28 44 34 50 30 58', a, 2) +
+  broodrift: (c, a) => S('M34 3 C18 16 40 24 24 36 C16 44 28 54 28 61 C50 50 54 38 44 28 C36 20 52 12 34 3 Z', c) + LS('M32 6 C28 18 36 24 32 34 C28 44 34 50 30 58', a, 2) +
     S(dia(10, 22, 4), c) + S(dia(54, 44, 4), c) + S(dia(52, 14, 3), c) + Ci(10, 22, 1.4, a) + Ci(54, 44, 1.4, a),
   ringOrb: (c, a) => G('rotate(-20 32 32)', L('M6 32 A26 10 0 0 1 58 32', c, 4)) + CS(32, 32, 14, c) + CS(32, 32, 6, a) + Ci(30, 30, 2, W, 0.7) + G('rotate(-20 32 32)', LS('M6 32 A26 10 0 0 0 58 32', c, 4)),
   prismCore: (c, a) => L(poly(32, 2, 58, 17, 58, 47, 32, 62, 6, 47, 6, 17), a, 2.2, 0.8) + S(poly(32, 12, 44, 32, 32, 52, 20, 32), c) + F(poly(32, 12, 44, 32, 32, 32), a, 0.7) + Ci(32, 32, 3, a),
@@ -497,7 +497,7 @@ const FAMILY: Record<string, Draw> = {
   crystal: (c, a) => S(poly(32, 4, 40, 18, 38, 50, 32, 56, 26, 50, 24, 18), c) + S(poly(14, 22, 22, 30, 20, 52, 12, 46), c) + S(poly(50, 22, 54, 46, 46, 52, 42, 30), c) + F(poly(32, 4, 40, 18, 32, 22, 24, 18), a, 0.7),
   wisp: (c, a) => SILH.wisp(c, a),
   guardian: (c, a) => S('M14 58 V24 L22 8 H42 L50 24 V58 Z', c) + E('M14 30 H50 M24 30 V58 M40 30 V58') + Ci(26, 20, 2.6, a) + Ci(38, 20, 2.6, a),
-  rift: (c, a) => S('M32 4 C24 18 38 26 30 36 C24 44 34 52 32 60 C46 50 48 40 40 30 C34 22 42 14 32 4 Z', c) + Ci(34, 30, 4, a) + Ci(34, 30, 1.6, DK),
+  rift: (c, a) => G('translate(32 32) scale(1.45 1) translate(-34 -32)', S('M34 3 C20 16 40 24 26 36 C18 44 30 54 30 61 C50 50 52 38 44 28 C36 20 50 12 34 3 Z', c)) + Ci(34, 30, 4.5, a) + Ci(34, 30, 1.8, DK),
   construct: (c, a) => SILH.ringOrb(c, a),
   calamity: (c, a) => SILH.shatteredGuardian(c, a),
   collapse: (c, a) => S(dia(32, 32, 26), c, 0.25) + LS('M32 6 L28 22 L38 30 L26 42 L32 58 M28 22 L12 28 M38 30 L54 24', c, 3) + Ci(32, 32, 3, a),
@@ -570,7 +570,7 @@ export function portraitSvg(variant = 'emberPilgrim', o?: IconOpts): string {
   const gold = '#d9b56c', robe = '#2b2238', hood = '#3a2d4c', hoodHi = '#4d3d63';
   return wrap(
     // orbiting sigil (behind)
-    `<ellipse cx="32" cy="22" rx="27" ry="7" fill="none" stroke="${a}" stroke-opacity=".35" stroke-width="1.4" transform="rotate(-14 32 22)"/>` +
+    `<path d="M10 12 A22 5 0 0 1 54 12" fill="none" stroke="${a}" stroke-opacity=".45" stroke-width="1.4" transform="rotate(-10 32 12)"/>` +
     // robe / shoulders
     S('M1 64 C3 52 11 45 21 43 H43 C53 45 61 52 63 64 Z', robe) +
     F('M1 64 C3 54 9 48 17 45 C13 52 12 58 12 64 Z', hoodHi, 0.5) +
@@ -578,19 +578,21 @@ export function portraitSvg(variant = 'emberPilgrim', o?: IconOpts): string {
     L('M19 44 L32 58 L45 44', gold, 2.6) + L('M23 44 L32 53 L41 44', gold, 1.2, 0.7) +
     `<path d="${dia(32, 58.5, 3.6, 4.6)}" fill="${a}"/>` + Ci(32, 58.5, 7, a, 0.22) +
     // hood
-    S('M32 4 C21 7 14 17 14 29 C14 37 17 43 22 47 H42 C47 43 50 37 50 29 C50 17 43 7 32 4 Z', hood) +
-    F('M32 4 C24 7 18 14 16.5 24 C20 16 26 11 32 9 Z', hoodHi, 0.85) +
-    L('M32 4 C27 12 26 18 27 22', '#1d1527', 1.6, 0.8) +
-    // face opening
-    F('M32 17 C25 18 20.5 24 20.5 31.5 C20.5 38 24.5 43 32 44 C39.5 43 43.5 38 43.5 31.5 C43.5 24 39 18 32 17 Z', '#07050b') +
-    L('M32 17 C25 18 20.5 24 20.5 31.5 C20.5 38 24.5 43 32 44 C39.5 43 43.5 38 43.5 31.5 C43.5 24 39 18 32 17 Z', gold, 1.6, 0.9) +
-    // glowing eyes
-    Ci(27.2, 31, 3.4, a, 0.3) + Ci(36.8, 31, 3.4, a, 0.3) +
-    `<ellipse cx="27.2" cy="31" rx="2" ry="1.3" fill="${a}"/><ellipse cx="36.8" cy="31" rx="2" ry="1.3" fill="${a}"/>` +
-    Ci(27.2, 31, 0.8, W, 0.9) + Ci(36.8, 31, 0.8, W, 0.9) +
-    // orbiting sigil (front)
-    `<path d="${dia(55, 15, 4)}" fill="${DK}" stroke="${a}" stroke-width="1.6"/>` + Ci(55, 15, 1.3, a) +
-    `<path d="M5 29 A27 7 0 0 0 59 15" fill="none" stroke="${a}" stroke-width="1.6" stroke-opacity=".75" transform="rotate(-14 32 22)" stroke-dasharray="0"/>`,
+    S('M33 2 C22 6 14 16 14 29 C14 37 17 43 22 47 H42 C47 43 50 37 50 29 C50 17 44 8 33 2 Z', hood) +
+    F('M33 2 C24 7 18 14 16.5 24 C20 16 26 11 32 9 Z', hoodHi, 0.85) +
+    L('M33 2 C28 10 27 15 28 19', '#1d1527', 1.6, 0.8) +
+    L('M22 47 C26 49.5 38 49.5 42 47', gold, 1.6, 0.9) +
+    // face opening: pointed arch, inner fold lit on the left only
+    F('M32 15 C27 19 22.5 24.5 22.5 31.5 C22.5 38 26.5 42.5 32 44 C37.5 42.5 41.5 38 41.5 31.5 C41.5 24.5 37 19 32 15 Z', '#06040a') +
+    L('M32 15 C27 19 22.5 24.5 22.5 31.5 C22.5 38 26.5 42.5 32 44', hoodHi, 1.8) +
+    L('M32 15 C37 19 41.5 24.5 41.5 31.5 C41.5 38 37.5 42.5 32 44', '#1d1527', 1.6) +
+    // glowing slanted eyes
+    Ci(27.5, 31, 3.8, a, 0.22) + Ci(36.5, 31, 3.8, a, 0.22) +
+    F('M24.6 31.6 Q27.6 28.8 30.2 30.4 Q27.6 32.7 24.6 31.6 Z', a) + F('M39.4 31.6 Q36.4 28.8 33.8 30.4 Q36.4 32.7 39.4 31.6 Z', a) +
+    Ci(28.2, 30.8, 0.7, W, 0.9) + Ci(35.8, 30.8, 0.7, W, 0.9) +
+    // orbiting sigil (front half of the halo ring)
+    `<path d="M10 12 A22 5 0 0 0 54 12" fill="none" stroke="${a}" stroke-width="1.6" stroke-opacity=".85" transform="rotate(-10 32 12)"/>` +
+    `<path d="${dia(53.5, 7.5, 3.6)}" fill="${DK}" stroke="${a}" stroke-width="1.6"/>` + Ci(53.5, 7.5, 1.2, a),
     o, `portrait portrait-${variant}`);
 }
 

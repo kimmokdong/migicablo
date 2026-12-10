@@ -1,36 +1,69 @@
-// [W3] Tier-3 fusions (maxLevel 3, split-element damage) and their unordered recipes.
-import type { FusionDef } from '../defs';
+// [W3] Tier-3 fusions (maxLevel 3) — transcribed from docs/SPELL_DATABASE.md §3 (v1 slice: 4 of 45).
+// Rows are ABSOLUTE per fusion level; FLDM 1.00 / 1.25 / 1.50 is applied to damage numbers. `split` = share of the
+// FIRST element in `elements` (fusion damage split, see common.ts splitFor). `dr` = Densest(r) targeting radius.
+import type { FusionDef, SpellLevel } from '../defs';
 import { spell } from './base';
 
+const FLDM = [1, 1.25, 1.5] as const;
+const r1 = (v: number) => Math.round(v * 10) / 10;
+function rows(base: SpellLevel, scaled: string[], lv: Array<Partial<SpellLevel>>): SpellLevel[] {
+  const out: SpellLevel[] = [];
+  let cur: SpellLevel = { ...base };
+  for (let l = 0; l < 3; l++) {
+    cur = { ...cur, ...(lv[l] ?? {}) } as SpellLevel;
+    const row: SpellLevel = { ...cur };
+    for (const k of scaled) if (row[k] !== undefined) row[k] = r1(row[k] * FLDM[l]);
+    out.push(row);
+  }
+  return out;
+}
+
 export const FUSED_SPELLS = [
-  // infernoTornado — roaming fire vortex. radius · life · tick · chase: m/s toward the densest cluster (retarget 0.5 s) ·
-  // pull: m/s on light enemies (mass < 2) · ember: s between thrown embers · count: tornados.
-  spell('infernoTornado', '지옥불 토네이도', ['fire', 'wind'], 3, 'densest', 15, ['burn', 'pull'], [
-    { cd: 4.2, dmg: 15, radius: 4, life: 4, tick: 0.45, chase: 4, pull: 9, ember: 0.8, count: 1 },
-    { cd: 4.15, dmg: 18, radius: 4.7, life: 4.7, tick: 0.45, chase: 4, pull: 10, ember: 0.8, count: 1 },
-    { cd: 4, dmg: 21, radius: 4.9, life: 5.1, tick: 0.42, chase: 4.4, pull: 11, ember: 0.65, count: 2 },
-  ], { fxKind: 'infernoTornado', tags: ['summon', 'zone', 'pull'] }),
-  // stormDeluge — rain field following the densest cluster. radius · life · tick: strike period · chase: m/s ·
-  // chains: jumps per strike · rods: lightning rods inside the field that arc every tick.
-  spell('stormDeluge', '전격 폭우', ['water', 'lightning'], 3, 'densest', 15, ['wet', 'shock'], [
-    { cd: 4.3, dmg: 22, radius: 7, life: 4, tick: 0.62, chase: 3, chains: 4 },
-    { cd: 4.2, dmg: 26, radius: 8, life: 4.8, tick: 0.58, chase: 3.1, chains: 4 },
-    { cd: 4.1, dmg: 31, radius: 8.3, life: 5, tick: 0.55, chase: 3.2, chains: 5, rods: 3 },
-  ], { fxKind: 'stormDeluge', tags: ['zone', 'chain'] }),
-  // emSingularity — singularity gathering enemies with arcs between everything it holds. radius: pull r · life ·
-  // tick: arc period · pull: m/s · held: max enemies arced per tick · nova: collapses into a damaging nova on expiry.
-  spell('emSingularity', '전자기 특이점', ['lightning', 'gravity'], 3, 'densest', 15, ['pull', 'shock'], [
-    { cd: 4, dmg: 30, radius: 5.9, life: 2.9, tick: 0.4, pull: 17, held: 16 },
-    { cd: 3.9, dmg: 34, radius: 6.8, life: 3.4, tick: 0.38, pull: 18, held: 20 },
-    { cd: 3.8, dmg: 38, radius: 7, life: 3.6, tick: 0.36, pull: 19, held: 20, nova: 1 },
-  ], { fxKind: 'emSingularity', tags: ['zone', 'pull', 'chain'] }),
-  // thermalShock — alternating hot/cold pulse field. radius · life · tick: pulse period · chill: chill per cold pulse ·
-  // burn: burn DPS per hot pulse · waves: pulses travel outward as rings.
-  spell('thermalShock', '열충격', ['fire', 'ice'], 3, 'densest', 15, ['burn', 'chill', 'freeze'], [
-    { cd: 4.1, dmg: 15, radius: 5.2, life: 3.2, tick: 0.65, chill: 0.62, burn: 4.5 },
-    { cd: 4, dmg: 17, radius: 6.2, life: 3.9, tick: 0.58, chill: 0.72, burn: 5 },
-    { cd: 3.9, dmg: 19, radius: 7, life: 4.3, tick: 0.56, chill: 0.78, burn: 6, waves: 1 },
-  ], { fxKind: 'thermalShock', tags: ['zone', 'reaction'] }),
+  // 1 infernoTornado (Fire 60 / Wind 40) — roaming firestorm. Spawns 6 m toward Densest(5); roams `roam` m/s toward
+  // Densest (re-target 1 s), never within 3 m of the player. dmg per `tick` in core r`core` + Burn + Airborne `air` s ·
+  // pull r`pullR` at `pull` m/s · trail [G] (w2, `trailLife` s, `trailDps` + Burn `trailBurn`) · feeding: Burning
+  // enemies touched lose Burn, tornado +0.15 m core / +5 % dmg (cap +1.5 m / +50 %) · count · binary: tornadoes ≤ 5 m
+  // lock 2 s at +30 % · eject: on expiry N ember bolts (10 m, ejectDmg, Burn) + trail flare ×2 for 1 s.
+  spell('infernoTornado', '지옥불 토네이도', ['fire', 'wind'], 3, 'densest', 14, ['burn', 'airborne', 'pull'], rows(
+    { cd: 6, dmg: 22, dr: 5, split: 0.6, count: 1, life: 6, core: 2.5, tick: 0.25, air: 0.5, pull: 2, pullR: 5, roam: 4,
+      trailLife: 3, trailDps: 15, trailBurn: 8 },
+    ['dmg', 'trailDps', 'ejectDmg'],
+    [{}, { count: 2, binary: 1 }, { life: 8, eject: 8, ejectDmg: 30 }],
+  ), { fxKind: 'infernoTornado', tags: ['summon', 'zone', 'pull'] }),
+
+  // 2 stormDeluge (Water 30 / Lightning 70) — storm cell on Densest(7), drifts `drift` m/s toward the next densest.
+  // radius · life · everything inside Wet `wet` s · every `interval` s `bolts` bolt(s) on a random Wet enemy inside
+  // (not hit in the last 1 s preferred): dmg + Shock · arc `arc` × dmg to Wet enemies ≤ `arcR` m of the struck one
+  // (max `arcMax`) · torrent: in the last 1 s every Wet enemy inside takes `torrent` + Shock, 6 puddles (8 s) electrified.
+  spell('stormDeluge', '전격 폭우', ['water', 'lightning'], 3, 'densest', 14, ['wet', 'shock'], rows(
+    { cd: 7, dmg: 34, dr: 7, split: 0.3, radius: 7, life: 6, wet: 4, interval: 0.4, bolts: 1, arc: 0.5, arcR: 3, arcMax: 6, drift: 1 },
+    ['dmg', 'torrent'],
+    [{}, { bolts: 2, radius: 8 }, { torrent: 60 }],
+  ), { fxKind: 'stormDeluge', tags: ['zone', 'chain'] }),
+
+  // 6 emSingularity (Lightning 70 / Gravity 30) — stationary magnetic core on Densest(5). Tethers the nearest
+  // untethered enemy ≤ `reach` m every 0.25 s (max `tethers`); tethered: dmg per 0.25 s + Shock, reeled `reel` m/s
+  // (Grounded); tether lines hit non-tethered enemies they touch (w0.6) for `lineDmg` per 0.25 s. After `flip` s all
+  // tethered are yanked in and the core Discharges r3: `discharge` + `perTether` each (cap +`perCap`), Shock + Stagger;
+  // snapped tethers arc once (`snap`). second: tethered enemies also tether a neighbour ≤ 4 m (max 16) ·
+  // magnetar: core stays N s pulling (r8) and absorbing enemy projectiles.
+  spell('emSingularity', '전자기 특이점', ['lightning', 'gravity'], 3, 'densest', 14, ['shock', 'pull', 'stagger'], rows(
+    { cd: 6, dmg: 20, dr: 5, split: 0.7, tethers: 8, reach: 8, reel: 2, lineDmg: 20, flip: 3, discharge: 40, perTether: 12, perCap: 120, snap: 30 },
+    ['dmg', 'lineDmg', 'discharge', 'perTether', 'perCap', 'snap'],
+    [{}, { second: 1 }, { magnetar: 2 }],
+  ), { fxKind: 'emSingularity', tags: ['zone', 'pull', 'chain'] }),
+
+  // 11 thermalShock (Fire 50 / Ice 50) — mark-and-detonate on Densest(5). Cold phase r`radius`: dmg + `chill` Chill +
+  // Mark (`mark` s) · Heat phase `delay` s later, same spot: `heat` dmg (Burn on non-marked only); every marked enemy
+  // Fractures: `fracture` + maxHp% (`hpPct`, elite 2 %, boss 0.5 %; Frozen ×2) and 3 shards (4 m, `shard` dmg, mark) ·
+  // cycles: per cast (2nd at the next densest point) · chainFracture: Fracture on ≥ 3 Chill fractures marked
+  // neighbours ≤ 3 m (max 6 per cycle).
+  spell('thermalShock', '열충격', ['fire', 'ice'], 3, 'densest', 12, ['burn', 'chill', 'freeze'], rows(
+    { cd: 3.5, dmg: 20, dr: 5, split: 0.5, radius: 5, chill: 3, mark: 3, delay: 0.8, heat: 25, fracture: 50, hpPct: 0.06,
+      shards: 3, shard: 15, cycles: 1 },
+    ['dmg', 'heat', 'fracture', 'shard'],
+    [{}, { cycles: 2 }, { chainFracture: 6 }],
+  ), { fxKind: 'thermalShock', tags: ['zone', 'reaction'] }),
 ];
 
 export const FUSION_RECIPES: FusionDef[] = [

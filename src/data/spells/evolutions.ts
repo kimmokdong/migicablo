@@ -1,29 +1,44 @@
-// [W3] Tier-II evolutions (maxLevel 3) and their recipes (mastered base spell → evolution).
+// [W3] Tier-II evolutions (maxLevel 3 = II-1..II-3, absolute numbers per tier level) — docs/SPELL_DATABASE.md §2.1,
+// §2.3, §2.4 — and their recipes (mastered base spell → evolution). Tier III apexes are out of scope for v1.
 import type { EvolutionDef } from '../defs';
 import { spell } from './base';
 
 export const EVOLVED_SPELLS = [
-  // hellfire — meteor cluster → spreading fire field. count: meteors · radius: impact r · life: field s ·
-  // burn: burn DPS · spread: burn spreads on death · pulse: field pulses every 1 s and burns everything inside.
-  spell('hellfire', '지옥불', ['fire'], 1, 'densest', 16, ['burn'], [
-    { cd: 2.65, dmg: 44, count: 3, radius: 2.65, life: 3.1, burn: 6, spread: 1 },
-    { cd: 2.55, dmg: 48, count: 5, radius: 2.8, life: 3.25, burn: 6.5, spread: 1 },
-    { cd: 2.45, dmg: 54, count: 5, radius: 3, life: 4, burn: 7, spread: 1, pulse: 1 },
+  // 2.1 hellfire — meteor (0.5 s telegraph, impact hits all, heavy) → Hellfire Pit zone [G].
+  // dmg = impact (radius) · dr: Densest(r) · count: meteors per cast · pitR · pitLife · pitDps (+ burn dps) per 0.5 s
+  // tick · heat: Heat per 0.5 s inside a pit; at combustAt Heat → Combust (r2, combust + combustHp × max HP; elite 1 %,
+  // boss 0.25 %; Heat reset) · maxPits · wall: pits ≤ wallRange apart joined by a Fire Wall (width wallW, wallDps + Burn)
+  // · chain: Combust gives chainHeat Heat to every enemy within r3 (rate cap 10/s).
+  spell('hellfire', '지옥불', ['fire'], 1, 'densest', 14, ['burn'], [
+    { cd: 1.6, dmg: 55, dr: 3.5, count: 1, radius: 3, pitR: 3.5, pitLife: 4, pitDps: 16, burn: 6, heat: 1, combustAt: 5,
+      combust: 40, combustHp: 0.04, maxPits: 3 },
+    { cd: 1.6, dmg: 55, dr: 3.5, count: 2, radius: 3, pitR: 3.5, pitLife: 4, pitDps: 16, burn: 6, heat: 1, combustAt: 5,
+      combust: 40, combustHp: 0.04, maxPits: 3, wall: 1, wallRange: 9, wallW: 1.2, wallDps: 20 },
+    { cd: 1.6, dmg: 55, dr: 3.5, count: 2, radius: 3, pitR: 4, pitLife: 4, pitDps: 16, burn: 6, heat: 1, combustAt: 5,
+      combust: 40, combustHp: 0.04, maxPits: 3, wall: 1, wallRange: 9, wallW: 1.2, wallDps: 20, chain: 1, chainHeat: 2 },
   ], { fxKind: 'hellfireMeteor', tags: ['aoe', 'zone'] }),
-  // thunderstorm — storm cloud following the player. radius: strike search r · life · tick: s between strikes ·
-  // bolts: strikes per tick · chains: jumps per strike · reach: jump r · allShocked: each strike also arcs to every shocked enemy within reach.
+
+  // 2.4 thunderstorm — persistent Storm Cloud following the player with `lag` s lag (re-cast refreshes it).
+  // radius: cloud zone · tick: s between strikes (random enemy inside, Shocked/Wet weighted ×weight) · dmg per strike
+  // + Shock · chains: extra targets within jumpR at falloff · electrify: strikes electrify puddles/conductive ≤ 2 m ·
+  // second: a 2nd cloud roams to Densest ≤ 18 m at roam m/s · clapEvery: every Nth strike of a cloud is a Thunderclap
+  // (clapR, clapDmg, Stagger).
   spell('thunderstorm', '천둥 폭풍', ['lightning'], 1, 'self', 12, ['shock'], [
-    { cd: 4.6, dmg: 40, radius: 12, life: 4, tick: 0.45, bolts: 2, chains: 5, reach: 5 },
-    { cd: 4.5, dmg: 42, radius: 12, life: 4.2, tick: 0.4, bolts: 3, chains: 5, reach: 5 },
-    { cd: 4.4, dmg: 40, radius: 12, life: 4.4, tick: 0.36, bolts: 3, chains: 5, reach: 5, allShocked: 1 },
+    { cd: 1, dmg: 30, radius: 9, lag: 1, tick: 0.3, weight: 3, chains: 2, jumpR: 5, falloff: 0.7 },
+    { cd: 1, dmg: 30, radius: 9, lag: 1, tick: 0.22, weight: 3, chains: 2, jumpR: 5, falloff: 0.7, electrify: 2 },
+    { cd: 1, dmg: 30, radius: 9, lag: 1, tick: 0.22, weight: 3, chains: 2, jumpR: 5, falloff: 0.7, electrify: 2,
+      second: 1, roam: 6, roamRange: 18, clapEvery: 10, clapR: 4, clapDmg: 80 },
   ], { fxKind: 'stormCloud', tags: ['chain', 'summon'] }),
-  // absoluteZero — expanding freezing ring nova. radius: max ring r · width: ring thickness · count: rings ·
-  // speed: m/s · freeze: freeze s · field: frost field life (s, 0 = none).
-  spell('absoluteZero', '절대 영도', ['ice'], 1, 'self', 11, ['freeze', 'chill'], [
-    { cd: 2.5, dmg: 70, radius: 10, width: 1.15, count: 1, speed: 12, freeze: 1.5 },
-    { cd: 2.5, dmg: 60, radius: 11, width: 1.2, count: 2, speed: 13, freeze: 1.5 },
-    { cd: 2.4, dmg: 66, radius: 11, width: 1.3, count: 2, speed: 13, freeze: 1.5, field: 3.5 },
-  ], { fxKind: 'absoluteZeroRing', tags: ['nova', 'control'] }),
+
+  // 2.3 absoluteZero — self-centred Frost Nova + permanent Cold Aura. dmg = nova · radius: nova r · chill: stacks per
+  // nova hit · aura: Cold Aura r (+auraChill per 0.5 s) · freeze: Freeze duration from this spell (s) · statueChill:
+  // enemies touching a Statue +1 Chill per 0.5 s · shatter: statues shatter (next nova / Freeze end) r shatterR for
+  // shatter dmg + shardChill.
+  spell('absoluteZero', '절대 영도', ['ice'], 1, 'self', 8, ['freeze', 'chill'], [
+    { cd: 2.5, dmg: 40, radius: 6, chill: 3, aura: 3, auraChill: 1, freeze: 1.5 },
+    { cd: 2.5, dmg: 40, radius: 7.5, chill: 3, aura: 3, auraChill: 1, freeze: 2, statueChill: 1 },
+    { cd: 2.5, dmg: 40, radius: 7.5, chill: 3, aura: 3, auraChill: 1, freeze: 2, statueChill: 1, shatter: 60, shatterR: 3, shardChill: 2 },
+  ], { fxKind: 'absoluteZeroNova', tags: ['nova', 'control'] }),
 ];
 
 export const EVOLUTION_RECIPES: EvolutionDef[] = [

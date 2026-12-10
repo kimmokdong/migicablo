@@ -105,6 +105,19 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
   (tree.querySelector('.cx-cell') as HTMLElement)?.setAttribute('data-autofocus', '');
   void FUSIONS_45;
 
+  const prog = (label: string, ids: string[]) => {
+    const n = ids.filter(known).length;
+    return h('div', 'cx-prog', null, h('span', 'cx-prog-l', { text: label }),
+      h('span', 'cx-prog-bar', null, h('span', 'cx-prog-fill', { style: `transform:scaleX(${(n / ids.length).toFixed(3)})` })),
+      h('span', 'cx-prog-v num', { text: `${n} / ${ids.length}` }));
+  };
+  const progress = h('div', 'cx-progress', null,
+    h('div', 'section-title cx-gap', { text: t('codex.progress') }),
+    prog(t('codex.tier.0'), ELEMENT_IDS.map((e) => BASE_BY_ELEMENT[e])),
+    prog(t('codex.tier.1'), ELEMENT_IDS.map((e) => EVOLUTION_CHAIN[e][0])),
+    prog(t('codex.tier.2'), ELEMENT_IDS.map((e) => EVOLUTION_CHAIN[e][1])),
+    prog(t('codex.tier.3'), FUSIONS_45.map((f) => f[0])),
+    prog(t('codex.tier.4'), LEGENDARIES.map((l) => l[0])));
   const key = h('div', 'cx-key', null,
     h('span', 'cx-key-i discovered', null, h('i'), t('codex.legend.discovered')),
     h('span', 'cx-key-i hinted', null, h('i'), t('codex.legend.hinted')),
@@ -118,7 +131,7 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
     h('div', 'cx-body', null,
       h('div', 'cx-left', null,
         h('div', 'section-title', null, t('codex.base'), h('span', 'section-aside caption', { text: `→ ${t('codex.evolutions')} II · III` })), tree,
-        h('div', 'section-title cx-gap', { text: t('codex.legendary') }), legend, key),
+        h('div', 'section-title cx-gap', { text: t('codex.legendary') }), legend, progress, key),
       h('div', 'cx-mid', null, h('div', 'section-title', { text: t('codex.fusions') }), matrix),
       detail),
     h('div', 'panel-footer', null, backBtn(ctx)));

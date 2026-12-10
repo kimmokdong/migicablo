@@ -1,0 +1,262 @@
+// [W5] Headless bot policies: movement (kite / idle / objective) and card picking.
+// Pure functions of the public SimApi state (+ sim.config.world) and the event stream the runner feeds in.
+// No sim internals are touched here.
+import type { SimApi, InputState, OfferCard, Offer, SimEvent } from '../../src/sim/api';
+import { EnemyState } from '../../src/sim/api';
+import { Walk, walkAt, type WorldData, type Poi } from '../../src/world/types';
+import type { ElementId } from '../../src/data/elements';
+import { Rng } from '../../src/core/rng';
+
+export type MovementPolicy = 'kite' | 'idle' | 'objective';
+export type CardPolicy = 'fire-first' | 'lightning-chain' | 'ice-control' | 'random' | 'fusion-greedy' | 'evolve-greedy' | 'balanced';
+export const MOVEMENT_POLICIES: MovementPolicy[] = ['kite', 'idle', 'objective'];
+export const CARD_POLICIES: CardPolicy[] = ['fire-first', 'lightning-chain', 'ice-control', 'random', 'fusion-greedy', 'evolve-greedy', 'balanced'];
+
+const KITE = {
+  enemyRange: 14, hostilePad: 3, hostileWeight: 12, gemRange: 18, gemWeight: 0.35,
+  orbitRadius: 20, orbitSpeed: 0.05, anchorWeight: 0.25, probe: 2, dashRange: 2.2,
+  sealRing: 9, sealKeep: 6.5, detourRange: 25, interactRange: 2.5, objectiveLevel: 8, objectiveTime: 240,
+};
+
+// =================================================================================================================
+// Movement
+export interface BotState {
+  policy: MovementPolicy;
+  world: WorldData;
+  cx: number; cz: number;                // island centroid (walkable cells)
+  anchorA: number;                       // orbit anchor angle
+  poiDone: Map<number, boolean>;         // poi id → finished (from events)
+  sealsDone: number;
+  coreOpen: boolean; bossStarted: boolean;
+  lastX: number; lastZ: number; stuckT: number; detourT: number; detourSign: number;
+  lastInteract: number;
+  rng: Rng;
+}
+
+export function createBot(sim: SimApi, policy: MovementPolicy, seed: string): BotState {
+  const w = sim.config.world;
+  const n = w.cells, half = (n * w.cell) / 2;
+  let sx = 0, sz = 0, c = 0;
+  for (let cz = 0; cz < n; cz += 2) for (let cx = 0; cx < n; cx += 2) {
+    if (w.walk[cz * n + cx] !== Walk.Open) continue;
+    sx += (cx + 0.5) * w.cell - half; sz += (cz + 0.5) * w.cell - half; c++;
+  }
+  return {
+    policy, world: w, cx: c ? sx / c : 0, cz: c ? sz / c : 0, anchorA: 0, poiDone: new Map(), sealsDone: 0,
+    coreOpen: false, bossStarted: false, lastX: sim.player.x, lastZ: sim.player.z, stuckT: 0, detourT: 0, detourSign: 1,
+    lastInteract: -10, rng: new Rng(`${seed}/bot`),
+  };
+}
+
+/** Feed drained events so the bot knows which POIs are used/done. */
+export function botObserve(bot: BotState, events: readonly SimEvent[]): void {
+  for (const e of events) {
+    if (e.t === 'poi') { if (e.state === 'used' || e.state === 'done' || e.state === 'boss') bot.poiDone.set(e.poi, true); if (e.state === 'boss') bot.bossStarted = true; }
+    else if (e.t === 'seal' && e.stage === 'done') { bot.poiDone.set(e.poi, true); bot.sealsDone = Math.max(bot.sealsDone, e.count); }
+    else if (e.t === 'boss' && e.stage === 'intro') bot.bossStarted = true;
+  }
+}
+
+function walkable(w: WorldData, x: number, z: number): boolean { return walkAt(w, x, z) === Walk.Open; }
+
+const DETOUR_KINDS = new Set(['chest', 'guardedChest', 'altar', 'spring', 'crucible', 'tablet', 'resCrystal']);
+const INTERACT_KINDS = new Set(['altar', 'crucible', 'core']);
+
+/** Pick the current objective POI for competent bots (or null). */
+function objective(bot: BotState, sim: SimApi): Poi | null {
+  const p = sim.player, pois = bot.world.pois;
+  if (bot.policy !== 'objective') return null;
+  if (p.level < KITE.objectiveLevel && sim.time < KITE.objectiveTime) return null;
+  // detours: chests/altars/springs/crucible within 25 m (spring only when hurt)
+  let best: Poi | null = null, bestD = KITE.detourRange;
+  for (const poi of pois) {
+    if (!DETOUR_KINDS.has(poi.kind) || bot.poiDone.get(poi.id)) continue;
+    if (poi.kind === 'spring' && p.hp > p.maxHp * 0.7) continue;
+    const d = Math.hypot(poi.x - p.x, poi.z - p.z);
+    if (d < bestD) { bestD = d; best = poi; }
+  }
+  if (best) return best;
+  if (sim.coreOpen || sim.sealsActivated >= sim.sealsRequired) {
+    if (sim.bossActive || bot.bossStarted) return null;
+    for (const poi of pois) if (poi.kind === 'core') return poi;
+    return null;
+  }
+  bestD = Infinity;
+  for (const poi of pois) {
+    if (poi.kind !== 'seal' || bot.poiDone.get(poi.id)) continue;
+    const d = Math.hypot(poi.x - p.x, poi.z - p.z);
+    if (d < bestD) { bestD = d; best = poi; }
+  }
+  return best;
+}
+
+const zeroInput = (): InputState => ({ moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false });
+
+export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput()): InputState {
+  out.moveX = 0; out.moveZ = 0; out.dash = false; out.ultimate = false; out.interact = false;
+  if (bot.policy === 'idle') return out;
+  const p = sim.player, w = bot.world;
+  const px = p.x, pz = p.z;
+  let vx = 0, vz = 0, closest = Infinity;
+
+  // --- enemy repulsion (1/d²)
+  const e = sim.enemies, r2max = KITE.enemyRange * KITE.enemyRange;
+  for (let i = 0; i < e.count; i++) {
+    if (e.state[i] === EnemyState.Dying) continue;
+    if (e.ally && e.ally[i]) continue;
+    const dx = px - e.x[i], dz = pz - e.z[i], d2 = dx * dx + dz * dz;
+    if (d2 > r2max) continue;
+    const d = Math.sqrt(d2) + 1e-3, edge = Math.max(0.3, d - e.radius[i]);
+    const wgt = (e.elite[i] >= 2 ? 3 : e.elite[i] === 1 ? 1.6 : 1) / (edge * edge);
+    vx += (dx / d) * wgt; vz += (dz / d) * wgt;
+    if (edge < closest) closest = edge;
+  }
+  // --- hostile fx (telegraphs, bolts, zones) — the seal field itself is "hostile"-coloured but harmless
+  for (const f of sim.fx) {
+    if (!f.hostile || f.kind === 'sealField' || f.kind === 'coreGate') continue;
+    const dx = px - f.x, dz = pz - f.z, d = Math.hypot(dx, dz) + 1e-3;
+    const reach = f.radius + KITE.hostilePad + (f.length > 0 ? f.length : 0);
+    if (d > reach) continue;
+    const edge = Math.max(0.3, d - f.radius);
+    const wgt = KITE.hostileWeight / (edge * edge);
+    vx += (dx / d) * wgt; vz += (dz / d) * wgt;
+    if (d - f.radius < closest) closest = Math.max(0, d - f.radius);
+  }
+  // normalise the threat vector so attractions can compete
+  let tl = Math.hypot(vx, vz);
+  const threat = tl;
+  if (tl > 1) { vx /= tl; vz /= tl; tl = 1; }
+
+  // --- gems
+  const pk = sim.pickups;
+  let gx = 0, gz = 0, gd = Infinity;
+  for (let i = 0; i < pk.count; i++) {
+    const dx = pk.x[i] - px, dz = pk.z[i] - pz, d = Math.hypot(dx, dz);
+    if (d < gd && d < KITE.gemRange) { gd = d; gx = dx; gz = dz; }
+  }
+  if (gd < Infinity && gd > 0.01) { vx += (gx / gd) * KITE.gemWeight; vz += (gz / gd) * KITE.gemWeight; }
+
+  // --- objective or orbit anchor
+  const obj = objective(bot, sim);
+  if (obj) {
+    const dx = obj.x - px, dz = obj.z - pz, d = Math.hypot(dx, dz) + 1e-3;
+    if (obj.kind === 'seal') {
+      // stay inside the ring: weak pull near the centre, strong pull near the edge
+      const k = d < KITE.sealKeep * 0.5 ? 0.1 : d < KITE.sealKeep ? 0.5 : 2.5;
+      vx += (dx / d) * k; vz += (dz / d) * k;
+    } else {
+      const k = threat > 2 ? 0.6 : 1.2;
+      vx += (dx / d) * k; vz += (dz / d) * k;
+      if (d < KITE.interactRange && INTERACT_KINDS.has(obj.kind) && sim.time - bot.lastInteract > 0.5) { out.interact = true; bot.lastInteract = sim.time; }
+    }
+  } else {
+    bot.anchorA += KITE.orbitSpeed * (1 / 60);
+    const ax = bot.cx + Math.sin(bot.anchorA) * KITE.orbitRadius, az = bot.cz + Math.cos(bot.anchorA) * KITE.orbitRadius;
+    const dx = ax - px, dz = az - pz, d = Math.hypot(dx, dz) + 1e-3;
+    const k = KITE.anchorWeight * Math.min(1, d / 8);
+    vx += (dx / d) * k; vz += (dz / d) * k;
+  }
+
+  // --- stuck detection → temporary perpendicular detour
+  const moved = Math.hypot(px - bot.lastX, pz - bot.lastZ);
+  bot.lastX = px; bot.lastZ = pz;
+  const want = Math.hypot(vx, vz);
+  if (want > 0.3 && moved < 0.02) bot.stuckT += 1 / 60; else bot.stuckT = Math.max(0, bot.stuckT - 1 / 30);
+  if (bot.stuckT > 1) { bot.stuckT = 0; bot.detourT = 1; bot.detourSign = bot.rng.next() < 0.5 ? -1 : 1; }
+  if (bot.detourT > 0) {
+    bot.detourT -= 1 / 60;
+    const nx = -vz * bot.detourSign, nz = vx * bot.detourSign;
+    vx = vx * 0.3 + nx; vz = vz * 0.3 + nz;
+  }
+
+  let l = Math.hypot(vx, vz);
+  if (l < 1e-4) return out;
+  vx /= l; vz /= l;
+  // --- never toward Void / into obstacles: rotate until walkable at 1 m and 2 m ahead
+  const base = Math.atan2(vx, vz);
+  let ok = false;
+  for (let k = 0; k < 18 && !ok; k++) {
+    const off = (k === 0 ? 0 : Math.ceil(k / 2) * (k % 2 ? 1 : -1)) * (Math.PI / 9);
+    const a = base + off, sx = Math.sin(a), sz = Math.cos(a);
+    if (walkable(w, px + sx * KITE.probe, pz + sz * KITE.probe) && walkable(w, px + sx, pz + sz)) { vx = sx; vz = sz; ok = true; }
+  }
+  if (!ok) {   // boxed in: head to the island centre
+    const dx = bot.cx - px, dz = bot.cz - pz; l = Math.hypot(dx, dz) + 1e-3; vx = dx / l; vz = dz / l;
+  }
+  out.moveX = vx; out.moveZ = vz;
+  // dash when something is about to touch us (only along a walkable direction: 7 m)
+  if (closest < KITE.dashRange && p.dashCooldown <= 0 && walkable(w, px + vx * 7, pz + vz * 7) && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
+  if (p.ultCharge >= 1 && threat > 0.5) out.ultimate = true;
+  return out;
+}
+
+// =================================================================================================================
+// Cards
+export interface CardBot { policy: CardPolicy; rng: Rng; }
+export function createCardBot(policy: CardPolicy, seed: string): CardBot { return { policy, rng: new Rng(`${seed}/cards`) }; }
+
+const PREF: Partial<Record<CardPolicy, ElementId[]>> = {
+  'fire-first': ['fire', 'wind', 'earth'],
+  'lightning-chain': ['lightning', 'water', 'gravity'],
+  'ice-control': ['ice', 'water', 'gravity'],
+};
+const GOOD_PASSIVES: Record<string, number> = {
+  amplifier: 3, arcaneHaste: 3, multicast: 2.6, expansion: 2.2, persistence: 1.6, deadeye: 1.8, vitality: 2,
+  ward: 1.8, swiftstep: 1.5, lodestone: 1.2, resonantChain: 1.4, reactionCatalyst: 1.4,
+};
+const POLICY_PASSIVES: Partial<Record<CardPolicy, Record<string, number>>> = {
+  'lightning-chain': { resonantChain: 3 },
+  'ice-control': { persistence: 2.6, expansion: 2.6 },
+  'fire-first': { amplifier: 3.5, reactionCatalyst: 2 },
+};
+
+export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
+  const pol = cb.policy, p = sim.player;
+  const pref = PREF[pol];
+  const prefHit = pref ? c.elements.reduce((s, el) => s + (pref.indexOf(el) === 0 ? 3 : pref.includes(el) ? 1.5 : 0), 0) : 0;
+  let s = 0;
+  switch (c.kind) {
+    case 'legendary': s = 100; break;
+    case 'fuse': s = pol === 'fusion-greedy' ? 95 : pol === 'evolve-greedy' ? 70 : 85; break;
+    case 'evolve': s = pol === 'evolve-greedy' ? 95 : pol === 'fusion-greedy' ? 70 : 88; break;
+    case 'spellLevel': s = 40 + c.toLevel * 2 + (c.lines.includes('card.mastery') ? 8 : 0); break;
+    case 'newSpell': {
+      const owned = p.spells.length;
+      s = owned < 3 ? 42 : owned < 5 ? 30 : 0;
+      if (pol === 'fusion-greedy' && c.synergy?.partners?.length) s += 10;
+      break;
+    }
+    case 'passiveLevel': s = 24 + (GOOD_PASSIVES[c.id] ?? 1) * 3 + (POLICY_PASSIVES[pol]?.[c.id] ?? 0) * 3; break;
+    case 'newPassive': s = 18 + (GOOD_PASSIVES[c.id] ?? 1) * 3 + (POLICY_PASSIVES[pol]?.[c.id] ?? 0) * 3; break;
+    case 'relic': s = 35 + c.rarity * 8; break;
+    case 'special': s = c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'catalyst' ? 30 : 12; break;
+  }
+  if (c.kind === 'newSpell' || c.kind === 'spellLevel') s += prefHit * 6;
+  if (c.synergy?.favoured?.length) s += 2;
+  if (c.synergy?.unfavoured?.length) s -= 2;
+  return s;
+}
+
+export const REROLL_THRESHOLD = 25;
+
+/** Resolve the pending offer with the policy. `movement === 'idle'` bots pick the first card (no thinking). */
+export function resolveOffer(cb: CardBot, sim: SimApi, idle: boolean): void {
+  const offer: Offer | null = sim.pendingOffer;
+  if (!offer) return;
+  if (offer.cards.length === 0) { if (offer.canSkip) sim.skipOffer(); return; }
+  if (idle) { sim.chooseOffer(offer.cards[0].key); return; }
+  if (cb.policy === 'random') { sim.chooseOffer(offer.cards[Math.floor(cb.rng.next() * offer.cards.length)].key); return; }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cur = sim.pendingOffer;
+    if (!cur) return;
+    let best = cur.cards[0], bestS = -Infinity;
+    for (const c of cur.cards) { const s = scoreCard(cb, sim, c); if (s > bestS) { bestS = s; best = c; } }
+    if (bestS < REROLL_THRESHOLD && cur.canReroll && sim.player.rerolls > 0 && attempt < 2) {
+      const before = sim.player.rerolls; sim.rerollOffer();
+      if (sim.player.rerolls < before) continue;
+    }
+    sim.chooseOffer(best.key);
+    if (sim.pendingOffer === cur) { if (cur.canSkip) sim.skipOffer(); }   // failed application: skip
+    return;
+  }
+}

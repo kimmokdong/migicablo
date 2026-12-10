@@ -1,0 +1,499 @@
+// In-run HUD. Built once per run; update() reads SimApi state and writes only what changed (LiveText/LiveBar).
+// Layout: portrait+vitals top-left, clock top-centre, currencies+minimap+seals top-right, spell diamonds bottom-left,
+// XP bar along the bottom. Centre stays clear except transient banners (upper third) and the interact prompt.
+import './hud.css';
+import type { SimApi, SimEvent, SpellSlotView } from '../sim/api';
+import type { WorldData, Poi } from '../world/types';
+import type { ElementId } from '../data/elements';
+import { SPELLS } from '../data/spells/index';
+import { PASSIVES, MAX_PASSIVE_SLOTS } from '../data/passives';
+import { h, frag, fmtTime, LiveText, LiveBar, LiveClass, elUi, pulseClass, clear } from './dom';
+import { t, characterName, has, spellName } from '../i18n/index';
+import { portraitSvg, spellIcon, passiveIcon, uiIcon, timeIcon, weatherIcon, elementIcon, poiIcon } from './icons';
+import { Minimap } from './minimap';
+
+const SLOTS = 5;
+const SEALS_TOTAL = 5;
+const COLLAPSE_WARN = 18 * 60, COLLAPSE = 20 * 60;
+const TOAST_FIRST_N = 3;
+const INTERACT_R: Partial<Record<Poi['kind'], number>> = {
+  seal: 9, chest: 3.2, guardedChest: 3.2, altar: 3.2, crucible: 3.6, cursedAltar: 3.2, spring: 3, tablet: 3, core: 6,
+};
+const USED_STATES = new Set(['used', 'opened', 'done', 'consumed', 'empty', 'activated', 'destroyed']);
+
+export interface HudOptions { characterId: string; unlockedSlots?: number; }
+
+interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; sig: string; cls: LiveClass; }
+
+export class Hud {
+  readonly el: HTMLElement;
+  readonly minimap = new Minimap();
+  private sim: SimApi | null = null;
+  private world: WorldData | null = null;
+  private opts: HudOptions = { characterId: 'emberPilgrim' };
+
+  // refs
+  private portrait!: HTMLElement; private portraitCls!: LiveClass; private ultCharge!: SVGCircleElement; private ultLen = 0; private ultLast = -1;
+  private lvBadge!: LiveText; private hpNum!: LiveText; private shNum!: LiveText;
+  private hpBar!: HTMLElement; private hpFill!: LiveBar; private hpLag!: LiveBar; private shield!: LiveBar;
+  private dashPips: Array<{ el: HTMLElement; fill: HTMLElement; last: number; cls: LiveClass }> = [];
+  private ultTag!: HTMLElement; private ultTagCls!: LiveClass;
+  private time!: LiveText; private timeCls!: LiveClass; private inst!: HTMLElement; private instLast = -1;
+  private env!: HTMLElement;
+  private boss!: HTMLElement; private bossFill!: LiveBar; private bossLag!: LiveBar; private bossName!: LiveText; private bossPhases!: HTMLElement;
+  private bossLagV = 1; private bossPhase = 0; private bossIdx = -1;
+  private curCat!: LiveText; private curShard!: LiveText; private curRe!: LiveText; private curBan!: LiveText;
+  private curCatEl!: HTMLElement; private curShardEl!: HTMLElement;
+  private lastCat = -1; private lastShard = -1;
+  private map!: HTMLElement;
+  private sealDias: Array<LiveClass> = []; private sealNum!: LiveText; private core!: HTMLElement; private coreCls!: LiveClass;
+  private channel!: HTMLElement; private channelFill!: LiveBar; private channelCls!: LiveClass;
+  private slots: SlotRefs[] = [];
+  private passives!: HTMLElement; private passSig = '';
+  private xp!: HTMLElement; private xpFill!: LiveBar;
+  private banner!: HTMLElement; private toasts!: HTMLElement;
+  private prompt!: HTMLElement; private promptText!: LiveText; private promptOn = false; private promptOverride: string | null | undefined = undefined;
+  private vignette!: HTMLElement; private vigLast = -1; private hurt!: HTMLElement;
+
+  // state
+  private hpLagV = 1; private hpLagHold = 0; private lastHp = -1;
+  private bannerQueue: Array<{ title: string; sub?: string; cls?: string }> = [];
+  private bannerT = 0;
+  private toastSeen = new Map<string, number>();
+  private poiUsed = new Set<number>();
+  private sealChan = { on: false, f: 0, lastEvt: 0, poi: -1 };
+  private clock = 0;
+  /** Optional low-HP hook: called with 0..1 intensity when it changes by > 0.05. */
+  onLowHp: ((intensity: number) => void) | null = null;
+
+  constructor() {
+    this.el = h('div', 'hud hud-hidden');
+    this.build();
+  }
+
+  private build(): void {
+    const el = this.el;
+    // ── defs (gradients for SVG strokes)
+    el.append(frag(`<svg width="0" height="0" style="position:absolute"><defs>
+      <linearGradient id="hud-ult-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c0"/><stop offset="0.6" stop-color="#ffcf6b"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
+      <linearGradient id="hud-ring-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3a8"/><stop offset="0.5" stop-color="#a88447"/><stop offset="1" stop-color="#d4b06a"/></linearGradient>
+    </defs></svg>`));
+
+    // ── top-left
+    const tl = h('div', 'hud-tl');
+    this.portrait = h('div', 'hud-portrait');
+    const R = 46, C = 2 * Math.PI * R;
+    this.ultLen = C;
+    const ring = frag(`<svg class="ring" viewBox="0 0 104 104">
+      <circle cx="52" cy="52" r="50.5" fill="none" stroke="url(#hud-ring-gold)" stroke-width="1.2"/>
+      <circle class="track" cx="52" cy="52" r="${R}" fill="none" stroke-width="5"/>
+      <circle class="charge" cx="52" cy="52" r="${R}" fill="none" stroke-width="4" stroke-linecap="butt"
+        stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${C.toFixed(2)}" transform="rotate(-90 52 52)"/>
+      <circle cx="52" cy="52" r="42.5" fill="none" stroke="url(#hud-ring-gold)" stroke-width="1"/>
+      ${[0, 90, 180, 270].map(a => `<path transform="rotate(${a} 52 52)" d="M52 0.5l2.6 2.6-2.6 2.6-2.6-2.6z" fill="#f6e3a8"/>`).join('')}
+    </svg>`);
+    this.ultCharge = ring.querySelector('.charge') as unknown as SVGCircleElement;
+    const face = h('div', 'face', { html: portraitSvg(this.opts.characterId) });
+    const lv = h('div', 'lvbadge', { text: '1' });
+    this.portrait.append(ring, face, lv);
+    this.portraitCls = new LiveClass(this.portrait);
+    this.lvBadge = new LiveText(lv);
+    const vit = h('div', 'hud-vitals');
+    const nameRow = h('div', 'hud-namerow');
+    const name = h('span', 'hud-name', { text: characterName(this.opts.characterId) });
+    const hpNum = h('span', 'hud-hpnum shadowed');
+    const hpTxt = h('span'); const shTxt = h('span', 'sh');
+    hpNum.append(hpTxt, shTxt);
+    nameRow.append(name, hpNum);
+    this.hpNum = new LiveText(hpTxt); this.shNum = new LiveText(shTxt);
+    this.hpBar = h('div', 'hud-bar');
+    const lag = h('i', 'lag'), fill = h('i', 'fill'), sh = h('i', 'shield'), ticks = h('i', 'ticks');
+    this.hpBar.append(lag, fill, sh, ticks);
+    this.hpFill = new LiveBar(fill); this.hpLag = new LiveBar(lag); this.shield = new LiveBar(sh);
+    const sub = h('div', 'hud-subrow');
+    const dash = h('div', 'hud-dash');
+    for (let i = 0; i < 3; i++) {
+      const dp = h('div', 'dp'); const f = h('i'); dp.append(f); dash.append(dp);
+      this.dashPips.push({ el: dp, fill: f, last: -1, cls: new LiveClass(dp) });
+    }
+    this.ultTag = h('div', 'hud-ulttag', null, frag(uiIcon('ultimate', { size: 14 })), h('span', null, { text: t('ultimate.overload') }));
+    this.ultTagCls = new LiveClass(this.ultTag);
+    sub.append(dash, this.ultTag);
+    vit.append(nameRow, this.hpBar, sub);
+    tl.append(this.portrait, vit);
+
+    // ── top-centre
+    const tc = h('div', 'hud-tc');
+    const clock = h('div', 'hud-clock');
+    const world = h('div', 'hud-world', { text: t('game.worldName') });
+    const time = h('div', 'hud-time num', { text: '00:00' });
+    this.time = new LiveText(time); this.timeCls = new LiveClass(time);
+    this.inst = h('div', 'hud-inst');
+    clock.append(world, time, this.inst);
+    this.env = h('div', 'hud-env shadowed');
+    tc.append(clock, this.env);
+    this.boss = h('div', 'hud-boss');
+    const bname = h('div', 'bname'); this.bossName = new LiveText(bname);
+    const bbar = h('div', 'bbar'); const blag = h('i', 'lag'), bfill = h('i', 'fill'); bbar.append(blag, bfill);
+    this.bossFill = new LiveBar(bfill); this.bossLag = new LiveBar(blag);
+    this.bossPhases = h('div', 'bphases');
+    this.boss.append(bname, bbar, this.bossPhases);
+
+    // ── top-right
+    const tr = h('div', 'hud-tr');
+    const cur = h('div', 'hud-cur shadowed');
+    const mk = (icon: string, small = false) => { const c = h('span', small ? 'c small' : 'c', null, frag(icon)); const v = h('span', 'num'); c.append(v); cur.append(c); return { c, v: new LiveText(v) }; };
+    const re = mk(uiIcon('reroll', { color: '#cbbfa8' }), true); this.curRe = re.v;
+    const ban = mk(uiIcon('banish', { color: '#cbbfa8' }), true); this.curBan = ban.v;
+    const cat = mk(uiIcon('catalyst', { accent: '#ffb070' })); this.curCat = cat.v; this.curCatEl = cat.c;
+    const sha = mk(uiIcon('shard', { accent: '#b9a0ff' })); this.curShard = sha.v; this.curShardEl = sha.c;
+    this.map = h('div', 'hud-map');
+    this.map.append(this.minimap.canvas, frag(`<svg class="mapring" viewBox="0 0 200 200">
+      <circle cx="100" cy="100" r="97" fill="none" stroke="url(#hud-ring-gold)" stroke-width="2"/>
+      <circle cx="100" cy="100" r="92" fill="none" stroke="#d4b06a" stroke-opacity=".45" stroke-width="1"/>
+      ${Array.from({ length: 24 }, (_, i) => `<line transform="rotate(${i * 15} 100 100)" x1="100" y1="3.5" x2="100" y2="${i % 6 === 0 ? 9.5 : 6.5}" stroke="#d4b06a" stroke-opacity="${i % 6 === 0 ? 0.9 : 0.5}" stroke-width="1"/>`).join('')}
+      <path d="M100 -4l6 9h-12z" fill="#f6e3a8"/><text x="100" y="21" text-anchor="middle" font-size="9" font-weight="700" fill="#f6e3a8" font-family="serif">N</text>
+      ${[90, 180, 270].map(a => `<path transform="rotate(${a} 100 100)" d="M100 0l3.5 3.5-3.5 3.5-3.5-3.5z" fill="#d4b06a"/>`).join('')}
+    </svg>`));
+    const seals = h('div', 'hud-seals shadowed');
+    seals.append(h('span', 'sl', { text: t('hud.seals') }));
+    const sn = h('span', 'sn num'); this.sealNum = new LiveText(sn); seals.append(sn);
+    for (let i = 0; i < SEALS_TOTAL; i++) { const d = h('i', i < 3 ? 'sd req' : 'sd opt'); seals.append(d); this.sealDias.push(new LiveClass(d)); }
+    this.core = h('span', 'core', { html: poiIcon('core') }); this.coreCls = new LiveClass(this.core);
+    seals.append(this.core);
+    this.channel = h('div', 'hud-channel'); const cf = h('i'); this.channel.append(cf);
+    this.channelFill = new LiveBar(cf); this.channelCls = new LiveClass(this.channel);
+    tr.append(cur, this.map, seals, this.channel);
+
+    // ── bottom-left
+    const bl = h('div', 'hud-bl');
+    const slots = h('div', 'hud-slots');
+    for (let i = 0; i < SLOTS; i++) {
+      const root = h('div', 'slot empty');
+      const wrap = h('div', 'sd-wrap');
+      const icon = h('div', 'sicon');
+      wrap.append(h('i', 'glow'), h('i', 'edge'), h('i', 'face'), icon, h('i', 'cd'));
+      const lvEl = h('div', 'lv');
+      const pips = h('div', 'pips');
+      root.append(wrap, lvEl, pips);
+      slots.append(root);
+      this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', sig: '#', cls: new LiveClass(root) });
+    }
+    this.passives = h('div', 'hud-passives');
+    bl.append(slots, this.passives);
+
+    // ── xp
+    this.xp = h('div', 'hud-xp');
+    const xf = h('i', 'fill');
+    this.xp.append(h('i', 'track'), xf, h('i', 'flash'), h('i', 'cap l'), h('i', 'cap r'));
+    this.xpFill = new LiveBar(xf);
+
+    // ── overlays
+    this.vignette = h('div', 'hud-vignette');
+    this.hurt = h('div', 'hud-hurt');
+    this.banner = h('div', 'hud-banner shadowed');
+    this.toasts = h('div', 'hud-toasts');
+    this.prompt = h('div', 'hud-prompt shadowed');
+    const pt = h('span');
+    this.prompt.append(h('span', 'key', { text: 'E' }), pt);
+    this.promptText = new LiveText(pt);
+
+    el.append(this.vignette, this.hurt, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt);
+  }
+
+  bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
+    this.sim = sim; this.world = world; this.opts = { ...this.opts, ...opts };
+    this.minimap.bind(world);
+    const face = this.portrait.querySelector('.face')!;
+    face.innerHTML = portraitSvg(this.opts.characterId);
+    (this.el.querySelector('.hud-name') as HTMLElement).textContent = characterName(this.opts.characterId);
+    const env = world.environment;
+    clear(this.env);
+    this.env.append(
+      h('span', null, null, frag(timeIcon(env.timeOfDay, { color: '#cbbfa8' })), t(`tod.${env.timeOfDay}`)),
+      h('span', null, null, frag(weatherIcon(env.weather, { color: '#cbbfa8' })), t(`weather.${env.weather}`)),
+      h('span', null, { style: `color:${elUi(env.resonance)}` }, frag(elementIcon(env.resonance)), t('hud.resonance', { element: env.resonance })),
+    );
+    this.poiUsed.clear(); this.toastSeen.clear(); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
+    this.hpLagV = 1; this.lastHp = -1; this.passSig = ''; this.bossIdx = -1;
+    for (const s of this.slots) s.sig = '#';
+    this.sealChan = { on: false, f: 0, lastEvt: 0, poi: -1 };
+    this.el.classList.remove('hud-hidden');
+  }
+  unbind(): void { this.sim = null; this.world = null; this.el.classList.add('hud-hidden'); }
+  setVisible(v: boolean): void { this.el.classList.toggle('hud-hidden', !v || !this.sim); }
+  /** Force the interact prompt (string), hide it (null), or return to automatic POI detection (undefined). */
+  setInteractPrompt(text: string | null | undefined): void { this.promptOverride = text; }
+
+  update(dt: number): void {
+    const sim = this.sim; if (!sim) return;
+    this.clock += dt;
+    const p = sim.player;
+    // portrait / ult
+    this.lvBadge.set(p.level);
+    const uq = Math.round(p.ultCharge * 200);
+    if (uq !== this.ultLast) { this.ultLast = uq; this.ultCharge.setAttribute('stroke-dashoffset', (this.ultLen * (1 - uq / 200)).toFixed(1)); }
+    const ready = p.ultCharge >= 0.999 && p.ultActive <= 0;
+    this.portraitCls.set('ult-ready', ready);
+    this.portraitCls.set('ult-active', p.ultActive > 0);
+    this.ultTagCls.set('ready', ready);
+    // HP
+    const maxHp = Math.max(1, p.maxHp);
+    const hpF = Math.max(0, p.hp) / maxHp;
+    if (this.lastHp >= 0 && p.hp < this.lastHp - 0.01) this.hpLagHold = 0.45;
+    if (p.hp > this.lastHp) this.hpLagV = Math.max(this.hpLagV, hpF);
+    this.lastHp = p.hp;
+    if (this.hpLagHold > 0) this.hpLagHold -= dt;
+    else this.hpLagV += (hpF - this.hpLagV) * Math.min(1, dt * 5);
+    if (this.hpLagV < hpF) this.hpLagV = hpF;
+    this.hpFill.set(hpF); this.hpLag.set(this.hpLagV); this.shield.set(p.shield / maxHp);
+    this.hpNum.set(`${Math.ceil(Math.max(0, p.hp))} / ${Math.round(p.maxHp)}`);
+    this.shNum.set(p.shield > 0.5 ? `+${Math.round(p.shield)}` : '');
+    // low HP vignette
+    const low = hpF < 0.35 && p.alive ? (0.35 - hpF) / 0.35 : 0;
+    const lq = Math.round(low * 20) / 20;
+    if (lq !== this.vigLast) {
+      this.vigLast = lq; this.vignette.style.opacity = String(Math.min(1, lq * 1.3));
+      this.vignette.classList.toggle('pulse', lq > 0.5);
+      this.onLowHp?.(lq);
+    }
+    // dash pips: first = current cooldown; show 1 pip per charge (dashCharges not in PlayerState → 1 by default)
+    const charges = (p as unknown as { dashCharges?: number }).dashCharges ?? 1;
+    for (let i = 0; i < this.dashPips.length; i++) {
+      const d = this.dashPips[i];
+      d.el.style.display = i < charges ? '' : 'none';
+      const f = p.dashCooldownMax > 0 ? 1 - Math.min(1, p.dashCooldown / p.dashCooldownMax) : 1;
+      const q = Math.round(f * 40);
+      if (q !== d.last) { d.last = q; d.fill.style.transform = `scale(${q / 40})`; }
+      d.cls.set('ready', f >= 1);
+    }
+    // clock
+    const tm = sim.time;
+    this.time.set(fmtTime(tm));
+    const cin = typeof sim.collapseIn === 'number' ? sim.collapseIn : COLLAPSE - tm;
+    this.timeCls.set('warn', cin <= COLLAPSE - COLLAPSE_WARN && cin > 0 && !sim.bossActive);
+    this.timeCls.set('collapse', cin <= 0 && !sim.bossActive);
+    if (sim.instability !== this.instLast) {
+      this.instLast = sim.instability;
+      clear(this.inst);
+      if (sim.instability > 0) {
+        this.inst.append(h('span', 'il', { text: t('hud.instability') }));
+        for (let i = 0; i < Math.min(8, sim.instability); i++) this.inst.append(h('i', 'ip'));
+      }
+    }
+    // currencies
+    this.curRe.set(p.rerolls); this.curBan.set(p.banishes);
+    this.curCat.set(p.catalysts); this.curShard.set(p.shards);
+    if (this.lastCat >= 0 && p.catalysts > this.lastCat) pulseClass(this.curCatEl, 'bump');
+    if (this.lastShard >= 0 && p.shards > this.lastShard) pulseClass(this.curShardEl, 'bump');
+    this.lastCat = p.catalysts; this.lastShard = p.shards;
+    // seals / core
+    this.sealNum.set(`${sim.sealsActivated}/${sim.sealsRequired}`);
+    for (let i = 0; i < SEALS_TOTAL; i++) {
+      this.sealDias[i].set('on', i < sim.sealsActivated);
+      this.sealDias[i].set('chan', this.sealChan.on && i === sim.sealsActivated);
+    }
+    this.coreCls.set('open', sim.coreOpen && !sim.bossActive);
+    this.coreCls.set('boss', sim.bossActive);
+    // seal channel estimate: progresses while 'progress' events keep arriving (25 s design channel)
+    if (this.sealChan.on) {
+      const live = this.clock - this.sealChan.lastEvt < 0.6;
+      if (live) this.sealChan.f = Math.min(0.99, this.sealChan.f + dt / 25);
+      this.channelCls.set('paused', !live);
+      this.channelFill.set(this.sealChan.f);
+    }
+    this.channelCls.set('on', this.sealChan.on);
+    // minimap
+    this.minimap.update(dt, sim, this.map.clientWidth ? this.map.clientWidth * 0.904 : 160);
+    // spell slots
+    this.updateSlots(p.spells);
+    this.updatePassives();
+    // xp
+    this.xpFill.set(p.xpNext > 0 ? p.xp / p.xpNext : 0);
+    // boss
+    this.updateBoss(dt);
+    // banners
+    if (this.bannerT > 0) this.bannerT -= dt;
+    if (this.bannerT <= 0 && this.bannerQueue.length) this.showBanner(this.bannerQueue.shift()!);
+    // prompt
+    this.updatePrompt();
+  }
+
+  private updateSlots(spells: SpellSlotView[]): void {
+    const unlocked = this.opts.unlockedSlots ?? SLOTS;
+    for (let i = 0; i < SLOTS; i++) {
+      const s = this.slots[i];
+      const sp = spells[i];
+      const sig = sp ? `${sp.id}|${sp.level}|${sp.tier}|${sp.mastered ? 1 : 0}` : i >= unlocked ? 'locked' : 'empty';
+      if (sig !== s.sig) {
+        const wasSpell = s.sig.split('|')[0];
+        const prevLv = +(s.sig.split('|')[1] ?? 0);
+        s.sig = sig;
+        this.renderSlot(s, sp, i >= unlocked);
+        if (sp && (wasSpell !== sp.id || sp.level > prevLv) && wasSpell !== '#') pulseClass(s.root, 'flash');
+      }
+      if (sp) {
+        const f = sp.cooldownMax > 0 ? Math.min(1, Math.max(0, sp.cooldown / sp.cooldownMax)) : 0;
+        const v = (Math.round(f * 60) / 60).toFixed(3);
+        if (v !== s.cdVar) { s.cdVar = v; s.root.style.setProperty('--cd', v); }
+      }
+    }
+  }
+  private renderSlot(s: SlotRefs, sp: SpellSlotView | undefined, locked: boolean): void {
+    for (const c of ['empty', 'locked', 'mastered', 'evolved', 'fused', 'legendary']) s.cls.set(c, false);
+    clear(s.pips);
+    if (!sp) {
+      s.cls.set(locked ? 'locked' : 'empty', true);
+      s.icon.innerHTML = locked ? uiIcon('lock') : '';
+      s.lv.set('');
+      s.root.style.removeProperty('--c'); s.root.style.removeProperty('--c2');
+      s.root.title = t(locked ? 'hud.lockedSlot' : 'hud.empty');
+      return;
+    }
+    const els = sp.elements as ElementId[];
+    s.root.style.setProperty('--c', elUi(els[0]));
+    s.root.style.setProperty('--c2', elUi(els[1] ?? els[0]));
+    s.icon.innerHTML = spellIcon(sp.id);
+    const tier = sp.tier;
+    if (tier === 1 || tier === 2) s.cls.set('evolved', true);
+    else if (tier === 3) s.cls.set('fused', true);
+    else if (tier === 4) s.cls.set('legendary', true);
+    if (sp.mastered || sp.level >= sp.maxLevel) s.cls.set('mastered', true);
+    const prefix = tier === 1 ? 'II-' : tier === 2 ? 'III-' : '';
+    s.lv.set(sp.level >= sp.maxLevel && tier === 0 ? 'MAX' : `Lv.${prefix}${sp.level}`);
+    for (let i = 0; i < sp.maxLevel; i++) s.pips.append(h('i', i < sp.level ? 'pip on' : 'pip'));
+    s.root.title = spellName(sp.id);
+  }
+  private updatePassives(): void {
+    const ps = this.sim!.player.passives;
+    let sig = '';
+    for (const p of ps) sig += p.id + p.level + ',';
+    if (sig === this.passSig) return;
+    this.passSig = sig;
+    clear(this.passives);
+    for (let i = 0; i < MAX_PASSIVE_SLOTS; i++) {
+      const p = ps[i];
+      const max = p ? (PASSIVES[p.id]?.maxLevel ?? 3) : 3;
+      const el = h('div', p ? (p.level >= max ? 'ps max' : 'ps') : 'ps empty');
+      el.append(h('i', 'pe'), h('i', 'pf'));
+      if (p) { el.append(h('i', 'pi', { html: passiveIcon(p.id) }), h('span', 'pl', { text: String(p.level) })); el.title = PASSIVES[p.id]?.nameKo ?? p.id; }
+      this.passives.append(el);
+    }
+  }
+
+  private updateBoss(dt: number): void {
+    const sim = this.sim!;
+    if (!sim.bossActive) { if (this.boss.classList.contains('on')) this.boss.classList.remove('on'); this.bossIdx = -1; return; }
+    const e = sim.enemies;
+    if (this.bossIdx < 0 || this.bossIdx >= e.count || e.elite[this.bossIdx] < 3) {
+      this.bossIdx = -1;
+      let best = 0;
+      for (let i = 0; i < e.count; i++) if (e.elite[i] >= 2 && e.maxHp[i] > best) { best = e.maxHp[i]; this.bossIdx = i; }
+      if (this.bossIdx < 0) return;
+    }
+    if (!this.boss.classList.contains('on')) {
+      this.boss.classList.add('on');
+      const cal = this.world?.calamity.type ?? 'shatteredGuardian';
+      this.bossName.set(has(`calamity.${cal}`) ? t(`calamity.${cal}`) : t('calamity.shatteredGuardian'));
+      this.bossLagV = 1;
+      this.renderPhases();
+    }
+    const i = this.bossIdx;
+    const f = Math.max(0, e.hp[i]) / Math.max(1, e.maxHp[i]);
+    this.bossLagV += (f - this.bossLagV) * Math.min(1, dt * 2.5);
+    if (this.bossLagV < f) this.bossLagV = f;
+    this.bossFill.set(f); this.bossLag.set(this.bossLagV);
+  }
+  private renderPhases(): void {
+    clear(this.bossPhases);
+    for (let i = 0; i < 3; i++) this.bossPhases.append(h('i', i < this.bossPhase ? 'pp done' : 'pp'));
+  }
+
+  private updatePrompt(): void {
+    let text: string | null = null;
+    if (this.promptOverride !== undefined) text = this.promptOverride;
+    else if (this.world && this.sim) {
+      const p = this.sim.player;
+      let best: Poi | null = null, bd = Infinity;
+      for (const poi of this.world.pois) {
+        const r = INTERACT_R[poi.kind]; if (!r || this.poiUsed.has(poi.id)) continue;
+        if (poi.kind === 'core' && !this.sim.coreOpen) continue;
+        const d = Math.hypot(poi.x - p.x, poi.z - p.z);
+        if (d < r && d < bd) { bd = d; best = poi; }
+      }
+      if (best && !(best.kind === 'seal' && this.sealChan.on)) {
+        const k = best.kind === 'guardedChest' ? 'chest' : best.kind;
+        text = t(`interact.${k}`);
+      }
+    }
+    if (text) this.promptText.set(text);
+    if (!!text !== this.promptOn) { this.promptOn = !!text; this.prompt.classList.toggle('on', this.promptOn); }
+  }
+
+  // ── events ───────────────────────────────────────────────────────────────────────
+  handleEvent(e: SimEvent): void {
+    switch (e.t) {
+      case 'levelUp': pulseClass(this.xp, 'lvup'); break;
+      case 'playerHit': pulseClass(this.hurt, 'on'); pulseClass(this.hpBar, 'hit'); break;
+      case 'announce': {
+        const danger = e.key.startsWith('announce.collapse');
+        const minor = e.key === 'announce.ultimateReady' || e.key === 'announce.relic' || e.key === 'announce.ultimate' || e.key === 'announce.crucibleEmpty';
+        if (e.key === 'announce.runStart') break;   // the briefing card covers it
+        this.banner_(t(e.key, e.params), has(`${e.key}.sub`) ? t(`${e.key}.sub`, e.params) : undefined, danger ? 'danger' : minor ? 'minor' : '');
+        break;
+      }
+      case 'reaction': this.toast(e.kind, `reaction.${e.kind}`, e.elements?.[0]); break;
+      case 'seal':
+        if (e.stage === 'start') { this.sealChan = { on: true, f: 0, lastEvt: this.clock, poi: e.poi }; this.minimap.setPoiState(e.poi, 'active'); }
+        else if (e.stage === 'progress') { this.sealChan.lastEvt = this.clock; if (!this.sealChan.on) this.sealChan = { on: true, f: 0, lastEvt: this.clock, poi: e.poi }; }
+        else if (e.stage === 'done') {
+          this.sealChan.on = false; this.poiUsed.add(e.poi); this.minimap.setPoiState(e.poi, 'done');
+          this.banner_(t('announce.sealDone', { n: e.count, req: this.sim?.sealsRequired ?? 3 }), t('announce.sealDone.sub'), '');
+          if (this.sim && e.count >= this.sim.sealsRequired && e.count === this.sim.sealsRequired) this.banner_(t('announce.coreOpen'), t('announce.coreOpen.sub'), 'danger');
+        }
+        break;
+      case 'poi':
+        if (USED_STATES.has(e.state)) { this.poiUsed.add(e.poi); this.minimap.setPoiState(e.poi, 'used'); }
+        else if (e.state === 'active') this.minimap.setPoiState(e.poi, 'active');
+        else if (e.state === 'revealed') this.minimap.revealPoi(e.poi);
+        break;
+      case 'boss':
+        if (e.stage === 'intro') { this.bossPhase = 0; this.renderPhases(); this.banner_(t('announce.bossIntro'), t('announce.bossIntro.sub'), 'danger'); }
+        else if (e.stage === 'phase') { this.bossPhase = e.phase; this.renderPhases(); this.banner_(t('announce.bossPhase', { n: e.phase + 1 }), undefined, 'danger minor'); }
+        else if (e.stage === 'defeated') this.banner_(t('announce.bossDefeated'), undefined, '');
+        break;
+      case 'spellChange':
+        if (e.change === 'master') this.banner_(t('announce.mastered', { id: e.spellId }), undefined, 'minor');
+        else if (e.change === 'evolve') this.banner_(t('announce.evolved', { id: e.spellId }), undefined, 'minor');
+        else if (e.change === 'fuse' || e.change === 'legendary') this.banner_(t('announce.fused', { id: e.spellId }), undefined, 'minor');
+        break;
+      default: break;
+    }
+  }
+
+  banner_(title: string, sub?: string, cls?: string): void {
+    if (this.bannerQueue.length > 4) this.bannerQueue.shift();
+    this.bannerQueue.push({ title, sub, cls });
+  }
+  private showBanner(b: { title: string; sub?: string; cls?: string }): void {
+    clear(this.banner);
+    const bn = h('div', `bn ${b.cls ?? ''}`);
+    bn.append(h('div', 'bt gold-text', { text: b.title }));
+    if (!b.cls?.includes('minor')) bn.append(h('div', 'divider'));
+    if (b.sub) bn.append(h('div', 'bs', { text: b.sub }));
+    this.banner.append(bn);
+    this.bannerT = b.cls?.includes('minor') ? 1.6 : 2.6;
+  }
+  /** Reaction toast: only the first few times per kind (GDD §6). */
+  toast(kind: string, key: string, element?: ElementId): void {
+    const n = this.toastSeen.get(kind) ?? 0;
+    if (n >= TOAST_FIRST_N) return;
+    this.toastSeen.set(kind, n + 1);
+    if (this.toasts.childElementCount >= 4) this.toasts.firstElementChild?.remove();
+    const tt = h('div', 'tt');
+    if (element) { tt.style.setProperty('--c', elUi(element)); tt.append(frag(elementIcon(element))); }
+    tt.append(h('span', null, { text: t(key) }));
+    this.toasts.append(tt);
+    setTimeout(() => tt.remove(), 2700);
+  }
+}

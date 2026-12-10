@@ -110,6 +110,8 @@ export const difficultyScreen: ScreenFactory = (ctx) => {
     const locked = d !== 0 && !allowed.has(d);
     const b = h('button', `diff-banner d${d}${locked ? ' locked' : ''}`, { 'data-nav': '', type: 'button', 'data-autofocus': d === sel || undefined },
       h('span', 'diff-banner-cloth'),
+      h('span', 'diff-outline', { html: '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="1,1 99,1 99,86 50,99 1,86" vector-effect="non-scaling-stroke"/><polygon class="in" points="4,3.5 96,3.5 96,84.2 50,96 4,84.2" vector-effect="non-scaling-stroke"/></svg>' }),
+      h('span', 'diff-tail', { html: uiIcon(d === 2 ? 'skull' : 'seal') }),
       h('span', 'diff-num latin', { text: NUMERALS[d] }),
       h('span', 'diff-sigil', { html: d === 2 ? uiIcon('instability') : d === 1 ? uiIcon('seal') : uiIcon('star') }),
       h('span', 'diff-name display', { text: t(`diff.${d}`) }),
@@ -163,7 +165,7 @@ export const briefingScreen: ScreenFactory = (ctx) => {
 
   const calName = t(`calamity.${w.calamity.type}`);
   const left = h('div', 'brief-col', null,
-    h('div', 'section-title', { text: t('brief.terrain') }),
+    h('div', 'section-title', { text: t('brief.environment') }),
     row(t('brief.terrain'), uiIcon('eye'), terrain || '—'),
     row(t('brief.time'), timeIcon(env.timeOfDay), t(`tod.${env.timeOfDay}`)),
     row(t('brief.weather'), weatherIcon(env.weather), t(`weather.${env.weather}`), t(`weather.${env.weather}.desc`)),

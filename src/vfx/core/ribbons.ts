@@ -41,18 +41,22 @@ ${VFX_COMMON}
 varying vec4 vHalo; varying vec4 vCore; varying vec4 vP; varying vec3 vQ;
 void main() {
   float x = abs(vP.y);
-  float halo = pow(max(1.0 - x, 0.0), 1.6);
+  float mode = vQ.z;
+  // body profile: flame/wind ribbons are broad sheets with soft edges; plain/electric are glowing lines
+  float halo = mode > 0.5 && mode < 1.5 ? 1.0 - smoothstep(0.45, 1.0, x) : pow(max(1.0 - x, 0.0), 1.6);
   float core = 1.0 - smoothstep(vCore.a * 0.45, vCore.a, x);
   float a = halo;
-  float mode = vQ.z;
+  vec3 hc = vHalo.rgb;
   if (vP.w > 0.0) {
     float u = vP.x * vQ.y, t = uVfxTime * vQ.x;
     float n;
-    if (mode < 1.5) {       // flame / plain: streaks along the ribbon + fbm breakup
-      float st = texture2D(tNoise2, vec2(vP.y * 0.18 + vP.z, u * 0.5 - t)).r;
-      float fb = texture2D(tNoise, vec2(u * 0.35 - t * 0.6, vP.y * 0.2 + vP.z * 1.3)).r;
-      n = st * 0.6 + fb * 0.7;
-      n = smoothstep(0.35, 0.95, n + (1.0 - x) * 0.35);
+    if (mode < 1.5) {       // flame / plain: streaks along the ribbon + fbm breakup, edges eaten first
+      float st = texture2D(tNoise2, vec2(vP.y * 0.22 + vP.z, u * 0.45 - t)).r;
+      float fb = texture2D(tNoise, vec2(u * 0.3 - t * 0.6, vP.y * 0.25 + vP.z * 1.3)).r;
+      n = st * 0.65 + fb * 0.75 - x * 0.55;
+      float e = smoothstep(0.42, 0.78, n);
+      hc *= 0.55 + 0.9 * smoothstep(0.4, 0.95, n);          // brighter where the flame is dense (hot interior)
+      n = e;
     } else if (mode < 2.5) { // electric: flickering beads
       float fb = texture2D(tNoise, vec2(u * 0.6 - t * 3.0, vP.z + floor(uVfxTime * 24.0) * 0.137)).g;
       n = 0.55 + 0.9 * fb;
@@ -63,7 +67,7 @@ void main() {
     a *= mix(1.0, n, vP.w);
     core *= mix(1.0, n, vP.w * 0.6);
   }
-  vec3 col = vHalo.rgb * a + vCore.rgb * core;
+  vec3 col = hc * a + vCore.rgb * core;
   float alpha = vHalo.a;
   if (alpha * max(a, core) < 0.002) discard;
 #ifdef ADDITIVE
