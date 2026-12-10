@@ -14,6 +14,7 @@
 import { CALAMITY, DIRECTOR as D } from '../data/director';
 import { ENEMY_INDEX } from '../data/enemies';
 import type { SimCtx } from './ctx';
+import { groundY } from './worldQuery';
 import { EnemyState } from './api';
 import { enemyColumns, pickEnemyType, spawnEnemyNear, spawnEnemyOfType } from './director';
 import { EF, resolveEnemy } from './enemyStore';
@@ -21,6 +22,8 @@ import { clearHostileFx, DK_BOSS, FU_FRAGMENT, FU_RING, FU_SWEEP, spawnTelegraph
 
 export interface BossRt {
   active: boolean;
+  fightT: number;                      // seconds of pattern time elapsed (enrage clock)
+  enraged: boolean;
   pending: boolean;                    // startBoss requested but the spawn failed (retried each step)
   defeated: boolean;
   enemyId: number; hint: number;
@@ -46,7 +49,7 @@ export function createBoss(ctx: SimCtx): BossRt {
   }
   for (const pat of known) if (!order.includes(pat)) order.push(pat);
   return {
-    active: false, pending: false, defeated: false, enemyId: 0, hint: -1, phase: 1, coreX: 0, coreZ: 0,
+    active: false, fightT: 0, enraged: false, pending: false, defeated: false, enemyId: 0, hint: -1, phase: 1, coreX: 0, coreZ: 0,
     introT: 0, patternT: 0, cycle: 0, summonT: 0, summonX: 0, summonZ: 0, summonN: 0, dmgMul: 1, order,
   };
 }
@@ -114,14 +117,20 @@ export function updateBoss(ctx: SimCtx): void {
   b.patternT -= dt;
   e.attack[i] = b.patternT < 1 ? Math.max(0, 1 - b.patternT) : 0;
   if (b.patternT > 0) return;
-  b.patternT = CALAMITY.interval[b.phase - 1];
-  const count = b.phase >= 3 ? 2 : 1;
+  // Enrage (anti-stalemate): after CALAMITY.enrageAfter seconds of fight, patterns come faster and hit harder,
+  // growing every minute, and phase 3's double pattern is used regardless of phase.
+  b.fightT += CALAMITY.interval[b.phase - 1];
+  const enrage = Math.max(0, b.fightT - CALAMITY.enrageAfter) / 60;
+  if (enrage > 0 && !b.enraged) { b.enraged = true; ctx.events.push({ t: 'announce', key: 'announce.bossEnrage' }); }
+  b.patternT = CALAMITY.interval[b.phase - 1] / (1 + CALAMITY.enrageSpeed * enrage);
+  const count = b.phase >= 3 || enrage > 0 ? 2 : 1;
   for (let k = 0; k < count; k++) runPattern(ctx, i, b.order[b.cycle++ % b.order.length]);
 }
 
 function dmg(ctx: SimCtx, base: number): number {
   const b = ctx.boss;
-  return base * b.dmgMul * (1 + CALAMITY.phaseDamageGrowth * (b.phase - 1));
+  const enrage = Math.max(0, b.fightT - CALAMITY.enrageAfter) / 60;
+  return base * b.dmgMul * (1 + CALAMITY.phaseDamageGrowth * (b.phase - 1)) * (1 + CALAMITY.enrageDamage * enrage);
 }
 
 function runPattern(ctx: SimCtx, i: number, pat: string): void {
@@ -184,7 +193,7 @@ function summonPack(ctx: SimCtx): void {
     if (type < 0) type = ENEMY_INDEX.shardling;
     spawnEnemyNear(ctx, rng, type, b.summonX, b.summonZ, 0.5, CALAMITY.summonRadius * 0.8, { flags: EF.Summoned | EF.NoXp });
   }
-  ctx.events.push({ t: 'burst', kind: 'riftSummon', x: b.summonX, y: 0, z: b.summonZ, radius: CALAMITY.summonRadius, elements: [], power: 1, hostile: true });
+  ctx.events.push({ t: 'burst', kind: 'riftSummon', x: b.summonX, y: groundY(ctx, b.summonX, b.summonZ), z: b.summonZ, radius: CALAMITY.summonRadius, elements: [], power: 1, hostile: true });
 }
 
 function defeat(ctx: SimCtx): void {

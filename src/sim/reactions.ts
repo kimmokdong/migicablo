@@ -4,6 +4,7 @@
 // rule index; modifier reactions (crystalConduct, thermalCrack, crushingSpire, evaporate) multiply that same hit.
 // After damage, fireReaction() applies the effect (depth + 1 instances). Depth-2 instances never react
 // (chainCodex relic: 3). Caps: 64 reactions per step (excess dropped), 40 `reaction` events per kind per second.
+import { healPlayer } from './player';
 import type { SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
 import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, STATUS, type ReactionRule } from '../data/reactions';
@@ -218,7 +219,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       let c = 0;
       if (alive()) { hitEnemy(ctx, i, s); c++; }
       for (let j = 0; j < n && c < 7; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s); c++; }
-      if (c > 0) ctx.player.hp = Math.min(ctx.player.maxHp, ctx.player.hp + Math.min(P.healCap, c * P.healPer));
+      if (c > 0) healPlayer(ctx, Math.min(P.healCap, c * P.healPer));   // emits playerHeal
       break;
     }
     case R.gravitySlam: {

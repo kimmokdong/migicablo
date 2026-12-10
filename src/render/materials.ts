@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GU, FOG_GLSL, NOISE_GLSL } from './globals';
+import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tileable PBR texture sets (public/assets/textures/<set>_{albedo,normal,orm}.png). Missing files fall back to flat 1×1.
@@ -249,6 +249,7 @@ export function makeWorldMaterial(o: WorldMatOpts): THREE.MeshStandardMaterial {
       .replace('#include <aomap_fragment>', FRAG_AO)
       .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
       .replace('#include <fog_fragment>', '#include <fog_fragment>\n' + FRAG_FOG);
+    shader.fragmentShader = patchLights(shader.fragmentShader);
   };
   return m;
 }

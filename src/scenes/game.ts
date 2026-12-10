@@ -265,6 +265,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   const applyHide = (): void => {
     if (hide.has('ui')) uiRoot.style.display = 'none';
     if (hide.has('vfx')) stage.vfx.root.visible = false;
+    for (const c of stage.vfx.root.children) if (hide.has(c.name)) c.visible = false;   // e.g. hide=vfx.lights,vfx.particles.add
     if (hide.has('enemies')) stage.enemies.group.visible = false;
     if (hide.has('pickups')) stage.pickups.group.visible = false;
     if (hide.has('weather')) stage.weather.group.visible = false;
@@ -272,7 +273,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     if (hide.has('grass') && stage.view) stage.view.grass.group.visible = false;
     if (hide.has('props') && stage.view) stage.view.props.group.visible = false;
   };
-  (window as any).__perfExtra = () => (run ? { t: Math.floor(run.sim.time), enemies: run.sim.enemies.count, fx: run.sim.fx.length, level: run.sim.player.level, vfx: stage.vfx.stats(), prof: Object.fromEntries(Object.entries(PROF).map(([k, v]) => [k, +v.toFixed(2)])) } : {});
+  (window as any).__perfExtra = () => (run ? { t: Math.floor(run.sim.time), enemies: run.sim.enemies.count, fx: run.sim.fx.length, level: run.sim.player.level, vfx: stage.vfx.stats(), drawn: [stage.vfx.particles.add.drawn, stage.vfx.particles.alpha.drawn], prof: Object.fromEntries(Object.entries(PROF).map(([k, v]) => [k, +v.toFixed(2)])) } : {});
   (window as any).__dev = { engine, assets, stage, ui, audio, prof: PROF, rig: stage.rig, start: (o?: Partial<StartRunOptions>) => startRun({ ...last, ...o }), title: toTitle };
   if (params.get('run') === '1') await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
   else toTitle();

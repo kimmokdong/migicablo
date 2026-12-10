@@ -34,7 +34,7 @@ envelope · `data[i]` · `life` · movement. Fields not listed are unused (defau
 - **Absolute y.** Every `FxEntity.y`, `burst.y`, and every `chain.points` y is an **absolute world height**
   (terrain height + offset). Moving player-spell effects re-sample the terrain every step (they hug slopes). Points on
   enemies use `enemies.y[i] + 1` (≈ chest). Hostile telegraphs use ground height unless noted (muzzle height for
-  floating shooters). Exception: the boss summon `riftSummon` burst has `y = 0` (§10).
+  floating shooters).
 - **`radius` / `length` are gameplay truth.** They are the exact hit volume (circle radius, capsule half-width, ring
   outer radius, beam length …) after all mods (area passives, ultimate ×1.3, weather). Draw to them; never recompute
   sizes from level tables. The player's own radius (0.4 m) is added by the sim for hostile hits — do not add it.
@@ -473,7 +473,7 @@ Tethers are chain events: **`emTether`** every 0.25 s — `points` are pairs (an
 (y+1.2) or, for F2 second-order tethers, the parent tethered enemy; power `min(1, 0.4 + n/12)`. Render tethers from the
 latest event and keep each ~0.3 s (they refresh every 0.25 s).
 Discharge (end of phase 2): burst **`emDischarge`** (radius = length 3, at core height, power 1) and chain **`emSnap`**
-(pairs snapped enemy → neighbour ≤ 4 m, power 0.8). Magnetar (F3) silently deletes hostile fx within 3 m of the core
+(pairs snapped enemy → neighbour ≤ 4 m, power 0.8). Magnetar (F3) silently deletes hostile `enemyBolt` projectiles within 3 m of the core (never telegraphs, zones or seal fields)
 (enemy bolts vanish — play an absorb spark on the id disappearing near the core).
 
 | Lv | Gameplay | Visual change |
@@ -783,7 +783,7 @@ polylines (consecutive points connected); all "pairs" chains are independent seg
 - `castPulse` 1 → 0 over 0.25 s after any cast → cast arm animation.
 - `aimX,aimZ`: auto-aim unit vector (nearest enemy ≤ 25 m, else last move direction) → reticle / upper-body twist.
 - `ultCharge` 0..1; `ultActive` seconds left (8 s) → aura while > 0.
-- `chilled`: **0.15 while slowed by a frostCore contact (1.5 s), else 0** → frost overlay / HUD icon (treat > 0 as on).
+- `chilled`: **1 while slowed by a frostCore contact (1.5 s, −15% speed), else 0** → frost overlay / HUD icon.
 - `alive=false` → death pose. `hp/maxHp/shield`, `level/xp/xpNext`, `spells[]` (SpellSlotView: id, elements, level,
   maxLevel, tier, mastered, cooldown, cooldownMax, damageDealt), `passives[]`, `relics[]`, `rerolls`, `banishes`,
   `catalysts`, `shards` → HUD.
@@ -988,7 +988,7 @@ EnemyStore type only so mock stores stay valid):
 | `EnemyStore.grounded` | `Float32Array?` | 0/1: a floating enemy forced down (pulled + 1 s, frozen, slammed) — render at ground height. Always 0 for ground enemies. |
 | `EnemyStore.stagger` | `Float32Array?` | 0..1 stagger/stun intensity (`staggerTime/0.15`, clamped): stagger, shock micro-stun, barrier-break stun. |
 | `EnemyStore.shieldMax` | `Float32Array?` | max shield seen for this enemy → bar = `shield / shieldMax`. |
-| `PlayerState.chilled` | `number` | player slowed by a frostCore contact: 0.15 (the slow fraction) while active, else 0. |
+| `PlayerState.chilled` | `number` | player slowed by a frostCore contact: 1 while active (−15% speed), else 0. |
 | `SimApi.elementPool` | `readonly ElementId[]` | this run's 7-element pool (세계의 마력), fixed at run start → briefing card / build screen. |
 | `SimApi.collapseIn` | `number` | seconds until Collapse (`1200 − time`; negative once running) → collapse/boss HUD timer. |
 | `SimApi.useCatalyst()` | `() => boolean` | spend one Catalyst to open the evolve/fuse choice (crucible-style offer); false if nothing eligible / no catalyst / offer open. |
@@ -1007,10 +1007,10 @@ EnemyStore type only so mock stores stay valid):
 8. **W3 §3 statues**: no public channel distinguishes Ice Statues from ordinary Frozen; thermalShock marks and hellfire Heat are also not exposed.
 9. **W2 §2**: telegraphs and their follow-ups (`enemyBolt`, `enemyBeam`, …) have `elements = []`; "element dark/lightning" reaches only `playerHit.element`.
 10. **W2 §6**: `flags & EF.Shielded` (bulwark front) and `EF.Falling` are internal — EnemyStore exposes no flags.
-11. **W2 boss**: the boss `riftSummon` burst uses `y: 0` instead of ground height (boss.ts `summonPack`).
-12. **W2 API request vs code**: `PlayerState.chilled` is 0.15 while chilled (slow fraction), not 1.
-13. **W1 `playerHeal`**: the `purgingFlare` reaction heals the player directly without a `playerHeal` event.
+11. ~~boss `riftSummon` y = 0~~ — FIXED by the sim lead (now ground height).
+12. ~~`chilled` = 0.15~~ — FIXED: `chilled` is 1 while chilled.
+13. ~~purgingFlare heal without event~~ — FIXED: it now goes through `healPlayer` (emits `playerHeal`).
 14. **Fragments omit** `announce.weatherShiftWarning` / `announce.weatherShift` (environment.ts).
 15. **W4 rule list** omits `burnDuration`, `longChill`, `longShock` (present in relic data).
-16. **emSingularity Magnetar** deletes ANY hostile fx within 3 m (incl. telegraphs → boss strikes cancelled, and a nearby `sealField`, which pois.ts then re-creates with a new id).
-17. **i18n (`ko.ts`)**: reaction keys use old ids (electrocute, toxicBlast, purgeBurst, slam, thermalShock) — missing toxicDetonation, conductiveSurge, purgingFlare, gravitySlam, overload, crystalConduct, thermalCrack, crushingSpire, windChill, corrosiveSpread, blight, magnetize, barrierBreak; missing status.grounded/crush/tenacity; missing announce.sealInsight/wardRemoved/tabletLore/victory; `announce.bossPhase` text uses `{n}` but the sim sends `{phase}`.
+16. ~~Magnetar deletes any hostile fx~~ — FIXED: only `enemyBolt` projectiles are absorbed.
+17. **i18n (`ko.ts`, owned by the UI team — not changed by the sim)**: reaction keys use old ids (electrocute, toxicBlast, purgeBurst, slam, thermalShock) — missing toxicDetonation, conductiveSurge, purgingFlare, gravitySlam, overload, crystalConduct, thermalCrack, crushingSpire, windChill, corrosiveSpread, blight, magnetize, barrierBreak; missing status.grounded/crush/tenacity; missing announce.sealInsight/wardRemoved/tabletLore/victory; `announce.bossPhase` text uses `{n}` but the sim sends `{phase}`.

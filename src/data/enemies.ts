@@ -68,10 +68,10 @@ enemy('bloomwisp', '개화 정령', 'wisp', 'support', 45, 2.35, 0.53, 5, 6, 240
 enemy('sentinel', '파수병', 'guardian', 'charger', 125, 2.45, 0.95, 15, 10, 300, {
   armor: 0.2, scale: 1.35, mass: 4, params: { ...charge, warning: 0.95, dashSpeed: 14, slamRadius: 3, slamDamage: 14 },
 });
-enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 90, 2.1, 0.82, 10, 7, 200, {
+enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 90, 2.1, 0.82, 10, 7, 300, {
   armor: 0.16, mass: 3, spawnWeight: 2, params: { frontalShield: 1 },
 });
-enemy('blinker', '점멸체', 'rift', 'teleporter', 38, 3.6, 0.47, 8, 4, 180, {
+enemy('blinker', '점멸체', 'rift', 'teleporter', 38, 3.6, 0.47, 8, 4, 240, {
   spawnWeight: 4, params: { cooldown: 3.5, warning: 0.6, distance: 8, range: 13, radius: 1.35, damage: 9 },
 });
 enemy('devourer', '포식체', 'rift', 'zone', 99, 2.5, 0.85, 12, 9, 330, {
@@ -80,7 +80,7 @@ enemy('devourer', '포식체', 'rift', 'zone', 99, 2.5, 0.85, 12, 9, 330, {
 enemy('broodrift', '균열 산란체', 'rift', 'summoner', 120, 1.95, 0.82, 8, 10, 420, {
   mass: 2.5, params: { cooldown: 6, warning: 0.85, radius: 3, children: 3, cap: 12, range: 20 },
 });
-enemy('ringOrb', '고리 구체', 'construct', 'turret', 69, 1.35, 0.62, 6, 7, 260, {
+enemy('ringOrb', '고리 구체', 'construct', 'turret', 69, 1.35, 0.62, 6, 7, 360, {
   spawnWeight: 3, params: { cooldown: 5, warning: 1, life: 0.4, length: 22, radius: 0.65, damage: 13, range: 21 },
 });
 enemy('prismCore', '프리즘 핵', 'construct', 'support', 93, 1.9, 0.65, 6, 9, 480, {

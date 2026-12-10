@@ -8,7 +8,8 @@ import type { ElementId } from './elements';
 // Statuses & reactions
 export type StatusId = 'burn' | 'wet' | 'chill' | 'freeze' | 'shock' | 'poison' | 'curse' | 'stagger' | 'airborne' | 'pull' | 'purge';
 
-/** Enemy reactions (status × hit). Index = position in REACTION_IDS (used for the per-target ICD array). */
+/** LEGACY (pre ELEMENTAL_INTERACTIONS.md) reaction ids, kept only for the unused EnemyRt.icd array.
+ *  The authoritative reaction ids/table/ICDs live in src/data/reactions.ts (REACTIONS) and docs/FX_CONTRACT.md §5. */
 export type ReactionId =
   | 'electrocute'   // Wet + Lightning → 감전 확산
   | 'flashFreeze'   // Wet + Ice → instant freeze

@@ -145,25 +145,87 @@ void main() {
 }
 `;
 
-export class ParticlePool {
-  readonly capacity: number;
+/** Instances per page. Small on purpose: see ParticlePool. */
+const PAGE = 2048;
+
+/** One fixed-size instance buffer + mesh. */
+class ParticlePage {
   readonly data: Float32Array;
   readonly mesh: THREE.Mesh;
   private buf: THREE.InstancedInterleavedBuffer;
-  private head = 0; private scan = 0; private hi = 0;
-  private dMin = Infinity; private dMax = -1; private wrapped = false;
-  spawnedThisFrame = 0;
+  private head = 0; private scan = 0;
+  hi = 0;                                   // highest live slot + 1 (= instances drawn)
+  private dMin = Infinity; private dMax = -1;
 
-  constructor(capacity: number, readonly additive: boolean) {
-    this.capacity = capacity;
+  constructor(readonly capacity: number, material: THREE.Material, additive: boolean, index: number) {
     this.data = new Float32Array(capacity * STRIDE);
-    for (let i = 0; i < capacity; i++) { this.data[i * STRIDE + 3] = -1e9; this.data[i * STRIDE + 7] = 0; }
+    for (let i = 0; i < capacity; i++) this.data[i * STRIDE + 3] = -1e9;
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1).setUsage(THREE.DynamicDrawUsage);
     for (let k = 0; k < 10; k++) g.setAttribute('a' + k, new THREE.InterleavedBufferAttribute(this.buf, 4, k * 4));
     g.instanceCount = 0;
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.frustumCulled = false; this.mesh.visible = false;
+    this.mesh.renderOrder = additive ? 30 : 20;
+    this.mesh.name = (additive ? 'vfx.particles.add.' : 'vfx.particles.alpha.') + index;
+  }
+  /** Lowest dead slot, or -1 when every slot is alive. */
+  alloc(now: number): number {
+    const d = this.data, cap = this.capacity; let i = this.scan;
+    while (i < cap && now - d[i * STRIDE + 3] < d[i * STRIDE + 7]) i++;
+    if (i >= cap) { this.scan = cap; return -1; }
+    this.scan = i + 1; this.touch(i);
+    return i * STRIDE;
+  }
+  /** Overwrite the next slot in ring order (pool exhausted). */
+  steal(): number { const i = this.head; this.head = (this.head + 1) % this.capacity; this.touch(i); return i * STRIDE; }
+  private touch(i: number): void { if (i + 1 > this.hi) this.hi = i + 1; if (i < this.dMin) this.dMin = i; if (i > this.dMax) this.dMax = i; }
+  liveCount(now: number): number {
+    let alive = 0; const d = this.data;
+    for (let o = 0, e = this.hi * STRIDE; o < e; o += STRIDE) if (now - d[o + 3] < d[o + 7]) alive++;
+    return alive;
+  }
+  clear(): void {
+    for (let i = 0; i < this.capacity; i++) { this.data[i * STRIDE + 3] = -1e9; this.data[i * STRIDE + 7] = 0; }
+    if (this.hi > 0) { this.dMin = 0; this.dMax = this.hi - 1; }
+    this.head = 0; this.scan = 0; this.hi = 0;
+  }
+  flush(now: number): void {
+    this.scan = 0;
+    const d = this.data; let hi = this.hi;
+    while (hi > 0 && now - d[(hi - 1) * STRIDE + 3] >= d[(hi - 1) * STRIDE + 7]) hi--;
+    this.hi = hi; (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = hi; this.mesh.visible = hi > 0;
+    if (this.dMax < 0) return;
+    this.buf.clearUpdateRanges();
+    this.buf.addUpdateRange(this.dMin * STRIDE, (this.dMax - this.dMin + 1) * STRIDE);
+    this.buf.needsUpdate = true;
+    this.dMin = Infinity; this.dMax = -1;
+  }
+}
+
+/**
+ * Particle pool = a list of small pages, filled lowest-page / lowest-slot first, so live particles stay packed and only
+ * pages that hold live particles are drawn or uploaded.
+ *
+ * Why pages: on ANGLE / Direct3D 11 a large DYNAMIC instance buffer is expensive in two ways that have nothing to do with
+ * how many particles are alive — (1) drawing N instances re-streams all N × 10 attributes on the CPU (49k idle instances
+ * cost ~13 ms per frame), and (2) a partial bufferSubData into a 5 MB buffer costs several ms and causes 30 ms spikes
+ * (measured in combat: 12.4 ms avg / p95 32 ms with one 32k buffer, 6.9 ms / p95 8.7 ms with 2k).
+ */
+export class ParticlePool {
+  readonly capacity: number;
+  /** data array of the page used by the most recent alloc() */
+  data: Float32Array;
+  /** group holding one mesh per page (named vfx.particles.add / vfx.particles.alpha) */
+  readonly mesh = new THREE.Group();
+  private pages: ParticlePage[] = [];
+  private first = 0;          // pages below this index were found full during this frame
+  private stealPage = 0;
+  spawnedThisFrame = 0;
+
+  constructor(capacity: number, readonly additive: boolean) {
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...VU }, vertexShader: VERT, fragmentShader: FRAG,
       defines: additive ? { ADDITIVE: '' } : {},
@@ -172,51 +234,32 @@ export class ParticlePool {
       blendSrc: THREE.OneFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
-    this.mesh = new THREE.Mesh(g, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = additive ? 30 : 20;
+    const n = Math.max(1, Math.ceil(capacity / PAGE));
+    for (let i = 0; i < n; i++) { const pg = new ParticlePage(PAGE, mat, additive, i); this.pages.push(pg); this.mesh.add(pg.mesh); }
+    this.capacity = n * PAGE;
+    this.data = this.pages[0].data;
     this.mesh.name = additive ? 'vfx.particles.add' : 'vfx.particles.alpha';
   }
 
-  /**
-   * Reserve a slot and return its float offset (caller fills STRIDE floats).
-   * Lowest-dead-slot-first: live particles stay packed at the front of the buffer so only [0, hi) is drawn. Drawing the
-   * whole pool is NOT free even when every particle is dead — on ANGLE/D3D11 a large dynamic instance buffer with many
-   * attributes is re-streamed on every draw (measured: ~12 ms per frame for 49k idle instances).
-   */
+  /** number of instances currently drawn (sum over pages) */
+  get drawn(): number { let n = 0; for (const p of this.pages) n += p.hi; return n; }
+
+  /** Reserve a slot and return its float offset into `this.data` (caller fills STRIDE floats). */
   alloc(now: number): number {
-    const d = this.data, cap = this.capacity; let i = this.scan;
-    while (i < cap && now - d[i * STRIDE + 3] < d[i * STRIDE + 7]) i++;      // skip slots that are still alive (or not born yet)
-    if (i >= cap) { i = this.head; this.head = (this.head + 1) % cap; }        // pool full: steal in ring order
-    else this.scan = i + 1;
-    if (i + 1 > this.hi) this.hi = i + 1;
-    if (i < this.dMin) this.dMin = i; if (i > this.dMax) this.dMax = i;
     this.spawnedThisFrame++;
-    return i * STRIDE;
+    for (let k = this.first; k < this.pages.length; k++) {
+      const o = this.pages[k].alloc(now);
+      if (o >= 0) { this.data = this.pages[k].data; return o; }
+      this.first = k + 1;
+    }
+    const pg = this.pages[this.stealPage]; this.stealPage = (this.stealPage + 1) % this.pages.length;   // exhausted: overwrite
+    this.data = pg.data; return pg.steal();
   }
-  /** Fraction (0..1) of a sample of slots that are still alive — pool pressure for the budget manager. */
-  pressure(_now: number): number { return this.hi / this.capacity; }
-  liveCount(now: number): number {
-    let alive = 0; const d = this.data;
-    for (let o = 0; o < d.length; o += STRIDE) if (now - d[o + 3] < d[o + 7]) alive++;
-    return alive;
-  }
-  clear(): void {
-    for (let i = 0; i < this.capacity; i++) { this.data[i * STRIDE + 3] = -1e9; this.data[i * STRIDE + 7] = 0; }
-    this.dMin = 0; this.dMax = this.capacity - 1; this.head = 0; this.scan = 0; this.hi = 0;
-  }
-  flush(now: number): void {
-    this.spawnedThisFrame = 0; this.scan = 0;
-    // shrink the drawn range past dead particles at the end (amortised: each slot is popped once per fill)
-    const d = this.data; let hi = this.hi;
-    while (hi > 0 && now - d[(hi - 1) * STRIDE + 3] >= d[(hi - 1) * STRIDE + 7]) hi--;
-    this.hi = hi; (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = hi; this.mesh.visible = hi > 0;
-    if (this.dMax < 0) return;
-    this.buf.clearUpdateRanges();
-    this.buf.addUpdateRange(this.dMin * STRIDE, (this.dMax - this.dMin + 1) * STRIDE);
-    this.buf.needsUpdate = true;
-    this.dMin = Infinity; this.dMax = -1; this.wrapped = false;
-  }
+  /** Fraction (0..1) of the pool in use — pressure for the budget manager. */
+  pressure(_now: number): number { return this.drawn / this.capacity; }
+  liveCount(now: number): number { let n = 0; for (const p of this.pages) n += p.liveCount(now); return n; }
+  clear(): void { for (const p of this.pages) p.clear(); this.first = 0; this.stealPage = 0; }
+  flush(now: number): void { this.spawnedThisFrame = 0; this.first = 0; for (const p of this.pages) p.flush(now); }
 }
 
 const TAU = Math.PI * 2;

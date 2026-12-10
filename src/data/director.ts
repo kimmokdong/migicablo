@@ -9,7 +9,7 @@ export const DIRECTOR = {
   rMin: 22, rMax: 30, forwardChance: 0.6, forwardHalfArc: 70 * Math.PI / 180, minMotion: 0.15, attempts: 10,
   recycleDistance: 60, waveFirst: 30, waveInterval: 30, waveStartSize: 6, waveSizePerMinute: 0.65,
   waveMaxSize: 19, waveHalfArc: Math.PI / 6,
-  eliteFirst: 240, eliteInterval: 52, eliteIntervalMin: 45, eliteIntervalMax: 60, eliteHp: 4, eliteScale: 1.25, eliteDamage: 1.14,
+  eliteFirst: 300, eliteInterval: 52, eliteIntervalMin: 45, eliteIntervalMax: 60, eliteHp: 4, eliteScale: 1.25, eliteDamage: 1.14,
   eliteSecondMutationAt: 1, wardenAt: [540, 900], wardenSealSkipWindow: 240,
   dominantWeight: 0.42, minorWeight: 0.16, mutationChance: 0.05, mutationChancePerInstability: 0.035,
   fallbackDominant: ['crystal', 'wisp'] as EnemyFamily[], fallbackMinor: ['rift'] as EnemyFamily[],
@@ -49,6 +49,7 @@ export const CALAMITY = {
   fragmentsLead: 5, fragmentsSpread: 12, fragmentsDamage: 24,
   summonWarn: 1.05, summonRadius: 7, summonBase: 5, summonGrowth: 3,
   phaseDamageGrowth: 0.08, instabilityDamage: 0.1,
+  enrageAfter: 240, enrageSpeed: 0.5, enrageDamage: 0.6,   // anti-stalemate: per minute past 4:00 of fight
   leash: 6, moveSpeed: 0.9, sweepBeamHalfWidth: 0.8, ringGapsPhase: [2, 3, 3], hitEvery: 0.5,
   /** Pattern ids (also accepted from world.calamity.patterns, which are tried first in the cycle). */
   patterns: ['sweep', 'ring', 'fragments', 'summon'],

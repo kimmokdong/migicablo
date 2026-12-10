@@ -57,3 +57,15 @@ export const QUALITY: Record<Quality, QualitySettings> = {
   high:   { resScale: 1.0,  shadowSize: 4096, shadowRange: 50, ao: true,  aoHalfRes: true,  smaa: true,  distortion: true,  bloomLevels: 7, grass: 1.0,  vfx: 1.0, maxLights: 6, anisotropy: 8,  clouds: 5, shafts: true },
   ultra:  { resScale: 1.0,  shadowSize: 4096, shadowRange: 56, ao: true,  aoHalfRes: false, smaa: true,  distortion: true,  bloomLevels: 8, grass: 1.5,  vfx: 1.4, maxLights: 8, anisotropy: 16, clouds: 6, shafts: true },
 };
+
+/**
+ * three's point-light loop evaluates the full BRDF for every light on every fragment, even for lights with zero
+ * intensity or out of range (measured: the 6 pooled VFX lights cost ~5.5 ms per frame at 1600×900). This variant of the
+ * `lights_fragment_begin` chunk skips the BRDF when the light does not reach the fragment.
+ */
+export const LIGHTS_FRAGMENT_BEGIN = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /(getPointLightInfo\( pointLight, geometryPosition, directLight \);[\s\S]*?)(RE_Direct\( directLight,[^;]*;)/,
+  '$1if ( directLight.visible ) { $2 }');
+if (LIGHTS_FRAGMENT_BEGIN === THREE.ShaderChunk.lights_fragment_begin) console.warn('[globals] point-light early-out patch did not apply');
+/** Apply to a fragment shader inside onBeforeCompile. */
+export const patchLights = (fragmentShader: string): string => fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS_FRAGMENT_BEGIN);

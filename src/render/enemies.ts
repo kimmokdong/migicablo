@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Assets } from './assets';
-import { GU, FOG_GLSL, NOISE_GLSL } from './globals';
+import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
 import { tex } from './materials';
 import type { EnemyStore } from '../sim/api';
 import { ELEMENT_IDS, ELEMENTS } from '../data/elements';
@@ -132,6 +132,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           totalEmissiveRadiance = rad;
         }`)
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);');
+    shader.fragmentShader = patchLights(shader.fragmentShader);
   };
   return m;
 }

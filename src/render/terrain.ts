@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GU, FOG_GLSL, NOISE_GLSL } from './globals';
+import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
 import { tex, namedMaterial } from './materials';
 import { Surface, type WorldData } from '../world/types';
 
@@ -113,6 +113,7 @@ function terrainMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_maps>', TERRAIN_FRAG_NORMAL)
       .replace('#include <aomap_fragment>', TERRAIN_FRAG_AO)
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);');
+    shader.fragmentShader = patchLights(shader.fragmentShader);
   };
   return m;
 }

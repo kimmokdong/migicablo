@@ -69,6 +69,11 @@ const gpu = await page.evaluate(() => {
   return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown';
 });
 console.log('GPU', gpu);
+// --post "<js>": evaluated AFTER the wait (--eval runs before it); promises are awaited
+if (args.post) {
+  const r = await page.evaluate(args.post).catch((e) => 'POST ERROR ' + e.message);
+  if (r !== undefined) console.log('POST', typeof r === 'string' ? r : JSON.stringify(r));
+}
 for (let i = 0; i < shots; i++) {
   const p = shots === 1 ? out : out.replace(/(\.\w+)$/, `_${String(i).padStart(2, '0')}$1`);
   await page.screenshot({ path: p });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GU, FOG_GLSL } from './globals';
+import { GU, FOG_GLSL, patchLights } from './globals';
 import { Surface, Walk, heightAt, type WorldData } from '../world/types';
 
 function hash(n: number): number { let h = Math.imul(n | 0, 0x9e3779b1); h ^= h >>> 15; h = Math.imul(h, 0x85ebca77); h ^= h >>> 13; return (h >>> 0) / 4294967296; }
@@ -82,6 +82,7 @@ function foliageMaterial(flower: boolean): THREE.MeshStandardMaterial {
       .replace('#include <normal_fragment_maps>', `normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);`)
       .replace('#include <aomap_fragment>', `float gao = mix(0.55, 1.0, smoothstep(0.0, 0.7, vAAUv.y)); reflectedLight.indirectDiffuse *= gao; reflectedLight.directDiffuse *= mix(0.6, 1.0, gao);`)
       .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);');
+    shader.fragmentShader = patchLights(shader.fragmentShader);
   };
   return m;
 }
@@ -105,7 +106,9 @@ export class Grass {
       const i = cz * n + cx; const sf = world.surface[i];
       if (world.walk[i] === Walk.Void && sf === Surface.None) continue;
       let per = 0;
-      if (sf === Surface.Grass) per = 11; else if (sf === Surface.Dirt) per = 1.2; else if (sf === Surface.Cobble) per = 0.5; else if (sf === Surface.Rock) per = 0.8; else continue;
+      // Tufts only on real grass. Sparse weeds on cobble / dirt / rock read as black specks from the gameplay camera
+      // (worst at dusk and night), so paved and bare ground stay clean.
+      if (sf === Surface.Grass) per = 11; else continue;
       const count = per * density; const whole = Math.floor(count) + (hash(i * 3 + 1) < count - Math.floor(count) ? 1 : 0);
       for (let k = 0; k < whole; k++) {
         const hx = hash(i * 31 + k * 7 + 2), hz = hash(i * 17 + k * 13 + 5);

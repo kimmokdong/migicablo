@@ -30,16 +30,16 @@ const deg = (d: number) => d * Math.PI / 180;
  *  design-time assumptions that "the headless sim must re-derive" (§0.4); mechanics are unchanged. Keeps every base
  *  spell within 0.6–1.6× of the median pack DPS at equal level (director balance rule). */
 export const TUNE: Readonly<Record<string, readonly number[]>> = {
-  fireball: [2.36, 2.11, 2.12, 0.94, 0.87],
-  tidalWave: [1.3, 0.65, 0.72, 0.77, 0.83],
-  frostLances: [2.37, 1.61, 2.21, 2.57, 2.6],
-  chainLightning: [0.61, 0.35, 0.46, 0.37, 0.42],
-  miasma: [0.25, 0.25, 0.53, 0.93, 1.09],
-  galeBlades: [1.97, 2.0, 2.0, 0.99, 1.06],
-  stoneSpires: [0.8, 0.82, 1.19, 0.77, 0.78],
-  prismRay: [0.38, 0.41, 0.58, 0.65, 0.72],
-  umbralField: [0.37, 0.48, 0.64, 0.55, 0.69],
-  gravityWell: [0.95, 0.98, 0.93, 0.91, 1.17],
+  fireball: [0.44, 0.44, 0.48, 0.26, 0.3],
+  tidalWave: [2.55, 1.46, 1.86, 1.3, 0.92],
+  frostLances: [2.92, 1.76, 2.16, 2.56, 2.63],
+  chainLightning: [5.63, 2.41, 2.32, 1.55, 1.46],
+  miasma: [0.11, 0.17, 0.54, 1.02, 1.27],
+  galeBlades: [0.87, 0.98, 1.1, 0.56, 0.61],
+  stoneSpires: [0.72, 0.66, 0.85, 0.47, 0.4],
+  prismRay: [1.09, 1.16, 1.61, 1.09, 0.73],
+  umbralField: [0.43, 0.47, 0.54, 0.49, 0.65],
+  gravityWell: [0.57, 0.83, 1.09, 0.99, 1.16],
 };
 
 /** Build 5 absolute rows: `base` (Lv1) + per-level overrides; keys in `scaled` are multiplied by LDM × tune. */

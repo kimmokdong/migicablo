@@ -219,7 +219,7 @@ registerSpellFx('emSingularity', (ctx, f) => {
     if ((ctx.tick & 3) === 0) {
       for (let k = 0; k < a.length; k++) {
         const o = a[k];
-        if (!o.alive || !o.hostile) continue;
+        if (!o.alive || !o.hostile || o.kind !== 'enemyBolt') continue;   // projectiles only (never telegraphs/zones/seal fields)
         const dx = o.x - f.x, dz = o.z - f.z;
         if (dx * dx + dz * dz <= 9) ctx.fx.kill(o);
       }

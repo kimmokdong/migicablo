@@ -82,7 +82,7 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
     p.maxHp = targetMax; p.hp = Math.min(targetMax, Math.max(0, ratio * targetMax));
   }
   const chillMul = playerSlowMul(ctx);
-  p.chilled = chillMul < 1 ? 1 - chillMul : 0;
+  p.chilled = chillMul < 1 ? 1 : 0;   // 0..1 flag for HUD/VFX (the actual slow is HOSTILE.playerChillSlow)
   p.moveSpeed = p.baseMoveSpeed * (1 + m.moveSpeed) * chillMul;
   p.pickupRadius = BALANCE.pickupRadius * (1 + m.pickupRadius);
   p.armor = Math.min(BALANCE.maxArmor, BALANCE.playerArmor + m.armor);
