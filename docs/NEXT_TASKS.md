@@ -1,4 +1,10 @@
-# Next Tasks (priority order)
+# NEXT TASKS
+
+> **User decision (2026-12-10):** the user will play the game themself **as soon as Phase 2 is finished** (one full run works
+> from title to results), and again after Phase 4. Do not start the Phase 4 content push before that first playtest.
+> Phase 2 exit checklist: (1) menu path title → character → difficulty → briefing → run clicked through, (2) seals → core →
+> boss → results reached on screen, (3) no blocking bugs, (4) tell the user how to launch it (`npm run build` + `npm run preview`).
+
 
 1. Integrate VFX system into the game scene (`layers.vfx`), verify the five showcase spells + hits/kills/telegraphs in play.
 2. Integrate UI (`GameUI`) — HUD, offer screen, title → briefing → run → results flow; remove the temporary text HUD.
