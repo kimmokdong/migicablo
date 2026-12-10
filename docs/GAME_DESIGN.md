@@ -20,6 +20,77 @@
 >   wheel direction; a bound wheel direction casts instead of zooming; `src/core/bindings.ts`), slot swap and per-slot auto-cast
 >   toggle in the pause screen, starter `emberBolt` (불씨 탄) for emberPilgrim. Movement `WASD`, auto toggles `1–5`, pause `Esc` are fixed.
 
+> ## CASTING MODEL v2 — user decisions 2026-12-11 (later the same day; supersedes the box above where they differ)
+> Decided in a design discussion after an external review of `GAME_MANUAL.html`. **Design only — nothing below is
+> implemented yet.** Per-spell assignment: `SPELL_DATABASE.md` §0.6. Korean summary for the user: `GAME_MANUAL.html` §17.
+>
+> **Decided by the user**
+> 1. **Two independent axes classify every spell.**
+>    - *Input model* — **연사 rapid** (hold; 0 mana; short cooldown) · **단발 tap** (one press; mana per cast) ·
+>      **집중 channel** (active while held; mana per second; no cooldown) · **지속 sustained** (one press; lasts N seconds;
+>      mana per cast; level-ups raise duration / damage / count).
+>    - *Aim* — **방향 direction** · **지점 point** · **조준 없음 none** (centred on / around the player).
+>    - **The `target` (자동 조준) cast type is removed**: enemies come in packs and mouse aim is easy. 연쇄 번개 becomes
+>      direction-aimed. `cone` and `beam` are shapes of direction aim, `self` is "none".
+>    - A sustained spell needs no utility restriction: "a gale rages around me for N s dealing damage" and "lightning
+>      strikes everywhere on screen for N s" are valid, full-damage spells.
+> 2. **Evolution keeps the grain of its spell.** An evolved spell stays in the same grid cell (input model × aim) and the
+>    same mana class as its base; it grows in scale and adds behaviour. **This reverses `SPELL_DATABASE.md` §2 "every tier
+>    replaces the attack mechanic".** A **fusion may move to another cell** — that is where the hand feel is allowed to
+>    change. One-line rule: *evolution grows inside its cell, fusion may change cells.*
+> 3. **No separate ultimate.** 원소 폭주 (the `F` key, the charge meter, the `ultCharge` stat) is removed.
+> 4. **Auto-cast is earned, not free.**
+>    - Not available by default. New passive **"자동 술식"**, **2 levels**: each level unlocks one auto slot.
+>      순례 (difficulty 0) starts with one auto slot → max 3 on 순례, max 2 on 시련 / 붕괴.
+>    - **Auto belongs to the slot, not to the spell.** What is automated is decided by moving a spell into an auto slot
+>      (pause-screen swap); evolving / fusing does not change it.
+>    - **An auto slot behaves exactly like a held button.** Both auto-only guards are removed (the "enemy near the aim
+>      point" check and the 30 % mana reserve). Channel spells may be automated too.
+>
+> 5. **Fusion accessibility.** (a) The fuse-partner card weight (×1.5) applies as soon as an owned base spell reaches
+>    **Lv3**, not only after mastery, so a pair can be planned before the first Lv5. (b) **A way to replace a spell:** at an
+>    원소 제단 with all five slots full, the player may swap one owned spell for a spell of the altar's element (the new
+>    spell keeps part of the replaced spell's levels — draft: half, rounded up). Authoring check that goes with it: every
+>    run's 7-element pool must contain enough authored fusion pairs to make a fusion reachable.
+> 6. **The world is spell material (kick 1) — the game's headline identity.** This is not a new system: the sim already
+>    runs world reactions (`src/data/environment.ts` `WORLD_REACTIONS`, `ELEMENTAL_INTERACTIONS.md` §3): puddles that
+>    electrify and arc to neighbouring puddles, freeze into slowing ice sheets, steam, turn toxic or to mud, spray or lift;
+>    poison clouds that explode on fire and drift on wind; dry brush that ignites; crystals that refract light, store
+>    lightning and shatter; heat vents; mana conduits. The manual and the briefing only showed weather as stat lines, so
+>    it read as absent. Work: **(i) show it** — briefing, HUD and card synergy lines name the phenomenon ("웅덩이에 번개 →
+>    전류가 번짐"), not a percentage; readable VFX for every world state; **(ii) grow it** — every weather owns one
+>    signature phenomenon the player can exploit (rain: puddles everywhere that conduct; gale: fire and clouds drift and
+>    wind spells steer them; cold snap: puddles freeze, enemies slide; low gravity: lifted enemies slam for a shockwave;
+>    …); **(iii) author spells against it** — every new spell lists which world objects it creates or triggers.
+> 7. **Seals change the laws of the world (kick 3).** Completing a seal offers **a choice of 1 of 3 "세계 법칙"** instead
+>    of the relic choice (relics stay on chests and cursed altars). A law is a battlefield-wide rule, never a personal
+>    stat, and stays for the rest of the run; 3–5 seals = 3–5 laws, so the player builds the world as well as the
+>    character. The other seal rewards are unchanged (catalyst +1, XP vacuum, one boss pattern revealed, instability +1).
+>    Draft laws (to be authored, ~10–12 total): 전도하는 대지 (every puddle conducts; kills leave small puddles) ·
+>    번지는 불길 (burning ground creeps toward the nearest enemy) · 영구 동토 (wet enemies leave an ice sheet when they
+>    die) · 얕은 중력 (airborne lasts longer; landing causes a shockwave) · 마력 전염 (an elemental reaction repeats on one
+>    nearby enemy) · 붕괴의 메아리 (dead enemies pull neighbours for a moment) · 원소 과잉 (the resonant element's rule is
+>    doubled, but enemies mutate to resist it more often) · 자라나는 수정 (resonance crystals regrow).
+>
+> **Proposed by Claude in that discussion, not contradicted by the user (treat as the working design, confirm in playtest)**
+> - Auto slots unlock from the last slot backwards (`R` → `E` → `Q`); the two mouse buttons are always manual.
+> - Number keys keep toggling an auto slot off / on (needed once the guards are gone, e.g. to save mana for the boss).
+> - Spell-side rules that replace the removed guards (they apply to a held button as well): a 조준 없음 sustained spell
+>   cannot be re-cast while it is active; point / direction sustained spells have a per-spell cap of simultaneous instances
+>   (oldest replaced); a channel needs a minimum mana (≈10) to start.
+> - Channel details still to design: status application rate per tick (chill must not freeze instantly), and what
+>   "cooldown reduction" does for a channel (tick rate or drain).
+> - Sustained 조준 없음 spells get lower damage per mana than aimed spells (≈60–70 %): no aim, wide, safe.
+> - A fusion card that consumes a rapid parent shows "연사형 소실" on the card.
+>
+> **Open — proposed, NOT decided (ask before building)**
+> - Mana sources to replace the ultimate's "free casting" window: rapid hits restore a little mana; a successful elemental
+>   reaction refunds mana (reactions already have a per-target ICD). Mana max / regen / cost as passive and relic axes.
+> - Whether the starter spell (불씨 탄 etc.) may be consumed by a fusion (today it can — every character can end with no
+>   free spell).
+> - A ward removed = a boss pattern removed (today: boss HP −15 % per ward).
+> - A second channel base spell (해일 as a water jet).
+
 > Korean title: **아케인 어센션: 부서진 세계의 메아리** · Working world name: **황혼의 부유 유적 (The Shattered Sanctuary)**
 > Status: living document. Director-level decisions live here; per-system detail lives in
 > `SPELL_DATABASE.md`, `ENEMY_DATABASE.md`, `ENVIRONMENT_SYSTEM.md`, `ELEMENTAL_INTERACTIONS.md`, `WORLD_GENERATION.md`.

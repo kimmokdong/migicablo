@@ -6,6 +6,9 @@
 > `hit` / `reaction` / `env` events). Player-facing names are Korean and quoted verbatim; the document is English.
 > All numbers are **starting values for simulation** (headless sim + Spell Lab), not tuned truths.
 
+> **2026-12-11 — casting model v2:** read §0.6 first. It reclassifies every spell on an input model × aim grid and
+> overrides the cast behaviour written in §1–§4 (notably §2's "every tier replaces the attack mechanic").
+
 Contents: §0 conventions and balance model · §1 base spells (10) · §2 evolutions (10 × Tier II + Apex) ·
 §3 fusions (45) · §4 legendary fusions (8) · §5 passives (15) · §6 relics (30) · §7 balance rationale.
 
@@ -96,6 +99,145 @@ Each spell lists its `kind` keys. Unless stated: `phase` 0 = travel/charge, 1 = 
 `radius`/`length` always equal the gameplay hit volume; `power` drives the fade-in/out envelope; `level` is the base
 level (1–5), tier-relative level (1–3) for evolutions/fusions; `tier` per `api.ts`. `data` layouts are given where a
 spell needs extra values.
+
+### 0.6 Casting model v2 — input model × aim grid (user decisions 2026-12-11)
+
+> **Binding.** Parent: the "CASTING MODEL v2" box at the top of `GAME_DESIGN.md`. This section **overrides** the cast
+> behaviour, cooldown and targeting written in §1–§4 below wherever they disagree; §1–§4 were authored for the auto-cast
+> game and are kept for their mechanics, statuses, level ideas and VFX notes. **Nothing in this section is implemented
+> yet** (the build still runs `src/data/spells/cast.ts`: 4 prototype spells + the generic profile). Numbers are drafts.
+
+**Axes.** Every spell sits in exactly one cell.
+
+| Input model | Player input | Limiter | Level-ups raise |
+|---|---|---|---|
+| **연사** rapid | hold the button | cooldown only (0.3–0.6 s), **0 mana** | count, pierce, chains, every-Nth-cast specials |
+| **단발** tap | one press per cast | **mana per cast** (cooldown short) | damage, radius, extra behaviour |
+| **집중** channel | active while held | **mana per second**, no cooldown | damage, width, reach, drain efficiency |
+| **지속** sustained | one press, lasts N s | **mana per cast** | duration, damage, count (blades / strikes / instances) |
+
+| Aim | Meaning | Old cast types it absorbs |
+|---|---|---|
+| **방향** direction | goes from the player toward the cursor | `aimed`, `cone`, `beam` |
+| **지점** point | happens at the cursor's ground point (reticle circle) | `ground` |
+| **조준 없음** none | centred on / around the player, cursor irrelevant | `self` |
+
+`target` (자동 조준) is removed. Mana classes per cast: **0** · **low** ≤ 13 · **mid** 15–24 · **high** ≥ 28; channels are
+rated in mana per second (regen 6/s keeps running while channelling).
+
+**Rules.**
+1. *Evolution grows inside its cell.* Tier II and Apex keep the base spell's input model, aim and mana class
+   (cost ≈ ×1.25 / ×1.5). They add scale and behaviour, never a different way of pressing the button.
+2. *Fusion may change cells.* The result's cell is authored per fusion (index below). A fusion that consumes a rapid
+   parent and is not itself rapid shows "연사형 소실" on its card.
+3. *Held-button safety* (replaces the auto-cast guards, applies to manual holding too): a 조준 없음 sustained spell cannot
+   be re-cast while active; 지점 / 방향 sustained spells have an instance cap (oldest replaced); a channel needs ≈10 mana
+   to start.
+4. *No-aim tax.* 지속 × 조준 없음 spells deal ≈60–70 % of the damage per mana of an aimed spell of the same tier.
+5. Every character's starter is a 연사 × 방향 spell (불씨 탄 / 서리 창 / 연쇄 번개).
+
+#### Base spells (10 + starter)
+
+| Spell | In the build today | v2 cell | Mana (draft) | What has to change |
+|---|---|---|---|---|
+| `emberBolt` 불씨 탄 (starter) | rapid, direction, 0 | 연사 × 방향 | 0 | — |
+| `frostLances` 서리 창 | rapid, direction, 0 | 연사 × 방향 | 0 | — |
+| `chainLightning` 연쇄 번개 | rapid, **auto-target**, 0 | 연사 × 방향 | 0 | Aim: the bolt runs along the aim direction to the first enemy in range (≈1 m assist width), then chains as today |
+| `fireball` 화염구 | tap, direction, 14→18 | 단발 × 방향 | mid 14→18 | — |
+| `tidalWave` 해일 | tap, cone, 13 (generic) | 단발 × 방향 (cone) | low 13 | Manual design pass (still generic). *Open:* second channel candidate (water jet) |
+| `stoneSpires` 대지 송곳 | tap, point, 28→32 | 단발 × 지점 | high 28→32 | — |
+| `prismRay` 프리즘 광선 | tap, beam sweep, 19 (generic) | **집중 × 방향** | 16/s (draft) | **Redesign:** continuous beam while held; follows the cursor with a turn-rate cap; move ×0.5 while channelling; purge + ×2 vs shields kept. Levels: width → reach → refraction on first hit → twin beam |
+| `galeBlades` 바람 칼날 | tap, direction boomerang, 10 (generic) | **지속 × 조준 없음** | mid-high 26 (draft), 5 → 8 s | **Redesign:** blades whirl around the player for N s — continuous damage and knockback inside the radius. Levels: duration, damage, blade count; Lv3 lift (airborne); Lv5 leaves a cyclone where it ends. The spell that makes "walk into the pack" a play style |
+| `miasma` 독안개 | tap at a point, cloud 5 s, 18 (generic) | 지속 × 지점 | mid 18 | Instance cap (2 → 3); manual design pass |
+| `umbralField` 저주의 장 | tap at a point, field 4 s, 21 (generic) | 지속 × 지점 | mid 21 | Instance cap; manual design pass |
+| `gravityWell` 중력장 | tap at a point, 2.5 s pull → implode, 24 (generic) | 지속 × 지점 | mid 24 | Instance cap; manual design pass |
+
+Count: 연사 2 (+ starter) · 단발 3 · 집중 1 · 지속 4 (3 point + 1 none). A run offers 7 of 10 elements, so a run can lack
+the single channel spell (light) — acceptable for now, the reason a second channel base spell is on the open list.
+
+#### Evolution lines (10 × Tier II + Apex) against rule 1
+
+"Keeps" = the §2 design already stays in its cell. "Redesign" = §2 moves to another cell and must be re-authored; the
+names are kept unless noted.
+
+| Element | Cell (from base) | Tier II | Apex | §2 as written | v2 |
+|---|---|---|---|---|---|
+| Fire | 단발 × 방향 | 지옥불 | 초신성 | orbs → **meteor pits at a point** → star that devours Burn | **Redesign II:** a heavier fireball flies along the aim, explodes and leaves burning ground with combustion (same button feel as 화염구). Apex: a slow small sun travelling along the aim that grows by devouring Burn, then bursts |
+| Water | 단발 × 방향 | 대해일 | 심연의 소용돌이 | crescents → water walls in pincer → **whirlpool orbiting the player** | II keeps. **Redesign Apex:** a giant wave along the aim that curls into a whirlpool at its far end and traps what it carried |
+| Ice | 연사 × 방향 | 절대 영도 → rename **빙하 창** (가칭) | 영원한 빙하 | lances → **self-centred novas** → contracting tomb ring | **Redesign both:** still a rapid lance. II: thicker lances that turn frozen enemies into ice statues which shatter into shards. Apex: every Nth cast a glacier lance that leaves a permafrost lane |
+| Lightning | 연사 × 방향 | 천둥 폭풍 → rename **뇌격 사슬** (가칭) | 신벌 | chains → **following storm cloud** → mark 6 + net | **Redesign II:** still a rapid chain — more jumps, forks, re-strikes on shocked targets. Apex keeps its idea on the rapid cast: hits mark enemies, every Nth cast fires the lightning net between the marks |
+| Poison | 지속 × 지점 | 역병 포자 | 부패의 정원 | clouds → host clouds that jump on death → corpse-flower turrets | Keeps (both are placed, lasting) |
+| Wind | 지속 × 조준 없음 | 폭풍의 눈 | 하늘 가르기 | boomerangs → permanent blade ring → **screen-wide crescent** | II keeps once the base is the whirl (make it N s, not permanent). **Redesign Apex:** the storm grows to screen range and throws crescents outward on a timer while it lasts |
+| Earth | 단발 × 지점 | 지각 변동 | 거신의 등뼈 | spire lines → fault lines → ring fortress | Keeps (author both from the aimed point) |
+| Light | 집중 × 방향 | 성광의 프리즘 | 창세의 빛 | sweeping beam → **planted prism turrets** → colossal sky-beam | **Redesign II:** the channelled beam passes a prism and splits into three; first hit refracts. Apex keeps as a channelled colossal beam |
+| Dark | 지속 × 지점 | 공허의 장막 | 영원한 밤 | fields → **aura around the player** → world-darkening pulse | **Redesign both as placed zones:** II a veil at a point that blinds enemies inside and raises shades; Apex a large night zone with execution pulses |
+| Gravity | 지속 × 지점 | 특이점 | 중력 붕괴 | thrown wells → roaming singularity → screen-wide crunch | Keeps (placed; Apex is a very large placed crunch) |
+
+Keep as written: poison, earth, gravity. Apex only to re-author: water, wind. Re-author Tier II and Apex: fire, ice,
+lightning, light, dark.
+
+**Implemented behaviours that land in the wrong cell.** `hellfire` (meteors at a point), `thunderstorm` (cloud following
+the player), `absoluteZero` (self nova) exist in code with behaviours and partial VFX. They are not thrown away:
+`thunderstorm`'s behaviour is the template for 전격 폭우 as a 지속 × 조준 없음 spell (below); `absoluteZero`'s nova and
+`hellfire`'s meteor pits are reuse candidates for fusions in matching cells (e.g. 백색 폭풍, 유성 낙하).
+
+#### Fusion index with cells (45)
+
+Cells are assigned from each fusion's §3 archetype. "R" marks a fusion with a rapid parent (ice or lightning base, or a
+starter) — its card carries "연사형 소실" unless the result is rapid.
+
+| # | Fusion | Elements | v2 cell | R | Note |
+|---|---|---|---|---|---|
+| 1 | 지옥불 토네이도 | fire+wind | 지속 × 방향 | | launched along the aim, roams 6–8 s (implemented, generic) |
+| 2 | 전격 폭우 | water+lightning | **지속 × 조준 없음** | R | **changed:** rain and lightning strikes over the visible area around the player for N s (the user's example); today it is a placed cloud |
+| 3 | 백색 폭풍 | ice+wind | 지속 × 방향 | R | moving front |
+| 4 | 역병의 홍수 | water+poison | 지속 × 지점 | | |
+| 5 | 용암 분출 | fire+earth | 지속 × 지점 | | |
+| 6 | 전자기 특이점 | lightning+gravity | 지속 × 지점 | R | implemented, generic |
+| 7 | 수정 빙하 | ice+earth | 지속 × 지점 | R | growing wall |
+| 8 | 인공 태양 | light+gravity | 지속 × 조준 없음 | | orbiting bodies |
+| 9 | 사건의 지평선 | dark+gravity | 지속 × 지점 | | |
+| 10 | 맹독 허리케인 | poison+wind | 지속 × 조준 없음 | | spiral arms around the player |
+| 11 | 열충격 | fire+ice | 단발 × 지점 | R | implemented, generic (today direction with a field at the aim point) |
+| 12 | 일식 | light+dark | 지속 × 조준 없음 | | breathing annulus |
+| 13 | 플라스마 구체 | fire+lightning | 단발 × 방향 | R | |
+| 14 | 증기 간헐천 | fire+water | 지속 × 지점 | | mines |
+| 15 | 유성 낙하 | fire+gravity | 단발 × 지점 | | |
+| 16 | 태양 초점 | fire+light | **집중 × 지점** | | rays converge on the cursor point while held |
+| 17 | 흑염 | fire+dark | 단발 × 방향 | | |
+| 18 | 맹화 독액 | fire+poison | **집중 × 방향** | | cone breath while held |
+| 19 | 심연의 문 | water+dark | 지속 × 지점 | | |
+| 20 | 결정 전도체 | ice+lightning | **연사 × 방향** | R | both parents rapid → stays rapid: crystal shots plant pylons, arcs run between them |
+| 21 | 정지의 저주 | ice+dark | 단발 × 지점 | R | |
+| 22 | 오로라 장막 | ice+light | 지속 × 방향 | R | barrier arc in front |
+| 23 | 뇌풍 원반 | lightning+wind | 단발 × 방향 | R | |
+| 24 | 섬광 레일 | lightning+light | 단발 × 방향 | R | |
+| 25 | 뇌조 떼 | lightning+dark | 단발 × 방향 | R | |
+| 26 | 독버섯 군락 | poison+earth | 지속 × 지점 | | |
+| 27 | 지반 함몰 | earth+gravity | 지속 × 지점 | | |
+| 28 | 결빙 해류 | water+ice | 지속 × 방향 | R | wave that leaves slick ice |
+| 29 | 물기둥 회오리 | water+wind | 지속 × 지점 | | |
+| 30 | 진흙 골렘 | water+earth | 지속 × 지점 | | summon |
+| 31 | 무지개 렌즈 | water+light | **집중 × 방향** | | ray fan while held |
+| 32 | 조석 고정 | water+gravity | 지속 × 지점 | | |
+| 33 | 서리독 활강체 | ice+poison | 단발 × 방향 | R | |
+| 34 | 얼음 혜성 | ice+gravity | 지속 × 조준 없음 | R | orbit around the player |
+| 35 | 독전류 | lightning+poison | 단발 × 방향 | R | |
+| 36 | 지전류 | lightning+earth | 단발 × 방향 | R | |
+| 37 | 독광 맥동 | poison+light | 지속 × 조준 없음 | | alternating novas for N s |
+| 38 | 역병 노예 | poison+dark | 단발 × 지점 | | |
+| 39 | 맹독 응축핵 | poison+gravity | 지속 × 지점 | | |
+| 40 | 모래 물결 | wind+earth | 지속 × 조준 없음 | | movement-linked wake |
+| 41 | 신기루 | wind+light | 지속 × 지점 | | decoys |
+| 42 | 통곡의 바람 | wind+dark | 단발 × 방향 | | |
+| 43 | 진공 회랑 | wind+gravity | 단발 × 방향 | | |
+| 44 | 성역의 석비 | earth+light | 지속 × 지점 | | |
+| 45 | 무덤의 손아귀 | earth+dark | 지속 × 지점 | | |
+
+Totals: 연사 1 · 단발 14 · 집중 3 · 지속 27 (지점 16, 조준 없음 7, 방향 4). The fusion table leans heavily on sustained
+spells; when authoring, check per run that a 5-slot build is not five sustained spells with nothing to press.
+Fire fusions made from the starter 불씨 탄 instead of 화염구 also carry "R" — whether a starter may be consumed at all is
+an open question (GAME_DESIGN box).
 
 ---
 
@@ -290,7 +432,8 @@ Spread), displacement, and puddles for world reactions.
 
 Rules (from `GAME_DESIGN.md` §5.1): an evolution card is offered once a base spell is Lv5. Taking it converts the spell
 in place to Tier II level 1 (II‑1); two more picks reach II‑3. At II‑3, with ≥ 2 Seals activated, an **Apex** card
-can appear (also via Catalyst/Crucible). Every tier replaces the attack mechanic; the Apex keeps the Tier II
+can appear (also via Catalyst/Crucible). ~~Every tier replaces the attack mechanic~~ **(superseded 2026-12-11 by §0.6
+rule 1: an evolution keeps its base spell's input model, aim and mana class)**; the Apex keeps the Tier II
 behaviour running underneath and adds its own signature mechanic on a separate timer. Evolved spells are pure-element:
 they receive full resonance and weather effects and full resistances.
 

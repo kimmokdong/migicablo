@@ -1,10 +1,16 @@
 # NEXT TASKS
 
-Last update: 2026-12-11 02:50. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
+Last update: 2026-12-11 08:20. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
 
 > **User decisions that gate the plan**
 > - 2026-12-11 — control redesign (box at the top of `docs/GAME_DESIGN.md`): manual casting on LMB / RMB / Q / E / R, mana,
 >   per-slot auto-cast, fewer enemies. **The control prototype is the user's first hands-on playtest.**
+> - 2026-12-11 (later) — **casting model v2** (second box at the top of `docs/GAME_DESIGN.md`, `docs/SPELL_DATABASE.md` §0.6):
+>   input model × aim grid (연사 / 단발 / 집중 / 지속 × 방향 / 지점 / 조준 없음), no auto-target, evolution stays in its cell,
+>   no ultimate, auto-cast earned through the 2-level passive "자동 술식" (slot-bound, behaves like a held button, no guards),
+>   fusion accessibility (partner weight from Lv3, spell replacement at 원소 제단), world reactions as the headline
+>   identity (show + grow), seal reward = choose a 세계 법칙 instead of a relic.
+>   **Design only — not implemented.** Items listed there as "Open" need the user's answer before building.
 > - 2026-12-10 — the user plays right after Phase 2 and again after Phase 4. Do not start the Phase 4 content push
 >   (all 45 fusions, legendaries, bespoke VFX for every spell) before the first playtest feedback is in.
 > - Pace: quality over speed, few agents at a time, verify with captures. Ground: clean, large patterns, no grass / flowers.
@@ -24,6 +30,26 @@ playtest should answer:
   `castFail` reasons `noTarget` / `invalid` shown over the slot. Release build refreshed.
 - Boss notes for later: untelegraphed body contact, phase-3 double patterns vs one dash charge, sweep beam only
   answerable by dashing through, ringOrb beams stacking with boss patterns.
+
+## Casting model v2 — implementation order (not started)
+1. Sim: input models `channel` (held, mana/s, min mana to start) and `sustained` (one press, N s; no re-cast while active
+   for 조준 없음, instance cap otherwise); remove cast type `target`; remove the ultimate (`ultCharge`, `F`, HUD meter,
+   weather / relic references); auto slots = held button (drop `usefulAt` guard and `MANA.autoReserve`), slot-bound,
+   unlocked by passive `autoCast` Lv1–2 (+1 on difficulty 0), from slot 5 backwards.
+2. Data: `prismRay` → channel × direction; `galeBlades` → sustained × none; `chainLightning` → direction aim; instance caps
+   for `miasma` / `umbralField` / `gravityWell`; mana classes per §0.6.
+3. UI: slot shows drain per second (channel) / remaining duration (sustained) / auto-capable marker; card tags for the
+   four input models and three aims; "연사형 소실" line on fusion cards; pause screen auto toggle limited to unlocked slots.
+4. Docs / manual: move manual §17 into §3 / §7 / §8 once built; `FX_CONTRACT.md` §9.1.
+5. Then re-author the evolution lines (§0.6 table) and continue with fusions.
+6. Fusion accessibility: `weightFusePartner` from Lv3 (`src/sim/offers.ts`); altar "replace" option when slots are full.
+7. World as spell material: first make the existing `WORLD_REACTIONS` visible (briefing / HUD / card lines name the
+   phenomenon; VFX pass on every env state — **their on-screen readability has not been checked**), then one signature
+   phenomenon per weather.
+8. World laws: data table of laws, seal offer of 1-of-3 (reuses the offer screen), env / reaction hooks per law.
+Known text / data mismatches found while reviewing the manual (2026-12-11): character unlocks are never granted (no code
+writes `unlockedCharacters`); `emSingularity` is missing from `REACTION_EXCLUSIONS` (magnetize); the "연사" card tag is
+cooldown-based, not mana-based; shards have no sink.
 
 ## After the playtest (order to be confirmed with the feedback)
 1. Widen the manual design from 4 prototype spells to every base spell, then evolutions and the first fusions
