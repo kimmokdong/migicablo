@@ -41,13 +41,15 @@ export class ChainLightningVisual extends OneShotVisual {
       bolt.strike(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], sys.time, 0.26, this.seed * 13 + i * 1.7, lvl >= 0.79 ? BIG : MAIN, 1);
       // node impact at b
       const x = p[b], y = p[b + 1], z = p[b + 2], gy = sys.ground(x, z);
-      em.at(x, y, z); em.groundY = gy; em.vx = em.vy = em.vz = 0;
-      P.point(FLARE, 1, em); P.point(FLARE_GLOW, 1, em);
+      // Manual casting fires this twice a second (it was tuned for one cast every ~1.5 s): node flashes are halved so a
+      // held button does not white out the middle of the screen. The bolts themselves keep their full brightness.
+      em.at(x, y, z); em.groundY = gy; em.vx = em.vy = em.vz = 0; em.intensity = 0.5; em.size = 0.8;
+      P.point(FLARE, 1, em); P.point(FLARE_GLOW, 1, em); em.intensity = 1; em.size = 1;
       P.sphere(SPARK, 10 + 8 * lvl, em, 0.1, 0.35);
       P.sphere(MOTE, 4 + 4 * lvl, em, 0.4, 0.5);
-      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(2.2); g.color = [0.25, 0.15, 1.1]; g.spawn = sys.time; g.life = 0.5; g.fadeOut = 0.4; g.commit();
-      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(1.6); rg.color = [0.5, 0.35, 2.2]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.3; rg.commit();
-      sys.lights.pulse(x, y + 0.5, z, 0.45, 0.35, 1, 35 + 25 * lvl, 7, 0.01, 0.05, 0.25, i === 0 ? 1 : 2);
+      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(1.8); g.color = [0.12, 0.08, 0.55]; g.spawn = sys.time; g.life = 0.5; g.fadeOut = 0.4; g.commit();
+      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(1.4); rg.color = [0.3, 0.2, 1.3]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.3; rg.commit();
+      sys.lights.pulse(x, y + 0.5, z, 0.45, 0.35, 1, 16 + 12 * lvl, 6, 0.01, 0.05, 0.22, i === 0 ? 1 : 2);
       this.fired++;
     }
     // afterglow: short ground arcs crawling around nodes (cosmetic)
@@ -63,7 +65,7 @@ export class ChainLightningVisual extends OneShotVisual {
         b.strike(x0, sys.ground(x0, z0) + 0.08, z0, x1, sys.ground(x1, z1) + 0.08, z1, sys.time, 0.14, this.rng.next() * 100, GROUND, 3);
       }
     }
-    if (this.age < dt * 1.5) sys.feedback.flash(0.6, 0.55, 1, 0.03 + 0.03 * lvl);
+    if (this.age < dt * 1.5 && lvl >= 0.79) sys.feedback.flash(0.6, 0.55, 1, 0.02);
   }
 }
 

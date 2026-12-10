@@ -153,10 +153,10 @@ class LevelUpVisual extends OneShotVisual {
     this.pillar = this.mesh(Geo.beam(32, 8), PILLAR); this.pillar.mesh.position.set(this.x, gy, this.z);
     this.core = this.mesh(Geo.beam(24, 6), PILLAR_CORE); this.core.mesh.position.set(this.x, gy, this.z);
     this.sig = this.decal(DecalType.Sigil); this.sig.x = this.x; this.sig.z = this.z; this.sig.size(2.6); this.sig.cell = 1; this.sig.color = [3, 2.4, 1.1]; this.sig.color2 = [0.8, 0.55, 0.15]; this.sig.spin = 0.8; this.sig.p0 = 0; this.sig.p3 = 6; this.sig.commit();
-    this.sys.lights.pulse(this.x, gy + 2, this.z, 1, 0.85, 0.55, 120, 10, 0.05, 0.6, 0.8, 0);
+    this.sys.lights.pulse(this.x, gy + 2, this.z, 1, 0.85, 0.55, 60, 9, 0.05, 0.6, 0.8, 0);
     this.em.at(this.x, gy + 0.05, this.z);
     this.sys.particles.point(LV_RING, 1, this.em);
-    this.sys.feedback.flash(1, 0.9, 0.6, 0.06);
+    this.sys.feedback.flash(1, 0.9, 0.6, 0.03);
   }
   protected override onTick(dt: number, t: number): void {
     const a = this.age, up = easeOut(a / 0.25), out = 1 - smooth(1.1, 1.8, a);

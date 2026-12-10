@@ -51,7 +51,7 @@ export interface ReticleState {
 
 export class AimReticle {
   readonly group = new THREE.Group();
-  private cursor: THREE.Mesh; private area: THREE.Mesh; private line: THREE.Mesh;
+  private cursor: THREE.Mesh; private area: THREE.Mesh; private line: THREE.Mesh; private self: THREE.Mesh;
   private time = 0; private col = new THREE.Color();
 
   constructor() {
@@ -60,7 +60,9 @@ export class AimReticle {
     this.area = new THREE.Mesh(quad, mat(0));
     const strip = new THREE.PlaneGeometry(1, 1); strip.translate(0, 0.5, 0); strip.rotateX(-Math.PI / 2);   // origin at the near end, +v along −Z
     this.line = new THREE.Mesh(strip, mat(1));
-    for (const m of [this.cursor, this.area, this.line]) { m.frustumCulled = false; m.renderOrder = 60; this.group.add(m); }
+    // faint ring at the player's feet, drawn over every effect: with the eyes on the cursor the player must still be findable
+    this.self = new THREE.Mesh(quad, mat(0));
+    for (const m of [this.cursor, this.area, this.line, this.self]) { m.frustumCulled = false; m.renderOrder = 60; this.group.add(m); }
     this.group.name = 'aimReticle'; this.group.visible = false;
   }
 
@@ -72,6 +74,8 @@ export class AimReticle {
     // cursor: always there, small, slightly brighter right after a press
     this.cursor.position.set(s.x, s.y + 0.1, s.z); this.cursor.scale.setScalar(0.55 + s.focus * 0.15);
     u(this.cursor).uColor.value.copy(this.col).lerp(WHITE, 0.45); u(this.cursor).uAlpha.value = 0.9; u(this.cursor).uTime.value = this.time; u(this.cursor).uInner.value = 0.35;
+    this.self.position.set(s.px, s.py + 0.06, s.pz); this.self.scale.setScalar(0.62);
+    u(this.self).uColor.value.set(1.0, 0.86, 0.55); u(this.self).uAlpha.value = 0.55; u(this.self).uTime.value = this.time * 0.5; u(this.self).uInner.value = 0;
     // area ring for ground-targeted spells
     this.area.visible = s.aoe > 0.01;
     if (this.area.visible) {
