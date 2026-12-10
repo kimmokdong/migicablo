@@ -10,6 +10,7 @@ import { PickupRenderer } from '../render/pickups';
 import { FxDebug } from '../render/fxDebug';
 import { CameraRig } from '../render/camera';
 import { WeatherFx } from '../render/weather';
+import { AimReticle } from '../render/aimReticle';
 import { GU, QUALITY } from '../render/globals';
 import { texturesPending } from '../render/materials';
 import { VfxSystem } from '../vfx/system';
@@ -32,10 +33,22 @@ import type { SceneController } from '../main';
 export const PROF: Record<string, number> = { sim: 0, sync: 0, vfx: 0, audio: 0, ui: 0, misc: 0 };
 const mark = (key: string, t0: number): number => { const t = performance.now(); PROF[key] += (t - t0 - PROF[key]) * 0.05; return t; };
 
+/** Default key bindings (control redesign 2026-12-11). Mouse buttons are 'Mouse0' (left) / 'Mouse2' (right).
+ *  TODO(settings): make these rebindable — the UI settings screen will write into this object. */
+export const BIND = {
+  slots: ['Mouse0', 'Mouse2', 'KeyQ', 'KeyE', 'KeyR'],
+  dash: ['Space'], ultimate: ['KeyF'], interact: ['KeyG'],
+  autoToggle: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'],
+};
+/** Short label for a key code, shown on the skill bar. */
+export const keyLabel = (code: string): string => code === 'Mouse0' ? 'LMB' : code === 'Mouse2' ? 'RMB' : code === 'Mouse1' ? 'MMB' : code === 'Space' ? 'Space'
+  : code.startsWith('Key') ? code.slice(3) : code.startsWith('Digit') ? code.slice(5) : code;
+
 /** Presentation objects that live for the whole session and are re-used by every run. */
 class Stage {
   readonly rig: CameraRig; readonly enemies: EnemyRenderer; readonly player: PlayerView; readonly pickups = new PickupRenderer();
   readonly vfx: VfxSystem; readonly weather: WeatherFx; readonly fxDebug: FxDebug | null = null;
+  readonly reticle = new AimReticle();
   world: WorldData | null = null; view: WorldView | null = null;
   shakeScale = 1; flashScale = 1;
 
@@ -46,7 +59,7 @@ class Stage {
     this.weather = new WeatherFx(engine);
     this.vfx = new VfxSystem(engine, { heightAt: (x, z) => (this.world ? heightAt(this.world, x, z) : 0), rig: this.rig });
     registerAllVfx(this.vfx);
-    engine.scene.add(this.enemies.group, this.player.root, this.pickups.group);
+    engine.scene.add(this.enemies.group, this.player.root, this.pickups.group, this.reticle.group);
     if (params.get('fxdebug')) { this.fxDebug = new FxDebug(); engine.scene.add(this.fxDebug.group); }
   }
 
@@ -71,6 +84,12 @@ class Run {
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
   private acc = 0; private castAnimT = 0; private edges = { dash: false, ultimate: false, interact: false };
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
+  /** mouse position in normalised device coordinates; null until the mouse has moved (then the sim aims at the nearest enemy) */
+  mouse: { x: number; y: number } | null = null;
+  private ray = new THREE.Raycaster(); private ndc = new THREE.Vector2(); private aim = new THREE.Vector3(); private hasAim = false;
+  private padAim = false;
+  /** slot whose button was pressed last (drives the reticle's area ring / aim line) and its fade 1→0 */
+  focusSlot = 0; focusT = 0;
 
   constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2 }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
     this.sim = createSim({ seed: opts.seed, characterId: opts.characterId, difficulty: opts.difficulty, world, dev });
@@ -80,27 +99,68 @@ class Run {
   }
 
   key(code: string): void {
-    if (code === 'Space') this.edges.dash = true;
-    if (code === 'KeyQ' || code === 'KeyR') this.edges.ultimate = true;
-    if (code === 'KeyE' || code === 'KeyF') this.edges.interact = true;
+    if (BIND.dash.includes(code)) this.edges.dash = true;
+    if (BIND.ultimate.includes(code)) this.edges.ultimate = true;
+    if (BIND.interact.includes(code)) this.edges.interact = true;
+    const slot = BIND.slots.indexOf(code);
+    if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; }
+    const at = BIND.autoToggle.indexOf(code);
+    if (at >= 0 && !this.paused) { const sp = this.sim.player.spells[at]; if (sp) this.sim.setAutoCast?.(at, !sp.auto); }
   }
 
   private readInput(): void {
-    const k = this.keys; let mx = 0, mz = 0;
+    const k = this.keys; let mx = 0, mz = 0; let cast = 0, padAimX = 0, padAimZ = 0;
     if (k.has('KeyW') || k.has('ArrowUp')) mz += 1; if (k.has('KeyS') || k.has('ArrowDown')) mz -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) mx += 1; if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
     for (const g of navigator.getGamepads?.() ?? []) {
       if (!g) continue;
       const ax = g.axes[0] ?? 0, ay = g.axes[1] ?? 0; if (Math.hypot(ax, ay) > 0.22) { mx += ax; mz -= ay; }
       const b = (i: number) => !!g.buttons[i]?.pressed; let bits = 0;
-      if (b(0) || b(5)) bits |= 1; if (b(3) || b(7)) bits |= 2; if (b(2)) bits |= 4;
+      // pad: A dash · Y ultimate · B interact · RT / RB / LT / LB / X = spell slots 1–5 · right stick aims
+      if (b(0)) bits |= 1; if (b(3)) bits |= 2; if (b(1)) bits |= 4;
       const down = bits & ~this.padBits; this.padBits = bits;
       if (down & 1) this.edges.dash = true; if (down & 2) this.edges.ultimate = true; if (down & 4) this.edges.interact = true;
+      const PAD_SLOTS = [7, 5, 6, 4, 2];
+      for (let i = 0; i < 5; i++) if (b(PAD_SLOTS[i])) { cast |= 1 << i; this.focusSlot = i; this.focusT = 1; }
+      const rx = g.axes[2] ?? 0, ry = g.axes[3] ?? 0;
+      if (Math.hypot(rx, ry) > 0.3) { padAimX = rx; padAimZ = -ry; this.padAim = true; }
       break;
     }
+    for (let i = 0; i < BIND.slots.length; i++) if (k.has(BIND.slots[i])) cast |= 1 << i;
+    this.input.cast = cast;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     this.stage.rig.basis(this.fwd, this.right);
     this.input.moveX = this.right.x * mx + this.fwd.x * mz; this.input.moveZ = this.right.z * mx + this.fwd.z * mz;
+    // ---- aim point: mouse cursor projected on the ground (two refinement steps for slopes), or the right stick
+    const p = this.sim.player; this.hasAim = false;
+    if (padAimX !== 0 || padAimZ !== 0) {
+      const ax = this.right.x * padAimX + this.fwd.x * padAimZ, az = this.right.z * padAimX + this.fwd.z * padAimZ;
+      this.aim.set(p.x + ax * 12, p.y, p.z + az * 12); this.hasAim = true;
+    } else if (this.mouse && !this.padAim) {
+      this.ndc.set(this.mouse.x, this.mouse.y); this.ray.setFromCamera(this.ndc, this.stage.engine.camera);
+      const o = this.ray.ray.origin, d = this.ray.ray.direction; let gy = p.y;
+      for (let it = 0; it < 3 && d.y < -1e-4; it++) {
+        const t = (gy - o.y) / d.y; this.aim.set(o.x + d.x * t, gy, o.z + d.z * t); this.hasAim = true;
+        const h = heightAt(this.world, this.aim.x, this.aim.z); if (!Number.isFinite(h) || Math.abs(h - gy) < 0.05) break; gy = h;
+      }
+    }
+    if (this.hasAim) { this.input.targetX = this.aim.x; this.input.targetZ = this.aim.z; } else { this.input.targetX = undefined; this.input.targetZ = undefined; }
+  }
+
+  /** Reticle: cursor ring at the (range-clamped) aim point; area ring / aim line of the slot pressed last. */
+  private updateReticle(dt: number): void {
+    const st = this.stage, p = this.sim.player; this.focusT = Math.max(0, this.focusT - dt / 1.6);
+    const sp = p.spells[this.focusSlot] ?? p.spells[0];
+    let x = this.aim.x, z = this.aim.z; const range = sp?.range ?? 0;
+    if (range > 0) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d > range) { x = p.x + (dx / d) * range; z = p.z + (dz / d) * range; } }
+    const y = heightAt(this.world, x, z); const ct = sp?.castType;
+    const el = sp?.elements[0];
+    st.reticle.update(dt, {
+      visible: this.hasAim && !this.paused && !this.ended && !this.pilot, x, y: Number.isFinite(y) ? y : p.y, z, px: p.x, py: p.y, pz: p.z,
+      aoe: ct === 'ground' ? (sp?.aoe ?? 0) : 0,
+      line: ct === 'aimed' || ct === 'cone' || ct === 'beam' ? Math.min(range || 14, 16) : 0,
+      focus: this.focusT, color: el ? ELEMENTS[el].core : 0xffffff,
+    });
   }
 
   private onEvents(ev: SimEvent[]): void {
@@ -156,6 +216,7 @@ class Run {
     st.player.update(dt, p.x, p.y, p.z, p.yaw, Math.hypot(p.vx, p.vz) / maxSpeed);
     GU.uPlayerPos.value.set(p.x, p.y, p.z);
     st.enemies.sync(sim.enemies); st.pickups.sync(sim.pickups); st.fxDebug?.sync(sim.fx);
+    this.updateReticle(dtReal);
     tp = mark('sync', tp);
     st.vfx.setFocus(p.x, p.y, p.z); st.vfx.sync(sim.fx, events); st.vfx.update(dt); st.vfx.budget.reportFrame(dtReal);
     tp = mark('vfx', tp);
@@ -259,8 +320,16 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   const ku = (e: KeyboardEvent) => keys.delete(e.code);
   const blur = () => keys.clear();
   const wheel = (e: WheelEvent) => { if (run && !run.paused) stage.rig.zoom(Math.sign(e.deltaY) * 2); };
+  // mouse: cursor = aim point, buttons = spell slots (codes 'Mouse0' / 'Mouse2'); clicks on UI controls are left to the UI
+  const onUi = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('button, input, select, a, [data-ui-click]');
+  const mm = (e: MouseEvent) => { if (run) run.mouse = { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }; };
+  const md = (e: MouseEvent) => { if (!run || run.paused || run.sim.pendingOffer || onUi(e)) return; const code = 'Mouse' + e.button; keys.add(code); run.key(code); mm(e); if (e.button !== 0) e.preventDefault(); };
+  const mu = (e: MouseEvent) => keys.delete('Mouse' + e.button);
+  const cm = (e: Event) => { if (run && !run.paused) e.preventDefault(); };
+  addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
   addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true });
 
+  ui.hud.slotKeys = BIND.slots.map(keyLabel);
   const titleWorld = makeArtWorld();
   const EMPTY_ENEMIES = { count: 0 } as SimApi['enemies']; const EMPTY_PICKUPS = { count: 0 } as SimApi['pickups'];
   stage.setWorld(titleWorld);
@@ -320,6 +389,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       ui.update(dt); mark('ui', tp);
     },
     dispose() {
+      removeEventListener('mousemove', mm); removeEventListener('mousedown', md); removeEventListener('mouseup', mu); removeEventListener('contextmenu', cm);
       removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); removeEventListener('wheel', wheel);
       ui.dispose(); stage.view?.dispose();
     },
