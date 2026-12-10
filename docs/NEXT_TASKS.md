@@ -27,7 +27,9 @@ Fix before the user's first playtest (found in the bot runs, see captures/bot_ru
 3. Frozen / cold-snap enemies render as blown-out white blobs → cap frost whitening and emissive.
 4. Dusk cloud sea / void reads as a flat peach plane; dusk + rain and dawn worlds are murky and empty at the gameplay camera.
 5. Shader pre-warm at load (100–470 ms hitches on first use of an effect).
-6. Hide the "프로토타입 빌드" label and dev params in the release build.
+6. ~~Dev params in the release build~~ DONE 2026-12-11: `npm run build` = release (URL params ignored, test scenes / autopilot / window.__dev
+   compiled out via `__DEV_TOOLS__`); `npm run build:qa` = QA build with dev tools (use this one for captures). The "프로토타입 빌드" label is still shown.
+   Items 1–3 and 5 above are implemented (telegraph fill, merged damage numbers, hit-flash / frozen look, shader pre-warm) but only item 5 is verified on screen.
 
 
 1. Integrate VFX system into the game scene (`layers.vfx`), verify the five showcase spells + hits/kills/telegraphs in play.

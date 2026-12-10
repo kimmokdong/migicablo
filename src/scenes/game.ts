@@ -28,6 +28,7 @@ import { makeArtWorld } from '../world/artWorld';
 import { heightAt, type WorldData } from '../world/types';
 import { randomSeedString } from '../core/rng';
 import type { SceneController } from '../main';
+import { DEV_TOOLS } from '../core/devtools';
 
 /** Dev profiler: exponential moving averages (ms) per frame section, read through window.__dev.prof. */
 export const PROF: Record<string, number> = { sim: 0, sync: 0, vfx: 0, audio: 0, ui: 0, misc: 0 };
@@ -245,7 +246,7 @@ async function buildWorld(seed: string, kind: string | null, characterId: string
 
 export async function createGameScene(engine: Engine, params: URLSearchParams): Promise<SceneController> {
   const uiRoot = document.getElementById('ui')!;
-  const dev = !!params.get('dev');
+  const dev = DEV_TOOLS && !!params.get('dev');
   let run: Run | null = null; let titleT = 0; let busy = false;
   let last: StartRunOptions = { characterId: DEFAULT_CHARACTER, difficulty: 0 };
 
@@ -254,12 +255,13 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   let botCards: ((sim: SimApi) => void) | null = null;
   const attachBot = async (r: Run): Promise<void> => {
     if (devSpeed !== 1) r.timeScale = devSpeed;
-    if (!botPolicy) return;
-    const B = await import('../../tools/sim/bots');
-    const bot = B.createBot(r.sim, botPolicy === 'kite' ? 'kite' : 'objective', r.opts.seed);
-    const cards = B.createCardBot('balanced', r.opts.seed);
-    r.pilot = { input: (sim, out) => { B.botInput(bot, sim, out); }, observe: (ev) => B.botObserve(bot, ev) };
-    botCards = (sim) => B.resolveOffer(cards, sim, false);
+    if (__DEV_TOOLS__ && botPolicy) {
+      const B = await import('../../tools/sim/bots');
+      const bot = B.createBot(r.sim, botPolicy === 'kite' ? 'kite' : 'objective', r.opts.seed);
+      const cards = B.createCardBot('balanced', r.opts.seed);
+      r.pilot = { input: (sim, out) => { B.botInput(bot, sim, out); }, observe: (ev) => B.botObserve(bot, ev) };
+      botCards = (sim) => B.resolveOffer(cards, sim, false);
+    }
   };
   const startRun = async (o: StartRunOptions): Promise<void> => {
     if (busy) return; busy = true;
@@ -282,7 +284,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
       audio?.setMusicState('exploration', 0.2);
       if (params.get('run') === '1') { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
-      Object.assign((window as any).__dev, { sim: run.sim, world, run });
+      if (DEV_TOOLS) Object.assign((window as any).__dev, { sim: run.sim, world, run });
     } catch (e) { console.error(e); ui.showError(e); } finally { busy = false; }
   };
   const toTitle = (): void => {
@@ -363,7 +365,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     if (hide.has('props') && stage.view) stage.view.props.group.visible = false;
   };
   (window as any).__perfExtra = () => (run ? { t: Math.floor(run.sim.time), enemies: run.sim.enemies.count, fx: run.sim.fx.length, level: run.sim.player.level, vfx: stage.vfx.stats(), drawn: [stage.vfx.particles.add.drawn, stage.vfx.particles.alpha.drawn], prof: Object.fromEntries(Object.entries(PROF).map(([k, v]) => [k, +v.toFixed(2)])) } : {});
-  (window as any).__dev = { engine, assets, stage, ui, audio, prof: PROF, rig: stage.rig, start: (o?: Partial<StartRunOptions>) => startRun({ ...last, ...o }), title: toTitle };
+  if (DEV_TOOLS) (window as any).__dev = { engine, assets, stage, ui, audio, prof: PROF, rig: stage.rig, start: (o?: Partial<StartRunOptions>) => startRun({ ...last, ...o }), title: toTitle };
   if (params.get('run') === '1') await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
   else toTitle();
 
