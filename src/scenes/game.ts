@@ -274,6 +274,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       ui.unbindRun();
       run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty }, keys, dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
       await Promise.all(texturesPending);
+      // Pre-compile every material in the scene (enemy types not spawned yet, VFX layers, props of the new world) while the
+      // loading screen is up — first-use shader compilation was the worst remaining hitch (100–470 ms frames).
+      ui.showLoading(0.85, 'loading.world');
+      try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
       await attachBot(run);
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
       audio?.setMusicState('exploration', 0.2);
