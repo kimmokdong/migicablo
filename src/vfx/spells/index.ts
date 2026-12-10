@@ -6,6 +6,7 @@ import { registerInfernoTornado } from './infernoTornado';
 import { registerFrostLances } from './frostLances';
 import { registerGravityWell } from './gravityWell';
 import { registerGeneric } from './generic';
+import { registerStoneSpires } from './stoneSpires';
 
 export function registerAllVfx(sys: VfxSystem): void {
   registerGeneric(sys);
@@ -14,4 +15,5 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerInfernoTornado(sys);
   registerFrostLances(sys);
   registerGravityWell(sys);
+  registerStoneSpires(sys);
 }
