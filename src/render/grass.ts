@@ -90,6 +90,8 @@ function foliageMaterial(flower: boolean): THREE.MeshStandardMaterial {
 /** Grass tufts per grass cell. 0 = no tufts (user decision 2026-12-10: the meadow reads better as clean painted ground;
  *  only the sparse wildflowers remain as colour accents). Set to 11 to bring the tufts back. */
 const TUFTS_PER_CELL = 0;
+/** Wildflowers on grass cells. Off by the same decision (user 2026-12-10: "들꽃도 빼버려"). */
+const FLOWERS = false;
 
 /** Instanced wildflowers (and optionally grass tufts) on Grass surfaces. */
 export class Grass {
@@ -120,7 +122,7 @@ export class Grass {
         const patch = Math.sin(x * 0.21 + Math.sin(z * 0.13) * 2.0) * 0.5 + 0.5;
         bucket(tufts, x, z).push(x, z, 0.26 + hash(i * 5 + k) * 0.2 + patch * 0.2, hash(i * 7 + k * 3) * 6.283, hash(i * 11 + k * 5));
       }
-      if (sf === Surface.Grass && hash(i * 41 + 9) < 0.085 * Math.min(1.5, density)) {
+      if (FLOWERS && sf === Surface.Grass && hash(i * 41 + 9) < 0.085 * Math.min(1.5, density)) {
         const x = (cx + hash(i * 43)) * world.cell - half, z = (cz + hash(i * 47)) * world.cell - half;
         bucket(flowers, x, z).push(x, z, 0.8 + hash(i * 53) * 0.7, hash(i * 59) * 6.283, hash(i * 61));
       }
