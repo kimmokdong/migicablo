@@ -269,6 +269,9 @@ function unknownGlyph(c: string): string {
     L('M24 24 C24 17 29 14 33 14 C38 14 42 17 42 22 C42 28 33 29 33 36 V39', c, 4) + Ci(33, 47, 3, c);
 }
 /** Any spell id (base, evolved, fused, legendary). Falls back to element glyph composition from data. */
+// emberPilgrim's rapid starter shares the fireball glyph (TODO: its own small-ember glyph)
+BASE_SPELL.emberBolt = BASE_SPELL.fireball;
+
 export function spellIcon(id: string, o?: IconOpts): string {
   const base = BASE_SPELL[id];
   if (base) return wrap(base.draw(o?.accent ?? elUi(base.el)), o, `spell-base el-${base.el}`);
