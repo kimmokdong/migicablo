@@ -21,6 +21,11 @@ export interface InputState {
   dash: boolean;                       // edge-triggered by the caller (true for one step)
   ultimate: boolean;                   // edge-triggered
   interact: boolean;                   // edge-triggered
+  // ---- manual casting (control redesign 2026-12-11) ----
+  /** world-space aim point on the ground (mouse cursor / right stick). Absent = aim at the nearest enemy (bots, legacy). */
+  targetX?: number; targetZ?: number;
+  /** bitmask of spell-slot buttons HELD this step (bit i = slot i). A held slot casts whenever it is ready (hold-to-repeat). */
+  cast?: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -111,7 +116,16 @@ export type SimEvent =
 export interface SpellSlotView {
   id: string; elements: ElementId[]; level: number; maxLevel: number; tier: number; mastered: boolean;
   cooldown: number; cooldownMax: number; damageDealt: number;
+  // ---- manual casting (control redesign 2026-12-11) ----
+  manaCost?: number;                   // mana spent per cast (0 for rapid spells)
+  auto?: boolean;                      // per-slot auto-cast toggle (casts at the aim point whenever ready)
+  castType?: CastType;                 // how the spell is aimed — drives the reticle
+  range?: number;                      // max distance from the player to the aim point / reach of the spell (m)
+  aoe?: number;                        // radius drawn at the aim point for ground-targeted spells (m); 0 = none
 }
+/** aimed = skillshot along the aim direction · target = picks the enemy nearest the aim point · ground = lands at the aim point
+ *  cone = fan toward the aim direction · beam = channelled toward the aim direction · self = centred on the player */
+export type CastType = 'aimed' | 'target' | 'ground' | 'cone' | 'beam' | 'self';
 export interface PassiveView { id: string; level: number; }
 export interface RelicView { id: string; }
 
@@ -130,6 +144,8 @@ export interface PlayerState {
   shards: number;
   // ---- additive (sim v1) ----
   chilled: number;                                                      // 0..1 player slowed by frost (frostCore contact)
+  // ---- manual casting (control redesign 2026-12-11) ----
+  mana?: number; maxMana?: number; manaRegen?: number;                  // manaRegen = per second
 }
 
 export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special';
@@ -177,6 +193,11 @@ export interface SimApi {
   rerollOffer(): void; banishOffer(cardKey: string): void; skipOffer(): void;
   /** additive (sim v1): spend one Catalyst to open the evolve/fuse choice (crucible-style offer). false if nothing eligible/no catalyst. */
   useCatalyst(): boolean;
+  // ---- manual casting (control redesign 2026-12-11) ----
+  /** toggle auto-cast for a spell slot (0-based) */
+  setAutoCast?(slot: number, on: boolean): void;
+  /** swap two spell slots (which spell sits on which button) */
+  swapSlots?(a: number, b: number): void;
   /** Dev/test hooks (used by the Spell Lab and automated tests). */
   dev: {
     grantSpell(id: string, level?: number): void; removeSpell(id: string): void; setLevel(level: number): void;

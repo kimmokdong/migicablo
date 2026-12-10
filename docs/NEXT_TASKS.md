@@ -1,5 +1,8 @@
 # NEXT TASKS
 
+> **User decision (2026-12-11): control redesign** — see the box at the top of docs/GAME_DESIGN.md. The first playtest is now the
+> manual-casting control prototype (sim: cast input + mana + density; game scene: mouse aim + reticle; HUD: keys, cooldowns, mana).
+>
 > **User decision (2026-12-10):** the user will play the game themself **as soon as Phase 2 is finished** (one full run works
 > from title to results), and again after Phase 4. Do not start the Phase 4 content push before that first playtest.
 > Phase 2 exit checklist: (1) menu path title → character → difficulty → briefing → run clicked through, (2) seals → core →

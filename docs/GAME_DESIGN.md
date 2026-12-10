@@ -1,5 +1,22 @@
 # ARCANE ASCENSION — Game Design Document
 
+> ## CONTROL REDESIGN — user decision 2026-12-11 (supersedes every "auto-cast" statement below)
+> The user found the auto-cast build "just a Vampire Survivors clone" and wants Diablo-like control (not Dark Souls precision).
+> - **Manual casting, no basic attack.** Five spell slots on `LMB / RMB / Q / E / R` (defaults; rebindable in settings), aimed
+>   with the mouse cursor. Holding a button repeats the cast. Dash `Space`, ultimate `F`, interact `G`.
+> - **Per-slot auto-cast toggle** (user idea): a slot set to auto casts at the cursor position every time it is ready.
+>   Toggle with number keys `1–5` (and in the pause screen). Auto slots keep a mana reserve and do not fire at empty ground.
+> - **Mana.** Rapid spells cost 0 (short cooldown only) so the player can always act; big spells are limited mainly by mana.
+>   Max mana / regen / cost become passive and relic axes. Ultimate = free casting while active.
+> - **Fewer enemies.** 20–40 on screen normally, 60–80 at peaks, spawned in packs with breathing room; hordes only for seal
+>   defence and the Collapse. XP per enemy scaled so ~38 level-ups per run still holds.
+> - **Spells differ on explicit axes** (cast type: aimed / target / ground / cone / beam / self; rapid-weak vs slow-strong;
+>   single-target vs area). Fusions inherit the cast type of the majority parent.
+> - **Unchanged:** growth rules (Lv1–5, evolution, fusion from two Lv5 parents, evolved spells cannot fuse), world generation,
+>   enemies and roles, seals / boss, 20-minute run. Skill trees and a neutral basic attack were considered and dropped.
+> - **Order of work:** a control prototype first (frostLances, fireball, chainLightning, stoneSpires properly designed; the other
+>   spells through a generic aimed fallback), which is the user's first hands-on playtest; widen to all spells after that.
+
 > Korean title: **아케인 어센션: 부서진 세계의 메아리** · Working world name: **황혼의 부유 유적 (The Shattered Sanctuary)**
 > Status: living document. Director-level decisions live here; per-system detail lives in
 > `SPELL_DATABASE.md`, `ENEMY_DATABASE.md`, `ENVIRONMENT_SYSTEM.md`, `ELEMENTAL_INTERACTIONS.md`, `WORLD_GENERATION.md`.
