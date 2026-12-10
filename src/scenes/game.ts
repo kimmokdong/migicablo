@@ -75,7 +75,7 @@ class Run {
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
   private acc = 0; private castAnimT = 0; private edges = { dash: false, ultimate: false, interact: false };
   /** a wheel notch bound to a spell slot holds that slot's button for a moment (seconds left, per slot) */
-  private tapBits = 0; private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
+  private tapBits = 0; private toggleLockUntil = 0; private hadOffer = false; private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
   /** mouse position in normalised device coordinates; null until the mouse has moved (then the sim aims at the nearest enemy) */
   mouse: { x: number; y: number } | null = null;
@@ -105,7 +105,7 @@ class Run {
     const slot = BIND.slots.indexOf(code);
     if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; this.tapBits |= 1 << slot; }   // latch: reaches the next sim step even if the button is already up again
     const at = BIND.autoToggle.indexOf(code);
-    if (at >= 0 && !this.paused) { const sp = this.sim.player.spells[at]; if (sp) this.sim.setAutoCast?.(at, !sp.auto); }
+    if (at >= 0 && !this.paused && performance.now() > this.toggleLockUntil) { const sp = this.sim.player.spells[at]; if (sp) this.sim.setAutoCast?.(at, !sp.auto); }
   }
 
   private readInput(): void {
@@ -220,6 +220,8 @@ class Run {
     this.readInput();
     let dt = dtReal * this.timeScale;
     if (this.hitStop > 0) { this.hitStop -= dtReal; dt *= 0.08; }
+    // a card picked with a number key: the same key pressed again right after must not toggle that slot's auto-cast
+    const offerNow = !!sim.pendingOffer; if (this.hadOffer && !offerNow) this.toggleLockUntil = performance.now() + 900; this.hadOffer = offerNow;
     if (!this.paused && !sim.pendingOffer) {
       this.acc += dt; let steps = 0;
       while (this.acc >= SIM_DT && steps < 5) {
