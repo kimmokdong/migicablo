@@ -39,7 +39,7 @@ vec2 fuv = wuv * 0.14; vec2 fuv2 = mat2(0.7986, -0.6018, 0.6018, 0.7986) * wuv *
 float fH1 = texture2D(tFlagH, fuv).r, fH2 = texture2D(tFlagH, fuv2).r;
 float fMix = smoothstep(-0.04, 0.04, (fH2 - fH1) + (aaNoise(wuv * 0.035 + 3.0) - 0.5) * 2.6);
 vec4 fA = mix(texture2D(tFlagA, fuv), texture2D(tFlagA, fuv2), fMix); float fH = mix(fH1, fH2, fMix);
-vec4 cA = texture2D(tCobA, wuv * 0.3333); float cH = texture2D(tCobH, wuv * 0.3333).r;
+vec4 cA = texture2D(tCobA, wuv * 0.19); float cH = texture2D(tCobH, wuv * 0.19).r;
 vec3 gA = mix(texture2D(tGrassA, wuv * 0.3333).rgb, texture2D(tGrassA, wuv * 0.097 + 0.37).rgb, 0.35) * vec3(1.35, 1.5, 1.05);
 vec3 dA = texture2D(tDirtA, wuv * 0.3333).rgb;
 vec3 rA = texture2D(tRockA, wuv * 0.2).rgb;
@@ -73,7 +73,7 @@ roughnessFactor = clamp(mix(roughnessFactor, 0.12, clamp(wet, 0.0, 1.0) * 0.9), 
 const TERRAIN_FRAG_NORMAL = /* glsl */ `
 {
   vec3 fN2 = texture2D(tFlagN, fuv2).xyz * 2.0 - 1.0; fN2.xy = mat2(0.7986, 0.6018, -0.6018, 0.7986) * fN2.xy;
-  vec3 tn = mix(texture2D(tFlagN, fuv).xyz * 2.0 - 1.0, fN2, fMix) * wF + (texture2D(tCobN, wuv * 0.3333).xyz * 2.0 - 1.0) * wC
+  vec3 tn = mix(texture2D(tFlagN, fuv).xyz * 2.0 - 1.0, fN2, fMix) * wF + (texture2D(tCobN, wuv * 0.19).xyz * 2.0 - 1.0) * wC
           + (texture2D(tGrassN, wuv * 0.3333).xyz * 2.0 - 1.0) * (wG + og * 0.6) + (texture2D(tGrassN, wuv * 0.41 + 0.5).xyz * 2.0 - 1.0) * wD * 0.6
           + (texture2D(tRockN, wuv * 0.2).xyz * 2.0 - 1.0) * wR;
   tn.xy *= 1.15 * (1.0 - clamp(wet, 0.0, 1.0) * 0.5);
