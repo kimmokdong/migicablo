@@ -134,17 +134,21 @@ rated in mana per second (regen 6/s keeps running while channelling).
    be re-cast while active; 지점 / 방향 sustained spells have an instance cap (oldest replaced); a channel needs ≈10 mana
    to start.
 4. *No-aim tax.* 지속 × 조준 없음 spells deal ≈60–70 % of the damage per mana of an aimed spell of the same tier.
-5. Every character's starter is a 연사 × 방향 spell (불씨 탄 / 서리 창 / 연쇄 번개).
+5. *No separate starter spell.* A character starts with its element's base spell, whatever its cell (화염구 / 서리 창 /
+   연쇄 번개); that spell levels, evolves and fuses normally. `emberBolt` is removed.
+6. *Mana economy (drafts).* Regen 6/s. A rapid cast that hits ≥ 1 enemy: +1 mana. A successful reaction: +3 mana (per-
+   target ICD as today, ≤ 3 refunds/s). A kill: +0.5 mana (Claude's addition, to confirm). Passive / relic axes: max
+   mana, regen, cost. No ultimate.
 
-#### Base spells (10 + starter)
+#### Base spells (10)
 
 | Spell | In the build today | v2 cell | Mana (draft) | What has to change |
 |---|---|---|---|---|
-| `emberBolt` 불씨 탄 (starter) | rapid, direction, 0 | 연사 × 방향 | 0 | — |
+| `emberBolt` 불씨 탄 (starter) | rapid, direction, 0 | **removed** | — | No separate starter (rule 5). 재의 순례자 starts with 화염구 |
 | `frostLances` 서리 창 | rapid, direction, 0 | 연사 × 방향 | 0 | — |
 | `chainLightning` 연쇄 번개 | rapid, **auto-target**, 0 | 연사 × 방향 | 0 | Aim: the bolt runs along the aim direction to the first enemy in range (≈1 m assist width), then chains as today |
 | `fireball` 화염구 | tap, direction, 14→18 | 단발 × 방향 | mid 14→18 | — |
-| `tidalWave` 해일 | tap, cone, 13 (generic) | 단발 × 방향 (cone) | low 13 | Manual design pass (still generic). *Open:* second channel candidate (water jet) |
+| `tidalWave` 해일 | tap, cone, 13, cd 1.3 s (generic) | 단발 × 방향 | low 13, **cooldown 7 s** (draft) | **Redesign (user):** a long-cooldown launched wave — a wide wall of water travels far along the aim and sweeps enemies away with it (off ledges where possible), leaving puddles in its wake. The one tap spell limited by cooldown, not mana. Levels: width → carry distance → puddles → a second wave → wall height (hits floaters) |
 | `stoneSpires` 대지 송곳 | tap, point, 28→32 | 단발 × 지점 | high 28→32 | — |
 | `prismRay` 프리즘 광선 | tap, beam sweep, 19 (generic) | **집중 × 방향** | 16/s (draft) | **Redesign:** continuous beam while held; follows the cursor with a turn-rate cap; move ×0.5 while channelling; purge + ×2 vs shields kept. Levels: width → reach → refraction on first hit → twin beam |
 | `galeBlades` 바람 칼날 | tap, direction boomerang, 10 (generic) | **지속 × 조준 없음** | mid-high 26 (draft), 5 → 8 s | **Redesign:** blades whirl around the player for N s — continuous damage and knockback inside the radius. Levels: duration, damage, blade count; Lv3 lift (airborne); Lv5 leaves a cyclone where it ends. The spell that makes "walk into the pack" a play style |
@@ -152,8 +156,8 @@ rated in mana per second (regen 6/s keeps running while channelling).
 | `umbralField` 저주의 장 | tap at a point, field 4 s, 21 (generic) | 지속 × 지점 | mid 21 | Instance cap; manual design pass |
 | `gravityWell` 중력장 | tap at a point, 2.5 s pull → implode, 24 (generic) | 지속 × 지점 | mid 24 | Instance cap; manual design pass |
 
-Count: 연사 2 (+ starter) · 단발 3 · 집중 1 · 지속 4 (3 point + 1 none). A run offers 7 of 10 elements, so a run can lack
-the single channel spell (light) — acceptable for now, the reason a second channel base spell is on the open list.
+Count: 연사 2 · 단발 3 · 집중 1 · 지속 4 (3 point + 1 none). A run offers 7 of 10 elements, so a run can lack the single
+channel spell (light) — accepted for now, to check in the playtest.
 
 #### Evolution lines (10 × Tier II + Apex) against rule 1
 
@@ -183,8 +187,7 @@ the player), `absoluteZero` (self nova) exist in code with behaviours and partia
 
 #### Fusion index with cells (45)
 
-Cells are assigned from each fusion's §3 archetype. "R" marks a fusion with a rapid parent (ice or lightning base, or a
-starter) — its card carries "연사형 소실" unless the result is rapid.
+Cells are assigned from each fusion's §3 archetype. "R" marks a fusion with a rapid parent (ice or lightning base) — its card carries "연사형 소실" unless the result is rapid.
 
 | # | Fusion | Elements | v2 cell | R | Note |
 |---|---|---|---|---|---|
@@ -236,8 +239,6 @@ starter) — its card carries "연사형 소실" unless the result is rapid.
 
 Totals: 연사 1 · 단발 14 · 집중 3 · 지속 27 (지점 16, 조준 없음 7, 방향 4). The fusion table leans heavily on sustained
 spells; when authoring, check per run that a 5-slot build is not five sustained spells with nothing to press.
-Fire fusions made from the starter 불씨 탄 instead of 화염구 also carry "R" — whether a starter may be consumed at all is
-an open question (GAME_DESIGN box).
 
 ---
 

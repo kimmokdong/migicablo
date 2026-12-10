@@ -72,6 +72,21 @@
 >    nearby enemy) · 붕괴의 메아리 (dead enemies pull neighbours for a moment) · 원소 과잉 (the resonant element's rule is
 >    doubled, but enemies mutate to resist it more often) · 자라나는 수정 (resonance crystals regrow).
 >
+> 8. **No separate starter spell.** A character starts with **its element's base spell** in slot 1, whatever its input
+>    model: 재의 순례자 → 화염구 (단발, mana), 서리 기록관 → 서리 창, 폭풍 방랑자 → 연쇄 번개. `emberBolt` 불씨 탄 is removed.
+>    The starting spell is an ordinary base spell — it levels, **evolves and fuses** like any other.
+> 9. **Mana recovery sources (adopted; numbers are drafts).** They replace the ultimate's free-casting window and make
+>    rapid spells the generators of a generator / spender loop: (a) a **rapid cast that hits** at least one enemy restores
+>    ≈1 mana; (b) a **successful elemental reaction** refunds ≈3 mana (reactions already have a per-target ICD; cap ≈3
+>    refunds per second); (c) mana max / regen / cost become passive and relic axes (e.g. a passive "마력 순환").
+>    *Claude's addition, to be confirmed:* (d) every kill restores a little mana (≈0.5) so that a character who starts
+>    with a mana spell and owns no rapid spell yet (재의 순례자 with 화염구) is not limited to regen alone in the opening.
+> 10. **해일 is a long-cooldown launched wave.** 단발 × 방향, limited by its cooldown rather than by mana (draft: 7 s, low
+>    mana): a wide wall of water that travels far along the aim and **sweeps enemies away with it** — off ledges where it
+>    can — leaving puddles in its wake. It is not a channel.
+> 11. **Wards (4th / 5th seal): on hold.** They keep removing boss HP (−15 % each); "a ward removes a boss pattern" is
+>    shelved, not rejected.
+>
 > **Proposed by Claude in that discussion, not contradicted by the user (treat as the working design, confirm in playtest)**
 > - Auto slots unlock from the last slot backwards (`R` → `E` → `Q`); the two mouse buttons are always manual.
 > - Number keys keep toggling an auto slot off / on (needed once the guards are gone, e.g. to save mana for the boss).
@@ -83,13 +98,9 @@
 > - Sustained 조준 없음 spells get lower damage per mana than aimed spells (≈60–70 %): no aim, wide, safe.
 > - A fusion card that consumes a rapid parent shows "연사형 소실" on the card.
 >
-> **Open — proposed, NOT decided (ask before building)**
-> - Mana sources to replace the ultimate's "free casting" window: rapid hits restore a little mana; a successful elemental
->   reaction refunds mana (reactions already have a per-target ICD). Mana max / regen / cost as passive and relic axes.
-> - Whether the starter spell (불씨 탄 etc.) may be consumed by a fusion (today it can — every character can end with no
->   free spell).
-> - A ward removed = a boss pattern removed (today: boss HP −15 % per ward).
-> - A second channel base spell (해일 as a water jet).
+> **Open — to check in the playtest**
+> - 재의 순례자 opens with a mana spell and no rapid spell: is the first minute too slow even with 9(d)?
+> - Only one channel base spell (light): a run without light has no channel spell.
 
 > Korean title: **아케인 어센션: 부서진 세계의 메아리** · Working world name: **황혼의 부유 유적 (The Shattered Sanctuary)**
 > Status: living document. Director-level decisions live here; per-system detail lives in

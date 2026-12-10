@@ -1,6 +1,6 @@
 # NEXT TASKS
 
-Last update: 2026-12-11 08:20. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
+Last update: 2026-12-11 08:40. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
 
 > **User decisions that gate the plan**
 > - 2026-12-11 — control redesign (box at the top of `docs/GAME_DESIGN.md`): manual casting on LMB / RMB / Q / E / R, mana,
@@ -47,6 +47,11 @@ playtest should answer:
    phenomenon; VFX pass on every env state — **their on-screen readability has not been checked**), then one signature
    phenomenon per weather.
 8. World laws: data table of laws, seal offer of 1-of-3 (reuses the offer screen), env / reaction hooks per law.
+9. Starter: remove `emberBolt`; `CHARACTERS[*].startSpell` = the element's base spell (emberPilgrim → `fireball`); drop the
+   "slot 0 must be a 0-mana rapid spell" rule in `src/data/defs.ts`.
+10. Mana economy: +mana on a rapid cast that hits, on a reaction (≤ 3/s), on a kill (to confirm); mana stats in
+    `ModValues`; a mana passive. `tidalWave`: long-cooldown sweeping wave (carry enemies, puddles in its wake).
+On hold (user): wards removing boss patterns.
 Known text / data mismatches found while reviewing the manual (2026-12-11): character unlocks are never granted (no code
 writes `unlockedCharacters`); `emSingularity` is missing from `REACTION_EXCLUSIONS` (magnetize); the "연사" card tag is
 cooldown-based, not mana-based; shards have no sink.
