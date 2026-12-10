@@ -87,7 +87,11 @@ function foliageMaterial(flower: boolean): THREE.MeshStandardMaterial {
   return m;
 }
 
-/** Instanced grass tufts + wildflowers on Grass/Dirt surfaces. */
+/** Grass tufts per grass cell. 0 = no tufts (user decision 2026-12-10: the meadow reads better as clean painted ground;
+ *  only the sparse wildflowers remain as colour accents). Set to 11 to bring the tufts back. */
+const TUFTS_PER_CELL = 0;
+
+/** Instanced wildflowers (and optionally grass tufts) on Grass surfaces. */
 export class Grass {
   static readonly CHUNK = 24;
   readonly group = new THREE.Group();
@@ -108,7 +112,7 @@ export class Grass {
       let per = 0;
       // Tufts only on real grass. Sparse weeds on cobble / dirt / rock read as black specks from the gameplay camera
       // (worst at dusk and night), so paved and bare ground stay clean.
-      if (sf === Surface.Grass) per = 11; else continue;
+      if (sf === Surface.Grass) per = TUFTS_PER_CELL; else continue;
       const count = per * density; const whole = Math.floor(count) + (hash(i * 3 + 1) < count - Math.floor(count) ? 1 : 0);
       for (let k = 0; k < whole; k++) {
         const hx = hash(i * 31 + k * 7 + 2), hz = hash(i * 17 + k * 13 + 5);
