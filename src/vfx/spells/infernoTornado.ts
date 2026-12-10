@@ -15,6 +15,7 @@ import { RibbonTex, type Ribbon } from '../core/ribbons';
 import { DecalType, type Decal } from '../core/decals';
 import type { VLight } from '../core/lights';
 import type { DistortFx } from '../core/screen';
+import type { VfxSystem } from '../system';
 import { clamp01, easeOut, smooth, TAU } from './common';
 
 // ---- surfaces -----------------------------------------------------------------------------------------------------
@@ -86,7 +87,7 @@ export class InfernoTornadoVisual extends EntityVisual {
   private ribPhase: number[] = [];
   private sweeps: Ribbon[] = [];
   private ring!: Decal; private scorch!: Decal; private sigil!: Decal; private glow!: Decal; private cracks!: Decal;
-  private lamp!: VLight; private hazeFx!: DistortFx;
+  private lamp!: VLight; private hazeFx!: DistortFx; private grounds: Decal[] = [];
   private R = 3; private H = 9; private lv = 0; private spinA = 0; private grow = 0;
 
   protected onInit(s: FxState): void {
@@ -129,7 +130,8 @@ export class InfernoTornadoVisual extends EntityVisual {
     this.cracks = this.decal(DecalType.Cracks); this.cracks.hx = this.cracks.hz = R * 0.95; this.cracks.cell = RAMP.fire; this.cracks.color = [3.2, 2.6, 2.0]; this.cracks.p0 = 0; this.cracks.seed = this.rng.next();
     this.ring = this.decal(DecalType.FireRing); this.ring.hx = this.ring.hz = R * 1.12; this.ring.cell = RAMP.hellfire; this.ring.p2 = 0.14; this.ring.p3 = 2.5; this.ring.color = [2.4, 2.0, 1.8]; this.ring.fadeIn = 0.5; this.ring.spin = 0.6;
     this.sigil = this.decal(DecalType.Sigil); this.sigil.hx = this.sigil.hz = R * 0.98; this.sigil.cell = 0; this.sigil.color = [3.4, 1.7, 0.45]; this.sigil.color2 = [1.2, 0.35, 0.05]; this.sigil.spin = -0.35; this.sigil.p0 = 0; this.sigil.p3 = 3; this.sigil.alpha = 0.85;
-    for (const d of [this.scorch, this.glow, this.cracks, this.ring, this.sigil]) { d.x = gx; d.z = gz; d.commit(); }
+    this.grounds.length = 0; this.grounds.push(this.scorch, this.glow, this.cracks, this.ring, this.sigil);
+    for (const d of this.grounds) { d.x = gx; d.z = gz; d.commit(); }
     // light + haze
     const gy = this.em.groundY;
     this.lamp = this.light(gx, gy + this.H * 0.3, gz, 1, 0.45, 0.12, 90 * R, R * 7, 0.4, 0, 0.7);
@@ -144,7 +146,7 @@ export class InfernoTornadoVisual extends EntityVisual {
   }
 
   protected onUpdate(s: FxState, dt: number): void { this.animate(s, dt, 0); }
-  protected onEnd(s: FxState): void {
+  protected override onEnd(s: FxState): void {
     const now = this.sys.time;
     for (const r of this.ribs) r.fadeAway(now, 0.7);
     for (const r of this.sweeps) r.fadeAway(now, 0.5);
@@ -155,7 +157,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     this.em.at(s.x, this.em.groundY + this.H * 0.85, s.z);
     this.sys.particles.disc(TOP_SMOKE, 6 + 6 * this.lv, this.em, this.R * 0.8, 0.5);
   }
-  protected onEndUpdate(s: FxState, dt: number, t: number): void { this.animate(s, dt, t); }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.animate(s, dt, t); }
 
   private animate(s: FxState, dt: number, endT: number): void {
     const R = this.R, H = this.H, lv = this.lv, P = this.sys.particles, em = this.em, rng = this.rng;
@@ -206,7 +208,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     if (!this.ending) {
       this.sigil.p0 = clamp01(this.age / 0.6);
       this.cracks.p0 = smooth(0.1, 0.9, this.age) * 1.0;
-      for (const d of [this.scorch, this.glow, this.cracks, this.ring, this.sigil]) { d.x = s.x; d.z = s.z; d.commit(); }
+      for (const d of this.grounds) { d.x = s.x; d.z = s.z; d.commit(); }
     }
     // light & haze
     this.lamp.set(s.x, gy + H * 0.3, s.z); this.lamp.intensity = 90 * R * (0.4 + 0.6 * start);
@@ -237,4 +239,8 @@ export class InfernoTornadoVisual extends EntityVisual {
     em.size = 1;
   }
 
+}
+
+export function registerInfernoTornado(sys: VfxSystem): void {
+  sys.register('infernoTornado', () => new InfernoTornadoVisual());
 }

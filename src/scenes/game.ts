@@ -102,7 +102,7 @@ export class Game {
       switch (e.t) {
         case 'cast': if (this.castAnimT <= 0) { this.player.play(e.tier >= 1 ? 'CastBig' : 'Cast'); this.castAnimT = e.tier >= 1 ? 1.4 : 0.7; } break;
         case 'dash': this.player.play('Dash', 0.04); break;
-        case 'playerHit': this.player.play('Hit', 0.04); this.rig.addShake(0.35); this.engine.grade.uniforms.get('uHurt')!.value = 1; break;
+        case 'playerHit': this.player.play('Hit', 0.04); this.rig.addShake(0.3); this.engine.grade.uniforms.get('uHurt')!.value = 0.6; break;
         case 'burst': {
           const d = Math.hypot(e.x - p.x, e.z - p.z); const k = e.radius / (4 + d * 0.5) * e.power;
           if (k > 0.15) { this.rig.addShake(Math.min(0.5, k * 0.22)); if (d > 0.5) this.rig.addKick((p.x - e.x) / d, (p.z - e.z) / d, Math.min(0.6, k * 0.25)); }
@@ -147,7 +147,7 @@ export class Game {
     this.rig.zoomBoost = sim.bossActive ? 6 : Math.min(5, sim.enemies.count / 90);
     this.rig.update(dtReal, p.x, p.y, p.z, p.vx, p.vz);
     this.engine.focus.set(p.x, p.y, p.z);
-    const hurt = this.engine.grade.uniforms.get('uHurt')!; hurt.value = Math.max(p.hp / p.maxHp < 0.3 ? 0.35 : 0, hurt.value - dtReal * 2.2);
+    const hurt = this.engine.grade.uniforms.get('uHurt')!; hurt.value = Math.max(p.alive && p.hp / p.maxHp < 0.3 ? 0.16 + 0.06 * Math.sin(performance.now() * 0.006) : 0, hurt.value - dtReal * 2.2);
     this.view.update(dt);
     this.layers.audio?.update(dtReal); this.layers.ui?.update(dtReal);
   }

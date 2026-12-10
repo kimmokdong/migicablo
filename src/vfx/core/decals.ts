@@ -112,11 +112,11 @@ void main() {
       fill = 1.0 - smoothstep(vP.x - 0.02, vP.x, vL.y * 0.5 + 0.5);
       line = max(aaLine(q.x - 0.97, 0.025), aaLine(q.y - 0.985, 0.012));
     } else {
-      float half = vP.z;
+      float hang = vP.z;
       float aa = abs(atan(vL.x, vL.y));
-      inside = step(aa, half) * (1.0 - smoothstep(1.0 - fwidth(r), 1.0, r));
+      inside = step(aa, hang) * (1.0 - smoothstep(1.0 - fwidth(r), 1.0, r));
       fill = 1.0 - smoothstep(vP.x - 0.03, vP.x, r);
-      line = max(aaLine(r - 0.985, 0.012) * step(aa, half), aaLine((aa - half) * r, 0.015) * step(r, 1.0));
+      line = max(aaLine(r - 0.985, 0.012) * step(aa, hang), aaLine((aa - hang) * r, 0.015) * step(r, 1.0));
     }
     float pulse = 0.85 + 0.15 * sin(t * 9.0);
     float fa = inside * (0.14 + 0.36 * fill * pulse);

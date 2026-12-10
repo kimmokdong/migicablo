@@ -19,7 +19,6 @@ import { healPlayer } from './player';
 import { applyStatus, onKillSpread, setStatusSource, statusSourceIndex } from './statuses';
 import { tryReaction } from './reactions';
 import { weatherMul, resonanceAmt } from './environment';
-import { queryCircle } from './spatial';
 
 export interface HitSpec {
   amount: number;                      // base damage before mods
@@ -266,22 +265,9 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Hooks: death spreads (burn / poison contagion / umbral dark bolt) and the dashNova relic rule.
-
-const QK = new Int32Array(2048);
-const DASH_ELEMENTS: ElementId[] = ['fire'];
-const DASH_SPEC: HitSpec = { amount: 0, elements: DASH_ELEMENTS, spellId: '', slot: -1 };
+// Hooks: death spreads (burn spread / poison contagion / umbral dark bolt), see statuses.onKillSpread.
+// (The dashNova relic rule is implemented by offers.ts (W4) through onDash.)
 
 export function installCombatHooks(ctx: SimCtx): void {
   ctx.hooks.onKill.push(onKillSpread);
-  ctx.hooks.onDash.push(c => {
-    if (!c.mods.rules.has('dashNova')) return;
-    const p = c.player;
-    const r = COMBAT.dashNovaRadius * (1 + c.mods.area);
-    c.events.push({ t: 'burst', kind: 'dashNova', x: p.x, y: 0.3, z: p.z, radius: r, elements: DASH_ELEMENTS, power: 1 });
-    const n = queryCircle(c, p.x, p.z, r, QK);
-    DASH_SPEC.amount = COMBAT.dashNovaDamage; DASH_SPEC.status = 'burn'; DASH_SPEC.knock = 4;
-    DASH_SPEC.originX = p.x; DASH_SPEC.originZ = p.z;
-    for (let j = 0; j < n; j++) hitEnemy(c, QK[j], DASH_SPEC);
-  });
 }

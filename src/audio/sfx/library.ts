@@ -1,0 +1,134 @@
+// The sound registry: every Recipe gets a stable integer index; buffers are rendered asynchronously in small batches
+// (critical sounds first) so loading never blocks the main thread for long. Pair (fusion fallback) recipes are created
+// and rendered lazily the first time an unknown element pair is heard.
+
+import { ELEMENT_IDS, type ElementId } from '../../data/elements';
+import { renderRecipe, variantCount } from '../synth/render';
+import { yieldFrame } from '../synth/core';
+import type { Layer, Recipe } from '../synth/layers';
+import { PALETTES } from './elements';
+import { pairRecipe, signatureRecipes } from './signatures';
+import { feedbackRecipes } from './feedback';
+import { ambientRecipes } from './ambient';
+import { instrumentRecipes } from './instruments';
+
+export interface SoundDef {
+  idx: number; id: string; recipe: Recipe;
+  buffers: AudioBuffer[] | null;
+  pending: boolean;
+  lastVariant: number; lastTime: number;
+}
+
+function elementRecipes(): Recipe[] {
+  const R: Recipe[] = [];
+  for (const el of ELEMENT_IDS) {
+    const p = PALETTES[el];
+    R.push({ id: `cast.${el}`, dur: p.castDur, layers: p.cast(0), vol: 0.55, send: 0.15, prio: 3, max: 4, gap: 0.04, group: 'cast' });
+    R.push({ id: `cast.${el}.big`, dur: p.castDur * 1.6, layers: p.cast(1), stereo: true, vol: 0.7, send: 0.25, prio: 3, max: 3, gap: 0.05, group: 'castBig' });
+    R.push({ id: `impact.${el}`, dur: p.impactDur, layers: p.impact(0), vol: 0.7, send: 0.25, prio: 3, max: 5, gap: 0.03, group: 'impact' });
+    R.push({ id: `impact.${el}.big`, dur: p.impactDur * 1.7, layers: p.impact(1), stereo: true, vol: 0.9, send: 0.35, prio: 4, max: 3, gap: 0.05, group: 'impactBig' });
+    R.push({ id: `hit.${el}`, dur: 0.3, layers: p.hit(), vol: 0.26, send: 0.05, prio: 1, max: 4, gap: 0.03, group: 'hit' });
+    R.push({ id: `loop.${el}`, dur: 3.5, loop: true, stereo: true, layers: p.loop(), vol: 0.5, send: 0.2, prio: 2, max: 2, group: 'loop' });
+  }
+  return R;
+}
+
+/** Loops: stretch every layer so it sustains through the render (+ crossfade) — the loop must not breathe. */
+function loopify(r: Recipe): Recipe {
+  if (!r.loop) return r;
+  const hold = r.dur + (r.xfade ?? Math.min(0.6, r.dur * 0.25)) + 0.6;
+  const layers = r.layers.map((L): Layer => {
+    const c = { ...L, env: { a: 0.01, h: hold, d: 0.3 }, at: 0 } as Layer;
+    if (c.k === 'crackle' || c.k === 'bubbles' || c.k === 'grains') {
+      const scale = (hold + 0.3) / c.len;
+      c.len = hold + 0.3;
+      if (c.k !== 'crackle') c.n = Math.round(c.n * Math.max(1, scale));
+    }
+    return c;
+  });
+  return { ...r, layers };
+}
+
+const PRIORITY_PREFIX = ['hit.', 'ui.', 'cast.', 'impact.', 'kill.', 'player.', 'pickup.', 'mus.', 'loop.', 'amb.'];
+
+export class SoundLibrary {
+  readonly defs: SoundDef[] = [];
+  private byId = new Map<string, SoundDef>();
+  rendered = 0; renderMs = 0; bytes = 0;
+  private queue: SoundDef[] = [];
+  private pumping = false;
+  onReady: ((d: SoundDef) => void) | null = null;
+
+  constructor() {
+    const all = [...elementRecipes(), ...signatureRecipes(), ...feedbackRecipes(), ...ambientRecipes(), ...instrumentRecipes()];
+    for (const r of all) this.register(r);
+  }
+
+  register(r: Recipe): SoundDef {
+    const ex = this.byId.get(r.id);
+    if (ex) return ex;
+    const d: SoundDef = { idx: this.defs.length, id: r.id, recipe: loopify(r), buffers: null, pending: false, lastVariant: -1, lastTime: -1 };
+    this.defs.push(d); this.byId.set(r.id, d);
+    return d;
+  }
+
+  get(id: string): SoundDef | undefined { return this.byId.get(id); }
+  index(id: string): number { return this.byId.get(id)?.idx ?? -1; }
+  get size(): number { return this.defs.length; }
+
+  /** Lazily create (and queue rendering of) the generic sound for an element pair. Returns its index. */
+  pair(a: ElementId, b: ElementId, action: 'cast' | 'impact' | 'loop'): number {
+    const [x, y] = ELEMENT_IDS.indexOf(a) <= ELEMENT_IDS.indexOf(b) ? [a, b] : [b, a];
+    const id = `pair.${x}+${y}.${action}`;
+    let d = this.byId.get(id);
+    if (!d) { d = this.register(pairRecipe(x, y, action)); this.enqueue(d); }
+    return d.idx;
+  }
+
+  enqueue(d: SoundDef): void {
+    if (d.buffers || d.pending) return;
+    d.pending = true; this.queue.push(d);
+    void this.pump();
+  }
+
+  /** Render everything not yet rendered. Resolves when the queue is empty. */
+  renderAll(onProgress?: (done: number, total: number) => void): Promise<void> {
+    const order = [...this.defs].sort((p, q) => rank(p.id) - rank(q.id));
+    for (const d of order) if (!d.buffers && !d.pending) { d.pending = true; this.queue.push(d); }
+    return this.pump(onProgress);
+  }
+
+  private pumpPromise: Promise<void> | null = null;
+  private pump(onProgress?: (done: number, total: number) => void): Promise<void> {
+    if (this.pumping && this.pumpPromise) return this.pumpPromise;
+    this.pumping = true;
+    this.pumpPromise = (async () => {
+      const total = () => this.defs.length;
+      const CONC = 4;
+      while (this.queue.length) {
+        const batch = this.queue.splice(0, CONC);
+        const t0 = performance.now();
+        await Promise.all(batch.map(async (d) => {
+          try {
+            d.buffers = await renderRecipe(d.recipe);
+            for (const b of d.buffers) this.bytes += b.length * b.numberOfChannels * 4;
+          } catch (e) { console.warn('[audio] render failed', d.id, e); d.buffers = []; }
+          d.pending = false; this.rendered++;
+          this.onReady?.(d);
+        }));
+        this.renderMs += performance.now() - t0;
+        onProgress?.(this.rendered, total());
+        await yieldFrame();
+      }
+      this.pumping = false;
+    })();
+    return this.pumpPromise;
+  }
+
+  variantsOf(d: SoundDef): number { return variantCount(d.recipe); }
+}
+
+function rank(id: string): number {
+  for (let i = 0; i < PRIORITY_PREFIX.length; i++) if (id.startsWith(PRIORITY_PREFIX[i])) return i;
+  return PRIORITY_PREFIX.length;
+}

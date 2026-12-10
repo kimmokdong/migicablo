@@ -1,9 +1,10 @@
 // [W3] thunderstorm 천둥 폭풍 (chainLightning evolution, tier 1) — a storm cloud following the player strikes random
-// enemies within its radius with chaining bolts (shock). L2 more strikes/s, L3 every strike also arcs to all shocked
+// enemies within its radius with chaining bolts (shock). L2 more bolts per tick, L3 every strike also arcs to all shocked
 // enemies within `reach` of the struck target. Lightning resonance: +2 jumps.
 // fx 'stormCloud': follows the player at y = 9; radius = strike area radius around the player; data[0] = strike flash
 // 0..1 (1 at a strike, decays) — strikes emit `chain` kind 'thunderstorm' (cloud → targets) + burst 'thunderStrike'.
-import { registerFx } from '../../fx';
+import type { SimCtx } from '../../ctx';
+import { registerFx, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { hitEnemy } from '../../combat';
 import { queryCircle, randomEnemy } from '../../spatial';
@@ -31,6 +32,12 @@ registerFx('stormCloud', (ctx, f) => {
   if (f.tickT > 0) return;
   const p = f.params;
   f.tickT += p?.tick ?? 0.5;
+  const bolts = p?.bolts ?? 1;
+  for (let b = 0; b < bolts; b++) strike(ctx, f);
+});
+
+function strike(ctx: SimCtx, f: FxRt): void {
+  const p = f.params;
   const i = randomEnemy(ctx, ctx.rng.combat, f.x, f.z, f.radius);
   if (i < 0) return;
   const e = ctx.enemies;
@@ -60,4 +67,4 @@ registerFx('stormCloud', (ctx, f) => {
     }
     if (pts.length) ctx.events.push({ t: 'chain', kind: 'thunderstormArc', points: pts, elements: f.elements, power: 0.7 });
   }
-});
+}

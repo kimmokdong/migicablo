@@ -88,7 +88,7 @@ export class FireballVisual extends EntityVisual {
     P.point(TRAIL_SMOKE, 14 * dt, em);
     em.size = 1;
   }
-  protected onEnd(_s: FxState): void {
+  protected override onEnd(_s: FxState): void {
     for (const m of this.shells) m.release();
     this.core.release();
     this.shells.length = 0;
@@ -139,7 +139,7 @@ export class FireballExplosion extends OneShotVisual {
     sys.feedback.shake(0.1 + 0.1 * lvl);
     sys.feedback.flash(1, 0.55, 0.25, 0.05 + 0.04 * lvl);
   }
-  protected onTick(dt: number, t: number): void {
+  protected override onTick(dt: number, t: number): void {
     const R = this.radius, a = this.age;
     // flash: 0 → 0.6R in 60 ms, gone by 180 ms
     const f = smooth(0, 0.06, a) * (1 - smooth(0.06, 0.18, a));

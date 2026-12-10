@@ -10,6 +10,7 @@ import type { Weather } from '../world/types';
 import { EnvTag } from '../world/types';
 import { CAPPED_WEATHER_KEYS, ENV, RESONANCE, WEATHER, WORLD_REACTIONS, BASE_DRIFT, type RuntimeEnvKind, type WeatherRule } from '../data/environment';
 import { EnemyState } from './api';
+import { EF } from './enemyStore';
 import type { FxRt } from './fx';
 import { registerFx } from './fx';
 import { queryCircle, queryCapsule } from './spatial';
@@ -26,6 +27,7 @@ export interface EnvObjRt {
   charged: number;                     // crystals: 1 = charged, recharges after an arc/prism
   consumed: number;                    // rubble/dryBrush/sporePod: > 0 = consumed (sporePod regrow timer)
   tickT: number;
+  ambT: number;                        // ambient tick (puddles wet the enemies standing in them)
 }
 
 export interface EnvRt {
@@ -59,6 +61,7 @@ function newObj(env: EnvRt, kind: RuntimeEnvKind, x: number, z: number, r: numbe
   return {
     id: env.nextId++, kind, x, z, r, tags, dynamic, alive: true, life, age: 0, fxId: -1, fx: null,
     stateKind: '', stateT: 0, stateFx: null, stateFxId: -1, cd: 0, charged: 1, consumed: 0, tickT: 0,
+    ambT: (env.nextId % 30) / 60,
   };
 }
 
@@ -366,6 +369,10 @@ export function updateEnv(ctx: SimCtx): void {
     if (o.cd > 0) o.cd -= dt;
     if (o.kind === 'crystal' && o.charged < 1) o.charged = Math.min(1, o.charged + dt * recharge / 5);
     if (o.consumed > 0 && o.kind === 'sporePod') { o.consumed -= dt; if (o.consumed < 0) o.consumed = 0; }
+    if (o.kind === 'puddle' && o.stateKind !== 'puddleFrozen') {
+      o.ambT -= dt;
+      if (o.ambT <= 0) { o.ambT += ENV.tick; puddleWet(ctx, o); }
+    }
     if (o.stateT > 0) {
       o.stateT -= dt;
       o.tickT -= dt;
@@ -383,6 +390,16 @@ export function updateEnv(ctx: SimCtx): void {
   env.count = w;
 }
 
+function puddleWet(ctx: SimCtx, o: EnvObjRt): void {
+  const e = ctx.enemies;
+  const nq = queryCircle(ctx, o.x, o.z, o.r, QE);
+  for (let j = 0; j < nq; j++) {
+    const i = QE[j];
+    if ((e.flags[i] & EF.Floating) !== 0 && e.airT[i] <= 0) continue;
+    applyStatus(ctx, i, 'wet', 1, ENV.puddleWetDuration, 1);
+  }
+}
+
 function stateStep(ctx: SimCtx, o: EnvObjRt, tick: boolean, e: SimCtx['enemies']): void {
   const kind = o.stateKind;
   if (kind === 'puddleFrozen' || kind === 'puddleSteam' || kind === 'steamVent') {
@@ -391,7 +408,7 @@ function stateStep(ctx: SimCtx, o: EnvObjRt, tick: boolean, e: SimCtx['enemies']
     const nq = queryCircle(ctx, o.x, o.z, o.r, QE);
     for (let j = 0; j < nq; j++) {
       const i = QE[j];
-      if (e.flags[i] & 1 /* EF.Floating */ && kind === 'puddleFrozen') continue;
+      if ((e.flags[i] & EF.Floating) !== 0 && kind === 'puddleFrozen') continue;
       e.slowMul[i] *= slow;
       if (tick && kind === 'puddleFrozen') applyStatus(ctx, i, 'chill', ENV.frostChill, 2, 1);
     }

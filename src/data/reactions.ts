@@ -31,7 +31,6 @@ export const COMBAT = {
   lifestealCapPerSecond: 2,    // max HP/s healed through lifesteal (all sources)
   darkLifesteal: 0.04,         // umbralField drain fraction of damage dealt to cursed enemies
   heavyKnock: 0.55, bossKnock: 0.0, eliteKnock: 0.5,  // knockback multipliers
-  dashNovaRadius: 3, dashNovaDamage: 12,              // relic rule dashNova
   echoCastChance: 0.15, tierBoost: 0.2,               // relic rules echoCast / evolveBoost / fusionBoost
 } as const;
 
@@ -51,8 +50,8 @@ export interface ReactionRule {
 
 // Order = priority (first matching rule whose ICD is ready fires; one reaction per hit).
 export const REACTIONS: readonly ReactionRule[] = [
-  { id: 'thermalShock', status: 'freeze', element: 'fire', elements: ['fire', 'ice'], icd: 1.4, radius: 3.5, maxTargets: 10, potency: 3, minDmg: 20 },
-  { id: 'shatter', status: 'freeze', element: 'earth', elements: ['ice'], icd: 0.8, radius: 5, maxTargets: 4, potency: 2, minDmg: 12 },
+  { id: 'thermalShock', status: 'freeze', element: 'fire', elements: ['fire', 'ice'], icd: 1.4, radius: 3.5, maxTargets: 6, potency: 2, minDmg: 15 },
+  { id: 'shatter', status: 'freeze', element: 'earth', elements: ['ice'], icd: 0.8, radius: 5, maxTargets: 3, potency: 1.5, minDmg: 12 },
   { id: 'electrocute', status: 'wet', element: 'lightning', elements: ['lightning'], icd: 0.8, radius: 6, maxTargets: 12, potency: 0.6, minDmg: 6 },
   { id: 'flashFreeze', status: 'wet', element: 'ice', elements: ['ice'], icd: 1.2, radius: 0, maxTargets: 0, potency: 0, minDmg: 0 },
   { id: 'steamBurst', status: 'burn', element: 'water', elements: ['water', 'fire'], icd: 1, radius: 3.5, maxTargets: 12, potency: 0.9, minDmg: 8 },
@@ -65,7 +64,7 @@ export const REACTIONS: readonly ReactionRule[] = [
 /** Extra numbers for specific reactions. */
 export const REACTION_PARAMS = {
   toxicBlast: { perStack: 4 },               // detonation damage per poison stack (added to potency × amount)
-  shatter: { shards: 4, shardMul: 0.5 },     // ice shards to the 4 nearest neighbours at 50% of the shatter damage
+  shatter: { shards: 3, shardMul: 0.35 },    // ice shards to 3 neighbours at 35% of the shatter damage
   slam: { stagger: 0.6 },
   wildfire: { burnDps: 4, burnDur: 3, cone: 0.5 }, // cos of the downwind cone half-angle (60°)
   electrocute: { primaryBonus: 0.5 },        // extra damage on the primary at ×0.5 of the trigger amount

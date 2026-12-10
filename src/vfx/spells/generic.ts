@@ -1,0 +1,182 @@
+// Generic, high-frequency visuals: per-element hit flashes (cheap, particles only), per-element kill bursts, XP pickup
+// sparkle, hostile telegraphs (circle / line / cone, reserved #ff2a5a) and the player level-up pillar.
+import type { ElementId } from '../../data/elements';
+import { HitFlag, type SimEvent } from '../../sim/api';
+import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
+import { Geo } from '../core/geometry';
+import type { MeshFx, SurfacePreset } from '../core/meshfx';
+import { RAMP, SPR, SPRG } from '../core/textures';
+import { Emitter, Orient, type PSpec } from '../core/particles';
+import { DecalType, HOSTILE, type Decal } from '../core/decals';
+import type { VfxSystem } from '../system';
+import { clamp01, easeOut, smooth, TAU } from './common';
+
+// ---- hits: 1 flash sprite + a few element-shaped bits. ~6–12 particles, no meshes/decals/lights ------------------
+const R = RAMP;
+const hitFlash = (sprite: number, ramp: number, size: number, intensity: number): PSpec =>
+  ({ life: [0.1, 0.14], size: [size, size * 1.15], sizeEnd: 1.4, sprite, ramp, ramp0: 1, ramp1: 0.75, intensity, fadeIn: 0.01, fadeOut: 0.3, priority: 1 });
+const HIT_FLASH: Record<ElementId, PSpec> = {
+  fire: hitFlash(SPR.glow_tight, R.fire, 1.1, 3), water: hitFlash(SPR.splash_crown_1, R.water, 1.2, 2.2), ice: hitFlash(SPR.star_4pt, R.ice, 1.3, 3),
+  lightning: hitFlash(SPR.lightning_flare, R.lightning, 1.6, 3.2), poison: hitFlash(SPR.bubble, R.poison, 0.9, 2), wind: hitFlash(SPR.wind_streak_2, R.wind, 1.4, 2),
+  earth: hitFlash(SPR.star_4pt, R.earth, 1.0, 2.4), light: hitFlash(SPR.star_6pt, R.light, 1.4, 3.2), dark: hitFlash(SPR.glow_ring_soft, R.dark, 1.1, 2.4),
+  gravity: hitFlash(SPR.ring, R.gravity, 1.2, 2.6),
+};
+const bits = (o: Partial<PSpec> & Pick<PSpec, 'sprite' | 'ramp'>): PSpec => ({ life: [0.25, 0.5], size: [0.08, 0.14], speed: [3, 7], drag: 2.5, gravity: 6, orient: Orient.Stretch, stretch: 0.03, ramp0: 1, ramp1: 0.6, intensity: [3, 5], fadeOut: 0.5, ground: true, priority: 2, ...o });
+const HIT_BITS: Record<ElementId, PSpec> = {
+  fire: bits({ sprite: SPR.spark_core, ramp: R.fire }),
+  water: bits({ sprite: SPR.water_droplet, ramp: R.water, orient: Orient.Billboard, size: [0.1, 0.18], gravity: 12, intensity: [1.6, 2.4] }),
+  ice: bits({ sprite: SPRG.ice, ramp: R.ice, orient: Orient.Billboard, size: [0.14, 0.24], spin: [4, 9], gravity: 10, intensity: [2, 3] }),
+  lightning: bits({ sprite: SPR.spark_core, ramp: R.lightning, speed: [5, 10], intensity: [4, 7] }),
+  poison: bits({ sprite: SPRG.poison, ramp: R.poison, orient: Orient.Billboard, size: [0.12, 0.2], gravity: 9, intensity: [1.4, 2] }),
+  wind: bits({ sprite: SPRG.wind, ramp: R.wind, size: [0.3, 0.5], gravity: 0, intensity: [1.2, 1.8] }),
+  earth: bits({ blend: 'alpha', sprite: SPRG.rock, ramp: R.earth, orient: Orient.Billboard, size: [0.14, 0.24], spin: [3, 8], gravity: 14, ramp0: 0.45, ramp1: 0.3, intensity: 1 }),
+  light: bits({ sprite: SPR.star_4pt, ramp: R.light, orient: Orient.Billboard, gravity: -1, intensity: [3, 5] }),
+  dark: bits({ blend: 'alpha', sprite: SPR.smoke_wisp, ramp: R.dark, orient: Orient.Billboard, size: [0.3, 0.5], gravity: -1, ramp0: 0.15, ramp1: 0.05, intensity: 1, alpha: 0.7 }),
+  gravity: bits({ sprite: SPR.spark_core, ramp: R.gravity, speed: [-6, -3], gravity: 0 }),
+};
+const CRIT_STAR: PSpec = { life: [0.16, 0.2], size: [2.2, 2.6], sizeEnd: 1.3, sprite: SPR.flare_cross, ramp: R.light, ramp0: 1, ramp1: 0.9, intensity: 3.5, fadeIn: 0.01, priority: 1 };
+
+const em = new Emitter();
+function hit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
+  const P = sys.particles;
+  em.reset().at(ev.x, ev.y, ev.z); em.groundY = sys.ground(ev.x, ev.z);
+  const crit = (ev.flags & HitFlag.Crit) !== 0;
+  em.size = crit ? 1.4 : 1;
+  P.point(HIT_FLASH[ev.element], 1, em);
+  P.sphere(HIT_BITS[ev.element], crit ? 10 : 6, em, 0.15, 0.3);
+  if (crit) P.point(CRIT_STAR, 1, em);
+}
+
+// ---- kills -----------------------------------------------------------------------------------------------------
+const K = {
+  ash: { life: [1.0, 1.8], size: [0.08, 0.14], speed: [0.5, 2], gravity: -1.6, drag: 1.2, sprite: SPR.ember, ramp: R.fire, ramp0: [0.85, 1], ramp1: 0.4, intensity: [3, 6], turb: 0.4, turbFreq: 1.2, fadeOut: 0.5, priority: 2 } as PSpec,
+  ashFlake: { blend: 'alpha', life: [1.0, 1.6], size: [0.12, 0.2], speed: [0.5, 1.6], gravity: -0.6, drag: 1, sprite: SPR.dust_mote, spin: [1, 3], ramp: R.neutral, ramp0: 0.2, ramp1: 0.1, intensity: 1, turb: 0.3, priority: 3 } as PSpec,
+  firePuff: { life: [0.3, 0.5], size: [0.9, 1.3], sizeEnd: 1.4, speed: [0.5, 1.5], gravity: -2, sprite: SPRG.flame, ramp: R.fire, ramp0: 0.95, ramp1: 0.3, rampTex: 0.8, intensity: [2, 3], priority: 1 } as PSpec,
+  shard: { life: [0.5, 0.9], size: [0.2, 0.36], speed: [3, 7], gravity: 12, drag: 0.8, sprite: SPRG.ice, spin: [5, 12], ramp: R.ice, ramp0: 0.95, ramp1: 0.75, intensity: [2.2, 3.2], fadeOut: 0.65, ground: true, priority: 1 } as PSpec,
+  flake: { life: [0.6, 1.0], size: [0.15, 0.26], speed: [1, 3], gravity: 2, drag: 1.6, sprite: SPRG.snow, spin: [1, 3], ramp: R.ice, ramp0: 1, ramp1: 0.8, intensity: [2.5, 3.5], ground: true, priority: 2 } as PSpec,
+  arcFlare: { life: [0.12, 0.18], size: [2, 2.6], sizeEnd: 1.4, sprite: SPR.lightning_flare, ramp: R.lightning, ramp0: 1, ramp1: 0.8, intensity: 3.5, fadeIn: 0.01, priority: 1 } as PSpec,
+  arcSpark: { life: [0.2, 0.4], size: [0.05, 0.1], speed: [6, 12], drag: 3, gravity: 5, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: R.lightning, ramp0: 1, ramp1: 0.7, intensity: [5, 8], ground: true, priority: 2 } as PSpec,
+  splashGreen: { life: [0.4, 0.7], size: [0.14, 0.26], speed: [2.5, 5], gravity: 11, drag: 0.6, sprite: SPRG.poison, ramp: R.poison, ramp0: 0.8, ramp1: 0.5, rampTex: 0.5, intensity: [1.4, 2], ground: true, priority: 1 } as PSpec,
+  bubble: { life: [0.6, 1.1], size: [0.12, 0.25], speed: [0.4, 1.2], gravity: -1.2, sprite: SPR.bubble, ramp: R.poison, ramp0: 0.95, ramp1: 0.8, intensity: [1.5, 2.2], turb: 0.2, priority: 3 } as PSpec,
+  wispIn: { blend: 'alpha', life: [0.6, 0.8], size: [0.6, 0.9], sizeEnd: 0.2, sprite: SPR.smoke_wisp, spin: [1, 3], ramp: R.dark, ramp0: 0.12, ramp1: 0.03, intensity: 1, alpha: 0.85, fadeIn: 0.2, priority: 1 } as PSpec,
+  wispRim: { life: [0.6, 0.8], size: [0.08, 0.12], sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: R.dark, ramp0: 0.95, ramp1: 0.75, intensity: [3, 5], fadeIn: 0.2, priority: 2 } as PSpec,
+  mote: { life: [0.9, 1.5], size: [0.1, 0.18], speed: [1.2, 2.8], drag: 1.2, gravity: -1.5, sprite: SPRG.sparkle, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: [3, 5], turb: 0.15, priority: 2 } as PSpec,
+  rays: { life: [0.25, 0.35], size: [2.2, 2.8], sizeEnd: 1.2, sprite: SPR.star_6pt, ramp: R.light, ramp0: 1, ramp1: 0.9, intensity: 3, fadeIn: 0.02, priority: 1 } as PSpec,
+  rock: { blend: 'alpha', life: [0.7, 1.1], size: [0.2, 0.4], speed: [3, 6], gravity: 14, drag: 0.5, sprite: SPRG.rock, spin: [3, 8], ramp: R.earth, ramp0: 0.45, ramp1: 0.35, rampTex: 0.5, intensity: 1, ground: true, fadeOut: 0.75, priority: 1 } as PSpec,
+  dust: { blend: 'alpha', life: [0.8, 1.3], size: [0.8, 1.3], sizeEnd: 2, speed: [0.6, 1.8], drag: 2, gravity: -0.3, sprite: SPRG.smoke, spin: [0.3, 0.8], ramp: R.earth, ramp0: 0.5, ramp1: 0.4, intensity: 0.9, alpha: [0.3, 0.45], ground: true, priority: 3 } as PSpec,
+  crush: { life: [0.22, 0.28], size: [2.6, 3], sizeEnd: 0.1, sprite: SPR.glow_ring_soft, ramp: R.gravity, ramp0: 0.9, ramp1: 1, intensity: 3, fadeIn: 0.05, fadeOut: 0.9, priority: 1 } as PSpec,
+  crushSpark: { life: [0.25, 0.3], size: [0.08, 0.12], sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.05, ramp: R.gravity, ramp0: 1, ramp1: 0.8, intensity: [4, 7], priority: 2 } as PSpec,
+  crown: { life: [0.3, 0.4], size: [1.3, 1.6], sizeEnd: 1.5, sprite: SPRG.splash, ramp: R.water, ramp0: 0.95, ramp1: 0.75, intensity: 2.2, fadeIn: 0.02, priority: 1 } as PSpec,
+  drop: { life: [0.5, 0.8], size: [0.12, 0.2], speed: [3, 6], gravity: 13, drag: 0.4, sprite: SPR.water_droplet, ramp: R.water, ramp0: 0.95, ramp1: 0.8, intensity: [1.8, 2.6], ground: true, priority: 2 } as PSpec,
+  swirl: { life: [0.7, 1.0], size: [0.4, 0.7], sprite: SPRG.wind, orient: Orient.Stretch, stretch: 0.02, ramp: R.wind, ramp0: 0.95, ramp1: 0.7, intensity: [1.6, 2.4], fadeIn: 0.1, priority: 1 } as PSpec,
+  leaf: { blend: 'alpha', life: [0.8, 1.2], size: [0.14, 0.22], sprite: SPR.leaf_petal, spin: [3, 6], ramp: R.wind, ramp0: 0.6, ramp1: 0.5, intensity: 1.2, priority: 3 } as PSpec,
+};
+const ARC = { width: 0.08, halo: [0.8, 0.6, 3] as [number, number, number], core: [4, 3.8, 6] as [number, number, number], outer: [0, 0, 0] as [number, number, number], outerWidth: 0, roughness: 0.25, forks: 1, forkLen: 0.5, rejitter: 0.05, segments: 3, arch: 0.3 };
+
+function kill(sys: VfxSystem, ev: Extract<SimEvent, { t: 'kill' }>): void {
+  const P = sys.particles, gy = sys.ground(ev.x, ev.z), cy = gy + Math.max(0.6, ev.radius);
+  em.reset().at(ev.x, cy, ev.z); em.groundY = gy;
+  const s = 0.7 + Math.min(1.5, ev.radius) * 0.5 + (ev.elite ? 0.5 : 0);
+  em.size = s;
+  const n = ev.elite ? 1.8 : 1;
+  switch (ev.element) {
+    case 'fire': P.sphere(K.ash, 14 * n, em, 0.4, 0.5); P.sphere(K.ashFlake, 6 * n, em, 0.4); P.sphere(K.firePuff, 4 * n, em, 0.2); break;
+    case 'ice': P.sphere(K.shard, 12 * n, em, 0.3, 0.4); P.sphere(K.flake, 8 * n, em, 0.3); {
+      const d = sys.decals.alloc(DecalType.Frost); d.x = ev.x; d.z = ev.z; d.size(1.2 * s); d.color = [0.55, 0.75, 0.95]; d.color2 = [1, 1.6, 2.4]; d.p0 = 0.9; d.seed = sys.rng.next(); d.spawn = sys.time; d.fadeIn = 0.1; d.life = 2.5; d.fadeOut = 1.2; d.commit(); } break;
+    case 'lightning': P.point(K.arcFlare, 1, em); P.sphere(K.arcSpark, 14 * n, em, 0.2, 0.3);
+      for (let i = 0; i < 3; i++) {
+        const a = sys.rng.next() * TAU, r = 1.2 + sys.rng.next() * 1.0, x1 = ev.x + Math.cos(a) * r, z1 = ev.z + Math.sin(a) * r;
+        sys.boltFromPool().strike(ev.x, cy, ev.z, x1, sys.ground(x1, z1) + 0.05, z1, sys.time, 0.16, sys.rng.next() * 50, ARC, 2);
+      } break;
+    case 'poison': P.sphere(K.splashGreen, 14 * n, em, 0.2, 0.6); P.sphere(K.bubble, 6 * n, em, 0.4); {
+      const d = sys.decals.alloc(DecalType.Puddle); d.x = ev.x; d.z = ev.z; d.size(1.1 * s); d.color = [0.5, 0.9, 0.2]; d.spawn = sys.time; d.fadeIn = 0.1; d.life = 2.2; d.fadeOut = 1.2; d.commit(); } break;
+    case 'dark': P.orbit(K.wispIn, 10 * n, em, 1.0 * s, 1.4 * s, [3, 5], [-2.2 * s, -1.8 * s], [-0.3, 0.6], -0.4, 0.6);
+      P.orbit(K.wispRim, 14 * n, em, 1.0 * s, 1.4 * s, [3, 5], [-2.2 * s, -1.8 * s], [-0.3, 0.6], -0.4, 0.6); break;
+    case 'light': P.point(K.rays, 1, em); P.sphere(K.mote, 14 * n, em, 0.4, 0.8); break;
+    case 'earth': P.sphere(K.rock, 10 * n, em, 0.3, 0.7); em.y = gy + 0.3; P.ring(K.dust, 6 * n, em, 0.4, 1, 0.1); break;
+    case 'gravity': P.point(K.crush, 1, em); P.orbit(K.crushSpark, 18 * n, em, 1.0 * s, 1.3 * s, [2, 4], [-4 * s, -3.5 * s], [-0.5, 0.5], -0.4, 0.4); break;
+    case 'water': P.point(K.crown, 1, em); P.sphere(K.drop, 14 * n, em, 0.2, 0.6); break;
+    case 'wind': P.orbit(K.swirl, 10 * n, em, 0.5 * s, 0.9 * s, [5, 7], [0.5, 1.2], [1.5, 3], -0.3, 0.3); P.orbit(K.leaf, 6 * n, em, 0.4, 0.9, [4, 6], [0.4, 1], [1, 2.5]); break;
+  }
+}
+
+// ---- XP pickup sparkle -----------------------------------------------------------------------------------------
+const XP_SPARK: PSpec = { life: [0.3, 0.5], size: [0.25, 0.4], sizeEnd: 0.3, speed: [0.5, 1.5], drag: 2, gravity: -2, sprite: SPRG.sparkle, ramp: R.ice, ramp0: 1, ramp1: 0.85, intensity: [3, 4.5], priority: 2 };
+const XP_RING: PSpec = { life: [0.25, 0.3], size: [0.6, 0.7], sizeEnd: 2.2, sprite: SPR.ring, orient: Orient.Ground, ramp: R.ice, ramp0: 0.95, ramp1: 0.8, intensity: 1.8, fadeIn: 0.02, priority: 3 };
+function pickup(sys: VfxSystem, ev: Extract<SimEvent, { t: 'pickup' }>): void {
+  const f = sys.focus, P = sys.particles;
+  em.reset().at(f.x, f.y + 1.0, f.z); em.groundY = sys.ground(f.x, f.z);
+  P.sphere(XP_SPARK, ev.kind === 1 ? 7 : 4, em, 0.35);
+  em.y = em.groundY + 0.06; P.point(XP_RING, 1, em);
+}
+
+// ---- hostile telegraphs ----------------------------------------------------------------------------------------
+// FxEntity kinds: telegraphCircle (radius), telegraphRing (radius, data[0] = inner fraction), telegraphLine
+// (radius = half width, length, dx/dz), telegraphCone (radius = range, data[0] = half-angle rad, dx/dz).
+// power 0..1 = wind-up progress → fill grows; the outline is crisp from the first frame.
+class TelegraphVisual extends EntityVisual {
+  private d!: Decal; private glow!: Decal;
+  constructor(private type: DecalType) { super(); }
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.18;
+    this.d = this.decal(this.type); this.d.color = [HOSTILE[0] * 1.6, HOSTILE[1] * 1.6, HOSTILE[2] * 1.6]; this.d.fadeIn = 0.08;
+    this.glow = this.decal(DecalType.Glow); this.glow.color = [HOSTILE[0] * 0.5, HOSTILE[1] * 0.5, HOSTILE[2] * 0.5];
+    this.place(s);
+  }
+  private place(s: FxState): void {
+    const d = this.d, rot = Math.atan2(-s.dx, s.dz);
+    if (this.type === DecalType.TeleRect) {
+      const L = Math.max(0.5, s.length);
+      d.x = s.x + s.dx * L * 0.5; d.z = s.z + s.dz * L * 0.5; d.hx = s.radius; d.hz = L * 0.5; d.rot = rot;
+    } else { d.x = s.x; d.z = s.z; d.hx = d.hz = s.radius; d.rot = rot; d.p2 = this.type === DecalType.TeleCone ? (s.dataLen > 0 ? s.data[0] : 0.55) : (s.dataLen > 0 ? s.data[0] : 0.6); }
+    d.p0 = clamp01(s.power); d.commit();
+    this.glow.x = d.x; this.glow.z = d.z; this.glow.hx = d.hx * 1.3; this.glow.hz = d.hz * 1.3; this.glow.rot = rot; this.glow.alpha = 0.4 + 0.6 * s.power; this.glow.commit();
+  }
+  protected onUpdate(s: FxState): void { this.place(s); }
+  protected override onEnd(): void { this.d.fadeAway(this.sys.time, 0.15); this.glow.fadeAway(this.sys.time, 0.15); }
+}
+
+// ---- level-up pillar of light ----------------------------------------------------------------------------------
+const PILLAR: SurfacePreset = {
+  ramp: R.light, rampLo: 0.6, rampHi: 1, rampGain: 1.8, intensity: 3.2,
+  noiseA: [4, 0.6, 0.1, -1.6], chanA: 'streaks', noiseB: [2, 1, 0, -0.6], chanB: 'perlin', mix: 0.5, distort: 0.2,
+  erode: [0.25, 0.25, 0.04, 0.2], fresnel: [1.5, 0, 0.5, 0], maskV: [0, 0.05, 0.3, 1.0],
+};
+const PILLAR_CORE: SurfacePreset = { ...PILLAR, rampLo: 0.9, intensity: 5, noiseA: [2, 0.5, 0, -2.4], erode: [0.15, 0.3, 0.02, 0], maskV: [0, 0.05, 0.2, 0.85] };
+const LV_MOTE: PSpec = { life: [1.0, 1.6], size: [0.12, 0.2], sprite: SPRG.sparkle, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: [3, 5], turb: 0.2, fadeOut: 0.6, priority: 2 };
+const LV_RING: PSpec = { life: [0.5, 0.6], size: [1, 1.2], sizeEnd: 7, sprite: SPR.shockwave_thin, orient: Orient.Ground, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: 2.5, fadeIn: 0.02, priority: 1 };
+class LevelUpVisual extends OneShotVisual {
+  private pillar!: MeshFx; private core!: MeshFx; private sig!: Decal;
+  protected onStart(): void {
+    this.duration = 1.8;
+    const gy = this.em.groundY;
+    this.pillar = this.mesh(Geo.beam(32, 8), PILLAR); this.pillar.mesh.position.set(this.x, gy, this.z);
+    this.core = this.mesh(Geo.beam(24, 6), PILLAR_CORE); this.core.mesh.position.set(this.x, gy, this.z);
+    this.sig = this.decal(DecalType.Sigil); this.sig.x = this.x; this.sig.z = this.z; this.sig.size(2.6); this.sig.cell = 1; this.sig.color = [3, 2.4, 1.1]; this.sig.color2 = [0.8, 0.55, 0.15]; this.sig.spin = 0.8; this.sig.p0 = 0; this.sig.p3 = 6; this.sig.commit();
+    this.sys.lights.pulse(this.x, gy + 2, this.z, 1, 0.85, 0.55, 120, 10, 0.05, 0.6, 0.8, 0);
+    this.em.at(this.x, gy + 0.05, this.z);
+    this.sys.particles.point(LV_RING, 1, this.em);
+    this.sys.feedback.flash(1, 0.9, 0.6, 0.06);
+  }
+  protected override onTick(dt: number, t: number): void {
+    const a = this.age, up = easeOut(a / 0.25), out = 1 - smooth(1.1, 1.8, a);
+    this.pillar.mesh.scale.set(1.1 * (0.6 + 0.4 * up), 16 * up, 1.1 * (0.6 + 0.4 * up)); this.pillar.alpha = out;
+    this.core.mesh.scale.set(0.45, 18 * up, 0.45); this.core.alpha = out * (1 - smooth(0.3, 1.2, a) * 0.6);
+    this.pillar.erode = 0.25 + smooth(0.9, 1.8, a) * 0.7;
+    this.sig.p0 = clamp01(a / 0.4); this.sig.alpha = out; this.sig.commit();
+    if (t < 0.7) { this.em.at(this.x, this.em.groundY + 0.2, this.z); this.sys.particles.orbit(LV_MOTE, 60 * dt, this.em, 0.6, 1.6, [1.5, 3], [0.1, 0.4], [2, 5]); }
+  }
+}
+
+export function registerGeneric(sys: VfxSystem): void {
+  sys.on('hit', '*', hit);
+  sys.on('kill', '*', kill);
+  sys.on('pickup', '*', pickup);
+  sys.register('telegraphCircle', () => new TelegraphVisual(DecalType.TeleCircle));
+  sys.register('telegraphRing', () => new TelegraphVisual(DecalType.TeleRing));
+  sys.register('telegraphLine', () => new TelegraphVisual(DecalType.TeleRect));
+  sys.register('telegraphCone', () => new TelegraphVisual(DecalType.TeleCone));
+  sys.registerOneShot('levelUp', () => new LevelUpVisual());
+  sys.on('levelUp', '*', (s) => { const v = s.oneShot<LevelUpVisual>('levelUp'); if (!v) return; v.x = s.focus.x; v.y = s.focus.y; v.z = s.focus.z; v.seed = s.rng.next(); v.start(); });
+}
+

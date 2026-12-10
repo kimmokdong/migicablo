@@ -70,8 +70,8 @@ export const characterScreen: ScreenFactory = (ctx) => {
       h('div', 'char-stats', null,
         statBar(t('char.hp'), def.baseHp, 80, 120),
         statBar(t('char.speed'), def.moveSpeed, 5.5, 7.5)),
-      !s.unlocked ? h('div', 'char-locked-hint', null, icon(uiIcon('lock')), h('span', null, { text: t(s.hintKey) })) : null,
     );
+    if (!s.unlocked) info.append(h('div', 'char-locked-hint', null, icon(uiIcon('lock')), h('span', null, { text: t(s.hintKey) })));
     next.disabled = !s.unlocked;
   }
   function feature(label: string, svg: string, text: string, color?: string): HTMLElement {

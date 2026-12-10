@@ -1,0 +1,79 @@
+// 연쇄 번개 chainLightning. SimEvent { t:'chain', kind:'chainLightning', points:[x,y,z,...], power = level/5 }.
+// points[0] = source (caster hand), then each struck target. Hops are revealed with a 25 ms stagger so the eye reads
+// the propagation. Layers: RIBBONS forked bolts (white core + violet halo + wide outer glow), re-jittering ~0.25 s ·
+// PARTICLES impact flare + sparks per node · GROUND glow + crawling afterglow arcs (short ground bolts) + scorch-ish
+// glow ring · LIGHT pulse per node · SCREEN tiny flash.
+import { OneShotVisual } from '../core/visual';
+import { RAMP, SPR } from '../core/textures';
+import { Orient, type PSpec } from '../core/particles';
+import { DecalType } from '../core/decals';
+import type { BoltStyle } from '../core/lightning';
+import type { VfxSystem } from '../system';
+import { clamp01 } from './common';
+
+const FLARE: PSpec = { life: [0.12, 0.18], size: [2.2, 2.8], sizeEnd: 1.3, sprite: SPR.lightning_flare, ramp: RAMP.lightning, ramp0: 1, ramp1: 0.8, intensity: [3, 4], fadeIn: 0.01, fadeOut: 0.3, priority: 0 };
+const FLARE_GLOW: PSpec = { life: [0.18, 0.25], size: [2.6, 3.4], sizeEnd: 1.4, sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.75, ramp1: 0.5, intensity: [1.6, 2.2], fadeIn: 0.01, priority: 1 };
+const SPARK: PSpec = { life: [0.2, 0.45], size: [0.05, 0.1], speed: [5, 11], drag: 3, gravity: 6, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.lightning, ramp0: 1, ramp1: 0.7, intensity: [5, 8], fadeOut: 0.5, ground: true, priority: 1 };
+const MOTE: PSpec = { life: [0.4, 0.8], size: [0.12, 0.2], speed: [0.3, 1.2], sprite: SPR.star_4pt, ramp: RAMP.lightning, ramp0: 0.95, ramp1: 0.7, intensity: [3, 5], turb: 0.3, turbFreq: 3, fadeOut: 0.3, priority: 3 };
+
+const MAIN: Partial<BoltStyle> = { width: 0.2, halo: [1.3, 1.0, 4.6], core: [7, 6.6, 9.5], outer: [0.16, 0.11, 0.6], outerWidth: 1.3, roughness: 0.13, forks: 2, forkLen: 0.32, rejitter: 0.055, segments: 5, arch: 0.6 };
+const BIG: Partial<BoltStyle> = { ...MAIN, width: 0.28, outerWidth: 1.8, forks: 3, forkLen: 0.4 };
+const GROUND: Partial<BoltStyle> = { width: 0.07, halo: [0.7, 0.55, 2.6], core: [3, 2.8, 4.5], outer: [0, 0, 0], outerWidth: 0, roughness: 0.22, forks: 1, forkLen: 0.4, rejitter: 0.07, segments: 4, arch: 0 };
+
+const MAXN = 16;
+
+export class ChainLightningVisual extends OneShotVisual {
+  readonly pts = new Float32Array(MAXN * 3);
+  n = 0;
+  private fired = 0;
+  private arcsT = 0;
+
+  protected onStart(): void {
+    this.duration = 0.28 + this.n * 0.025 + 0.45;
+    this.fired = 0; this.arcsT = 0;
+  }
+  protected override onTick(dt: number): void {
+    const sys = this.sys, P = sys.particles, em = this.em, lvl = clamp01(this.power);
+    // staggered hops
+    while (this.fired < this.n - 1 && this.age >= this.fired * 0.025) {
+      const i = this.fired, a = i * 3, b = a + 3, p = this.pts;
+      const bolt = this.bolt();
+      bolt.strike(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], sys.time, 0.26, this.seed * 13 + i * 1.7, lvl >= 0.79 ? BIG : MAIN, 1);
+      // node impact at b
+      const x = p[b], y = p[b + 1], z = p[b + 2], gy = sys.ground(x, z);
+      em.at(x, y, z); em.groundY = gy; em.vx = em.vy = em.vz = 0;
+      P.point(FLARE, 1, em); P.point(FLARE_GLOW, 1, em);
+      P.sphere(SPARK, 10 + 8 * lvl, em, 0.1, 0.35);
+      P.sphere(MOTE, 4 + 4 * lvl, em, 0.4, 0.5);
+      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(2.4); g.color = [0.8, 0.6, 2.6]; g.spawn = sys.time; g.life = 0.5; g.fadeOut = 0.4; g.commit();
+      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(1.6); rg.color = [1.2, 1.0, 3.6]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.3; rg.commit();
+      sys.lights.pulse(x, y + 0.5, z, 0.55, 0.5, 1, 60 + 40 * lvl, 7, 0.01, 0.05, 0.25, i === 0 ? 1 : 2);
+      this.fired++;
+    }
+    // afterglow: short ground arcs crawling around nodes (cosmetic)
+    this.arcsT -= dt;
+    if (this.arcsT <= 0 && this.age > 0.08 && this.age < this.duration - 0.2 && sys.budget.allow(3)) {
+      this.arcsT = 0.09;
+      for (let k = 1; k < this.n; k++) {
+        if (this.rng.next() > 0.55) continue;
+        const p = this.pts, x = p[k * 3], z = p[k * 3 + 2];
+        const a0 = this.rng.next() * 6.283, r0 = 0.3 + this.rng.next() * 0.5, r1 = 1.2 + this.rng.next() * 1.4, a1 = a0 + this.rng.sym(0.8);
+        const x0 = x + Math.cos(a0) * r0, z0 = z + Math.sin(a0) * r0, x1 = x + Math.cos(a1) * r1, z1 = z + Math.sin(a1) * r1;
+        const b = this.bolt();
+        b.strike(x0, sys.ground(x0, z0) + 0.08, z0, x1, sys.ground(x1, z1) + 0.08, z1, sys.time, 0.14, this.rng.next() * 100, GROUND, 3);
+      }
+    }
+    if (this.age < dt * 1.5) sys.feedback.flash(0.6, 0.55, 1, 0.03 + 0.03 * lvl);
+  }
+}
+
+export function registerChainLightning(sys: VfxSystem): void {
+  sys.registerOneShot('chainLightning', () => new ChainLightningVisual());
+  sys.on('chain', '*', (s, ev) => {
+    const v = s.oneShot<ChainLightningVisual>('chainLightning'); if (!v) return;
+    const n = Math.min(MAXN, Math.floor(ev.points.length / 3));
+    for (let i = 0; i < n * 3; i++) v.pts[i] = ev.points[i];
+    v.n = n; v.x = ev.points[0]; v.y = ev.points[1]; v.z = ev.points[2]; v.power = ev.power; v.seed = s.rng.next();
+    v.start();
+  });
+}

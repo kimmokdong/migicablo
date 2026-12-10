@@ -274,11 +274,12 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
   const e = statusColumns(ctx.enemies);
   const x = e.x[i], z = e.z[i];
   const prevSrc = curSrc;
-  // burn spreads on death: fireball Lv4+ / hellfire (params.spread) or fire resonance (relic rule handled by deaths.ts)
-  if (e.burnT[i] > 0 && e.burnDps[i] > 0 && !ctx.mods?.rules.has('burnSpreadsOnDeath')) {
+  // burn spreads on death: fireball Lv4+ / hellfire (params.spread), fire resonance, or relic rule burnSpreadsOnDeath
+  // (single implementation here — deaths.ts must not duplicate it)
+  if (e.burnT[i] > 0 && e.burnDps[i] > 0) {
     const src = statusSourceName(ctx, e.burnSrc[i]);
     const p = slotParams(ctx, src);
-    if ((p && p.spread) || (src && resonanceAmt(ctx, 'fire', 'spread') > 0)) {
+    if ((p && p.spread) || resonanceAmt(ctx, 'fire', 'spread') > 0 || ctx.mods?.rules.has('burnSpreadsOnDeath')) {
       const n = queryCircle(ctx, x, z, STATUS.burn.spreadRadius, QD);
       let c = 0;
       curSrc = e.burnSrc[i];

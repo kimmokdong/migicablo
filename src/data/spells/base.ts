@@ -42,20 +42,20 @@ export const BASE_SPELLS: SpellDef[] = [
   // targets · chill: chill per hit · fan: total fan angle (rad) · shatter: frozen targets shatter without earth ·
   // split: lances in the second fan spawned at the last pierce.
   spell('frostLances', '서리 창', ['ice'], 0, 'nearest', 13, ['chill', 'freeze'], [
-    { cd: 1.65, dmg: 15, count: 3, radius: 0.42, speed: 22, reach: 13, pierce: 2, chill: 0.28, fan: 0.3 },
-    { cd: 1.6, dmg: 16, count: 5, radius: 0.42, speed: 22, reach: 13, pierce: 2, chill: 0.28, fan: 0.48 },
-    { cd: 1.55, dmg: 18, count: 5, radius: 0.44, speed: 23, reach: 14, pierce: 4, chill: 0.4, fan: 0.48 },
-    { cd: 1.5, dmg: 21, count: 5, radius: 0.46, speed: 23, reach: 14, pierce: 4, chill: 0.4, fan: 0.48, shatter: 1 },
-    { cd: 1.45, dmg: 25, count: 5, radius: 0.48, speed: 24, reach: 15, pierce: 4, chill: 0.5, fan: 0.5, shatter: 1, split: 3 },
+    { cd: 1.5, dmg: 20, count: 3, radius: 0.42, speed: 22, reach: 13, pierce: 4, chill: 0.28, fan: 0.3 },
+    { cd: 1.5, dmg: 19, count: 5, radius: 0.42, speed: 22, reach: 13, pierce: 4, chill: 0.28, fan: 0.48 },
+    { cd: 1.5, dmg: 19, count: 5, radius: 0.44, speed: 23, reach: 14, pierce: 6, chill: 0.4, fan: 0.48 },
+    { cd: 1.45, dmg: 21, count: 5, radius: 0.46, speed: 23, reach: 14, pierce: 6, chill: 0.4, fan: 0.48, shatter: 1 },
+    { cd: 1.4, dmg: 25, count: 5, radius: 0.48, speed: 24, reach: 15, pierce: 6, chill: 0.5, fan: 0.5, shatter: 1, split: 3 },
   ], { fxKind: 'frostLance', tags: ['projectile', 'pierce'] }),
   // chainLightning — instant strike + jumps. chains: jumps · radius: jump range · falloff: dmg × per jump ·
   // strikes: strikes per cast · fork: each jump may branch once (35 %) · skyEvery: every Nth cast a sky bolt (skyRadius).
   spell('chainLightning', '연쇄 번개', ['lightning'], 0, 'strongest', 14, ['shock'], [
-    { cd: 1.65, dmg: 22, chains: 3, radius: 5, falloff: 0.83, strikes: 1 },
-    { cd: 1.65, dmg: 23, chains: 5, radius: 5, falloff: 0.85, strikes: 1 },
-    { cd: 1.6, dmg: 26, chains: 5, radius: 5, falloff: 0.87, strikes: 1, fork: 1 },
-    { cd: 1.55, dmg: 30, chains: 5, radius: 5.4, falloff: 0.88, strikes: 2, fork: 1 },
-    { cd: 1.5, dmg: 34, chains: 5, radius: 5.7, falloff: 0.9, strikes: 2, fork: 1, skyEvery: 4, skyRadius: 3.4 },
+    { cd: 1.25, dmg: 28, chains: 5, radius: 5, falloff: 0.9, strikes: 1 },
+    { cd: 1.25, dmg: 30, chains: 7, radius: 5, falloff: 0.9, strikes: 1 },
+    { cd: 1.2, dmg: 33, chains: 7, radius: 5.2, falloff: 0.9, strikes: 1, fork: 1 },
+    { cd: 1.2, dmg: 36, chains: 7, radius: 5.4, falloff: 0.9, strikes: 2, fork: 1 },
+    { cd: 1.15, dmg: 40, chains: 7, radius: 5.7, falloff: 0.9, strikes: 2, fork: 1, skyEvery: 4, skyRadius: 3.4 },
   ], { fxKind: 'chainLightning', tags: ['chain', 'instant'] }),
   // miasma — lobbed vial → drifting poison cloud. count: vials · radius: cloud r · life: s · stacks: poison stacks
   // per tick · tick: s · chase: m/s drift toward nearest enemy · merge: overlapping clouds merge & linger ·
@@ -80,7 +80,7 @@ export const BASE_SPELLS: SpellDef[] = [
   // radius: spire r · delay: s between spires · fan: angle between lines (rad) · pillar: spires stay as pillars (s) ·
   // aftershock: ring radius at the end of each line.
   spell('stoneSpires', '대지 송곳', ['earth'], 0, 'nearest', 13, ['stagger'], [
-    { cd: 2.15, dmg: 30, count: 5, lines: 1, spacing: 1.55, radius: 0.98, delay: 0.055 },
+    { cd: 2.1, dmg: 34, count: 5, lines: 1, spacing: 1.55, radius: 0.98, delay: 0.055 },
     { cd: 2.1, dmg: 34, count: 7, lines: 1, spacing: 1.55, radius: 0.98, delay: 0.05 },
     { cd: 2.05, dmg: 37, count: 7, lines: 3, spacing: 1.55, radius: 1.02, delay: 0.05, fan: 0.66 },
     { cd: 2, dmg: 41, count: 7, lines: 3, spacing: 1.55, radius: 1.1, delay: 0.045, fan: 0.66, pillar: 3 },
@@ -89,11 +89,11 @@ export const BASE_SPELLS: SpellDef[] = [
   // prismRay — sweeping piercing beam from the player. radius: beam half-width · reach: length · arc: sweep (rad) ·
   // life: sweep duration · rays: 2 = twin rays sweeping in opposite directions · refract: side beams on the first hit.
   spell('prismRay', '프리즘 광선', ['light'], 0, 'farthest', 18, ['purge'], [
-    { cd: 2, dmg: 27, radius: 0.56, reach: 18, arc: 1.0472, life: 0.56, rays: 1 },
-    { cd: 1.95, dmg: 29, radius: 0.81, reach: 18, arc: 1.0472, life: 0.56, rays: 1 },
-    { cd: 1.9, dmg: 33, radius: 0.81, reach: 18, arc: 1.7453, life: 0.6, rays: 1 },
-    { cd: 1.85, dmg: 38, radius: 0.9, reach: 18, arc: 1.7453, life: 0.6, rays: 1, refract: 2 },
-    { cd: 1.8, dmg: 46, radius: 1, reach: 18, arc: 1.7453, life: 0.64, rays: 2, refract: 2 },
+    { cd: 2, dmg: 21, radius: 0.56, reach: 16, arc: 1.0472, life: 0.56, rays: 1 },
+    { cd: 1.95, dmg: 23, radius: 0.81, reach: 16, arc: 1.0472, life: 0.56, rays: 1 },
+    { cd: 1.9, dmg: 25, radius: 0.81, reach: 17, arc: 1.7453, life: 0.6, rays: 1 },
+    { cd: 1.85, dmg: 29, radius: 0.9, reach: 17, arc: 1.7453, life: 0.6, rays: 1, refract: 2 },
+    { cd: 1.8, dmg: 30, radius: 1, reach: 18, arc: 1.7453, life: 0.64, rays: 2, refract: 2 },
   ], { fxKind: 'prismRay', tags: ['beam', 'pierce'] }),
   // umbralField — curse zone. radius · life · count: zones · tick: s · curse: +damage taken · chase: m/s toward
   // densest cluster · deathBolt: cursed enemies dying release a dark bolt to a neighbour.
@@ -101,8 +101,8 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 3.8, dmg: 6.5, radius: 3.5, life: 4, count: 1, tick: 0.55, curse: 0.2 },
     { cd: 3.7, dmg: 7.5, radius: 4.4, life: 4, count: 1, tick: 0.55, curse: 0.2 },
     { cd: 3.6, dmg: 8.7, radius: 4.4, life: 4.2, count: 1, tick: 0.5, curse: 0.2, chase: 2 },
-    { cd: 3.5, dmg: 10, radius: 4.5, life: 4.4, count: 1, tick: 0.5, curse: 0.2, chase: 2, deathBolt: 1 },
-    { cd: 3.4, dmg: 12, radius: 4.6, life: 4.6, count: 2, tick: 0.5, curse: 0.3, chase: 2.2, deathBolt: 1 },
+    { cd: 3.5, dmg: 9, radius: 4.5, life: 4.4, count: 1, tick: 0.5, curse: 0.2, chase: 2, deathBolt: 1 },
+    { cd: 3.4, dmg: 8.5, radius: 4.6, life: 4.6, count: 2, tick: 0.5, curse: 0.3, chase: 2.2, deathBolt: 1 },
   ], { fxKind: 'umbralField', tags: ['zone', 'debuff', 'lifesteal'] }),
   // gravityWell — thrown singularity: pull, then implode (dmg = implosion). count · radius: pull r · life: pull s ·
   // pull: m/s · crush: crush field after implosion · collide: bonus fraction per neighbour at implosion · link: wells

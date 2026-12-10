@@ -1,0 +1,90 @@
+// 서리 창 frostLances. FxEntity 'frostLances' = one piercing lance (x,y,z, dx/dz heading, radius = hit radius, level).
+// Layers: MESH faceted shard body (alpha, icy ramp) + additive fresnel rim shell + inner glow core · RIBBON cold mist
+// streak · PARTICLES mist puffs, snow sparkle · GROUND frost-creep decals laid along the path · LIGHT cold glow.
+// End (entity removed = lance spent): shatter burst — shard sprites + snowflakes with gravity, flash, frost patch.
+import { EntityVisual, type FxState } from '../core/visual';
+import { Geo } from '../core/geometry';
+import type { MeshFx, SurfacePreset } from '../core/meshfx';
+import { RAMP, SPR, SPRG } from '../core/textures';
+import { Orient, type PSpec } from '../core/particles';
+import { RibbonTex, type Ribbon } from '../core/ribbons';
+import { DecalType } from '../core/decals';
+import type { VLight } from '../core/lights';
+import type { VfxSystem } from '../system';
+import { clamp01, smooth } from './common';
+
+const BODY: SurfacePreset = {
+  ramp: RAMP.ice, rampLo: 0.45, rampHi: 0.8, rampGain: 1.2, intensity: 1.1, dark: 0.75, alpha: 0.9,
+  noiseA: [1, 2, 0, 0], chanA: 'cracks', noiseB: [1, 1, 0, 0], chanB: 'worley', mix: 0.2, distort: 0,
+  erode: [-0.2, 0.1, 0.01, 0], fresnel: [2, 0.6, 0, 0], side: 'front',
+};
+const RIM: SurfacePreset = {
+  ramp: RAMP.ice, rampLo: 0.85, rampHi: 1, rampGain: 2, intensity: 3.2,
+  noiseA: [2, 3, 0, -1.5], chanA: 'cracks', mix: 0, erode: [0.0, 0.25, 0.01, 0], fresnel: [2.5, 0.8, 0, 0.9], side: 'front',
+};
+const CORE: SurfacePreset = { ramp: RAMP.ice, rampLo: 0.9, rampHi: 1, intensity: 4, mix: 0, erode: [0, 0.3, 0.01, 0], fresnel: [1.2, 0, 0.8, 0], side: 'front' };
+
+const MIST: PSpec = { blend: 'alpha', life: [0.5, 0.9], size: [0.5, 0.9], sizeEnd: 2.2, speed: [0.2, 0.8], drag: 2, gravity: 0.3, sprite: SPRG.smoke, spin: [0.2, 0.8], ramp: RAMP.ice, ramp0: 0.85, ramp1: 0.65, rampTex: 0.4, intensity: 1.1, alpha: [0.18, 0.3], additive: 0.35, fadeIn: 0.15, fadeOut: 0.3, priority: 2 };
+const SNOW: PSpec = { life: [0.5, 1.0], size: [0.08, 0.16], speed: [0.3, 1.2], gravity: 1.2, drag: 1, sprite: SPR.star_4pt, spin: [1, 3], ramp: RAMP.ice, ramp0: 1, ramp1: 0.85, intensity: [3, 5], turb: 0.2, turbFreq: 2, fadeOut: 0.5, ground: true, priority: 3 };
+const SHARD: PSpec = { life: [0.5, 0.9], size: [0.22, 0.42], sizeEnd: 0.6, speed: [4, 9], gravity: 12, drag: 0.8, sprite: SPRG.ice, spin: [5, 12], ramp: RAMP.ice, ramp0: 0.95, ramp1: 0.75, rampTex: 0.5, intensity: [2.2, 3.2], fadeOut: 0.65, ground: true, priority: 1 };
+const FLAKE: PSpec = { life: [0.6, 1.1], size: [0.18, 0.3], speed: [1.5, 4], gravity: 2, drag: 1.6, sprite: SPRG.snow, spin: [1, 3], ramp: RAMP.ice, ramp0: 1, ramp1: 0.8, intensity: [2.5, 4], fadeOut: 0.5, ground: true, priority: 2 };
+const BURST_FLASH: PSpec = { life: [0.12, 0.16], size: [1.8, 2.4], sizeEnd: 1.6, sprite: SPR.star_6pt, ramp: RAMP.ice, ramp0: 1, ramp1: 0.9, intensity: [4, 5], fadeIn: 0.01, priority: 0 };
+const BURST_MIST: PSpec = { ...MIST, life: [0.7, 1.2], size: [0.8, 1.3], speed: [1, 2.5], alpha: [0.3, 0.45] };
+
+export class FrostLanceVisual extends EntityVisual {
+  private body!: MeshFx; private rim!: MeshFx; private core!: MeshFx; private parts: MeshFx[] = [];
+  private trail!: Ribbon; private lamp!: VLight;
+  private lastFrost = 0; private sx = 0; private sz = 0; private len = 1.6; private lv = 0;
+
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.25;
+    this.lv = clamp01((s.level - 1) / 4);
+    this.len = 1.5 + this.lv * 0.6;
+    this.body = this.mesh(Geo.shard(0.17, 6, 0.28), BODY, 'alpha');
+    this.rim = this.mesh(Geo.shard(0.17, 6, 0.28), RIM);
+    this.core = this.mesh(Geo.shard(0.07, 4, 0.2), CORE);
+    this.parts.length = 0; this.parts.push(this.body, this.rim, this.core);
+    this.trail = this.ribbon(2);
+    this.trail.tex = RibbonTex.Wind; this.trail.noise = 0.7; this.trail.scroll = 1.5; this.trail.uvScale = 0.5; this.trail.seed = this.rng.next();
+    this.trail.halo = [0.9, 1.6, 2.4]; this.trail.core = [1.6, 2.4, 3.2]; this.trail.coreWidth = 0.2; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = 0.35 + this.lv * 0.1; this.trail.alpha = 0.8;
+    this.lamp = this.light(s.x, s.y, s.z, 0.5, 0.8, 1, 18, 5, 0.03, 3);
+    this.lastFrost = 0; this.sx = s.x; this.sz = s.z;
+  }
+  protected onUpdate(s: FxState, dt: number): void {
+    const yaw = Math.atan2(s.dx, s.dz), sc = this.len * smooth(0, 0.06, this.age), w = 1 + this.lv * 0.35;
+    for (const m of this.parts) { m.mesh.position.set(s.x, s.y, s.z); m.mesh.rotation.set(0, yaw, this.age * 2); m.mesh.scale.set(w, w, sc); }
+    this.rim.mesh.scale.set(w * 1.06, w * 1.06, sc * 1.02);
+    this.trail.trailPush(s.x - s.dx * sc * 0.25, s.y, s.z - s.dz * sc * 0.25, 0.3, 16); this.trail.commit();
+    this.lamp.set(s.x, s.y, s.z);
+    const P = this.sys.particles, em = this.em;
+    em.at(s.x - s.dx * 0.4, s.y, s.z - s.dz * 0.4); em.groundY = this.sys.ground(s.x, s.z); em.vx = s.vx * 0.08; em.vz = s.vz * 0.08; em.vy = 0;
+    P.point(MIST, 22 * dt, em);
+    P.sphere(SNOW, 30 * dt, em, 0.25);
+    // frost creep along the path every ~1.1 m
+    const d = Math.hypot(s.x - this.sx, s.z - this.sz);
+    if (d - this.lastFrost >= 1.1) {
+      this.lastFrost = d;
+      const f = this.sys.decals.alloc(DecalType.Frost);
+      f.x = s.x + this.rng.sym(0.15); f.z = s.z + this.rng.sym(0.15); f.hx = 0.9 + this.lv * 0.3; f.hz = 1.3 + this.lv * 0.3; f.rot = -yaw + this.rng.sym(0.3);
+      f.color = [0.55, 0.75, 0.95]; f.color2 = [0.8, 1.4, 2.2]; f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.25; f.life = 2.4; f.fadeOut = 1.2; f.commit();
+    }
+  }
+  protected override onEnd(s: FxState): void {
+    this.body.release(); this.rim.release(); this.core.release();
+    this.trail.fadeAway(this.sys.time, 0.25);
+    this.lamp.release(0.05);
+    // shatter
+    const sys = this.sys, P = sys.particles, em = this.em, lv = this.lv;
+    em.at(s.x, s.y, s.z); em.vx = s.dx * 3; em.vz = s.dz * 3; em.vy = 0; em.groundY = sys.ground(s.x, s.z);
+    P.sphere(SHARD, 10 + 8 * lv, em, 0.2, 0.4);
+    P.sphere(FLAKE, 8 + 6 * lv, em, 0.3, 0.3);
+    em.vx = em.vz = 0;
+    P.point(BURST_FLASH, 1, em); P.sphere(BURST_MIST, 4, em, 0.3);
+    sys.lights.pulse(s.x, s.y + 0.4, s.z, 0.5, 0.8, 1, 45, 6, 0.01, 0.04, 0.3, 2);
+    const fr = sys.decals.alloc(DecalType.Frost); fr.x = s.x; fr.z = s.z; fr.size(1.4 + lv * 0.5); fr.color = [0.55, 0.75, 0.95]; fr.color2 = [1, 1.6, 2.4]; fr.p0 = 0.9; fr.seed = this.rng.next(); fr.spawn = sys.time; fr.fadeIn = 0.15; fr.life = 3; fr.fadeOut = 1.4; fr.commit();
+  }
+}
+
+export function registerFrostLances(sys: VfxSystem): void {
+  sys.register('frostLances', () => new FrostLanceVisual());
+}

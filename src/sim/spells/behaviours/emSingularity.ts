@@ -2,7 +2,7 @@
 // and every tick arcs between everything it holds (one `chain` event 'emArc' connecting the core and held enemies).
 // L2 bigger/longer, L3 collapses into a damaging nova on expiry (burst 'emNova', knockback outward).
 // fx 'emSingularity': radius = pull radius; data[0] = hold radius (arcs reach enemies inside it); data[1] = number of
-// enemies held at the last tick (0..12, drives intensity); phase 1 active, 2 collapsing (last 0.3 s).
+// enemies held (arced) at the last tick (0..params.held, drives intensity); phase 1 active, 2 collapsing (last 0.3 s).
 import type { SimCtx } from '../../ctx';
 import { registerFx, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -54,7 +54,8 @@ registerFx('emSingularity', (ctx, f) => {
   const s = fxSpec(f);
   s.status = 'shock';
   let held = 0;
-  for (let j = 0; j < n && held < MAX_HELD; j++) {
+  const maxHeld = p?.held ?? MAX_HELD;
+  for (let j = 0; j < n && held < maxHeld; j++) {
     const i = Q[j];
     if (e.state[i] !== EnemyState.Alive) continue;
     const dx = e.x[i] - f.x, dz = e.z[i] - f.z;
@@ -65,6 +66,6 @@ registerFx('emSingularity', (ctx, f) => {
     held++;
   }
   f.data[1] = held;
-  if (held > 0) ctx.events.push({ t: 'chain', kind: 'emArc', points: pts, elements: f.elements, power: Math.min(1, 0.4 + held / MAX_HELD) });
+  if (held > 0) ctx.events.push({ t: 'chain', kind: 'emArc', points: pts, elements: f.elements, power: Math.min(1, 0.4 + held / maxHeld) });
   worldReaction(ctx, f.x, f.z, hr, 'lightning', f.depth);
 });
