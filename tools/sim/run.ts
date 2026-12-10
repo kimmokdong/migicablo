@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 import { createSim, simHash, type Sim } from '../../src/sim/sim';
 import { EnemyState, type InputState, type SimEvent } from '../../src/sim/api';
 import { makeArenaWorld } from '../../src/world/testWorld';
+import { generateWorld } from '../../src/world/index';
+const WORLD_KIND = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : 'arena';
+const GOD = process.argv.includes('--god');
 import { BASE_SPELLS, SPELLS } from '../../src/data/spells/index';
 import { Rng } from '../../src/core/rng';
 import {
@@ -48,6 +51,8 @@ function parseArgs(argv: string[]): Args {
       case '--seconds': a.seconds = Number(v); i++; break;
       case '--character': a.character = v; i++; break;
       case '--difficulty': a.difficulty = Number(v) as 0 | 1 | 2; i++; break;
+      case '--world': i++; break;   // read at module level (WORLD_KIND)
+      case '--god': break;          // read at module level (GOD)
       default: fail(`unknown argument ${k}`);
     }
   }
@@ -96,7 +101,9 @@ export interface RunResult {
 }
 
 export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, minutes: number, character = 'emberPilgrim', difficulty: 0 | 1 | 2 = 0): RunResult {
-  const sim = createSim({ seed, characterId: character, difficulty, world: makeArenaWorld(seed) });
+  // --world gen: the real procedurally generated world (default: the flat test arena the bots were first tuned on)
+  const world = WORLD_KIND === 'gen' ? generateWorld(seed) : makeArenaWorld(seed);
+  const sim = createSim({ seed, characterId: character, difficulty, world, dev: GOD ? { invincible: true } : undefined });
   const mb = createBot(sim, bot, seed), cb = createCardBot(cards, seed);
   const input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
   const timer = new StepTimer();

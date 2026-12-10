@@ -97,6 +97,49 @@ function objective(bot: BotState, sim: SimApi): Poi | null {
 
 const zeroInput = (): InputState => ({ moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false });
 
+// ---- navigation: BFS distance field over walkable cells toward a target (cached per world + target cell) ------------
+// Generated worlds are islands joined by bridges, so steering straight at an objective walks into the void edge.
+const NAV = new WeakMap<WorldData, Map<number, Float32Array>>();
+function navField(w: WorldData, tx: number, tz: number): Float32Array {
+  const n = w.cells, half = (n * w.cell) / 2;
+  const cx = Math.min(n - 1, Math.max(0, Math.floor((tx + half) / w.cell))), cz = Math.min(n - 1, Math.max(0, Math.floor((tz + half) / w.cell)));
+  let m = NAV.get(w); if (!m) NAV.set(w, (m = new Map()));
+  const key = cz * n + cx; let f = m.get(key); if (f) return f;
+  f = new Float32Array(n * n).fill(Infinity);
+  const q = new Int32Array(n * n); let qh = 0, qt = 0;
+  for (let r = 0; r <= 4 && qt === 0; r++)                     // the target cell itself may be blocked (device collider)
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const x = cx + dx, z = cz + dz; if (x < 0 || z < 0 || x >= n || z >= n) continue;
+      const i = z * n + x; if (w.walk[i] !== Walk.Open || f[i] !== Infinity) continue;
+      f[i] = Math.hypot(dx, dz); q[qt++] = i;
+    }
+  while (qh < qt) {
+    const i = q[qh++], x = i % n, z = (i - x) / n, d = f[i] + 1;
+    if (x > 0 && w.walk[i - 1] === Walk.Open && f[i - 1] === Infinity) { f[i - 1] = d; q[qt++] = i - 1; }
+    if (x < n - 1 && w.walk[i + 1] === Walk.Open && f[i + 1] === Infinity) { f[i + 1] = d; q[qt++] = i + 1; }
+    if (z > 0 && w.walk[i - n] === Walk.Open && f[i - n] === Infinity) { f[i - n] = d; q[qt++] = i - n; }
+    if (z < n - 1 && w.walk[i + n] === Walk.Open && f[i + n] === Infinity) { f[i + n] = d; q[qt++] = i + n; }
+  }
+  m.set(key, f); return f;
+}
+/** Unit direction from (px,pz) along the walkable path to (tx,tz); falls back to the straight line. */
+function navDir(w: WorldData, px: number, pz: number, tx: number, tz: number, out: { x: number; z: number }): void {
+  const sdx = tx - px, sdz = tz - pz, sd = Math.hypot(sdx, sdz) + 1e-3;
+  out.x = sdx / sd; out.z = sdz / sd;
+  if (sd < 6) return;
+  const f = navField(w, tx, tz), n = w.cells, half = (n * w.cell) / 2;
+  const cx = Math.floor((px + half) / w.cell), cz = Math.floor((pz + half) / w.cell);
+  let best = Infinity, bx = 0, bz = 0; const R = 3;
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const x = cx + dx, z = cz + dz; if (x < 0 || z < 0 || x >= n || z >= n) continue;
+    const v = f[z * n + x]; if (v < best) { best = v; bx = (x + 0.5) * w.cell - half; bz = (z + 0.5) * w.cell - half; }
+  }
+  if (best === Infinity) return;
+  const dx = bx - px, dz = bz - pz, d = Math.hypot(dx, dz);
+  if (d > 0.05) { out.x = dx / d; out.z = dz / d; }
+}
+const NAV_OUT = { x: 0, z: 0 };
+
 export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput()): InputState {
   out.moveX = 0; out.moveZ = 0; out.dash = false; out.ultimate = false; out.interact = false;
   if (bot.policy === 'idle') return out;
@@ -174,15 +217,17 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   // --- objective or orbit anchor
   const obj = objective(bot, sim);
   if (obj) {
-    const dx = obj.x - px, dz = obj.z - pz, d = Math.hypot(dx, dz) + 1e-3;
+    const d = Math.hypot(obj.x - px, obj.z - pz) + 1e-3;
+    navDir(w, px, pz, obj.x, obj.z, NAV_OUT);                   // follow the walkable path (bridges), not the straight line
+    const ux = NAV_OUT.x, uz = NAV_OUT.z;
     if (obj.kind === 'seal') {
       // stay inside the ring: weak pull near the centre, strong pull near the edge
       const k = !bot.sealActive ? 1.5 : d < KITE.sealKeep * 0.5 ? 0.1 : d < KITE.sealKeep ? 0.5 : 2.5;
-      vx += (dx / d) * k; vz += (dz / d) * k;
+      vx += ux * k; vz += uz * k;
       if (d < 3.5 && !bot.sealActive) out.interact = true;   // start the channel at the device (decision)
     } else {
       const k = threat > 2 ? 0.6 : 1.2;
-      vx += (dx / d) * k; vz += (dz / d) * k;
+      vx += ux * k; vz += uz * k;
       if (d < KITE.interactRange && INTERACT_KINDS.has(obj.kind) && sim.time - bot.lastInteract > 0.5) { out.interact = true; bot.lastInteract = sim.time; }
     }
   } else {

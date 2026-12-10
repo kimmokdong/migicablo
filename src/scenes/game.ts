@@ -67,6 +67,8 @@ class Stage {
 class Run {
   readonly sim: SimApi; readonly input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
   paused = true; timeScale = 1; hitStop = 0; ended = false;
+  /** dev autopilot (&bot=): overrides the input every sim step and observes the drained events */
+  pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
   private acc = 0; private castAnimT = 0; private edges = { dash: false, ultimate: false, interact: false };
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
 
@@ -139,13 +141,14 @@ class Run {
       while (this.acc >= SIM_DT && steps < 5) {
         this.input.dash = this.edges.dash; this.input.ultimate = this.edges.ultimate; this.input.interact = this.edges.interact;
         this.edges.dash = this.edges.ultimate = this.edges.interact = false;
+        if (this.pilot) this.pilot.input(sim, this.input);
         sim.step(this.input); this.acc -= SIM_DT; steps++;
         if (sim.pendingOffer) { this.acc = 0; break; }
       }
       if (steps === 5) this.acc = 0;
     } else { this.edges.dash = this.edges.ultimate = this.edges.interact = false; dt = 0; }
     const events = sim.drainEvents();
-    if (events.length) this.onEvents(events);
+    if (events.length) { this.onEvents(events); this.pilot?.observe(events); }
     tp = mark('sim', tp);
 
     this.castAnimT -= dt;
@@ -185,6 +188,18 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   let run: Run | null = null; let titleT = 0; let busy = false;
   let last: StartRunOptions = { characterId: DEFAULT_CHARACTER, difficulty: 0 };
 
+  // dev: &bot=objective|kite plays the run with the headless balance bot (tools/sim/bots.ts); &speed=N multiplies sim time
+  const botPolicy = dev ? params.get('bot') : null; const devSpeed = dev ? Math.min(5, Math.max(1, +(params.get('speed') ?? 1) || 1)) : 1;
+  let botCards: ((sim: SimApi) => void) | null = null;
+  const attachBot = async (r: Run): Promise<void> => {
+    if (devSpeed !== 1) r.timeScale = devSpeed;
+    if (!botPolicy) return;
+    const B = await import('../../tools/sim/bots');
+    const bot = B.createBot(r.sim, botPolicy === 'kite' ? 'kite' : 'objective', r.opts.seed);
+    const cards = B.createCardBot('balanced', r.opts.seed);
+    r.pilot = { input: (sim, out) => { B.botInput(bot, sim, out); }, observe: (ev) => B.botObserve(bot, ev) };
+    botCards = (sim) => B.resolveOffer(cards, sim, false);
+  };
   const startRun = async (o: StartRunOptions): Promise<void> => {
     if (busy) return; busy = true;
     try {
@@ -198,6 +213,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       ui.unbindRun();
       run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty }, keys, dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
       await Promise.all(texturesPending);
+      await attachBot(run);
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
       audio?.setMusicState('exploration', 0.2);
       if (params.get('run') === '1') { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
@@ -286,7 +302,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
         const events = run.update(dt);
         if (events.length) { const t0 = performance.now(); ui.handleEvents(events); PROF.ui += (performance.now() - t0) * 0.05; }
         const o = run.sim.pendingOffer;
-        if (o && auto) { offerT += dt; if (offerT > 0.4) { run.sim.chooseOffer(o.cards[0].key); offerT = 0; } }
+        if (o && (auto || botCards)) { offerT += dt; if (offerT > 0.4) { if (botCards) botCards(run.sim); else run.sim.chooseOffer(o.cards[0].key); offerT = 0; } }
       } else {
         // title backdrop: slow drift around the sanctuary plaza
         inRunCam = false; titleT += dt;
