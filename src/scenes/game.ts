@@ -75,7 +75,7 @@ class Run {
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
   private acc = 0; private castAnimT = 0; private edges = { dash: false, ultimate: false, interact: false };
   /** a wheel notch bound to a spell slot holds that slot's button for a moment (seconds left, per slot) */
-  private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
+  private tapBits = 0; private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
   /** mouse position in normalised device coordinates; null until the mouse has moved (then the sim aims at the nearest enemy) */
   mouse: { x: number; y: number } | null = null;
@@ -103,7 +103,7 @@ class Run {
     if (BIND.ultimate.includes(code)) this.edges.ultimate = true;
     if (BIND.interact.includes(code)) this.edges.interact = true;
     const slot = BIND.slots.indexOf(code);
-    if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; }
+    if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; this.tapBits |= 1 << slot; }   // latch: reaches the next sim step even if the button is already up again
     const at = BIND.autoToggle.indexOf(code);
     if (at >= 0 && !this.paused) { const sp = this.sim.player.spells[at]; if (sp) this.sim.setAutoCast?.(at, !sp.auto); }
   }
@@ -142,10 +142,30 @@ class Run {
       this.aim.set(p.x + ax * 12, p.y, p.z + az * 12); this.hasAim = true;
     } else if (this.mouse && !this.padAim) {
       this.ndc.set(this.mouse.x, this.mouse.y); this.ray.setFromCamera(this.ndc, this.stage.engine.camera);
-      const o = this.ray.ray.origin, d = this.ray.ray.direction; let gy = p.y;
-      for (let it = 0; it < 3 && d.y < -1e-4; it++) {
-        const t = (gy - o.y) / d.y; this.aim.set(o.x + d.x * t, gy, o.z + d.z * t); this.hasAim = true;
-        const h = heightAt(this.world, this.aim.x, this.aim.z); if (!Number.isFinite(h) || Math.abs(h - gy) < 0.05) break; gy = h;
+      const o = this.ray.ray.origin, d = this.ray.ray.direction;
+      if (d.y < -1e-4) {
+        // March the cursor ray over the height field and take the first ground it enters, so the aim point is exactly what
+        // the cursor covers on screen (a cliff top above the player, a lower terrace …). Iterating on height planes
+        // instead jumped between tiers at cliffs and could land behind the player (QA FINDING-01).
+        const t0 = Math.max(0, (p.y + 30 - o.y) / d.y), t1 = (p.y - 30 - o.y) / d.y, step = 0.5;
+        let prev = t0, hit = -1;
+        for (let t = t0; t <= t1; t += step) {
+          const h = heightAt(this.world, o.x + d.x * t, o.z + d.z * t);
+          if (Number.isFinite(h) && o.y + d.y * t <= h) { hit = t; break; }
+          prev = t;
+        }
+        if (hit >= 0) {
+          let a = prev, b = hit;
+          for (let it = 0; it < 6; it++) {
+            const m = (a + b) * 0.5, h = heightAt(this.world, o.x + d.x * m, o.z + d.z * m);
+            if (Number.isFinite(h) && o.y + d.y * m <= h) b = m; else a = m;
+          }
+          const x = o.x + d.x * b, z = o.z + d.z * b, h = heightAt(this.world, x, z);
+          this.aim.set(x, Number.isFinite(h) ? h : o.y + d.y * b, z);
+        } else {                                 // cursor over the void: aim on the player's height plane
+          const t = (p.y - o.y) / d.y; this.aim.set(o.x + d.x * t, p.y, o.z + d.z * t);
+        }
+        this.hasAim = true;
       }
     }
     if (this.hasAim) { this.input.targetX = this.aim.x; this.input.targetZ = this.aim.z; } else { this.input.targetX = undefined; this.input.targetZ = undefined; }
@@ -205,12 +225,13 @@ class Run {
       while (this.acc >= SIM_DT && steps < 5) {
         this.input.dash = this.edges.dash; this.input.ultimate = this.edges.ultimate; this.input.interact = this.edges.interact;
         this.edges.dash = this.edges.ultimate = this.edges.interact = false;
+        if (this.tapBits) { this.input.cast = (this.input.cast ?? 0) | this.tapBits; this.tapBits = 0; }
         if (this.pilot) this.pilot.input(sim, this.input);
         sim.step(this.input); this.acc -= SIM_DT; steps++;
         if (sim.pendingOffer) { this.acc = 0; break; }
       }
       if (steps === 5) this.acc = 0;
-    } else { this.edges.dash = this.edges.ultimate = this.edges.interact = false; dt = 0; }
+    } else { this.edges.dash = this.edges.ultimate = this.edges.interact = false; this.tapBits = 0; dt = 0; }
     const events = sim.drainEvents();
     if (events.length) { this.onEvents(events); this.pilot?.observe(events); }
     tp = mark('sim', tp);
@@ -278,6 +299,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       await new Promise((r) => setTimeout(r, 30));
       ui.unbindRun();
       run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty }, keys, dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
+      aimFromCursor();   // the cursor may not move before the first cast
       await Promise.all(texturesPending);
       // Pre-compile every material in the scene (enemy types not spawned yet, VFX layers, props of the new world) while the
       // loading screen is up — first-use shader compilation was the worst remaining hitch (100–470 ms frames).
@@ -330,23 +352,30 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   const kd = (e: KeyboardEvent) => { if (e.repeat) return; keys.add(e.code); if (e.code === 'Space') e.preventDefault(); run?.key(e.code); };
   const ku = (e: KeyboardEvent) => keys.delete(e.code);
   const blur = () => keys.clear();
+  let wheelAcc = 0;
   const wheel = (e: WheelEvent) => {
     if (!run || run.paused || run.sim.pendingOffer || e.deltaY === 0) return;
     const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
-    if (wheelBound(code)) run.wheel(code); else stage.rig.zoom(Math.sign(e.deltaY) * 2);
+    const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;   // lines / pages → pixels
+    if (wheelBound(code)) {                       // one action per ~notch; touchpads send many small deltas
+      if (Math.sign(px) !== Math.sign(wheelAcc)) wheelAcc = 0;
+      wheelAcc += px; if (Math.abs(wheelAcc) >= 60) { wheelAcc = 0; run.wheel(code); }
+    } else stage.rig.zoom(Math.max(-1, Math.min(1, px / 100)) * 2);
   };
   // mouse: cursor = aim point, buttons = spell slots (codes 'Mouse0' / 'Mouse2'); clicks on UI controls are left to the UI
   const onUi = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('button, input, select, a, [data-ui-click]');
+  const cursor = { x: 0, y: 0, seen: false };
+  const aimFromCursor = (): void => { if (run && cursor.seen) run.mouse = { x: (cursor.x / innerWidth) * 2 - 1, y: -(cursor.y / innerHeight) * 2 + 1 }; };
   const mm = (e: MouseEvent) => {
-    if (run) run.mouse = { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 };
+    cursor.x = e.clientX; cursor.y = e.clientY; cursor.seen = true; aimFromCursor();
     // a button released outside the window never sends mouseup: drop it as soon as the cursor reports it is up
     if (!(e.buttons & 1)) keys.delete('Mouse0'); if (!(e.buttons & 2)) keys.delete('Mouse2'); if (!(e.buttons & 4)) keys.delete('Mouse1');
   };
   const md = (e: MouseEvent) => { if (!run || run.paused || run.sim.pendingOffer || onUi(e)) return; const code = 'Mouse' + e.button; mm(e); keys.add(code); run.key(code); if (e.button !== 0) e.preventDefault(); };
   const mu = (e: MouseEvent) => keys.delete('Mouse' + e.button);
-  const cm = (e: Event) => { if (run && !run.paused) e.preventDefault(); };
+  const cm = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('input, textarea')) e.preventDefault(); };
   addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
-  addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true });
+  addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true }); addEventListener('resize', aimFromCursor);
 
   const titleWorld = makeArtWorld();
   const EMPTY_ENEMIES = { count: 0 } as SimApi['enemies']; const EMPTY_PICKUPS = { count: 0 } as SimApi['pickups'];

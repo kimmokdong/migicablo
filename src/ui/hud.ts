@@ -218,15 +218,18 @@ export class Hud {
   }
 
   /** Call after slotKeys / interactKey … change (key rebinding). */
-  refreshKeys(): void { this.promptKey.textContent = this.interactKey; }
+  refreshKeys(): void { this.promptKey.textContent = this.interactKey; this.buildHint(); }
+  private buildHint(): void {
+    this.hint.innerHTML = '';
+    const k = this.slotKeys;
+    const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
+    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row([this.dashKey], t('hint.dash')); row([this.ultimateKey], t('hint.ultimate')); row(['1–5'], t('hint.auto'));
+  }
 
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
     this.sim = sim; this.world = world; this.opts = { ...this.opts, ...opts };
     this.promptKey.textContent = this.interactKey;
-    this.hintT = 28; this.hint.innerHTML = '';
-    const k = this.slotKeys;
-    const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
-    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row([this.dashKey], t('hint.dash')); row([this.ultimateKey], t('hint.ultimate')); row(['1–5'], t('hint.auto'));
+    this.hintT = 28; this.buildHint();
     this.hint.classList.add('on');
     this.minimap.bind(world);
     const face = this.portrait.querySelector('.face')!;

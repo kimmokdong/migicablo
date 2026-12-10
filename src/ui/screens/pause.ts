@@ -38,6 +38,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   menu.append(confirm);
 
   const build = h('div', 'pause-build plate ornate');
+  let refreshBuild: (() => void) | null = null, bindSig = BIND.slots.join();
   if (run) {
     const p = run.sim.player;
     // Spell rows: click one, then another, to swap their slots (= which button casts them); the right-hand toggle is
@@ -76,6 +77,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
       }
     };
     renderSpells();
+    refreshBuild = () => { const sig = BIND.slots.join(); if (sig !== bindSig) { bindSig = sig; renderSpells(); } };
     const passives = h('div', 'build-icons');
     for (let i = 0; i < 5; i++) {
       const ps = p.passives[i];
@@ -110,6 +112,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     build);
   return {
     el,
+    update: () => refreshBuild?.(),   // key labels follow a rebinding made in settings
     onKey: (e) => {
       if (e.key === 'Escape') {
         if (!confirm.classList.contains('hidden')) { confirm.classList.add('hidden'); abandon.focus(); return true; }
@@ -191,27 +194,45 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
       const btns = new Map<ActionId, HTMLElement>();
       const paint = (): void => { for (const a of ACTIONS) { const b = btns.get(a)!; b.textContent = keyLabel(map[a]); b.classList.toggle('changed', map[a] !== DEFAULT_KEYS[a]); b.classList.remove('listening'); } };
       const commit = (m: typeof map): void => { map = m; set({ keys: keyDiff(m) }); paint(); };
+      const hint = (warn = false): void => { note.textContent = t(warn ? 'bind.reserved' : 'bind.hint'); note.classList.toggle('warn', warn); };
       const listen = (a: ActionId): void => {
         stopCapture?.();
-        const b = btns.get(a)!; b.classList.add('listening'); b.textContent = t('bind.listen'); note.textContent = t('bind.hint'); note.classList.remove('warn');
-        const take = (code: string, e: Event): void => {
-          e.preventDefault(); e.stopImmediatePropagation();
-          if (code === 'Escape') { stop(); paint(); return; }
-          if (!bindable(code)) { note.textContent = t('bind.reserved'); note.classList.add('warn'); return; }
-          stop(); commit(rebind(map, a, code)); ctx.sound('confirm');
+        const b = btns.get(a)!; b.classList.add('listening'); b.textContent = t('bind.listen'); hint();
+        const since = performance.now();
+        // Whatever the captured press goes on to produce (the click of a mouse button, the context menu of the right
+        // button, the activation of a focused button by Space) is swallowed until that button / key is released.
+        const block = (e: Event): void => { e.preventDefault(); e.stopImmediatePropagation(); };
+        const BLOCKED = ['click', 'auxclick', 'contextmenu', 'dblclick'] as const;
+        const unblock = (): void => { for (const n of BLOCKED) removeEventListener(n, block, true); };
+        const unblockAfter = (release: 'mouseup' | 'keyup' | null): void => {
+          let done = false;
+          const fin = (): void => { if (done) return; done = true; if (release) removeEventListener(release, onRelease, true); setTimeout(unblock, 80); };
+          const onRelease = (): void => fin();
+          if (release) { addEventListener(release, onRelease, true); setTimeout(fin, 4000); } else fin();
         };
-        const kd = (e: KeyboardEvent): void => take(e.code, e);
-        const md = (e: MouseEvent): void => take('Mouse' + e.button, e);
-        const wh = (e: WheelEvent): void => { if (e.deltaY !== 0) take(e.deltaY < 0 ? 'WheelUp' : 'WheelDown', e); };
-        const block = (e: Event): void => { e.preventDefault(); e.stopImmediatePropagation(); };   // the click / menu that follows the captured button
-        const stop = (): void => {
+        const take = (code: string, e: Event, release: 'mouseup' | 'keyup' | null): void => {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (code === 'Escape') { end(); unblockAfter('keyup'); paint(); hint(); return; }
+          if (!bindable(code)) { hint(true); return; }
+          end(); unblockAfter(release); commit(rebind(map, a, code)); hint(); ctx.sound('confirm');
+        };
+        const kd = (e: KeyboardEvent): void => { if (!e.repeat) take(e.code, e, 'keyup'); else { e.preventDefault(); e.stopImmediatePropagation(); } };
+        const md = (e: MouseEvent): void => {
+          // pressing another control (back, a tab, reset, another key button) means "never mind": cancel and let it act
+          const other = (e.target as HTMLElement | null)?.closest?.('button, a, input');
+          if (other && other !== b) { end(); unblock(); paint(); hint(); return; }
+          // second half of a double-click on the key button itself: swallow it, keep listening
+          if (other === b && performance.now() - since < 400) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+          take('Mouse' + e.button, e, 'mouseup');
+        };
+        const wh = (e: WheelEvent): void => { if (e.deltaY !== 0) take(e.deltaY < 0 ? 'WheelUp' : 'WheelDown', e, null); };
+        const end = (): void => {
           removeEventListener('keydown', kd, true); removeEventListener('mousedown', md, true); removeEventListener('wheel', wh, true);
-          setTimeout(() => { removeEventListener('click', block, true); removeEventListener('auxclick', block, true); removeEventListener('contextmenu', block, true); }, 60);
           stopCapture = null;
         };
         addEventListener('keydown', kd, true); addEventListener('mousedown', md, true); addEventListener('wheel', wh, { capture: true, passive: false });
-        addEventListener('click', block, true); addEventListener('auxclick', block, true); addEventListener('contextmenu', block, true);
-        stopCapture = () => { stop(); paint(); };
+        for (const n of BLOCKED) addEventListener(n, block, true);
+        stopCapture = () => { end(); unblock(); paint(); };
       };
       for (const a of ACTIONS) {
         const b = h('button', 'keybind', { 'data-nav': '', type: 'button' });
@@ -222,7 +243,7 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
       const fixed = (label: string, keys: string): HTMLElement => h('div', 'bind-row fixed', null, h('span', 'bind-label', { text: label }), h('span', 'keybind fixed', { text: keys }));
       grid.append(fixed(t('bind.move'), 'W A S D'), fixed(t('bind.auto'), '1 – 5'), fixed(t('bind.pause'), 'Esc'), fixed(t('bind.zoom'), t('bind.zoomKey')));
       paint();
-      const reset = navBtn(t('bind.reset'), () => { stopCapture?.(); commit({ ...DEFAULT_KEYS }); note.textContent = t('bind.hint'); note.classList.remove('warn'); }, 'btn btn-s');
+      const reset = navBtn(t('bind.reset'), () => { stopCapture?.(); commit({ ...DEFAULT_KEYS }); hint(); }, 'btn btn-s');
       return [grid, h('div', 'bind-foot', null, note, reset)];
     }
     case 'audio':

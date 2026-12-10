@@ -17,7 +17,8 @@ export const BIND = {
 
 /** Codes that cannot be bound: movement, auto-cast toggles, menu keys and anything the browser acts on. */
 const FIXED = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Escape', 'Tab', 'Enter', 'NumpadEnter']);
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Escape', 'Tab', 'Enter', 'NumpadEnter',
+  'KeyZ', 'KeyX', 'KeyC']);   // Z / X / C = reroll / banish / skip on the level-up cards (a cast key there would spend them)
 export function bindable(code: string): boolean {
   if (!code || code === 'Unidentified' || FIXED.has(code)) return false;
   if (/^(Control|Alt|Meta|OS)/.test(code) || /^F\d+$/.test(code)) return false;    // Ctrl+W, Alt+←, F5 … belong to the browser
