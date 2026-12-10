@@ -1,0 +1,606 @@
+// Builds docs/GAME_MANUAL.html — the player manual — from the game's own data tables and Korean strings, so the numbers
+// in the manual are the numbers in the game. Prose is written here; every table is generated.
+// Usage: npx tsx tools/docs/build_manual.ts   (screenshots: node tools/docs/shots.mjs first)
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { SPELLS, CAST_PROFILES, EVOLUTIONS, FUSIONS } from '../../src/data/spells/index';
+import { MANA } from '../../src/data/spells/cast';
+import { PASSIVES, MAX_PASSIVE_SLOTS } from '../../src/data/passives';
+import { RELICS } from '../../src/data/relics';
+import { ENEMY_TYPES, MUTATIONS } from '../../src/data/enemies';
+import { ELEMENTS, ELEMENT_IDS, type ElementId } from '../../src/data/elements';
+import { CHARACTERS, LOCKED_CHARACTERS } from '../../src/data/characters';
+import { DIRECTOR, OBJECTIVES, CALAMITY } from '../../src/data/director';
+import { BALANCE, xpNext } from '../../src/data/balance';
+import { STATUS, COMBAT } from '../../src/data/reactions';
+import { OFFER_TUNING } from '../../src/sim/offers';
+import { DEFAULT_KEYS, keyLabel } from '../../src/core/bindings';
+import { t, has, formatLine } from '../../src/i18n/index';
+import type { ModPatch, SpellDef } from '../../src/data/defs';
+
+const esc = (s: unknown): string => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const hex = (n: number): string => '#' + n.toString(16).padStart(6, '0');
+const num = (v: number): string => (Math.round(v * 100) / 100).toString();
+const pct = (v: number): string => `${Math.round(v * 100)}%`;
+const mmss = (s: number): string => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const el = (e: ElementId): string => `<span class="el" style="--c:${hex(ELEMENTS[e].core)}">${esc(ELEMENTS[e].nameKo)}</span>`;
+const key = (k: string): string => `<kbd>${esc(k)}</kbd>`;
+const K = (a: keyof typeof DEFAULT_KEYS): string => key(keyLabel(DEFAULT_KEYS[a]));
+const img = (name: string): string => {
+  const p = resolve('docs/screenshots', `manual_${name}.jpg`);
+  return existsSync(p) ? `data:image/jpeg;base64,${readFileSync(p).toString('base64')}` : '';
+};
+const fig = (name: string, caption: string, marks: Array<[number, number, number]> = []): string => {
+  const src = img(name); if (!src) return '';
+  return `<figure><div class="shot"><img src="${src}" alt="${esc(caption)}">${marks.map(([n, x, y]) => `<i class="mk" style="left:${x}%;top:${y}%">${n}</i>`).join('')}</div><figcaption>${esc(caption)}</figcaption></figure>`;
+};
+const table = (head: string[], rows: string[][], cls = ''): string =>
+  `<div class="tw"><table class="${cls}"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const note = (kind: 'now' | 'plan' | 'tip' | 'warn', html: string): string => {
+  const label = { now: '현재 빌드', plan: '계획 (아직 없음)', tip: '요령', warn: '주의' }[kind];
+  return `<aside class="note ${kind}"><b>${label}</b><div>${html}</div></aside>`;
+};
+
+// ── data helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
+const FRACTION = new Set(['damage', 'cooldown', 'area', 'duration', 'projSpeed', 'critChance', 'critMul', 'statusPotency', 'statusDuration',
+  'reactionPotency', 'moveSpeed', 'armor', 'pickupRadius', 'dashCooldown', 'xpGain', 'lifesteal', 'ultCharge', 'luck']);
+const BONUS_LABEL: Record<string, string> = { cooldown: 'statBonus.cooldown', armor: 'statBonus.armor' };
+function patchText(p: ModPatch): string {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(p)) {
+    if (k === 'rules') { for (const r of v as string[]) out.push(has(`rule.${r}`) ? t(`rule.${r}`) : r); continue; }
+    if (k === 'elemDamage') { for (const [e, m] of Object.entries(v as Record<string, number>)) out.push(`${ELEMENTS[e as ElementId].nameKo} 피해 +${pct(m)}`); continue; }
+    const label = t(BONUS_LABEL[k] ?? `stat.${k}`), n = v as number;
+    out.push(`${label} ${FRACTION.has(k) ? '+' + pct(n) : k === 'regen' ? '+' + num(n) + '/초' : '+' + num(n)}`);
+  }
+  return out.join(' · ');
+}
+const lv = (xs: number[]): string => { const a = xs[0], b = xs[xs.length - 1]; return a === b ? num(a) : `${num(a)} → ${num(b)}`; };
+const CAST_KO: Record<string, string> = { aimed: '조준 발사', target: '자동 조준', ground: '지점 지정', cone: '부채꼴', beam: '광선', self: '자신 중심' };
+
+function spellCard(s: SpellDef): string {
+  const prof = CAST_PROFILES[s.id];
+  const mana = prof ? prof.mana.slice(0, s.levels.length) : [0];
+  const lines = s.levelLines.map((ls, i) => `<li><b>Lv${i + 1}</b> ${esc(ls.map(formatLine).join(' · '))}</li>`).join('');
+  const desc = has(`spell.${s.id}.desc`) ? t(`spell.${s.id}.desc`) : '';
+  const st = s.statuses.map((x) => t(`status.${x}`)).join(', ');
+  const tierName = s.tier === 0 ? '기본' : s.tier === 3 ? '융합' : s.tier === 4 ? '전설' : '진화';
+  return `<article class="spell" style="--c:${hex(ELEMENTS[s.elements[0]].core)};--c2:${hex(ELEMENTS[s.elements[s.elements.length - 1]].core)}">
+  <header><h4>${esc(s.nameKo)}</h4><span class="tags">${s.elements.map(el).join('')}<span class="tag">${tierName}</span>${prof?.prototype ? '<span class="tag ok">수동 시전 설계 완료</span>' : '<span class="tag wip">범용 규칙 (조정 전)</span>'}</span></header>
+  ${desc ? `<p>${esc(desc)}</p>` : ''}
+  <dl>
+    <div><dt>시전 방식</dt><dd>${prof ? CAST_KO[prof.castType] : '-'}</dd></div>
+    <div><dt>마나</dt><dd>${mana.every((m) => m === 0) ? '없음 (연사형)' : lv(mana)}</dd></div>
+    <div><dt>재사용 대기</dt><dd>${lv(s.levels.map((l) => l.cd))}초</dd></div>
+    <div><dt>피해</dt><dd>${lv(s.levels.map((l) => l.dmg))}</dd></div>
+    <div><dt>사거리</dt><dd>${prof ? num(prof.range) : num(s.range)}m</dd></div>
+    <div><dt>거는 상태</dt><dd>${st || '-'}</dd></div>
+  </dl>
+  ${s.groundOnly ? '<p class="small">지면 마법 — 떠 있는 적에게는 피해가 절반입니다.</p>' : ''}
+  <ul class="levels">${lines}</ul>
+</article>`;
+}
+
+const all = Object.values(SPELLS);
+const base = all.filter((s) => s.tier === 0 && s.id !== 'emberBolt');
+const starter = SPELLS.emberBolt;
+const evolved = all.filter((s) => s.tier === 1 || s.tier === 2);
+const fused = all.filter((s) => s.tier === 3);
+const d0 = DIRECTOR.difficulties[0], d1 = DIRECTOR.difficulties[1], d2 = DIRECTOR.difficulties[2];
+const FAMILY = ['crystal', 'wisp', 'guardian', 'rift', 'construct', 'collapse'] as const;
+const famMul = (f: string): Partial<Record<ElementId, number>> => ENEMY_TYPES.find((e) => e.family === f)?.elementMul ?? {};
+const weak = (m: Partial<Record<ElementId, number>>, w: boolean): string => ELEMENT_IDS.filter((e) => (m[e] ?? 1) !== 1 && ((m[e] ?? 1) > 1) === w).map(el).join('') || '-';
+const WEATHERS = ['clear', 'rain', 'gale', 'coldSnap', 'heatWave', 'fog', 'lowGravity', 'manaStorm', 'crystalResonance', 'dimensionalRift'];
+const TODS = ['dusk', 'dawn', 'noon', 'blueNight', 'starNight', 'eclipse', 'manaStorm'];
+const PATTERNS = ['centralPlaza', 'splitIsles', 'canyon', 'openRuins', 'crystalDense'];
+const now = new Date();
+const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+// ── sections ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+const S: Array<{ id: string; title: string; html: string }> = [];
+const sec = (id: string, title: string, html: string): void => { S.push({ id, title, html }); };
+
+sec('about', '이 설명서에 대해', `
+<p>이 문서는 <b>${today} 기준 빌드</b>가 실제로 어떻게 동작하는지를 설명합니다. 표의 숫자는 게임 데이터에서 그대로 뽑아 만들었으므로 게임 안의 숫자와 같습니다.</p>
+<p>지금 빌드는 <b>조작 시제품</b>입니다. 한 판을 처음부터 끝까지(타이틀 → 봉인 → 재앙 → 결과) 할 수 있지만, 내용물은 최종 기획의 일부만 들어 있습니다. 그래서 이 문서는 세 가지 표시를 씁니다.</p>
+${note('now', '지금 빌드에서만 해당하는 사정(임시 수치, 미완성 부분)을 알려 줍니다.')}
+${note('plan', '기획에는 있지만 아직 게임에 없는 것입니다. 게임에서 찾아도 나오지 않습니다.')}
+${note('tip', '알아 두면 편한 플레이 요령입니다.')}
+<p>실행: 프로젝트 폴더에서 <code>npm run build</code> 후 <code>npm run preview</code> → 브라우저에서 <code>http://127.0.0.1:4173/</code>. 마우스와 키보드가 필요합니다.</p>`);
+
+sec('overview', '1. 한눈에 보기', `
+<p><b>ARCANE ASCENSION — 부서진 세계의 메아리</b>는 위에서 내려다보는 3D 마법 액션 로그라이트입니다. 하늘에 뜬 폐허 <b>황혼의 부유 유적</b>에 떨어져, 몰려오는 적을 마법으로 쓰러뜨리며 강해지고, 봉인 장치를 가동해 세계의 중심에 있는 <b>재앙</b>(보스)을 쓰러뜨리면 승리합니다.</p>
+<ul>
+<li><b>한 판은 약 20분입니다.</b> 20:00이 되면 세계가 붕괴하기 시작해 더 버티기 어려워집니다.</li>
+<li><b>세계는 하나지만 판마다 다시 만들어집니다.</b> 지형, 날씨, 시간대, 등장하는 적, 쓸 수 있는 원소가 시드(세계 번호)에 따라 달라집니다. 같은 시드를 넣으면 같은 세계가 나옵니다.</li>
+<li><b>마법은 직접 조준해서 씁니다.</b> 주문 칸 5개가 각각 마우스 버튼과 키에 묶여 있고, 마우스 커서가 조준점입니다.</li>
+<li><b>성장은 판 안에서 일어납니다.</b> 적을 쓰러뜨려 경험치를 모으면 레벨이 오르고, 그때마다 카드 3장 중 하나를 골라 마법을 얻거나 강화합니다. 판이 끝나면 마법과 각인은 사라집니다.</li>
+</ul>
+${table(['', '조건'], [
+  ['<b>승리</b>', `봉인 장치 ${OBJECTIVES.requiredSeals}개 가동 → 중심 마력 기관 진입 → 재앙 처치`],
+  ['<b>패배</b>', '생명력이 0이 됨'],
+])}`);
+
+sec('start', '2. 시작하기', `
+<p>타이틀 화면에서 <b>새 세계로</b>를 누르면 순례자 선택 → 난이도 → 세계 브리핑 → 게임 순으로 진행됩니다. 브리핑 화면은 이번 세계의 날씨, 시간대, 공명 원소, 주로 나오는 적, 쓸 수 있는 원소를 미리 보여 줍니다.</p>
+<h3>타이틀 메뉴</h3>
+${table(['항목', '하는 일'], [
+  ['새 세계로', '무작위 시드로 새 판을 시작합니다.'],
+  ['이전 세계 재도전', '마지막으로 했던 세계(같은 시드)를 다시 합니다.'],
+  ['시드 입력', '원하는 글자를 시드로 넣습니다. 같은 글자 = 같은 세계.'],
+  ['마법 도감 / 몬스터 도감', '지금까지 본 마법과 적의 기록입니다.'],
+  ['기록과 해금', '지난 판 기록과 해금 조건을 봅니다.'],
+  ['설정', '그래픽, 소리, 조작(키 변경), 게임 플레이, 인터페이스, 데이터 초기화.'],
+])}
+<h3>순례자 (캐릭터)</h3>
+${table(['이름', '원소', '시작 마법', '생명력', '이동 속도', '고유 특성', '해금'], Object.values(CHARACTERS).map((c) => [
+  `<b>${esc(c.nameKo)}</b>`, el(c.element), esc(SPELLS[c.startSpell]?.nameKo ?? c.startSpell), String(c.baseHp), `${c.moveSpeed}m/초`,
+  c.id === 'emberPilgrim' ? '연소 지속 +15%' : c.id === 'frostArchivist' ? '냉기 지속 +20%' : '감전 지속 +20%',
+  LOCKED_CHARACTERS.has(c.id) ? esc(t(`char.unlockHint.${c.id}`)) : '처음부터 사용 가능',
+]))}
+<p>모든 순례자는 시작 마법 1개(마나를 쓰지 않는 연사형)를 1번 칸에 들고 시작하고, 궁극기는 <b>원소 폭주</b>로 같습니다.</p>
+<h3>난이도</h3>
+${table(['난이도', '설명', '적 체력', '적 피해', '등장량', '그 밖의 차이', '해금'], [
+  ['<b>순례</b>', esc(t('diff.0.desc')), `×${d0.hp}`, `×${d0.damage}`, `×${d0.budget}`, `생명력 초당 ${d0.regen} 회복 · 처음 ${d0.opening?.until}초는 적이 ${d0.opening?.alive}마리 이하이고 피해가 더 약함 · 강한 적이 ${d0.unlock}배 늦게 등장 · 재앙 체력 ×${d0.bossHp}`, '처음부터'],
+  ['<b>시련</b>', esc(t('diff.1.desc')), `×${d1.hp}`, `×${d1.damage}`, `×${d1.budget}`, '자연 회복 없음', '처음부터'],
+  ['<b>붕괴</b>', esc(t('diff.2.desc')), `×${d2.hp}`, `×${d2.damage}`, `×${d2.budget}`, '자연 회복 없음', esc(t('diff.locked'))],
+])}
+${note('tip', '처음이라면 <b>순례</b>로 시작하세요. 가만히 서 있어도 1분 넘게 버틸 수 있을 만큼 초반이 완만합니다.')}`);
+
+sec('controls', '3. 조작', `
+${table(['동작', '기본 키', '설명'], [
+  ['이동', `${key('W')}${key('A')}${key('S')}${key('D')}`, '화면 기준 위·왼쪽·아래·오른쪽. 바꿀 수 없습니다.'],
+  ['주문 1번 칸', K('slot1'), '누르고 있으면 재사용 대기가 끝날 때마다 계속 시전합니다.'],
+  ['주문 2번 칸', K('slot2'), ''],
+  ['주문 3번 칸', K('slot3'), ''],
+  ['주문 4번 칸', K('slot4'), ''],
+  ['주문 5번 칸', K('slot5'), ''],
+  ['대시', K('dash'), `이동 방향으로 ${BALANCE.dashDistance}m를 순간 이동하듯 달립니다. 시작 후 ${BALANCE.dashInvuln}초 동안 무적. 재사용 ${BALANCE.dashCooldown}초.`],
+  ['원소 폭주 (궁극기)', K('ultimate'), `게이지가 가득 찼을 때. ${BALANCE.ultimateDuration}초간 시전 속도 ×${BALANCE.ultimateCastRate}, 마법 크기 +${Math.round((BALANCE.ultimateSizeMultiplier - 1) * 100)}%, <b>마나 소모 없음</b>.`],
+  ['상호작용', K('interact'), '봉인 장치 가동, 제단·도가니 사용, 중심부 진입. 화면에 안내가 뜰 때 누릅니다.'],
+  ['칸별 자동 시전 켜기/끄기', `${key('1')} ~ ${key('5')}`, '해당 번호 칸의 자동 시전을 켜거나 끕니다. 바꿀 수 없습니다.'],
+  ['일시 정지 / 빌드 보기', key('Esc'), '현재 마법·각인·유물을 보고, 주문 칸 순서를 바꾸고, 설정을 엽니다.'],
+  ['카메라 확대·축소', '마우스 휠', '휠을 주문 키로 지정하면 그 방향은 시전에 쓰입니다.'],
+])}
+<h3>조준</h3>
+<p>마우스 커서가 가리키는 땅이 조준점입니다. 주문을 쓰면 캐릭터가 잠깐 그쪽을 바라봅니다. 커서 주변에 작은 고리가 표시되고, 방금 누른 주문의 종류에 따라 <b>범위 원</b>(지점 지정) 또는 <b>조준선</b>(조준 발사·부채꼴·광선)이 함께 보입니다. 커서가 사거리보다 멀면 조준점은 사거리 끝에 맺힙니다.</p>
+<h3>시전 방식 6가지</h3>
+<p>모든 마법은 아래 여섯 가지 중 하나로 시전됩니다. 카드와 이 문서의 마법 목록에 방식이 적혀 있습니다.</p>
+${table(['방식', '어떻게 나가나', '쓰는 요령'], [
+  ['<b>조준 발사</b>', '커서 방향으로 날아갑니다.', '적이 일렬로 설 때 관통형이 강합니다. 방향만 맞추면 됩니다.'],
+  ['<b>자동 조준</b>', `커서에서 ${MANA.snap}m 안의 가장 가까운 적을 스스로 잡습니다.`, '대충 적 근처에 커서를 두면 됩니다. 근처에 적이 없으면 "대상 없음"으로 시전되지 않습니다.'],
+  ['<b>지점 지정</b>', '커서가 가리킨 땅에 떨어집니다. 범위 원이 표시됩니다.', '적이 올 자리를 미리 찍습니다. 허공을 찍으면 가장 가까운 땅으로 붙고, 붙을 땅이 없으면 "시전할 수 없는 곳".'],
+  ['<b>부채꼴</b>', '커서 방향으로 부채꼴 모양으로 퍼집니다.', '가까이 몰린 무리에.'],
+  ['<b>광선</b>', `커서 방향 직선. 시전 후 1초 동안 이동 속도가 ${pct(MANA.channelSlow)}로 느려집니다.`, '안전한 거리에서 쓰세요.'],
+  ['<b>자신 중심</b>', '캐릭터 주변에 발동합니다.', '둘러싸였을 때.'],
+])}
+<h3>자동 시전</h3>
+<p>숫자 키 ${key('1')}~${key('5')} 또는 일시 정지 화면의 버튼으로 칸마다 켭니다. 켜진 칸은 버튼을 누르지 않아도 <b>재사용 대기가 끝날 때마다 커서 위치로</b> 스스로 시전합니다. 주문 칸 모서리에 표시가 생깁니다.</p>
+<ul>
+<li>조준점 근처에 적이 없으면 쏘지 않습니다 (허공에 마나를 낭비하지 않음).</li>
+<li>마나를 <b>${pct(MANA.autoReserve)} 아래로는 쓰지 않습니다.</b> 직접 누르면 이 제한 없이 끝까지 씁니다.</li>
+</ul>
+<h3>키 바꾸기</h3>
+<p>설정 › <b>조작</b> 탭에서 주문 5칸, 대시, 원소 폭주, 상호작용을 다른 키, 마우스 버튼(왼쪽·가운데·오른쪽), 휠 위/아래로 바꿀 수 있습니다. 칸을 누른 뒤 새 입력을 넣으면 되고, 이미 쓰는 키를 넣으면 두 동작이 서로 바뀝니다. 이동(WASD), 숫자 1~5, 카드 키(Z·X·C), Esc·Tab·Enter, Ctrl·Alt·F키는 지정할 수 없습니다.</p>
+${fig('controls', '설정 › 조작 탭. 금색 글자는 기본값에서 바꾼 키입니다.')}
+<h3>주문 칸 순서 바꾸기</h3>
+<p>일시 정지 화면에서 마법 하나를 누르고 다른 마법을 누르면 두 칸이 서로 바뀝니다. 즉 "어느 버튼으로 어느 마법을 쓸지"를 판 도중에 바꿀 수 있습니다.</p>
+${fig('pause', '일시 정지 화면. 왼쪽 키 표시가 그 마법을 쓰는 버튼, 가로 막대는 그 마법이 지금까지 준 피해, 오른쪽 버튼이 자동 시전입니다.')}
+${note('now', '게임패드도 연결되어 있지만(오른쪽 스틱 조준, RT/RB/LT/LB/X = 주문 칸, A 대시, Y 궁극기, B 상호작용) 실제 패드로 시험하지 못했고 키 변경도 안 됩니다.')}`);
+
+sec('hud', '4. 화면 읽기', `
+${fig('hud', '전투 중 화면. 번호는 아래 표와 같습니다.', [[1, 24.5, 5.4], [2, 21.6, 9.8], [3, 3.6, 15.5], [4, 57, 5.5], [5, 58.5, 11], [6, 85.5, 3], [7, 84.5, 16], [8, 86.5, 28], [9, 12, 86.5], [10, 38.5, 93], [11, 50, 96.4], [12, 44, 33], [13, 23.5, 27]])}
+${table(['번호', '이름', '뜻'], [
+  ['1', '생명력', '붉은 막대. 0이 되면 패배. 숫자는 현재/최대. 흰 테두리 부분은 보호막입니다.'],
+  ['2', '마나', `푸른 막대. 최대 ${MANA.max}, 초당 ${MANA.regen} 회복. 마나를 쓰는 마법만 소모합니다.`],
+  ['3', '레벨과 궁극기', '초상화 아래 숫자가 레벨. "원소 폭주" 표시가 밝아지면 궁극기를 쓸 수 있습니다 (적을 쓰러뜨리면 찹니다).'],
+  ['4', '경과 시간', '18:00에 붕괴 경고, 20:00에 세계 붕괴가 시작됩니다.'],
+  ['5', '이번 세계의 환경', '시간대 · 날씨 · 공명 원소. 날씨와 공명은 마법 효과를 바꿉니다 (12장).'],
+  ['6', '보유 수', '왼쪽부터 다시 뽑기 · 제외 · 융합 촉매 · 기억의 파편.'],
+  ['7', '미니맵', '흰 화살표가 나. 봉인 장치, 보관함, 제단, 중심 기관 등이 아이콘으로 표시됩니다.'],
+  ['8', '봉인', `가동한 봉인 수 / 필요한 수(${OBJECTIVES.requiredSeals}). 마름모 5개가 세계에 있는 봉인 장치 전체입니다.`],
+  ['9', '주문 칸 5개', '위 글자 = 누르는 키, 아래 Lv = 마법 레벨, 오른쪽 아래 푸른 숫자 = 마나 소모. 어둡게 덮인 부분은 재사용 대기 중. 마나가 모자라면 숫자가 붉어집니다.'],
+  ['10', '각인 5칸', '보유한 각인과 레벨 (8장).'],
+  ['11', '경험치', '화면 맨 아래 막대. 가득 차면 레벨이 오르고 카드 화면이 뜹니다.'],
+  ['12', '적의 공격 예고', '<b>붉은 도형</b>(원, 띠, 부채꼴, 고리)은 곧 그 자리에 적의 공격이 떨어진다는 뜻입니다. 채워지는 동안 밖으로 나가세요.'],
+  ['13', '피해 숫자', '색 = 원소. <b>▲ 큰 숫자</b> = 적의 약점을 찌름(피해 1.25배), <b>▼ 회색 작은 숫자</b> = 적이 저항함(0.75배). 치명타는 더 크게 나옵니다.'],
+])}
+<h3>그 밖에 화면에 뜨는 것</h3>
+<ul>
+<li><b>오른쪽의 짧은 문구</b> ("과부하!", "증기 폭발!" 등) — 원소 반응이 일어났다는 알림입니다 (10장).</li>
+<li><b>주문 칸 위의 붉은 글자</b> — 시전이 안 된 이유: <i>마나 부족</i> / <i>대상 없음</i> / <i>시전할 수 없는 곳</i>.</li>
+<li><b>화면 가장자리가 붉어짐</b> — 방금 맞았거나, 생명력이 30% 아래입니다.</li>
+<li><b>보라색 결정</b> — 적이 떨어뜨린 경험치. ${BALANCE.pickupRadius}m 안에 들어가면 끌려옵니다.</li>
+<li><b>노란 고리가 그려진 땅</b> — 봉인 장치의 범위 (5장).</li>
+<li><b>발밑의 옅은 금색 고리</b> — 내 위치 표시. 효과가 많을 때 캐릭터를 찾기 위한 것입니다.</li>
+</ul>
+${fig('telegraph', '붉은 띠(광선 예고)와 붉은 원(공격 예고), 날아오는 붉은 탄. 가운데 방패를 든 적이 방벽 수호자입니다.')}`);
+
+sec('run', '5. 한 판의 흐름', `
+${table(['시간', '일어나는 일'], [
+  ['0:00', '시작 광장에서 시작 마법 1개를 들고 출발합니다.'],
+  [`0:00 ~ 0:${d0.opening?.until} (순례)`, `적이 적고 약합니다. 조준과 시전을 익히는 구간.`],
+  ['~ 5분', '약한 무리. 레벨업으로 마법 2~3개를 모읍니다. 가까운 보관함·제단을 찾습니다.'],
+  ['5 ~ 13분', '새로운 역할의 적(방벽 수호자, 고리 구체 등)과 정예 등장. 첫 마스터(Lv5), 첫 진화·융합. 봉인 1~2개.'],
+  ['13 ~ 20분', `무리가 커집니다. 봉인 ${OBJECTIVES.requiredSeals}개를 채우면 중심 마력 기관이 열립니다.`],
+  [mmss(DIRECTOR.collapseWarningAt), '붕괴 경고가 뜹니다.'],
+  [mmss(DIRECTOR.collapseAt) + ' 이후', `<b>세계 붕괴.</b> ${DIRECTOR.collapseWaveInterval}초마다 붕괴의 망령 무리가 점점 크게 몰려옵니다. 재앙과 싸우러 가거나 죽거나.`],
+  ['중심부 진입', '재앙(보스)과의 전투. 쓰러뜨리면 승리.'],
+])}
+<p>적은 한 계열이 한 방향에서 <b>무리 단위</b>로 나타납니다. 화면에 보통 20~40마리, 많을 때 60~80마리입니다.</p>
+<h3>봉인 장치</h3>
+<p>세계에 5개가 있고 그중 <b>${OBJECTIVES.requiredSeals}개</b>를 가동해야 중심 기관이 열립니다. 미니맵에 표시됩니다.</p>
+<ol>
+<li>장치에 다가가 ${K('interact')}를 눌러 가동을 시작합니다.</li>
+<li>노란 고리(반경 ${OBJECTIVES.sealRadius}m) 안에서 <b>${OBJECTIVES.sealSeconds}초</b>를 버팁니다. 그동안 <b>감시자</b>(봉인을 지키는 큰 적)와 정예 무리가 몰려옵니다.</li>
+<li>고리 밖으로 나가면 진행이 <b>멈출 뿐 초기화되지 않습니다.</b> 위험하면 나갔다 돌아오세요.</li>
+</ol>
+${table(['봉인 완료 보상', '대가'], [[
+  '유물 3개 중 1개 선택 · 융합 촉매 +1 · 화면의 경험치 전부 흡수 · 재앙에 대한 정보 1개',
+  `<b>불안정 +1</b> — 적 체력·피해 +${pct(DIRECTOR.instabilityStats)}, 등장량 +${pct(DIRECTOR.instabilityBudget)}, 더 위험한 변이가 풀립니다.`,
+]])}
+<p>4번째, 5번째 봉인은 선택입니다. 가동하면 재앙의 <b>결계</b>를 하나씩 벗겨 보스전을 쉽게 만들지만, 불안정이 더 오르고 붕괴까지 남은 시간을 씁니다.</p>
+<h3>탐험 지점</h3>
+${table(['지점', '사용법', '효과'], [
+  ['고대 보관함', '다가가면 열림', '유물 선택 화면이 뜹니다.'],
+  ['수호된 보관함', '다가가면 열림', '정예 무리가 지키고 있습니다. 더 높은 희귀도의 유물.'],
+  ['원소 제단', K('interact'), '제단의 원소 카드(새 마법 또는 강화)를 확정으로 받습니다. 1회.'],
+  ['융합의 도가니', K('interact'), '지금 가능한 진화·융합을 직접 골라서 합니다. 1회.'],
+  ['저주받은 제단', K('interact'), '최대 생명력 감소 또는 불안정 +1을 대가로 강한 선택지를 받습니다.'],
+  ['마력 샘', '다가가면 발동', `생명력 ${pct(OBJECTIVES.healFraction)} 회복. 1회.`],
+  ['메아리 석판', '다가가면 발동', '경험치 약간과 세계의 기록.'],
+  ['공명 수정', '다가가면 부서짐', `경험치와 함께 ${OBJECTIVES.resonanceSeconds}초간 공명 원소가 강화됩니다.`],
+  ['중심 마력 기관', K('interact') + ' 또는 진입', `봉인 ${OBJECTIVES.requiredSeals}개 이후 열립니다. 들어가면 재앙전 시작.`],
+])}`);
+
+const mockCard = `
+<div class="cardwrap">
+<div class="mock">
+  <div class="m-kind"><i>1</i>— 새 마법 —</div>
+  <div class="m-ico">❄</div>
+  <div class="m-name">서리 창</div>
+  <div class="m-el">${el('ice')}</div>
+  <div class="m-cast"><span>조준 발사</span><span class="free">마나 없음</span><span>연사</span></div>
+  <div class="m-lv"><span class="new">NEW</span> ◆◇◇◇◇</div>
+  <ul class="m-lines"><li>조준한 방향으로 관통하는 서리 창을 빠르게 연사합니다</li><li class="st"><span>재사용 대기</span><b>0.4초</b></li><li class="st"><span>피해</span><b>9</b></li></ul>
+  <div class="m-syn"><div>↗ 투사체</div><div>보유 조합 🔥</div><div>❄ 한파 — 냉기 +25%</div><div><span class="up">▲ 점멸체 ▲ 포식체</span> <span class="dn">▼ 파편충 ▼ 정동석</span></div></div>
+</div>
+<ol class="callouts">
+<li><b>카드 종류</b> — 새 마법 / 강화 / 새 각인 / 각인 강화 / 진화 / 융합 / 유물 / 축복. 왼쪽 위 숫자는 고르는 키.</li>
+<li><b>이름과 원소</b> — 원소가 약점·저항·반응·융합 상대를 결정합니다.</li>
+<li><b>시전 방식 · 마나 · 연사</b> — 어떻게 쏘는지, 한 번에 마나를 얼마 쓰는지. "연사"는 재사용 대기가 0.6초 이하라는 뜻.</li>
+<li><b>레벨</b> — NEW는 새로 얻는 것. 강화 카드는 "Lv.2 → Lv.3"처럼 나오고, 마름모가 현재/다음/최대 레벨입니다.</li>
+<li><b>이번에 달라지는 점</b> — 첫 줄이 이 레벨에서 생기는 동작 변화, 아래는 숫자 변화(강화 카드는 "이전 → 이후").</li>
+<li><b>공격 형태</b> — 투사체, 광역, 광선, 연쇄, 장판 등.</li>
+<li><b>보유 조합</b> — 지금 가진 마법 중 이 마법과 융합할 수 있는 것.</li>
+<li><b>환경 궁합</b> — 이번 세계의 날씨·공명이 이 마법에 주는 영향.</li>
+<li><b>유리 ▲ / 불리 ▼</b> — 이번 세계에 나오는 적 중 이 원소에 약한 적(▲)과 저항하는 적(▼).</li>
+</ol>
+</div>`;
+
+sec('growth', '6. 성장 — 레벨업과 카드', `
+<p>적을 쓰러뜨리면 보라색 경험치 결정이 떨어집니다. 주우면 화면 아래 막대가 차고, 가득 차면 <b>레벨이 오르며 게임이 멈추고 카드 화면</b>이 뜹니다. 한 판에 약 30~40번 레벨이 오릅니다. (필요 경험치: 레벨 2까지 ${xpNext(1)}, 레벨 10에서 ${xpNext(10)}, 레벨 30에서 ${xpNext(30)}.)</p>
+${fig('offer', '레벨업 카드 화면. 시간이 멈춰 있으니 천천히 읽어도 됩니다.')}
+<h3>카드 화면 조작</h3>
+${table(['키', '동작', '설명'], [
+  [`${key('1')}~${key('4')} 또는 클릭`, '카드 선택', '화면이 뜬 직후 0.75초는 입력을 받지 않습니다 (전투 중 누르던 키로 잘못 고르지 않도록).'],
+  [key('Z'), '다시 뽑기', `카드를 전부 새로 뽑습니다. 판마다 ${OFFER_TUNING.startRerolls}번.`],
+  [key('X'), '제외', `고른 카드를 이번 판에서 다시 나오지 않게 합니다. 판마다 ${OFFER_TUNING.startBanishes}번.`],
+  [key('C'), '건너뛰기', `아무것도 고르지 않고 생명력 ${pct(OFFER_TUNING.skipHeal)}를 회복합니다.`],
+])}
+<h3>카드 한 장 읽는 법</h3>
+${mockCard}
+<h3>카드 종류</h3>
+${table(['종류', '뜻'], [
+  ['새 마법', '빈 주문 칸에 새 마법을 Lv1로 얻습니다. 5칸이 다 차면 나오지 않습니다.'],
+  ['강화', '가진 마법의 레벨 +1. 레벨마다 숫자뿐 아니라 동작이 달라집니다 (갯수, 모양, 새 규칙).'],
+  ['새 각인 / 각인 강화', `각인을 얻거나 레벨 +1 (최대 Lv3, ${MAX_PASSIVE_SLOTS}칸). 8장 참고.`],
+  ['진화', 'Lv5(마스터) 마법을 같은 원소의 상위 마법으로 바꿉니다. 칸은 그대로.'],
+  ['융합', '마스터한 마법 두 개를 합쳐 새 마법 하나로. 칸 하나가 빕니다.'],
+  ['유물', '보관함·봉인·저주받은 제단에서 나옵니다. 9장 참고.'],
+  ['축복', `줄 카드가 모자랄 때 나오는 채움 카드: 생명력 ${pct(OFFER_TUNING.specialHeal)} 회복 / 융합 촉매 +${OFFER_TUNING.specialCatalysts} / 기억의 파편 +${OFFER_TUNING.specialShards}.`],
+])}
+<h3>카드가 나오는 규칙</h3>
+<ul>
+<li>기본 ${OFFER_TUNING.baseCards}장 (유물 "네 번째 카드"가 있으면 4장).</li>
+<li><b>이미 가진 것이 더 잘 나옵니다</b> (가진 마법·각인 중 최대 레벨이 아닌 것은 ${OFFER_TUNING.weightOwned}배).</li>
+<li>마스터한 마법과 융합할 수 있는 원소는 ${OFFER_TUNING.weightFusePartner}배, 이번 세계의 공명 원소는 ${OFFER_TUNING.weightResonance}배.</li>
+<li>같은 원소 카드가 3장 동시에 나오지는 않습니다.</li>
+<li>진화·융합이 가능해지면 <b>다음 레벨업에 최소 1장은 진화/융합 카드</b>가 나옵니다. 그 뒤로는 확률(${pct(OFFER_TUNING.masteryChance)})이고, ${OFFER_TUNING.masteryPity}번 연속 안 나오면 다시 보장됩니다.</li>
+<li>카드는 정보만 줍니다. "추천" 표시는 없습니다.</li>
+</ul>
+<h3>레벨업이 아닌 선택 화면</h3>
+<p>같은 카드 화면이 제목만 바뀌어 뜹니다: <b>고대 보관함</b>(유물), <b>원소 제단</b>(그 원소의 카드), <b>융합의 도가니</b>(가능한 진화·융합 전부), <b>봉인 해제</b>(유물), <b>저주받은 제단</b>(대가가 붙은 강한 선택).</p>`);
+
+sec('spells', '7. 마법', `
+<h3>기본 규칙</h3>
+<ul>
+<li><b>주문 칸은 5개.</b> 한 칸에 마법 하나. 칸마다 버튼이 정해져 있습니다.</li>
+<li><b>재사용 대기와 마나, 둘 중 하나가 그 마법의 제한입니다.</b>
+  <ul><li><b>연사형</b> — 마나 0. 재사용 대기(0.3~0.6초)만 있어 언제든 쏠 수 있습니다. 약하지만 끊기지 않습니다.</li>
+  <li><b>마나형</b> — 재사용 대기는 짧고, 마나가 실제 제한입니다. 강하지만 연달아 쓰면 마나가 바닥납니다.</li></ul></li>
+<li><b>마나</b>는 최대 ${MANA.max}, 초당 ${MANA.regen} 회복. 예: 마나 28짜리 마법은 가득 찬 상태에서 3번, 그 뒤로는 약 4.7초에 한 번 쓸 수 있습니다.</li>
+<li><b>기본 마법은 Lv1~Lv5.</b> Lv5가 되면 <b>마스터</b>이고, 여기서 두 갈래가 열립니다.</li>
+</ul>
+<h3>마스터 이후: 진화냐 융합이냐</h3>
+${table(['', '진화', '융합'], [
+  ['재료', '마스터한 마법 1개', '서로 다른 원소의 마스터한 마법 2개'],
+  ['결과', '같은 원소의 상위 마법 (Lv1~3)', '두 원소가 섞인 새 마법 (Lv1~3)'],
+  ['주문 칸', '그대로 1칸', '2칸 → 1칸. <b>한 칸이 비어</b> 새 마법을 또 넣을 수 있음'],
+  ['장점', '한 칸의 위력이 가장 높음. 공명·날씨 보너스를 온전히 받음', '두 원소의 약점을 모두 찌르고 두 상태를 함께 검'],
+  ['제한', '진화한 마법은 융합할 수 없음', '융합한 마법은 진화할 수 없음'],
+])}
+<p>진화·융합은 ① 레벨업 카드, ② 융합의 도가니, ③ <b>융합 촉매</b>로 할 수 있습니다. 촉매는 봉인 1개당 1개, 정예가 가끔 떨어뜨리며, <b>일시 정지 화면의 "융합 촉매 사용"</b>으로 언제든 써서 가능한 진화·융합을 고를 수 있습니다.</p>
+<h3>원소 10가지와 세계의 마력</h3>
+<p>판마다 10개 원소 중 <b>${OFFER_TUNING.poolSize}개만</b> 등장합니다 (시작 마법의 원소와 공명 원소는 항상 포함). 브리핑 화면에서 확인할 수 있고, 나오지 않는 원소의 카드는 그 판에 뜨지 않습니다.</p>
+${table(['원소', '기본 마법', '주로 거는 상태'], ELEMENT_IDS.map((e) => { const s = base.find((b) => b.elements[0] === e); return [el(e), esc(s?.nameKo ?? '-'), esc(ELEMENTS[e].statusKo)]; }))}
+<h3>마법에 붙는 숫자들이 뜻하는 것</h3>
+${table(['용어', '뜻', '계산'], [
+  ['피해', '한 번 맞았을 때 적의 체력을 깎는 양.', `마법 피해 × (1 + 피해 보너스 합) × 약점/저항(${'1.25 / 0.75'}) × 치명타.`],
+  ['재사용 대기', '같은 마법을 다시 쓸 수 있을 때까지의 초.', `기본값 × (1 − 재사용 대기 감소 합). 감소는 최대 60%.`],
+  ['마나 소모', '한 번 쓸 때 드는 마나.', '원소 폭주 중에는 0.'],
+  ['범위', '폭발, 장판, 고리 같은 효과의 크기(반경).', '반경 × (1 + 범위 보너스 합).'],
+  ['지속 시간', '장판, 구름, 기둥처럼 남아 있는 효과가 유지되는 초.', '기본값 × (1 + 지속 보너스 합).'],
+  ['투사체 수', '한 번에 나가는 탄, 창, 칼날의 갯수.', '마법의 갯수 + 추가 투사체.'],
+  ['투사체 속도', '탄이 날아가는 빠르기.', ''],
+  ['관통', '투사체 하나가 뚫고 지나갈 수 있는 적의 수.', '관통 2 = 적 2마리를 지나 3번째에서 사라짐.'],
+  ['연쇄', '번개 등이 다음 적으로 옮겨 붙는 횟수.', ''],
+  ['사거리', '조준점이 닿는 최대 거리.', '날씨 "짙은 안개"에서 −15%.'],
+  ['치명타 확률 / 피해', '확률로 더 큰 피해.', `기본 ${pct(COMBAT.critChance)} 확률로 ${COMBAT.critMul}배.`],
+  ['상태이상 위력 / 지속', '연소·중독 같은 상태의 세기와 유지 시간.', ''],
+  ['원소 반응 위력', '반응(10장)이 주는 피해.', ''],
+  ['방어 (받는 피해 감소)', '받는 피해를 비율로 줄임.', `최대 ${pct(BALANCE.maxArmor)}.`],
+  ['보호막', '생명력보다 먼저 깎이는 임시 체력.', `최대 생명력의 ${pct(BALANCE.maxShieldFraction)}까지.`],
+  ['획득 반경', '경험치 결정이 끌려오는 거리.', `기본 ${BALANCE.pickupRadius}m.`],
+  ['행운', '희귀한 카드·유물이 나올 확률을 올림.', ''],
+])}
+<h3>시작 마법</h3>
+<div class="spells">${spellCard(starter)}</div>
+<p class="small">재의 순례자의 시작 마법. 레벨업 카드로는 나오지 않고(강화는 나옵니다), 다른 순례자는 서리 창 / 연쇄 번개로 시작합니다.</p>
+<h3>기본 마법 10종</h3>
+${note('now', `<b>수동 시전에 맞게 설계를 마친 것은 서리 창, 화염구, 연쇄 번개, 대지 송곳 4종과 불씨 탄</b>입니다. 나머지 6종은 "범용 규칙"으로 동작만 합니다 — 시전 방식은 정해져 있지만 숫자가 조정 전이고(프리즘 광선이 유독 강함), <b>카드의 설명 글이 예전 자동 시전 기준이라 실제 동작과 조금 다를 수 있습니다.</b> 전용 연출이 없는 마법은 원소색 기본 연출로 보입니다.`)}
+<div class="spells">${base.map(spellCard).join('')}</div>
+<h3>진화 마법 (현재 ${evolved.length}종)</h3>
+${table(['원래 마법', '', '진화'], EVOLUTIONS.map((e) => [esc(SPELLS[e.from].nameKo), '→', `<b>${esc(SPELLS[e.to].nameKo)}</b>`]))}
+<div class="spells">${evolved.map(spellCard).join('')}</div>
+<h3>융합 마법 (현재 ${fused.length}종)</h3>
+${table(['재료 (둘 다 마스터)', '', '융합 결과'], Object.values(FUSIONS).map((f) => [`${el(f.a)} ${esc(base.find((b) => b.elements[0] === f.a)?.nameKo ?? '')} + ${el(f.b)} ${esc(base.find((b) => b.elements[0] === f.b)?.nameKo ?? '')}`, '→', `<b>${esc(SPELLS[f.result].nameKo)}</b>`]))}
+<div class="spells">${fused.map(spellCard).join('')}</div>
+${note('plan', '기획상으로는 모든 원소 쌍의 융합 45종, 원소마다 진화 2단계(II, III), 융합 마법과 세 번째 마법을 합치는 <b>전설 융합</b> 6~8종이 있습니다. 지금은 진화 3종, 융합 4종만 있고 전설 융합과 진화 III단계는 없습니다. 위 표에 없는 조합은 마스터해도 융합되지 않습니다.')}`);
+
+sec('passives', '8. 각인', `
+<p><b>각인은 "상시 능력치 보정"입니다.</b> 버튼을 눌러 쓰는 것이 아니라, 얻는 순간부터 판이 끝날 때까지 자동으로 적용됩니다. 마법이 "무엇을 쏘는가"라면 각인은 "모든 마법이 얼마나 세게, 빠르게, 넓게 나가는가"와 "내가 얼마나 튼튼하고 빠른가"를 바꿉니다.</p>
+<ul>
+<li>각인 칸은 <b>${MAX_PASSIVE_SLOTS}개</b>, 각인마다 <b>Lv1~Lv3</b>.</li>
+<li>레벨업 카드로만 얻습니다 ("새 각인", "각인 강화").</li>
+<li>효과는 <b>가진 모든 마법에 함께 적용</b>됩니다. 서로 다른 각인·유물의 같은 종류 보너스는 더해집니다. 아래 표의 값은 <b>그 레벨에서의 총량</b>입니다 (원소 증폭 Lv2의 +22%는 Lv1의 +10%에 더 얹는 것이 아니라 합쳐서 +22%).</li>
+<li>각인은 융합·진화의 재료가 아닙니다.</li>
+<li>화면 왼쪽 아래 주문 칸 옆에 아이콘으로 표시되고, 일시 정지 화면에서 이름과 레벨을 볼 수 있습니다.</li>
+</ul>
+${table(['각인', 'Lv1', 'Lv2', 'Lv3', '어울리는 경우'], Object.values(PASSIVES).map((p) => [
+  `<b>${esc(p.nameKo)}</b>`, ...p.levels.map((l) => esc(patchText(l))),
+  ({ arcaneHaste: '재사용 대기가 긴 마법, 연사형 전부', expansion: '폭발·장판·고리형 마법', persistence: '장판·구름·상태이상 위주 빌드', multicast: '투사체 마법 (불씨 탄, 서리 창, 바람 칼날)',
+    amplifier: '무엇에든', resonantChain: '연쇄 번개(연쇄), 서리 창(관통)', reactionCatalyst: '두 원소 이상을 섞어 반응을 노릴 때', swiftstep: '피하기 어려울 때, 넓은 세계',
+    ward: '자주 맞을 때', lodestone: '빨리 성장하고 싶을 때', vitality: '생존', deadeye: '연사형처럼 타격 횟수가 많은 마법' } as Record<string, string>)[p.id] ?? '',
+]))}
+${note('tip', '각인은 "이미 가진 마법에 맞는 것"을 고르는 것이 기본입니다. 투사체 마법이 없는데 분열 술식을 고르면 효과가 없습니다.')}`);
+
+sec('relics', '9. 유물', `
+<p>유물도 각인처럼 상시 효과지만, <b>칸 제한이 없고 종류마다 한 번만</b> 얻습니다. 레벨업으로는 나오지 않고 <b>보관함, 봉인 완료, 저주받은 제단</b>에서 3개 중 1개를 고릅니다. 규칙 자체를 바꾸는 유물도 있습니다.</p>
+${table(['유물', '희귀도', '효과'], Object.values(RELICS).sort((a, b) => a.rarity - b.rarity).map((r) => [
+  `<b>${esc(r.nameKo)}</b>`, `<span class="rar r${r.rarity}">${esc(t(`offer.rarity.${r.rarity}`))}</span>`, esc(r.lines.map(formatLine).join(' · ')),
+]))}`);
+
+sec('status', '10. 상태이상과 원소 반응', `
+<p>마법은 피해와 함께 <b>상태</b>를 겁니다. 상태가 걸린 적에게 <b>다른 원소</b>로 때리면 <b>원소 반응</b>이 터집니다. 두 원소 이상을 섞어 쓰는 이유입니다.</p>
+<h3>상태이상</h3>
+${table(['상태', '거는 원소', '효과'], [
+  ['연소', el('fire'), `${STATUS.burn.duration}초간 지속 피해. 다시 걸 때마다 열기가 쌓여 피해 +${pct(STATUS.burn.heatDps)} (최대 ${STATUS.burn.heatCap}번).`],
+  ['습윤', el('water'), `${STATUS.wet.duration}초. 이동 속도 −${pct(STATUS.wet.slow)}. 그 자체는 약하지만 번개·얼음·불·바람과 반응합니다.`],
+  ['냉기 → 빙결', el('ice'), `냉기는 쌓일 때마다 이동 속도 −${pct(STATUS.chill.perStack)}. ${STATUS.chill.threshold}번(정예 ${STATUS.chill.eliteThreshold}번) 쌓이면 ${STATUS.freeze.duration}초 빙결(완전 정지). 보스는 얼지 않습니다.`],
+  ['감전', el('lightning'), `${STATUS.shock.duration}초. 걸릴 때 아주 짧게 멈칫. 번개 피해의 ${pct(STATUS.shock.conductFrac)}가 ${STATUS.shock.conductRange}m 안의 다른 감전된 적에게 옮겨 갑니다.`],
+  ['중독', el('poison'), `${STATUS.poison.duration}초 지속 피해, 최대 ${STATUS.poison.maxStacks}번 쌓임. 죽으면 주변 ${STATUS.poison.contagionTargets}마리에게 옮습니다.`],
+  ['공중 / 밀어내기', el('wind'), `띄워진 적은 ${STATUS.airborne.duration}초간 행동 불가. 밀려난 적은 절벽 밖으로 떨어뜨릴 수 있습니다.`],
+  ['경직', el('earth'), `${STATUS.stagger.duration}초간 공격이 끊기고 멈춥니다.`],
+  ['정화', el('light'), '보호막 재생과 강화 효과를 벗깁니다. 빛은 보호막에 2배 피해.'],
+  ['저주', el('dark'), `${STATUS.curse.duration}초간 받는 피해 +${pct(STATUS.curse.power)}. 저주받은 적에게 암흑 피해를 주면 생명력을 조금 회복.`],
+  ['흡인', el('gravity'), '중심으로 끌려옵니다. 끌려오는 동안은 떠 있던 적도 "지면" 취급.'],
+])}
+<h3>원소 반응</h3>
+${table(['걸려 있는 상태', '때리는 원소', '반응 (화면 문구)', '결과'], [
+  ['빙결', '강한 한 방 (25 이상)', '파쇄!', '얼음이 깨지며 주변 광역 피해'],
+  ['중독 3중첩 이상', el('fire'), '독 폭발!', '독이 터져 광역 피해'],
+  ['습윤', el('lightning'), '전도 방전!', '주변 젖은 적들에게 번개가 퍼짐'],
+  ['습윤', el('ice'), '순간 빙결!', '즉시 얼어붙음'],
+  ['연소', el('water'), '증기 폭발!', '증기 광역 피해'],
+  ['저주', el('light'), '정화의 섬광!', '빛 폭발'],
+  ['공중', el('gravity'), '낙하 강타!', '내리꽂혀 주변 피해'],
+  ['감전', el('fire'), '과부하!', '작은 폭발'],
+  ['빙결', el('lightning'), '수정 전도!', '그 타격 피해 1.4배'],
+  ['냉기 2 이상 / 빙결', el('fire'), '열균열!', '그 타격 피해 1.6배'],
+  ['흡인으로 지면에 붙음', el('earth'), '꿰뚫는 송곳!', '그 타격 피해 1.5배'],
+  ['연소', el('wind'), '불길 확산!', '불이 주변 적으로 번짐'],
+  ['습윤', el('wind'), '냉풍!', '냉기 부여'],
+  ['중독', el('water'), '부식 확산!', '독이 주변으로 퍼짐'],
+  ['저주', el('poison'), '역병!', '저주와 독이 강화'],
+  ['감전', el('gravity'), '자화!', '주변 적을 끌어당김'],
+  ['습윤', el('fire'), '(표시 없음)', '그 타격 피해 1.3배, 습윤이 사라짐'],
+])}
+${note('tip', '가장 쉬운 조합: <b>물로 적시고 번개</b>(전도 방전), <b>얼리고 대지 송곳</b>(파쇄), <b>불 붙이고 바람</b>(불길 확산).')}`);
+
+sec('enemies', '11. 적', `
+<h3>계열과 약점</h3>
+<p>적은 계열마다 <b>약한 원소(피해 1.25배)</b>와 <b>저항하는 원소(0.75배)</b>가 있습니다. 판마다 주로 나오는 계열이 다르므로, 브리핑에서 계열을 보고 카드의 ▲▼ 표시를 참고해 원소를 고릅니다.</p>
+${table(['계열', '약점 ▲', '저항 ▼'], FAMILY.map((f) => [`<b>${esc(t(`family.${f}`))}</b>`, weak(famMul(f), true), weak(famMul(f), false)]))}
+<h3>적 목록</h3>
+${table(['이름', '계열', '역할', '체력', '등장 시각 (시련 기준)', '비고'], ENEMY_TYPES.filter((e) => e.family !== 'calamity').map((e) => [
+  `<b>${esc(e.nameKo)}</b>`, esc(t(`family.${e.family}`)), esc(t(`role.${e.role}`)), String(e.hp), e.noSpawn ? '다른 적이 소환' : mmss(e.unlockTime),
+  [e.floating ? '부유 (지면 마법 절반)' : '', e.armor ? `방어 ${pct(e.armor)}` : ''].filter(Boolean).join(' · '),
+]))}
+<p class="small">순례 난이도에서는 등장 시각이 ${d0.unlock}배 늦습니다 (예: 5:00 → 8:00). 체력은 기본값이고 시간이 지날수록 오릅니다.</p>
+<h3>역할별 대처</h3>
+${table(['역할', '하는 짓', '대처'], [
+  ['추적', '그냥 달려옵니다. 닿으면 피해.', '연사형으로 정리.'],
+  ['돌진', '잠깐 멈췄다가 직선으로 돌진.', '옆으로 비켜서기.'],
+  ['원거리', '붉은 탄을 쏩니다.', '탄은 느립니다. 옆으로 걷거나 먼저 처치.'],
+  ['방어', `<b>방벽 수호자</b>(방패를 든 적)는 <b>정면에서 받는 피해가 ${pct(COMBAT.frontShieldMul)}로 줄어듭니다.</b> 붉은 부채꼴 예고 뒤 방패로 칩니다. 정동석·감시자는 방패 대신 몸 자체가 단단합니다(방어 수치).`, '방벽 수호자는 옆·뒤로 돌아서 쏘기. 대지 송곳과 연쇄 번개는 방패를 무시합니다.'],
+  ['분열', '죽으면 작은 것 둘로 나뉩니다.', '지속 피해나 광역으로.'],
+  ['소환 / 지원', '다른 적을 부르거나 치유·보호막을 줍니다.', '가장 먼저 처치.'],
+  ['포대', '제자리에서 붉은 띠를 그린 뒤 광선을 쏩니다.', '띠 밖으로 나갔다가 접근.'],
+  ['순간이동', '사라졌다가 가까이 나타납니다.', '나타나는 순간을 노리기.'],
+  ['영역', '바닥에 위험 지대를 깝니다.', '밟지 않기.'],
+])}
+<h3>정예와 변이</h3>
+<p><b>정예</b>는 붉은 테두리 빛이 나는 강한 개체로, 약 4분부터 나오고 융합 촉매를 떨어뜨릴 수 있습니다. <b>변이</b>는 일반 적에 붙는 추가 특성이며, 불안정이 오를수록 위험한 변이가 풀립니다.</p>
+${table(['변이', '효과', '풀리는 조건'], MUTATIONS.map((m) => [
+  `<b>${esc(m.nameKo)}</b>`,
+  ({ fireCore: '불 저항. 주변에 불씨를 흘리고 죽을 때 폭발.', frostCore: '얼음 저항. 맞으면 잠깐 느려짐.', conductiveHull: '번개에 1.5배 약함. 대신 번개 연쇄가 한 번 더 튐.', corrosiveHull: '독 저항. 부식 지대를 남김.',
+    splitting: '체력이 40% 아래로 떨어지면 둘로 분열.', shielded: '보호막(체력의 30%). 4초간 안 맞으면 재생. 빛에 약함.', swift: '속도 1.35배, 체력 0.8배.', heavy: '속도 0.8배, 체력 1.6배, 잘 밀리지 않음.',
+    volatile: '죽을 때 붉은 원 예고 뒤 폭발.', empowering: '주변 6m의 적을 1.2배 강화.' } as Record<string, string>)[m.id] ?? '',
+  m.tier === 1 ? '처음부터' : `불안정 ${m.tier - 1} 이상`,
+]))}`);
+
+sec('world', '12. 세계와 환경', `
+<p>판마다 아래 네 가지가 시드에 따라 정해지고, 브리핑 화면과 화면 위쪽에 표시됩니다.</p>
+<h3>지형</h3>
+<p>${PATTERNS.map((p) => esc(t(`pattern.${p}`))).join(' · ')} 다섯 가지 틀을 섞어 섬, 다리, 계단, 협곡을 만듭니다. 섬 밖은 허공이라 걸어서 떨어지지는 않지만, <b>적은 밀어서 떨어뜨릴 수 있습니다.</b></p>
+<h3>시간대</h3>
+<p>${TODS.map((x) => esc(t(`tod.${x}`))).join(' · ')}. 조명과 분위기만 바꾸고 전투 규칙에는 영향이 없습니다.</p>
+<h3>날씨</h3>
+${table(['날씨', '효과'], WEATHERS.map((w) => [`<b>${esc(t(`weather.${w}`))}</b>`, esc(t(`weather.${w}.desc`))]))}
+<h3>공명 원소</h3>
+<p>판마다 원소 하나가 <b>공명</b>합니다. 그 원소의 마법은 아래 추가 효과를 얻고, 그 원소 카드가 더 잘 나옵니다. 공명 수정을 부수면 ${OBJECTIVES.resonanceSeconds}초간 더 강해집니다.</p>
+${table(['공명', '추가 효과'], ELEMENT_IDS.map((e) => [el(e), esc(t(`resonance.${e}`))]))}`);
+
+sec('boss', '13. 재앙 (보스)', `
+<p>봉인 ${OBJECTIVES.requiredSeals}개를 가동하면 중심 마력 기관이 열립니다. 들어가면 <b>${esc(t('calamity.shatteredGuardian'))}</b>와의 전투가 시작되고, 화면 위에 보스 체력 막대가 생깁니다.</p>
+${fig('boss', '재앙과의 전투. 화면 위쪽 붉은 막대가 재앙의 체력입니다.')}
+<ul>
+<li>체력이 <b>${pct(CALAMITY.phaseTwoAt)}, ${pct(CALAMITY.phaseThreeAt)}</b> 아래로 내려갈 때마다 단계가 올라 공격이 잦아지고 강해집니다.</li>
+<li>전투가 ${mmss(CALAMITY.enrageAfter)}을 넘기면 점점 격노합니다. 오래 끌 수 없습니다.</li>
+<li>봉인을 4개, 5개 가동했다면 결계가 벗겨져 더 쉬워집니다.</li>
+</ul>
+${table(['패턴', '예고', '피하는 법'], [
+  ['회전 광선', `${CALAMITY.sweepWarn}초 예고 뒤 긴 광선이 돌아갑니다.`, '<b>대시로 광선을 통과</b>하세요 (대시 중 무적). 멀리서 뛰어서는 못 피합니다.'],
+  ['고리 파동', `${CALAMITY.ringWarn}초 예고 뒤 고리가 퍼져 나갑니다. 고리에 <b>틈</b>이 있습니다.`, '틈 쪽으로 이동하거나 대시로 통과.'],
+  ['낙하 파편', `붉은 원 여러 개, ${CALAMITY.fragmentsWarn}초 뒤 낙하.`, '원 밖으로.'],
+  ['소환', '주변에 적 무리를 부릅니다.', '광역 마법으로 정리.'],
+])}
+${note('now', `재앙은 기획상 4종이지만 지금은 <b>부서진 세계의 수호자 1종</b>만 있습니다. 순례 난이도에서는 체력 ×${d0.bossHp}, 패턴 간격 ×${d0.bossInterval}로 쉽게 맞춰져 있습니다. 보스의 몸에 닿아도 피해를 받는데 예고가 없고, 3단계에서 두 패턴이 겹치면 대시 한 번으로 둘 다 피하기 어렵습니다 — 조정 예정입니다.`)}`);
+
+sec('meta', '14. 판이 끝나면', `
+<p>승리하든 패배하든 결과 화면이 뜹니다: 생존 시간, 도달 레벨, 처치 수, 봉인 수, 탐험률, 획득한 <b>기억의 파편</b>. "결과 분석"에서 마법별 피해량을 볼 수 있고, "같은 세계 재도전"은 같은 시드로 다시 시작합니다.</p>
+${table(['판 사이에 남는 것', '내용'], [
+  ['기억의 파편', '봉인 1개당 10 + 승리 시 60 + 처치 150마리당 1 + 생존 2분당 1.'],
+  ['해금', '순례자와 난이도는 조건을 달성하면 열립니다 (2장 표 참고).'],
+  ['도감', '만난 적과 써 본 마법이 기록됩니다.'],
+  ['기록', '지난 판의 시드, 결과, 시간.'],
+  ['설정', '그래픽, 소리, 키 설정 등.'],
+])}
+<p>저장은 이 브라우저 안(localStorage)에만 됩니다. 설정 › 데이터에서 초기화할 수 있습니다.</p>
+${note('now', '<b>기억의 파편은 지금은 쌓이기만 하고 쓸 곳이 없습니다.</b> 판 밖에서 캐릭터가 강해지는 영구 강화는 없으며, 마법·각인·유물은 판이 끝나면 모두 사라집니다.')}`);
+
+sec('tips', '15. 처음 하는 사람을 위한 요령', `
+<ol>
+<li><b>왼쪽 버튼은 계속 누르고 있어도 됩니다.</b> 1번 칸의 연사형 마법은 마나를 쓰지 않습니다.</li>
+<li><b>움직이면서 쏘세요.</b> 시전 중에도 이동할 수 있습니다 (광선형만 잠깐 느려짐).</li>
+<li><b>붉은 도형이 보이면 나가는 것이 먼저</b>입니다. 급하면 ${K('dash')} — 대시 시작 ${BALANCE.dashInvuln}초는 무적입니다.</li>
+<li><b>버튼이 많게 느껴지면 자동 시전을 켜세요.</b> 예: 마나 안 쓰는 연사형 한두 개를 자동으로 두고, 마나형 큰 마법만 직접 조준.</li>
+<li><b>마나형 마법은 무리가 뭉쳤을 때</b> 쓰세요. 한두 마리에게 쓰면 아깝습니다.</li>
+<li><b>초반 카드는 "새 마법"을 우선</b>해 칸을 채우고, 그다음 한두 개를 Lv5까지 올려 진화·융합을 여세요.</li>
+<li><b>원소를 두 가지 이상 섞으세요.</b> 반응이 터지고, 한 원소에 저항하는 적을 다른 원소로 잡을 수 있습니다.</li>
+<li><b>봉인은 미루지 마세요.</b> 5~6분쯤 첫 봉인을 시작하면 16분 전후에 보스에 도착합니다. 20:00 붕괴 전에 보스전을 시작하는 것이 목표입니다.</li>
+<li><b>봉인 고리에서 위험하면 나갔다 오세요.</b> 진행은 멈출 뿐 사라지지 않습니다.</li>
+<li><b>방패를 든 적(방벽 수호자)은 옆에서.</b> 정면 피해는 4분의 1입니다.</li>
+</ol>
+<h3>자주 묻는 것</h3>
+<dl class="faq">
+<dt>버튼을 눌렀는데 마법이 안 나가요.</dt><dd>주문 칸 위의 붉은 글자를 보세요: 마나 부족 / 대상 없음(자동 조준형인데 커서 근처에 적이 없음) / 시전할 수 없는 곳. 칸이 어둡게 덮여 있으면 재사용 대기 중입니다.</dd>
+<dt>자동 시전을 켰는데 안 쏴요.</dt><dd>커서 근처에 적이 없거나 마나가 ${pct(MANA.autoReserve)} 이하입니다. 커서를 적 쪽에 두세요.</dd>
+<dt>카드 화면에서 키가 안 먹어요.</dt><dd>화면이 뜬 뒤 0.75초는 입력을 받지 않습니다. 다시 뽑기·제외는 남은 횟수가 0이면 동작하지 않습니다.</dd>
+<dt>마스터했는데 진화/융합 카드가 안 나와요.</dt><dd>그 원소의 진화나 그 조합의 융합이 아직 게임에 없을 수 있습니다 (7장 표). 있는 조합이라면 다음 레벨업에 보장되고, 촉매나 도가니로도 할 수 있습니다.</dd>
+<dt>새 마법 카드가 안 나와요.</dt><dd>주문 칸 5개가 다 찼습니다. 융합하면 한 칸이 빕니다.</dd>
+<dt>떠 있는 적에게 피해가 안 들어가요.</dt><dd>대지 송곳, 해일 같은 지면 마법은 부유하는 적에게 절반만 들어갑니다. 흡인(중력)이나 빙결로 끌어내리면 온전히 들어갑니다.</dd>
+<dt>세계가 너무 어두워요 / 하얗게 번져요.</dt><dd>일식 시간대는 어둡고, 후반에 마법 다섯 개가 최고 레벨이면 효과가 겹쳐 밝아집니다. 알려진 문제이며 조정 예정입니다. 설정 › 그래픽의 "섬광 줄이기"가 도움이 됩니다.</dd>
+</dl>`);
+
+sec('limits', '16. 현재 빌드의 한계', `
+<ul>
+<li>수동 시전 설계가 끝난 마법은 4종 + 시작 마법. 나머지는 범용 규칙이며 카드 설명이 실제와 다를 수 있음.</li>
+<li>진화 3종, 융합 4종만 구현. 전설 융합, 진화 III단계, 재앙 3종은 없음.</li>
+<li>전용 연출이 있는 마법은 일부(화염구 계열, 연쇄 번개, 서리 창, 대지 송곳, 중력장, 지옥불 토네이도). 나머지는 원소색 기본 연출.</li>
+<li>캐릭터가 커서를 보며 옆·뒤로 걷는 전용 동작이 없음.</li>
+<li>기억의 파편의 쓰임새, 튜토리얼, 영어 번역 없음.</li>
+<li>보스 패턴 일부가 불합리할 수 있음 (13장).</li>
+<li>소리는 계측만 했고 귀로 조정하지 않음.</li>
+<li>터치 조작 없음. 세로 화면에서는 배치가 겹침.</li>
+</ul>
+<p class="small">개발 현황은 저장소의 <code>docs/CURRENT_STATE.md</code>, 다음 작업은 <code>docs/NEXT_TASKS.md</code>, 이어받기 안내는 <code>docs/HANDOFF.md</code>에 있습니다.</p>`);
+
+// ── page ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const css = `
+:root{--bg:#120e1a;--panel:#1b1626;--panel2:#231c31;--line:#3a3050;--text:#e9e2d4;--dim:#a79c8a;--gold:#d4b06a;--gold2:#f3dca4;--blue:#8fc4ff;--red:#ff8f85;--green:#9fe0a8}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.75 "Pretendard","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1280px;margin:0 auto}
+nav{position:sticky;top:0;align-self:start;height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line)}
+nav .brand{font-weight:800;letter-spacing:.12em;color:var(--gold2);font-size:15px}nav .sub{color:var(--dim);font-size:13px;margin-bottom:18px}
+nav a{display:block;padding:5px 10px;color:var(--dim);text-decoration:none;font-size:14.5px;border-left:2px solid transparent}
+nav a:hover{color:var(--gold2);border-left-color:var(--gold)}
+main{padding:36px 44px 120px;min-width:0}
+h1{font-size:34px;line-height:1.25;margin:0 0 6px;color:var(--gold2);letter-spacing:.02em}.lead{color:var(--dim);margin:0 0 30px}
+h2{font-size:25px;margin:64px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line);color:var(--gold2)}
+h3{font-size:18.5px;margin:34px 0 10px;color:var(--gold)}h4{margin:0;font-size:18px}
+p{margin:10px 0}ul,ol{padding-left:22px;margin:10px 0}li{margin:4px 0}
+code{background:#0c0912;border:1px solid var(--line);padding:1px 6px;border-radius:4px;font-size:.9em}
+kbd{display:inline-block;min-width:1.9em;text-align:center;padding:1px 7px;margin:0 2px;border:1px solid #6a5a3c;border-bottom-width:3px;border-radius:5px;background:#261f17;color:var(--gold2);font:600 .86em/1.5 ui-monospace,Consolas,monospace;white-space:nowrap}
+.tw{overflow-x:auto;margin:12px 0}table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--gold);font-weight:700;background:var(--panel);white-space:nowrap}
+tbody tr:hover td{background:#191422}
+td:first-child b{white-space:nowrap}
+.el{display:inline-block;padding:0 9px;margin:1px 4px 1px 0;border-radius:999px;border:1px solid var(--c);color:var(--c);font-size:.88em;font-weight:700;white-space:nowrap}
+.note{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:16px 0;padding:12px 16px;border-radius:8px;background:var(--panel);border-left:4px solid var(--gold)}
+.note b:first-child{white-space:nowrap;font-size:13px;letter-spacing:.04em;color:var(--gold)}
+.note.now{border-left-color:var(--blue)}.note.now>b{color:var(--blue)}.note.plan{border-left-color:#9a8cff}.note.plan>b{color:#b9adff}.note.tip{border-left-color:var(--green)}.note.tip>b{color:var(--green)}.note.warn{border-left-color:var(--red)}.note.warn>b{color:var(--red)}
+figure{margin:18px 0}.shot{position:relative;border:1px solid var(--line);border-radius:8px;overflow:hidden}.shot img{display:block;width:100%;height:auto}
+figcaption{color:var(--dim);font-size:14px;margin-top:6px}
+.mk{position:absolute;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:#f3dca4;color:#1a1207;font:800 14px/26px system-ui;text-align:center;font-style:normal;box-shadow:0 0 0 2px #1a1207,0 2px 8px #000}
+.spells{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;margin:14px 0}
+.spell{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-top:3px solid var(--c);border-image:linear-gradient(90deg,var(--c),var(--c2)) 1;padding:14px 16px}
+.spell header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.tag{font-size:12.5px;padding:0 8px;border-radius:4px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}.tag.ok{color:var(--green);border-color:#3f6b47}.tag.wip{color:#d9b676;border-color:#6a5a3c}
+.spell p{margin:6px 0;color:#d6cebf;font-size:15px}.spell dl{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin:10px 0;font-size:14.5px}
+.spell dl div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed #2f2742;padding:2px 0}.spell dt{color:var(--dim)}.spell dd{margin:0;font-weight:700;text-align:right}
+.levels{list-style:none;padding:0;margin:8px 0 0;font-size:14.5px}.levels li{padding:3px 0}.levels b{display:inline-block;min-width:34px;color:var(--gold)}
+.small{font-size:14px;color:var(--dim)}
+.rar{font-weight:700}.r0{color:#cfc6b4}.r1{color:#7fb6ff}.r2{color:#c79bff}.r3{color:#ffc46a}
+.cardwrap{display:grid;grid-template-columns:300px 1fr;gap:26px;align-items:start;margin:14px 0}
+.mock{background:linear-gradient(180deg,#2a2140,#1a1528);border:1px solid #6a5a3c;padding:16px 18px 14px;text-align:center;box-shadow:0 8px 30px #0008;counter-reset:c}
+.mock>*{position:relative}.mock>*::before{counter-increment:c;content:counter(c);position:absolute;left:-34px;top:50%;transform:translateY(-50%);width:22px;height:22px;border-radius:50%;background:#f3dca4;color:#1a1207;font:800 12px/22px system-ui;text-align:center}
+.mock .m-ico{display:none}.m-kind{color:var(--dim);font-size:13px;letter-spacing:.2em}.m-kind i{position:absolute;left:0;top:0;font-style:normal;border:1px solid #6a5a3c;padding:0 6px;font-size:12px;letter-spacing:0;color:var(--gold2)}
+.m-name{font-size:23px;font-weight:800;letter-spacing:.12em;margin:10px 0 2px}.m-name::before{display:none}.m-kind::before{top:50%}
+.m-el{margin-bottom:2px}.m-cast{display:flex;gap:5px;justify-content:center;margin:8px 0;font-size:12.5px}.m-cast span{border:1px solid #4a3f2c;padding:0 7px;color:#fff4d0}.m-cast .free{color:var(--green)}
+.m-lv{color:var(--gold);font-size:14px;margin:6px 0 10px}.m-lv .new{border:1px solid var(--gold);padding:0 8px;font-size:11px;letter-spacing:.2em;margin-right:6px}
+.m-lines{list-style:none;padding:10px 0 0;margin:0;text-align:left;font-size:14px;border-top:1px solid #4a3f2c}.m-lines li{margin:4px 0}.m-lines .st{display:flex;justify-content:space-between;color:var(--dim)}.m-lines .st b{color:#fff}
+.m-syn{text-align:left;font-size:13px;color:var(--dim);border-top:1px solid #4a3f2c;margin-top:10px;padding-top:8px}.m-syn div{position:relative;margin:3px 0}
+.m-syn::before{display:none}.m-syn div::before{counter-increment:c;content:counter(c);position:absolute;left:-34px;top:50%;transform:translateY(-50%);width:22px;height:22px;border-radius:50%;background:#f3dca4;color:#1a1207;font:800 12px/22px system-ui;text-align:center}
+.up{color:#ffd87a}.dn{color:#9aa0ad}
+.callouts{margin:0;padding-left:24px}.callouts li{margin:7px 0}
+.faq dt{font-weight:700;color:var(--gold2);margin-top:14px}.faq dd{margin:4px 0 0 0;color:#d6cebf}
+.foot{margin-top:70px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:13.5px}
+@media(max-width:900px){.layout{grid-template-columns:1fr}nav{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}main{padding:24px 18px 80px}.cardwrap{grid-template-columns:1fr}.mock{margin-left:34px}}
+`;
+const html = `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARCANE ASCENSION — 게임 설명서</title><style>${css}</style></head>
+<body><div class="layout">
+<nav><div class="brand">ARCANE ASCENSION</div><div class="sub">게임 설명서 · ${today}</div>
+${S.map((s) => `<a href="#${s.id}">${esc(s.title)}</a>`).join('\n')}</nav>
+<main>
+<h1>게임 설명서</h1>
+<p class="lead">ARCANE ASCENSION — 부서진 세계의 메아리 · 조작 시제품 빌드 (${today})</p>
+${S.map((s) => `<section id="${s.id}"><h2>${esc(s.title)}</h2>${s.html}</section>`).join('\n')}
+<div class="foot">이 문서는 <code>npx tsx tools/docs/build_manual.ts</code>로 게임 데이터에서 생성됩니다. 게임 수치를 바꾼 뒤 다시 실행하면 표가 갱신됩니다.</div>
+</main></div></body></html>`;
+writeFileSync(resolve('docs/GAME_MANUAL.html'), html, 'utf-8');
+console.log(`docs/GAME_MANUAL.html  ${(html.length / 1024).toFixed(0)} KB  sections ${S.length}  spells ${all.length} (base ${base.length}, evolved ${evolved.length}, fused ${fused.length})  passives ${Object.keys(PASSIVES).length}  relics ${Object.keys(RELICS).length}  enemies ${ENEMY_TYPES.length}`);

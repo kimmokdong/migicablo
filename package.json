@@ -14,7 +14,8 @@
     "assets": "node tools/blender/build_all.mjs",
     "textures": "node tools/textures/gen.mjs",
     "test": "tsx --test tests/*.test.ts",
-    "sim": "tsx tools/sim/run.ts"
+    "sim": "tsx tools/sim/run.ts",
+    "manual": "tsx tools/docs/build_manual.ts"
   },
   "dependencies": {
     "n8ao": "2.1.1",
