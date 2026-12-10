@@ -90,7 +90,7 @@ export class Ribbon {
   facing: Facing = Facing.Camera;
   spawn = 0; life = 1e9; fadeIn = 0; fadeOut = 0;
   uOffset = 0;                         // added to the along-coordinate (trails keep noise anchored to the world)
-  active = false;
+  active = false; gen = 0;
   constructor(readonly pool: RibbonPool, readonly slot: number) {}
 
   setPoint(i: number, x: number, y: number, z: number): void { const o = i * 3; this.pts[o] = x; this.pts[o + 1] = y; this.pts[o + 2] = z; }
@@ -180,7 +180,7 @@ export class RibbonPool {
     const s = this.freeList.pop();
     if (s === undefined) return null;
     const r = this.ribbons[s];
-    r.active = true; r.n = 0; r.resetTrail(); r.pw.fill(1);
+    r.active = true; r.gen++; r.n = 0; r.resetTrail(); r.pw.fill(1);
     r.width = 0.2; r.taper0 = r.taper1 = 1; r.tipSoft = 0; r.alpha = 1; r.halo[0] = r.halo[1] = r.halo[2] = 1;
     r.core[0] = r.core[1] = r.core[2] = 0; r.coreWidth = 0.3; r.seed = 0; r.noise = 0; r.scroll = 1; r.uvScale = 0.5;
     r.tex = RibbonTex.Plain; r.facing = Facing.Camera; r.spawn = this.now; r.life = 1e9; r.fadeIn = 0; r.fadeOut = 0;

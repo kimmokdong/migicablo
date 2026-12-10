@@ -19,8 +19,12 @@ export class Budget {
     [2, 3, 1], [0.85, 1.0, 0.5], [0.6, 0.95, 0.15], [0.4, 0.8, 0],
   ];
 
+  private external = false;
+  /** Report the real rendered frame time (s). If never called, update()'s dt is used instead. */
+  reportFrame(dt: number): void { this.external = true; this.dtEma += (Math.min(dt, 0.1) - this.dtEma) * 0.05; }
+
   update(dt: number, particleStress: number, ribbonStress: number): void {
-    this.dtEma += (dt - this.dtEma) * 0.05;
+    if (!this.external) this.dtEma += (dt - this.dtEma) * 0.05;
     this.particleStress = particleStress; this.ribbonStress = ribbonStress;
     // 1.0 frame stress = 25 % over budget
     this.frameStress = Math.max(0, (this.dtEma - this.targetFrame) / (this.targetFrame * 0.25));

@@ -306,6 +306,15 @@ def bevel_sharp(bm, width, segs=2, angle_deg=50.0, profile=0.5):
     return bm
 
 
+_NO = (Vector((0.0, 0.0, 0.0)), Vector((31.4, 17.2, 5.9)), Vector((-12.7, 44.1, 23.3)))
+
+
+def _nvec(p):
+    """Deterministic vector noise. (mathutils.noise.noise_vector depends on the global random seed in Blender 5.x,
+    so it changes between processes; scalar noise.noise does not.)"""
+    return Vector((noise.noise(p + _NO[0]), noise.noise(p + _NO[1]), noise.noise(p + _NO[2])))
+
+
 def warp(bm, amp=0.02, scale=1.0, seed=0.0):
     """World-position vector noise — coincident vertices of different parts move together (no cracks)."""
     if amp <= 0:
@@ -313,7 +322,7 @@ def warp(bm, amp=0.02, scale=1.0, seed=0.0):
     off = Vector((seed * 3.17, seed * 1.71, seed * 2.33))
     for v in bm.verts:
         p = v.co * scale + off
-        d = noise.noise_vector(p) + noise.noise_vector(p * 2.3 + Vector((5.2, 1.3, 7.7))) * 0.45
+        d = _nvec(p) + _nvec(p * 2.3 + Vector((5.2, 1.3, 7.7))) * 0.45
         v.co += d * amp
     return bm
 

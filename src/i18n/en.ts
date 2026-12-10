@@ -1,0 +1,21 @@
+// English table skeleton. Missing keys fall back to Korean (see t()). Fill in when localisation starts.
+export const EN: Record<string, string> = {
+  'game.title': 'ARCANE ASCENSION',
+  'game.subtitle': 'Echoes of the Shattered World',
+  'menu.newWorld': 'New World',
+  'menu.retryWorld': 'Retry Last World',
+  'menu.enterSeed': 'Enter Seed',
+  'menu.spellCodex': 'Spell Codex',
+  'menu.monsterCodex': 'Bestiary',
+  'menu.records': 'Records & Unlocks',
+  'menu.settings': 'Settings',
+  'common.back': 'Back',
+  'common.confirm': 'Confirm',
+  'common.cancel': 'Cancel',
+  'pause.title': 'Paused',
+  'pause.resume': 'Resume',
+  'settings.title': 'Settings',
+  'offer.reroll': 'Reroll',
+  'offer.banish': 'Banish',
+  'offer.skip': 'Skip',
+};

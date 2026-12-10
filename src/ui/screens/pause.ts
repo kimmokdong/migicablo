@@ -1,0 +1,192 @@
+// Pause menu (with build overview) and settings.
+import { h, elUi, fmtNum, fmtTime } from '../dom';
+import { t, spellName, passiveName, relicName } from '../../i18n/index';
+import { saveStore } from '../saveStore';
+import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon } from '../icons';
+import { navBtn, backBtn, escBack, pips } from './common';
+import type { ScreenFactory, ScreenCtx } from './types';
+import type { Settings, GraphicsPreset } from '../types';
+import { RELICS } from '../../data/relics';
+
+export const pauseScreen: ScreenFactory = (ctx) => {
+  const run = ctx.getRun();
+  const resume = () => { ctx.sound('confirm'); ctx.hooks.onPause?.(false); ctx.nav.show('hud'); };
+  const menu = h('nav', 'pause-menu');
+  const mi = (label: string, fn: () => void, extra?: HTMLElement | null, auto = false, disabled = false) => {
+    const b = h('button', 'menu-item', { 'data-nav': '', type: 'button', 'data-autofocus': auto || undefined, disabled: disabled || undefined },
+      h('span', 'menu-label', { text: label }), extra ?? null);
+    b.addEventListener('click', fn);
+    menu.append(b);
+    return b;
+  };
+  const cats = run?.sim.player.catalysts ?? 0;
+  mi(t('pause.resume'), resume, h('span', 'key', { text: 'Esc' }), true);
+  mi(t('pause.catalyst'), () => {
+    ctx.sound('confirm');
+    const r = ctx.hooks.onSpendCatalyst?.();
+    if (r !== false) { ctx.hooks.onPause?.(false); ctx.nav.show('hud'); }
+  }, h('span', 'menu-sub', { html: `<span class="ico-inline">${uiIcon('catalyst')}</span>${cats ? t('pause.catalystCount', { n: cats }) : t('pause.catalystNone')}` }), false, cats <= 0);
+  mi(t('pause.settings'), () => { ctx.sound('confirm'); ctx.nav.show('settings', undefined, true); });
+  const confirm = h('div', 'pause-confirm hidden', null,
+    h('div', 'pause-confirm-text', { text: t('pause.abandonConfirm') }),
+    h('div', 'pause-confirm-btns', null,
+      navBtn(t('common.cancel'), () => { confirm.classList.add('hidden'); abandon.focus(); }, 'btn btn-s'),
+      navBtn(t('pause.abandon'), () => { ctx.sound('confirm'); ctx.hooks.onAbandon?.(); }, 'btn btn-s btn-danger')));
+  const abandon = mi(t('pause.abandon'), () => { confirm.classList.remove('hidden'); (confirm.querySelector('button') as HTMLButtonElement)?.focus(); });
+  abandon.classList.add('danger');
+  menu.append(confirm);
+
+  const build = h('div', 'pause-build plate ornate');
+  if (run) {
+    const p = run.sim.player;
+    const total = Math.max(1, ...p.spells.map((s) => s.damageDealt));
+    const spells = h('div', 'build-spells');
+    for (let i = 0; i < 5; i++) {
+      const s = p.spells[i];
+      if (!s) { spells.append(h('div', 'build-spell empty', null, h('span', 'build-dia empty'), h('span', 'caption', { text: t('hud.empty') }))); continue; }
+      const c = elUi(s.elements[0]);
+      const c2 = elUi(s.elements[1] ?? s.elements[0]);
+      spells.append(h('div', `build-spell tier${s.tier}${s.mastered ? ' mastered' : ''}`, { style: `--c:${c};--c2:${c2}` },
+        h('span', 'build-dia', { html: spellIcon(s.id) }),
+        h('div', 'build-spell-main', null,
+          h('div', 'build-spell-top', null,
+            h('span', 'build-spell-name display', { text: spellName(s.id) }),
+            s.tier ? h('span', 'build-tier caption', { text: t(`codex.tier.${s.tier}`) }) : null,
+            pips(s.level, s.maxLevel)),
+          h('div', 'build-dmg', null,
+            h('span', 'build-dmg-bar', null, h('span', 'build-dmg-fill', { style: `transform:scaleX(${(s.damageDealt / total).toFixed(3)})` })),
+            h('span', 'num build-dmg-v', { text: fmtNum(s.damageDealt) })))));
+    }
+    const passives = h('div', 'build-icons');
+    for (let i = 0; i < 5; i++) {
+      const ps = p.passives[i];
+      passives.append(ps
+        ? h('div', 'build-chip', { title: passiveName(ps.id) }, h('span', 'build-chip-ico', { html: passiveIcon(ps.id) }),
+            h('div', null, null, h('div', 'build-chip-name', { text: passiveName(ps.id) }), pips(ps.level, 3)))
+        : h('div', 'build-chip empty', null, h('span', 'build-chip-ico'), h('span', 'caption', { text: t('hud.empty') })));
+    }
+    const relics = h('div', 'build-relics');
+    if (!p.relics.length) relics.append(h('span', 'caption', { text: t('pause.noRelics') }));
+    for (const r of p.relics) {
+      const rar = RELICS[r.id]?.rarity ?? 0;
+      relics.append(h('div', `build-relic r${rar}`, { title: relicName(r.id) }, h('span', 'build-relic-ico', { html: relicIcon(r.id) }), h('span', 'build-relic-name', { text: relicName(r.id) })));
+    }
+    const env = run.world.environment;
+    build.append(
+      h('div', 'build-head', null, h('div', 'panel-title gold-text', { text: t('pause.build') }),
+        h('div', 'build-meta', null,
+          h('span', 'build-meta-i', { html: `<span class="ico-inline">${uiIcon('timer')}</span>${fmtTime(run.sim.time)}` }),
+          h('span', 'build-meta-i', { html: `<span class="ico-inline">${timeIcon(env.timeOfDay)}</span>${t('tod.' + env.timeOfDay)}` }),
+          h('span', 'build-meta-i', { html: `<span class="ico-inline">${weatherIcon(env.weather)}</span>${t('weather.' + env.weather)}` }),
+          h('span', 'build-meta-i seed', { text: run.world.seed }))),
+      h('div', 'divider'),
+      h('div', 'section-title', null, t('pause.spells'), h('span', 'section-aside caption', { text: t('pause.damage') })),
+      spells,
+      h('div', 'section-title', { text: t('pause.passives') }), passives,
+      h('div', 'section-title', { text: t('pause.relics') }), relics);
+  }
+  const el = h('div', 'screen pause-screen', null, h('div', 'backdrop'),
+    h('div', 'pause-left', null, h('div', 'pause-title display gold-text', { text: t('pause.title') }), h('div', 'rule'), menu),
+    build);
+  return {
+    el,
+    onKey: (e) => {
+      if (e.key === 'Escape') {
+        if (!confirm.classList.contains('hidden')) { confirm.classList.add('hidden'); abandon.focus(); return true; }
+        resume(); return true;
+      }
+      return false;
+    },
+  };
+};
+
+// ── Settings ─────────────────────────────────────────────────────────────────────────────
+type Tab = 'graphics' | 'audio' | 'gameplay' | 'interface' | 'data';
+export const settingsScreen: ScreenFactory = (ctx, params) => {
+  let tab: Tab = (params?.tab as Tab) ?? 'graphics';
+  const body = h('div', 'settings-body');
+  const tabs = h('div', 'tabs settings-tabs');
+  const TABS: Tab[] = ['graphics', 'audio', 'gameplay', 'interface', 'data'];
+  const tabEls = TABS.map((k) => {
+    const b = h('button', 'tab', { 'data-nav': '', type: 'button', 'data-autofocus': k === tab || undefined }, t(`settings.tab.${k}`));
+    b.addEventListener('click', () => { tab = k; ctx.sound('tick'); render(); });
+    tabs.append(b);
+    return b;
+  });
+  const set = (patch: Partial<Settings>) => { ctx.applySettings(patch); };
+
+  function render(): void {
+    tabEls.forEach((b, i) => b.classList.toggle('active', TABS[i] === tab));
+    body.replaceChildren(...rows(ctx, tab, set, render));
+  }
+  render();
+  const p = h('div', 'panel ornate settings-panel', null,
+    h('div', 'panel-header', null, h('div', 'panel-title gold-text', { text: t('settings.title') }), h('div', 'divider')),
+    tabs, h('div', 'rule settings-rule'), body,
+    h('div', 'panel-footer', null, backBtn(ctx)));
+  const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
+  return { el, onKey: escBack(ctx) };
+};
+
+function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rerender: () => void): HTMLElement[] {
+  const s = ctx.settings();
+  const row = (label: string, control: HTMLElement, desc?: string) =>
+    h('div', 'set-row', null, h('div', 'set-label', null, h('span', null, { text: label }), desc ? h('span', 'caption set-desc', { text: desc }) : null), h('div', 'set-ctl', null, control));
+  const seg = <T extends string | boolean>(opts: Array<[T, string]>, cur: T, fn: (v: T) => void) => {
+    const g = h('div', 'seg');
+    for (const [v, label] of opts) {
+      const b = h('button', v === cur ? 'active' : '', { 'data-nav': '', type: 'button' }, label);
+      b.addEventListener('click', () => { fn(v); ctx.sound('tick'); g.querySelectorAll('button').forEach((x) => x.classList.remove('active')); b.classList.add('active'); });
+      g.append(b);
+    }
+    return g;
+  };
+  const toggle = (cur: boolean, fn: (v: boolean) => void) => seg<boolean>([[true, t('common.on')], [false, t('common.off')]], cur, fn);
+  const slider = (v: number, min: number, max: number, step: number, fmt: (v: number) => string, fn: (v: number) => void) => {
+    const wrap = h('div', 'set-slider');
+    const inp = h('input', 'slider', { 'data-nav': '', type: 'range', min, max, step, value: v });
+    const out = h('span', 'set-val num', { text: fmt(v) });
+    const fill = () => inp.style.setProperty('--fill', `${((+inp.value - min) / (max - min)) * 100}%`);
+    fill();
+    inp.addEventListener('input', () => { out.textContent = fmt(+inp.value); fill(); fn(+inp.value); });
+    wrap.append(inp, out);
+    return wrap;
+  };
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  switch (tab) {
+    case 'graphics':
+      return [
+        row(t('settings.preset'), seg<GraphicsPreset>((['low', 'medium', 'high', 'ultra'] as GraphicsPreset[]).map((p) => [p, t(`settings.preset.${p}`)]), s.graphics, (v) => set({ graphics: v }))),
+        row(t('settings.resScale'), slider(s.resolutionScale, 0.5, 1, 0.05, pct, (v) => set({ resolutionScale: v }))),
+        row(t('settings.flashReduce'), toggle(s.flashReduction, (v) => set({ flashReduction: v }))),
+      ];
+    case 'audio':
+      return [
+        row(t('settings.master'), slider(s.masterVolume, 0, 1, 0.05, pct, (v) => set({ masterVolume: v }))),
+        row(t('settings.music'), slider(s.musicVolume, 0, 1, 0.05, pct, (v) => set({ musicVolume: v }))),
+        row(t('settings.sfx'), slider(s.sfxVolume, 0, 1, 0.05, pct, (v) => set({ sfxVolume: v }))),
+      ];
+    case 'gameplay':
+      return [
+        row(t('settings.shake'), slider(s.screenShake, 0, 1, 0.05, pct, (v) => set({ screenShake: v }))),
+        row(t('settings.damageNumbers'), toggle(s.damageNumbers, (v) => set({ damageNumbers: v }))),
+      ];
+    case 'interface':
+      return [
+        row(t('settings.uiScale'), slider(s.uiScale, 0.8, 1.3, 0.05, pct, (v) => set({ uiScale: v }))),
+        row(t('settings.language'), seg<'ko' | 'en'>([['ko', t('settings.lang.ko')], ['en', t('settings.lang.en')]], s.language, (v) => { set({ language: v }); rerender(); })),
+        row(t('settings.keyHints'), toggle(s.keyHints, (v) => set({ keyHints: v }))),
+      ];
+    case 'data': {
+      const note = h('span', 'caption set-done', { text: '' });
+      const confirmRow = h('div', 'set-confirm hidden', null,
+        h('span', 'set-confirm-text', { text: t('settings.resetConfirm') }),
+        navBtn(t('common.cancel'), () => confirmRow.classList.add('hidden'), 'btn btn-s'),
+        navBtn(t('settings.reset'), () => {
+          saveStore.reset(); confirmRow.classList.add('hidden'); note.textContent = t('settings.resetDone'); ctx.applySettings({ ...saveStore.settings });
+        }, 'btn btn-s btn-danger'));
+      const btn = navBtn(t('settings.reset'), () => { confirmRow.classList.remove('hidden'); (confirmRow.querySelector('button') as HTMLButtonElement)?.focus(); }, 'btn btn-s btn-danger');
+      return [row(t('settings.reset'), h('div', 'set-reset', null, btn, note), t('settings.resetDesc')), confirmRow];
+    }
+  }
+}

@@ -32,7 +32,9 @@ export class LightningBolt {
   private ax = 0; private ay = 0; private az = 0; private bx = 0; private by = 0; private bz = 0;
   private t = 0; private age = 0; private life = 0.25;
   style: BoltStyle = { ...BOLT_DEFAULT };
-  alive = false;
+  alive = false; gen = 0;
+  /** held by an owner (set by VfxSystem.boltFromPool, cleared on release) */
+  reserved = false;
   /** 1 → 0 brightness envelope applied on top of the ribbon fades */
   intensity = 1;
 
@@ -40,7 +42,7 @@ export class LightningBolt {
 
   /** Strike from A to B; visible for `life` seconds (with fade-out in the last 40 %). */
   strike(ax: number, ay: number, az: number, bx: number, by: number, bz: number, now: number, life: number, seed: number, style?: Partial<BoltStyle>, priority: 0 | 1 | 2 | 3 = 1): void {
-    this.release();
+    this.release(); this.reserved = true;
     if (style) Object.assign(this.style, BOLT_DEFAULT, style); else Object.assign(this.style, BOLT_DEFAULT);
     const st = this.style;
     this.ax = ax; this.ay = ay; this.az = az; this.bx = bx; this.by = by; this.bz = bz;
@@ -81,7 +83,7 @@ export class LightningBolt {
   release(): void {
     this.main?.release(); this.outer?.release();
     for (const f of this.forks) f.release();
-    this.main = this.outer = null; this.forks.length = 0; this.alive = false;
+    this.main = this.outer = null; this.forks.length = 0; this.alive = false; this.reserved = false;
   }
 
   private generate(): void {

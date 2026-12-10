@@ -1,0 +1,178 @@
+// Mesh FX layer: pooled meshes with ONE flexible "FX surface" shader (all instances share a single GPU program per
+// blend mode). Two scrolling noise layers (independent scale/speed/channel), UV twist (spiral scroll on vortex UVs),
+// UV distortion, soft alpha erosion with a hot burn edge, fresnel rim/centre fades, v-gradient mask, ramp colour,
+// optional vertex displacement along the normal. Presets are plain constant objects → no allocation per spawn.
+import * as THREE from 'three';
+import { VU } from './textures';
+import { VFX_COMMON } from './glsl';
+
+/** Noise channel names: tNoise R/G/B/A = perlin fBm / worley / ridged / smooth value; tNoise2 R/G/B/A = vertical
+ *  flame streaks / swirly fBm / cracks / caustics. */
+export type Chan = 'perlin' | 'worley' | 'ridged' | 'value' | 'streaks' | 'swirl' | 'cracks' | 'caustics';
+const CH: Record<Chan, [number, number]> = {
+  perlin: [0, 0], worley: [0, 1], ridged: [0, 2], value: [0, 3], streaks: [1, 0], swirl: [1, 1], cracks: [1, 2], caustics: [1, 3],
+};
+
+export interface SurfacePreset {
+  ramp: number; rampLo?: number; rampHi?: number; rampGain?: number;   // ramp row + coordinate range + heat gain
+  intensity?: number; alpha?: number;
+  noiseA?: readonly [number, number, number, number];   // scaleU, scaleV, speedU, speedV
+  chanA?: Chan;
+  noiseB?: readonly [number, number, number, number];
+  chanB?: Chan;
+  mix?: number;                                         // 0 = noise A only, 1 = A × B (more contrast)
+  twist?: number;                                       // u += v·twist (spiral)
+  distort?: number;                                     // B distorts A's UVs
+  erode?: readonly [number, number, number, number];    // threshold, softness, edge width, edge ramp boost
+  fresnel?: readonly [number, number, number, number];  // power, rim brightness boost, rim alpha fade, centre alpha fade
+  maskV?: readonly [number, number, number, number];    // alpha × smoothstep(a,b,v) × (1 − smoothstep(c,d,v))
+  tint?: readonly [number, number, number];
+  displace?: readonly [number, number, number];         // amp (m, object space), noise scale, scroll speed
+  side?: 'double' | 'front' | 'back';
+  dark?: number;                                        // alpha pool: occlusion strength (1 = opaque where a = 1)
+}
+
+const VERT = /* glsl */ `
+${VFX_COMMON}
+uniform vec4 uDisplace; uniform float uSeed;
+varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+void main() {
+  vUv = uv;
+  vec3 p = position;
+  if (uDisplace.x != 0.0) {
+    float n = texture2D(tNoise, uv * uDisplace.y + vec2(uSeed, -uVfxTime * uDisplace.z)).r - 0.5;
+    p += normal * n * uDisplace.x;
+  }
+  vec4 wp = modelMatrix * vec4(p, 1.0);
+  vN = normalize(mat3(modelMatrix) * normal);
+  vV = cameraPosition - wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+const FRAG = /* glsl */ `
+${VFX_COMMON}
+uniform vec4 uRamp; uniform float uIntensity, uAlpha, uTwist, uDistort, uSeed, uMix, uDark;
+uniform vec4 uNoiseA, uNoiseB, uA1, uA2, uB1, uB2, uErode, uFresnel, uMaskV; uniform vec3 uTint;
+varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+void main() {
+  vec2 uv = vUv; uv.x += uv.y * uTwist;
+  float t = uVfxTime;
+  vec2 ub = uv * uNoiseB.xy + uNoiseB.zw * t + vec2(uSeed * 3.1, uSeed * 1.7);
+  float nb = dot(texture2D(tNoise, ub), uB1) + dot(texture2D(tNoise2, ub), uB2);
+  vec2 ua = uv * uNoiseA.xy + uNoiseA.zw * t + (nb - 0.5) * uDistort + vec2(uSeed * 7.3, uSeed * 2.9);
+  float na = dot(texture2D(tNoise, ua), uA1) + dot(texture2D(tNoise2, ua), uA2);
+  float n = clamp(mix(na, na * nb * 2.0, uMix), 0.0, 1.0);
+  float v = vUv.y;
+  float mv = smoothstep(uMaskV.x, uMaskV.y, v) * (1.0 - smoothstep(uMaskV.z, uMaskV.w, v));
+  float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+  float rim = pow(clamp(f, 0.0, 1.0), uFresnel.x);
+  float val = n * mv * mix(1.0, 1.0 - rim, uFresnel.z) * mix(1.0, rim, uFresnel.w);
+  float a = smoothstep(uErode.x, uErode.x + uErode.y, val);
+  if (a * uAlpha < 0.003) discard;
+  float edge = (1.0 - smoothstep(0.0, uErode.z, val - uErode.x)) * a;
+  float heat = clamp((val - uErode.x) * uRamp.w, 0.0, 1.0);
+  vec3 col = ramp(uRamp.x, mix(uRamp.y, uRamp.z, heat) + edge * uErode.w) * uTint * uIntensity * (1.0 + rim * uFresnel.y);
+#ifdef ADDITIVE
+  gl_FragColor = vec4(col * a * uAlpha, 0.0);
+#else
+  gl_FragColor = vec4(col * a * uAlpha, a * uAlpha * uDark);
+#endif
+}
+`;
+
+function makeUniforms() {
+  return {
+    ...VU,
+    uRamp: { value: new THREE.Vector4(0, 0.2, 0.95, 1.5) }, uIntensity: { value: 1 }, uAlpha: { value: 1 },
+    uNoiseA: { value: new THREE.Vector4(2, 1, 0, -0.5) }, uNoiseB: { value: new THREE.Vector4(1, 1, 0, -0.2) },
+    uA1: { value: new THREE.Vector4(1, 0, 0, 0) }, uA2: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uB1: { value: new THREE.Vector4(1, 0, 0, 0) }, uB2: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uMix: { value: 0.5 }, uTwist: { value: 0 }, uDistort: { value: 0.2 }, uSeed: { value: 0 },
+    uErode: { value: new THREE.Vector4(0.3, 0.2, 0.08, 0.2) }, uFresnel: { value: new THREE.Vector4(2, 0, 0, 0) },
+    uMaskV: { value: new THREE.Vector4(-1, 0, 1, 2) }, uTint: { value: new THREE.Vector3(1, 1, 1) },
+    uDisplace: { value: new THREE.Vector4(0, 1, 0, 0) }, uDark: { value: 1 },
+  };
+}
+export type SurfaceUniforms = ReturnType<typeof makeUniforms>;
+
+function setChan(dst1: THREE.Vector4, dst2: THREE.Vector4, c: Chan): void {
+  const [tex, ch] = CH[c]; dst1.set(0, 0, 0, 0); dst2.set(0, 0, 0, 0);
+  (tex === 0 ? dst1 : dst2).setComponent(ch, 1);
+}
+
+export class MeshFx {
+  readonly mesh: THREE.Mesh;
+  readonly u: SurfaceUniforms;
+  readonly mat: THREE.ShaderMaterial;
+  active = false; gen = 0;
+  constructor(readonly pool: MeshFxPool, readonly additive: boolean) {
+    this.u = makeUniforms();
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: this.u, vertexShader: VERT, fragmentShader: FRAG, defines: additive ? { ADDITIVE: '' } : {},
+      transparent: true, depthWrite: false, depthTest: true, toneMapped: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor,
+      blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.mesh = new THREE.Mesh(Geo_EMPTY, this.mat);
+    this.mesh.frustumCulled = true;
+    this.mesh.renderOrder = additive ? 31 : 21;
+    this.mesh.visible = false;
+    this.mesh.matrixAutoUpdate = true;
+  }
+  /** Apply a preset (resets every surface parameter to preset-or-default). */
+  apply(p: SurfacePreset): this {
+    const u = this.u;
+    u.uRamp.value.set(p.ramp, p.rampLo ?? 0.2, p.rampHi ?? 0.95, p.rampGain ?? 1.5);
+    u.uIntensity.value = p.intensity ?? 1; u.uAlpha.value = p.alpha ?? 1;
+    const a = p.noiseA ?? DEF_NA, b = p.noiseB ?? DEF_NB;
+    u.uNoiseA.value.set(a[0], a[1], a[2], a[3]); u.uNoiseB.value.set(b[0], b[1], b[2], b[3]);
+    setChan(u.uA1.value, u.uA2.value, p.chanA ?? 'perlin'); setChan(u.uB1.value, u.uB2.value, p.chanB ?? 'swirl');
+    u.uMix.value = p.mix ?? 0.5; u.uTwist.value = p.twist ?? 0; u.uDistort.value = p.distort ?? 0.2;
+    const e = p.erode ?? DEF_ER; u.uErode.value.set(e[0], e[1], e[2], e[3]);
+    const f = p.fresnel ?? DEF_FR; u.uFresnel.value.set(f[0], f[1], f[2], f[3]);
+    const m = p.maskV ?? DEF_MV; u.uMaskV.value.set(m[0], m[1], m[2], m[3]);
+    const t = p.tint ?? DEF_TI; u.uTint.value.set(t[0], t[1], t[2]);
+    const d = p.displace ?? DEF_DI; u.uDisplace.value.set(d[0], d[1], d[2], 0);
+    u.uDark.value = p.dark ?? 1;
+    this.mat.side = p.side === 'front' ? THREE.FrontSide : p.side === 'back' ? THREE.BackSide : THREE.DoubleSide;
+    return this;
+  }
+  /** Erosion threshold shortcut (0 = fully visible … 1 = fully dissolved). */
+  set erode(v: number) { this.u.uErode.value.x = v; }
+  get erode(): number { return this.u.uErode.value.x; }
+  set intensity(v: number) { this.u.uIntensity.value = v; }
+  set alpha(v: number) { this.u.uAlpha.value = v; }
+  set seed(v: number) { this.u.uSeed.value = v; }
+  release(): void { this.pool.free(this); }
+}
+const Geo_EMPTY = new THREE.BufferGeometry();
+const DEF_NA = [2, 1, 0, -0.5] as const, DEF_NB = [1, 1, 0, -0.2] as const, DEF_ER = [0.3, 0.2, 0.08, 0.2] as const;
+const DEF_FR = [2, 0, 0, 0] as const, DEF_MV = [-1, 0, 1, 2] as const, DEF_TI = [1, 1, 1] as const, DEF_DI = [0, 1, 0] as const;
+
+export class MeshFxPool {
+  readonly group = new THREE.Group();
+  private free_: { add: MeshFx[]; alpha: MeshFx[] } = { add: [], alpha: [] };
+  used = 0; total = 0;
+  constructor() { this.group.name = 'vfx.meshes'; }
+  /** Get a pooled mesh with geometry `geo`. Caller positions/scales `fx.mesh` and applies a preset. */
+  acquire(geo: THREE.BufferGeometry, blend: 'add' | 'alpha' = 'add'): MeshFx {
+    const list = this.free_[blend];
+    let fx = list.pop();
+    if (!fx) { fx = new MeshFx(this, blend === 'add'); this.group.add(fx.mesh); this.total++; }
+    fx.mesh.geometry = geo; fx.mesh.visible = true; fx.active = true; fx.gen++;
+    fx.mesh.position.set(0, 0, 0); fx.mesh.rotation.set(0, 0, 0); fx.mesh.scale.set(1, 1, 1);
+    this.used++;
+    return fx;
+  }
+  free(fx: MeshFx): void {
+    if (!fx.active) return;
+    fx.active = false; fx.mesh.visible = false; this.used--;
+    this.free_[fx.additive ? 'add' : 'alpha'].push(fx);
+  }
+  /** Pre-create n meshes per blend so the program compiles at load, not on first cast. */
+  prewarm(n: number): void {
+    const tmp: MeshFx[] = [];
+    for (let i = 0; i < n; i++) { tmp.push(this.acquire(Geo_EMPTY, 'add'), this.acquire(Geo_EMPTY, 'alpha')); }
+    for (const f of tmp) f.release();
+  }
+}

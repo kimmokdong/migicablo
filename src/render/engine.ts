@@ -70,7 +70,7 @@ export class Engine {
   tod: TodPreset;
   readonly grade = new GradeEffect();
   private composer!: EffectComposer;
-  private exposure = new ExposureEffect();
+  readonly exposure = new ExposureEffect();
   private bloom!: BloomEffect;
   private distortRT: THREE.WebGLRenderTarget;
   private distortFx!: DistortionEffect;

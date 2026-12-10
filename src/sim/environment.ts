@@ -123,7 +123,7 @@ export function addDynamicEnv(ctx: SimCtx, kind: RuntimeEnvKind, x: number, z: n
   for (let i = 0; i < env.objs.length; i++) if (env.objs[i].dynamic) dyn++;
   if (dyn >= ENV.maxDynamic) return null;
   const tags = kind === 'puddle' ? (EnvTag.Wet | EnvTag.Conductive) : kind === 'poisonCloud' ? (EnvTag.Corrosive | EnvTag.Flammable) : 0;
-  const obj = newObj(env, kind, x, z, r, tags, true, life);
+  const obj = newObj(env, kind, x, z, r, tags, true, fx ? Infinity : life); // linked objects live as long as their fx
   if (fx) { obj.fx = fx; obj.fxId = fx.id; }
   env.objs.push(obj);
   env.count++;

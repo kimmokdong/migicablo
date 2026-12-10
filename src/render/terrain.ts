@@ -25,7 +25,7 @@ function fbm(x: number, z: number, oct = 4): number {
 const TERRAIN_FRAG_PARS = /* glsl */ `
 varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec4 vSplat; varying vec4 vExtra;
 uniform sampler2D tFlagA, tFlagN, tFlagO, tFlagH, tCobA, tCobN, tCobH, tGrassA, tGrassN, tDirtA, tRockA, tRockN;
-uniform float uTime, uWetness, uEmissiveBoost; uniform vec3 uAmbientTint;
+uniform float uTime, uWetness, uFrost, uEmissiveBoost; uniform vec3 uAmbientTint;
 ${NOISE_GLSL}
 ${FOG_GLSL}
 `;
@@ -51,8 +51,8 @@ float wsum = wF + wC + wG + wD + wR + 1e-5; wF /= wsum; wC /= wsum; wG /= wsum; 
 // grass / moss invading the gaps between stones (stronger where vExtra.y says "overgrown")
 float gap = smoothstep(0.42, 0.12, fH) * wF + smoothstep(0.4, 0.12, cH) * wC;
 float og = clamp(gap * (0.35 + vExtra.y * 1.9) + (wF + wC) * smoothstep(0.62, 0.95, vExtra.y + micro * 0.3) * 0.55, 0.0, 1.0);
-vec3 stoneTint = mix(vec3(0.84, 0.82, 0.84), vec3(1.05, 1.02, 0.98), macro);
-vec3 alb = fA.rgb * stoneTint * wF + cA.rgb * stoneTint * 0.93 * wC + gA * wG + dA * wD + rA * vec3(0.82, 0.78, 0.84) * wR;
+vec3 stoneTint = mix(vec3(0.86, 0.82, 0.76), vec3(1.08, 1.02, 0.92), macro);
+vec3 alb = fA.rgb * stoneTint * wF + cA.rgb * stoneTint * 0.93 * wC + gA * wG + dA * wD + rA * vec3(0.84, 0.79, 0.76) * wR;
 vec3 grassCol = gA * mix(vec3(0.72, 0.82, 0.6), vec3(1.05, 1.0, 0.8), macro);
 alb = mix(alb, grassCol * 0.85, og);
 alb = mix(alb, alb * grassCol / max(dot(grassCol, vec3(0.333)), 0.05), wG * 0.5);
@@ -60,6 +60,7 @@ alb = mix(alb, alb * grassCol / max(dot(grassCol, vec3(0.333)), 0.05), wG * 0.5)
 alb *= mix(0.72, 1.0, smoothstep(0.0, 0.5, vExtra.x)) * mix(0.9, 1.08, aaNoise(wuv * 0.09 + 31.0));
 float wet = uWetness * (0.6 + 0.4 * vExtra.z) + vExtra.z * 0.55;
 alb *= mix(1.0, 0.6, clamp(wet, 0.0, 1.0));
+alb = mix(alb, vec3(0.80, 0.88, 0.97), uFrost * 0.55 * smoothstep(0.2, 0.8, aaNoise(wuv * 1.3) * 0.6 + aaNoise(wuv * 0.21 + 9.0) * 0.6));
 diffuseColor.rgb *= alb;
 float stoneW = (wF + wC) * (1.0 - og);
 `;
@@ -96,7 +97,7 @@ function terrainMaterial(): THREE.MeshStandardMaterial {
     tGrassA: T('grass_albedo.png', true, [74, 88, 46]), tGrassN: T('grass_normal.png', false, [128, 128, 255]),
     tDirtA: T('dirt_albedo.png', true, [92, 76, 64]),
     tRockA: T('rock_albedo.png', true, [96, 88, 98]), tRockN: T('rock_normal.png', false, [128, 128, 255]),
-    uTime: GU.uTime, uWetness: GU.uWetness, uEmissiveBoost: GU.uEmissiveBoost, uAmbientTint: GU.uAmbientTint,
+    uTime: GU.uTime, uWetness: GU.uWetness, uFrost: GU.uFrost, uEmissiveBoost: GU.uEmissiveBoost, uAmbientTint: GU.uAmbientTint,
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };
   m.customProgramCacheKey = () => 'aaTerrain';

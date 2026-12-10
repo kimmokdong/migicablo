@@ -4,8 +4,8 @@ import type { EnemyFamily } from './defs';
 // Minute-indexed. Spawn credits refill as kills open room under the alive target.
 export const DIRECTOR = {
   alive: [8, 40, 56, 76, 98, 120, 143, 169, 197, 224, 250, 275, 301, 327, 354, 380, 401, 420, 432, 439, 450],
-  creditsPerSecond: [1, 1.35, 1.8, 2.2, 2.7, 3.2, 3.7, 4.3, 4.9, 5.5, 6.1, 6.7, 7.3, 7.9, 8.5, 9.1, 9.7, 10.3, 10.9, 11.5, 12],
-  minute: 60, creditCap: 24, startCredits: 8, spawnBatch: 12, cap: 450,
+  creditsPerSecond: [1.6, 2.2, 2.9, 3.6, 4.4, 5.2, 6, 6.9, 7.8, 8.7, 9.6, 10.5, 11.4, 12.3, 13.2, 14.1, 15, 15.9, 16.8, 17.7, 18.6],
+  minute: 60, creditCap: 40, startCredits: 8, spawnBatch: 12, cap: 450,
   rMin: 22, rMax: 30, forwardChance: 0.6, forwardHalfArc: 70 * Math.PI / 180, minMotion: 0.15, attempts: 10,
   recycleDistance: 60, waveFirst: 30, waveInterval: 30, waveStartSize: 6, waveSizePerMinute: 0.65,
   waveMaxSize: 19, waveHalfArc: Math.PI / 6,

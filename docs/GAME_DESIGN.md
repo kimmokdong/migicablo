@@ -36,6 +36,9 @@ across the islands, open the Core and put down the Calamity that is tearing the 
 | Calamity | when player enters the open Core | Multi-phase boss (3–4 min). Victory → world-restoration cinematic → results. |
 | Collapse | 20:00+ if boss not started | "세계 붕괴": escalating Collapse Wraith waves + shrinking safe light; forces the boss or death. Never a silent timer — HUD warns at 18:00. |
 
+**Pick budget:** a full run grants ≈ **38 level-up picks** (plus ~10–14 offers from chests/altars/seals/crucibles).
+All spell/passive balance assumes this budget; the XP curve is tuned to it (first pick < 20 s, then slowing).
+
 ### Seal Devices (봉인 장치)
 - 5 per world, **3 required** to open the Core (중심 마력 기관). Placed by worldgen on distinct landmarks, at least 2 on different
   terrain types; always reachable.
@@ -94,6 +97,8 @@ impossible (Collapse).
   - **융합 (Fusion, wide path)**: two mastered base spells of different elements merge into one **new spell with a new
     mechanic** (45 pairs). It occupies one slot → **frees a slot** for a new base spell. Deals split-element damage
     (each half checks its own weakness/resistance), applies both statuses. Fused spells have 3 upgrade levels.
+  - **Evolved spells cannot be fused, and fused spells cannot be evolved.** Choosing a branch for a mastered spell is
+    final for that run — this is what keeps evolution vs fusion a real decision.
   - **전설 융합 (Legendary Fusion)**: a small authored set (target 6–8). A fused spell at max level + one specific third
     mastered spell (or a Tier II evolution) → a run-defining legendary. No open-ended recursion.
 - Evolution vs fusion must stay a real choice: evolution = higher single-slot ceiling + resonance scaling; fusion =
@@ -141,7 +146,10 @@ interact with fusion.
 
 ## 6. Statuses and reactions (summary — details in `ELEMENTAL_INTERACTIONS.md`)
 
-- Statuses on enemies: Burn, Wet, Chill/Freeze, Shock, Poison, Curse, Stagger, Airborne, Rooted-by-pull.
+- Statuses on enemies: Burn, Wet, Chill/Freeze, Shock, Poison, Curse, Stagger, Airborne, Grounded (pulled down / slammed),
+  plus the secondary statuses defined in `ELEMENTAL_INTERACTIONS.md` (that document is authoritative for the full list).
+- **Caps:** stacked "damage taken" bonuses on one enemy cap at **+50%** (**+30%** on bosses); slows cap per that document;
+  bosses get diminishing returns on hard crowd control.
 - **Enemy reactions** (status × hit): Wet+Lightning → 감전 확산 (chain ×2, hits all Wet nearby) · Wet+Ice → instant Freeze ·
   Burn+Water → 증기 폭발 (steam burst, removes Burn) · Poison+Fire → 독폭발 (detonates stacks) · Freeze+Earth/heavy →
   파쇄 (shatter, bonus + shards) · Curse+Light → 정화 폭발 · Airborne+Gravity → slam · Burn+Wind → fire spreads downwind.
@@ -164,7 +172,8 @@ Five non-humanoid families, each readable by silhouette:
 
 Behaviour roles: chaser, charger, ranged, defender, splitter, summoner, support, zone-control, elite.
 Matchups: element weakness/resist ±25% (data-driven, no full immunity on normal enemies) **and** behavioural matchups
-(floating enemies take 50% from ground-only hits like spires unless Airborne/Pulled down; shields are stripped by
+(floating enemies take 50% from ground-only hits like spires **unless Grounded** — pulled down by gravity, frozen, or
+slammed; conversely a ground enemy that is **Airborne** counts as floating while it is up; shields are stripped by
 Light/Purge; splitters punish burst, reward DoT zones; chargers are countered by slow/knockback).
 **Per-run ecology** (seeded): 2 dominant families + 1 minor, an elemental affinity pair for mutations
 (e.g. 화염 핵, 냉기 핵, 전도성 외피, 부식성 외피, 분열, 보호막, 고속, 중량, 원소 폭발, 강화 오라), with exclusion rules. The ecology is fixed by

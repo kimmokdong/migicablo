@@ -2,12 +2,14 @@
 // corner cutting) over WorldData.walk in a 96×96 m window around the player, recomputed ~6 Hz (every 10 steps) or
 // immediately when the player changes cell after ≥ 5 steps. Solid = walk !== Open OR covered by any static collider
 // (rasterised once at creation). Directions are stored as Int8 pairs (×127). No allocation after creation.
+// Internally the window is padded by one solid cell on each side (P = W + 2) so the inner loops need no bounds checks.
 import type { SimCtx, Vec2 } from './ctx';
 import { Walk } from '../world/types';
 import { cellHasCollider } from './worldQuery';
 
 const W = 96;                 // window cells per side (1 m cells)
-const N = W * W;
+const P = W + 2;              // padded side
+const PN = P * P;
 const RECENTER = 16;          // re-centre when the player is farther than this from the window centre (m)
 const PERIOD = 10;            // steps between recomputes
 const MIN_PERIOD = 5;         // earliest recompute after the player changes cell
@@ -19,8 +21,9 @@ const LOS_R = 8;              // direct seek with clear line within this range
 export interface FlowField {
   windowSize: number;
   solid: Uint8Array;          // cells² static solid bitmap (Void/Blocked/collider)
-  ox: number; oz: number;     // window origin in world cell coords
-  dist: Int32Array; dirX: Int8Array; dirZ: Int8Array;
+  ox: number; oz: number;     // window origin (world cell coords of window cell 0,0)
+  local: Uint8Array;          // padded window copy of `solid` (border = solid)
+  dist: Int32Array; dirX: Int8Array; dirZ: Int8Array;   // padded window
   bucketHead: Int32Array; entryNode: Int32Array; entryNext: Int32Array;
   srcX: number; srcZ: number; // player cell (world cell coords) at the last compute
   stepsSince: number;
@@ -42,102 +45,109 @@ export function createFlow(ctx: SimCtx): FlowField {
       if (cellHasCollider(w, (cx + 0.5) * w.cell - half, (cz + 0.5) * w.cell - half)) solid[idx] = 1;
     }
   }
-  const maxEntries = N * 8 + 16;
+  const maxEntries = PN * 8 + 16;
   return {
-    windowSize: W, solid, ox: 0, oz: 0,
-    dist: new Int32Array(N).fill(INF), dirX: new Int8Array(N), dirZ: new Int8Array(N),
+    windowSize: W, solid, ox: 0, oz: 0, local: new Uint8Array(PN),
+    dist: new Int32Array(PN).fill(INF), dirX: new Int8Array(PN), dirZ: new Int8Array(PN),
     bucketHead: new Int32Array(BUCKETS).fill(-1), entryNode: new Int32Array(maxEntries), entryNext: new Int32Array(maxEntries),
     srcX: -9999, srcZ: -9999, stepsSince: PERIOD, valid: false,
   };
 }
 
-function playerCell(ctx: SimCtx, out: Vec2): void {
-  const w = ctx.world, half = (w.cells * w.cell) / 2;
-  out.x = Math.floor((ctx.player.x + half) / w.cell);
-  out.z = Math.floor((ctx.player.z + half) / w.cell);
-}
-
 const pc: Vec2 = { x: 0, z: 0 };
 
 export function updateFlow(ctx: SimCtx): void {
-  const f = ctx.flow;
+  const f = ctx.flow, w = ctx.world, half = (w.cells * w.cell) / 2;
   f.stepsSince++;
-  playerCell(ctx, pc);
+  pc.x = Math.floor((ctx.player.x + half) / w.cell);
+  pc.z = Math.floor((ctx.player.z + half) / w.cell);
   const changed = pc.x !== f.srcX || pc.z !== f.srcZ;
-  // re-centre?
   const cx = f.ox + W / 2, cz = f.oz + W / 2;
   const recenter = !f.valid || Math.abs(pc.x - cx) > RECENTER || Math.abs(pc.z - cz) > RECENTER;
-  if (!recenter && !(f.stepsSince >= PERIOD) && !(changed && f.stepsSince >= MIN_PERIOD)) return;
-  if (recenter) { f.ox = pc.x - W / 2; f.oz = pc.z - W / 2; }
+  if (!recenter && f.stepsSince < PERIOD && !(changed && f.stepsSince >= MIN_PERIOD)) return;
+  if (recenter) { f.ox = pc.x - W / 2; f.oz = pc.z - W / 2; copyLocal(ctx); }
   compute(ctx, pc.x, pc.z);
 }
 
-function solidAt(f: FlowField, n: number, wx: number, wz: number): boolean {
-  return wx < 0 || wz < 0 || wx >= n || wz >= n || f.solid[wz * n + wx] === 1;
+/** Copy the static solid bitmap into the padded window (once per re-centre). */
+function copyLocal(ctx: SimCtx): void {
+  const f = ctx.flow, n = ctx.world.cells, loc = f.local, solid = f.solid;
+  loc.fill(1);
+  for (let lz = 0; lz < W; lz++) {
+    const wz = lz + f.oz;
+    if (wz < 0 || wz >= n) continue;
+    const row = (lz + 1) * P + 1;
+    for (let lx = 0; lx < W; lx++) {
+      const wx = lx + f.ox;
+      if (wx < 0 || wx >= n) continue;
+      loc[row + lx] = solid[wz * n + wx];
+    }
+  }
 }
 
+// neighbour order: 4 straight then 4 diagonal
 const NX = [1, -1, 0, 0, 1, 1, -1, -1];
 const NZ = [0, 0, 1, -1, 1, -1, 1, -1];
+const OFF = NX.map((x, k) => NZ[k] * P + x);
+const OFF_X = NX.slice();            // the horizontal component offset for corner checks
+const OFF_Z = NZ.map(z => z * P);
 const NC = [10, 10, 10, 10, 14, 14, 14, 14];
 
 function compute(ctx: SimCtx, sx: number, sz: number): void {
-  const f = ctx.flow, n = ctx.world.cells;
-  const dist = f.dist, head = f.bucketHead, eNode = f.entryNode, eNext = f.entryNext;
+  const f = ctx.flow;
+  const dist = f.dist, head = f.bucketHead, eNode = f.entryNode, eNext = f.entryNext, loc = f.local;
+  const dirX = f.dirX, dirZ = f.dirZ;
   dist.fill(INF); head.fill(-1);
-  f.dirX.fill(0); f.dirZ.fill(0);
+  dirX.fill(0); dirZ.fill(0);
   f.srcX = sx; f.srcZ = sz; f.stepsSince = 0; f.valid = true;
   const lx0 = sx - f.ox, lz0 = sz - f.oz;
   if (lx0 < 0 || lz0 < 0 || lx0 >= W || lz0 >= W) return;
-  let nEntries = 0, pending = 0;
-  const src = lz0 * W + lx0;
+  const src = (lz0 + 1) * P + lx0 + 1;
   dist[src] = 0;
-  eNode[0] = src; eNext[0] = -1; head[0] = 0; nEntries = 1; pending = 1;
-  let cur = 0;
-  const ox = f.ox, oz = f.oz;
+  eNode[0] = src; eNext[0] = -1; head[0] = 0;
+  let nEntries = 1, pending = 1, cur = 0;
+  const cap = eNode.length;
   while (pending > 0) {
-    let b = cur % BUCKETS;
-    let guard = 0;
-    while (head[b] < 0 && guard++ < BUCKETS) { cur++; b = cur % BUCKETS; }
+    let b = cur & (BUCKETS - 1);
+    while (head[b] < 0) { cur++; b = cur & (BUCKETS - 1); }
     const e = head[b];
     head[b] = eNext[e]; pending--;
     const node = eNode[e];
     const d = dist[node];
     if (d !== cur) continue;          // stale entry
-    const lx = node % W, lz = (node - lx) / W;
-    const wx = lx + ox, wz = lz + oz;
     for (let k = 0; k < 8; k++) {
-      const nx = lx + NX[k], nz = lz + NZ[k];
-      if (nx < 0 || nz < 0 || nx >= W || nz >= W) continue;
-      if (solidAt(f, n, wx + NX[k], wz + NZ[k])) continue;
-      if (k >= 4 && (solidAt(f, n, wx + NX[k], wz) || solidAt(f, n, wx, wz + NZ[k]))) continue;   // no corner cutting
-      const ni = nz * W + nx, nd = d + NC[k];
-      if (nd < dist[ni]) {
+      const ni = node + OFF[k];
+      if (loc[ni]) continue;
+      if (k >= 4 && (loc[node + OFF_X[k]] || loc[node + OFF_Z[k]])) continue;   // no corner cutting
+      const nd = d + NC[k];
+      if (nd < dist[ni] && nEntries < cap) {
         dist[ni] = nd;
-        if (nEntries >= eNode.length) continue;   // cannot happen (bounded by 8 relaxations per node)
-        const nb = nd % BUCKETS;
+        const nb = nd & (BUCKETS - 1);
         eNode[nEntries] = ni; eNext[nEntries] = head[nb]; head[nb] = nEntries; nEntries++; pending++;
       }
     }
   }
   // ---- directions: steepest descent among valid neighbours
-  for (let lz = 0; lz < W; lz++) {
-    for (let lx = 0; lx < W; lx++) {
-      const i = lz * W + lx, d = dist[i];
+  for (let lz = 1; lz <= W; lz++) {
+    for (let i = lz * P + 1, end = lz * P + W; i <= end; i++) {
+      const d = dist[i];
       if (d >= INF || d === 0) continue;
-      const wx = lx + ox, wz = lz + oz;
-      let best = d, bx = 0, bz = 0;
+      let best = d, bk = -1;
       for (let k = 0; k < 8; k++) {
-        const nx = lx + NX[k], nz = lz + NZ[k];
-        if (nx < 0 || nz < 0 || nx >= W || nz >= W) continue;
-        const nd = dist[nz * W + nx];
+        const nd = dist[i + OFF[k]];
         if (nd >= best) continue;
-        if (k >= 4 && (solidAt(f, n, wx + NX[k], wz) || solidAt(f, n, wx, wz + NZ[k]))) continue;
-        best = nd; bx = NX[k]; bz = NZ[k];
+        if (k >= 4 && (loc[i + OFF_X[k]] || loc[i + OFF_Z[k]])) continue;
+        best = nd; bk = k;
       }
-      if (bx !== 0 && bz !== 0) { f.dirX[i] = bx * 90; f.dirZ[i] = bz * 90; }
-      else { f.dirX[i] = bx * 127; f.dirZ[i] = bz * 127; }
+      if (bk < 0) continue;
+      const s = bk >= 4 ? 90 : 127;
+      dirX[i] = NX[bk] * s; dirZ[i] = NZ[bk] * s;
     }
   }
+}
+
+function solidAt(f: FlowField, n: number, wx: number, wz: number): boolean {
+  return wx < 0 || wz < 0 || wx >= n || wz >= n || f.solid[wz * n + wx] === 1;
 }
 
 /** Clear straight line (0.5 m samples) over the static solid bitmap. */
@@ -175,11 +185,11 @@ export function sampleFlow(ctx: SimCtx, x: number, z: number, out: Vec2): boolea
   for (let k = 0; k < 4; k++) {
     const cx = ix + (k & 1), cz = iz + (k >> 1);
     if (cx < 0 || cz < 0 || cx >= W || cz >= W) continue;
-    const i = cz * W + cx;
+    const i = (cz + 1) * P + cx + 1;
     if (f.dist[i] >= INF) continue;
-    const wt = ((k & 1) ? tx : 1 - tx) * ((k >> 1) ? tz : 1 - tz);
     const vx = f.dirX[i], vz = f.dirZ[i];
     if (vx === 0 && vz === 0) continue;  // source cell
+    const wt = ((k & 1) ? tx : 1 - tx) * ((k >> 1) ? tz : 1 - tz);
     sx += vx * wt; sz += vz * wt; wsum += wt;
     if (wt > nearestW) { nearestW = wt; nearest = i; }
   }

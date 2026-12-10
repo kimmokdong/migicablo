@@ -1,0 +1,211 @@
+// VfxSystem: owns every VFX layer, maps FxEntity.kind → pooled EntityVisual and SimEvents → one-shot handlers,
+// and runs the budget manager. Usage per rendered frame (after the sim stepped):
+//   vfx.setFocus(player.x, player.y, player.z);  vfx.sync(sim.fx, sim.drainEvents());  vfx.update(dt);
+import * as THREE from 'three';
+import type { FxEntity, SimEvent } from '../sim/api';
+import type { Engine } from '../render/engine';
+import { initVfxTextures, VU } from './core/textures';
+import { Particles } from './core/particles';
+import { Ribbons } from './core/ribbons';
+import { MeshFxPool } from './core/meshfx';
+import { Decals } from './core/decals';
+import { LightPool } from './core/lights';
+import { Screen, Feedback, type ShakeTarget } from './core/screen';
+import { Budget } from './core/budget';
+import { LightningBolt } from './core/lightning';
+import { VRng } from './core/rng';
+import type { EntityVisual, OneShotVisual } from './core/visual';
+
+export type EventType = SimEvent['t'];
+export type EventHandler<E extends SimEvent = SimEvent> = (sys: VfxSystem, ev: E) => void;
+
+export interface VfxOptions {
+  heightAt?: (x: number, z: number) => number;
+  rig?: ShakeTarget | null;
+}
+
+interface LiveEntry { kind: string; v: EntityVisual; e: FxEntity | null; frame: number; }
+
+export class VfxSystem {
+  /** VFX clock (seconds). Drives every VFX shader (VU.uVfxTime). Deterministic: advanced only by update(dt). */
+  time = 0;
+  readonly root = new THREE.Group();
+  readonly budget = new Budget();
+  readonly particles: Particles;
+  readonly ribbons: Ribbons;
+  readonly meshes = new MeshFxPool();
+  readonly decals: Decals;
+  readonly lights: LightPool;
+  readonly screen: Screen;
+  readonly feedback: Feedback;
+  /** visual-only RNG for event handlers */
+  readonly rng = new VRng(99);
+  /** player / camera focus position (XP sparkle, level-up pillar, light scoring) */
+  readonly focus = new THREE.Vector3();
+
+  private factories = new Map<string, () => EntityVisual>();
+  private entityPools = new Map<string, EntityVisual[]>();
+  private live = new Map<number, LiveEntry>();
+  private entryPool: LiveEntry[] = [];
+  private ending: Array<{ kind: string; v: EntityVisual }> = [];
+  private handlers = new Map<string, EventHandler<any>>();
+  private oneShotFactories = new Map<string, () => OneShotVisual>();
+  private oneShotPools = new Map<string, OneShotVisual[]>();
+  private oneShots: Array<{ kind: string; v: OneShotVisual }> = [];
+  private bolts: LightningBolt[] = [];
+  private frame = 0;
+  private warned = new Set<string>();
+  private heightFn: (x: number, z: number) => number = () => 0;
+
+  constructor(readonly engine: Engine, opts: VfxOptions = {}) {
+    initVfxTextures();
+    const q = engine.q.vfx;
+    this.root.name = 'vfx';
+    this.particles = new Particles(Math.round(32768 * q), Math.round(16384 * q), this.budget);
+    this.particles.density = 1;
+    this.ribbons = new Ribbons(384, 96, this.budget);
+    this.decals = new Decals(768, 384);
+    this.lights = new LightPool(engine.q.maxLights, this.decals);
+    this.screen = new Screen(engine.distortScene);
+    this.screen.enabled = engine.q.distortion;
+    this.feedback = new Feedback(engine);
+    this.feedback.rig = opts.rig ?? null;
+    if (opts.heightAt) this.setHeightSource(opts.heightAt);
+    this.root.add(this.decals.alpha.mesh, this.decals.add.mesh, this.meshes.group, this.particles.alpha.mesh, this.particles.add.mesh,
+      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group);
+    engine.scene.add(this.root);
+  }
+
+  setHeightSource(fn: (x: number, z: number) => number): void { this.heightFn = fn; this.decals.setHeightSource(fn); }
+  /** ground height at (x, z) */
+  ground(x: number, z: number): number { return this.heightFn(x, z); }
+  setFocus(x: number, y: number, z: number): void { this.focus.set(x, y, z); }
+
+  // ---- registry ---------------------------------------------------------------------------------------------------
+  /** Register a pooled visual for FxEntity.kind. The factory is called only when the pool is empty. */
+  register(kind: string, factory: () => EntityVisual): void { this.factories.set(kind, factory); }
+  /** Register a one-shot visual type (acquired with oneShot(kind)). */
+  registerOneShot(kind: string, factory: () => OneShotVisual): void { this.oneShotFactories.set(kind, factory); }
+  /** Handle a SimEvent type, optionally only for one `kind` (burst / chain / reaction events carry a kind).
+   *  Lookup order: `${t}:${kind}` → `${t}:*`. For hit/kill events the key is `${t}:${element}`. */
+  on<T extends EventType>(t: T, kind: string, fn: EventHandler<Extract<SimEvent, { t: T }>>): void { this.handlers.set(`${t}:${kind}`, fn); }
+  hasEntity(kind: string): boolean { return this.factories.has(kind); }
+  listKinds(): string[] { return [...this.factories.keys()]; }
+
+  /** Acquire a one-shot visual; set its public fields, then call start(). */
+  oneShot<T extends OneShotVisual = OneShotVisual>(kind: string): T | null {
+    const pool = this.oneShotPools.get(kind);
+    let v = pool?.pop();
+    if (!v) { const f = this.oneShotFactories.get(kind); if (!f) { this.warn('oneShot:' + kind); return null; } v = f(); v.sys = this; }
+    this.oneShots.push({ kind, v });
+    return v as T;
+  }
+  /** Pooled lightning bolt (auto-updated; returns to the pool when its life ends). */
+  boltFromPool(): LightningBolt {
+    for (const b of this.bolts) if (!b.alive && !b.reserved) { b.reserved = true; b.gen++; return b; }
+    const b = new LightningBolt(this.ribbons); b.reserved = true; b.gen++; this.bolts.push(b); return b;
+  }
+
+  // ---- per frame --------------------------------------------------------------------------------------------------
+  /** Create visuals for new entity ids, mark live ones, start the end phase for vanished ones, dispatch events. */
+  sync(fx: readonly FxEntity[], events: readonly SimEvent[] = []): void {
+    const f = ++this.frame;
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      let entry = this.live.get(e.id);
+      if (!entry) {
+        const v = this.acquire(e.kind);
+        if (!v) continue;
+        entry = this.entryPool.pop() ?? { kind: '', v, e: null, frame: 0 };
+        entry.kind = e.kind; entry.v = v; entry.e = e; entry.frame = f;
+        this.live.set(e.id, entry);
+        v.init(e);
+      }
+      entry.e = e; entry.frame = f;
+    }
+    for (const [id, entry] of this.live) {
+      if (entry.frame !== f) {
+        this.live.delete(id);
+        entry.v.end();
+        this.ending.push({ kind: entry.kind, v: entry.v });
+        entry.e = null; this.entryPool.push(entry);
+      }
+    }
+    for (let i = 0; i < events.length; i++) this.dispatch(events[i]);
+  }
+
+  dispatch(ev: SimEvent): void {
+    const kind = 'kind' in ev ? (ev as { kind: string }).kind : ev.t === 'hit' || ev.t === 'kill' ? ev.element : '';
+    const h = this.handlers.get(`${ev.t}:${kind}`) ?? this.handlers.get(`${ev.t}:*`);
+    if (h) h(this, ev);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    VU.uVfxTime.value = this.time;
+    const now = this.time;
+    this.particles.update(now);
+    this.ribbons.update(now);
+    this.decals.update(now);
+    this.screen.update(now);
+    this.decals.updateFocus(this.focus.x, this.focus.z);
+    // live entity visuals
+    for (const entry of this.live.values()) if (entry.e) entry.v.update(entry.e, dt);
+    for (let i = this.ending.length - 1; i >= 0; i--) {
+      const it = this.ending[i];
+      if (it.v.tickEnd(dt)) { this.recycle(it.kind, it.v); this.ending[i] = this.ending[this.ending.length - 1]; this.ending.pop(); }
+    }
+    for (let i = this.oneShots.length - 1; i >= 0; i--) {
+      const it = this.oneShots[i];
+      if (it.v.finished || it.v.tick(dt)) {
+        let pool = this.oneShotPools.get(it.kind); if (!pool) { pool = []; this.oneShotPools.set(it.kind, pool); }
+        pool.push(it.v); this.oneShots[i] = this.oneShots[this.oneShots.length - 1]; this.oneShots.pop();
+      }
+    }
+    for (const b of this.bolts) if (b.alive) { b.update(dt); if (!b.alive) b.reserved = false; }
+    this.lights.update(dt, this.focus.x, this.focus.z);
+    this.feedback.update(dt);
+    this.budget.update(dt, this.particles.pressure(), this.ribbons.pressure());
+    this.particles.flush(); this.ribbons.flush(); this.decals.flush();
+  }
+
+  /** Remove everything instantly and rewind the clock (Spell Lab seek / scene restart). */
+  reset(time = 0): void {
+    for (const entry of this.live.values()) { entry.v.release(); this.recycle(entry.kind, entry.v); }
+    this.live.clear();
+    for (const it of this.ending) { it.v.release(); this.recycle(it.kind, it.v); }
+    this.ending.length = 0;
+    for (const it of this.oneShots) { it.v.releaseLayers(); it.v.finished = true; const p = this.oneShotPools.get(it.kind) ?? []; p.push(it.v); this.oneShotPools.set(it.kind, p); }
+    this.oneShots.length = 0;
+    for (const b of this.bolts) { b.release(); b.reserved = false; }
+    this.particles.clear(); this.ribbons.clear(); this.lights.clear(); this.decals.clear(); this.lights.dropFakes(); this.screen.clear();
+    this.budget.reset();
+    this.time = time; VU.uVfxTime.value = time;
+    this.particles.update(time); this.ribbons.update(time); this.decals.update(time);
+    this.particles.flush(); this.ribbons.flush(); this.decals.flush();
+    this.rng.seed(1); this.particles.rng.seed(2);
+  }
+
+  private acquire(kind: string): EntityVisual | null {
+    const pool = this.entityPools.get(kind);
+    const v = pool?.pop();
+    if (v) return v;
+    const f = this.factories.get(kind);
+    if (!f) { this.warn(kind); return null; }
+    const nv = f(); nv.sys = this; return nv;
+  }
+  private recycle(kind: string, v: EntityVisual): void {
+    let pool = this.entityPools.get(kind); if (!pool) { pool = []; this.entityPools.set(kind, pool); }
+    pool.push(v);
+  }
+  private warn(kind: string): void { if (!this.warned.has(kind)) { this.warned.add(kind); console.warn('[vfx] no visual registered for', kind); } }
+
+  stats(): { particles: number; particlesAlpha: number; ribbons: number; meshes: number; decals: number; lights: string; distort: number; visuals: number; stress: number } {
+    return {
+      particles: this.particles.add.liveCount(this.time), particlesAlpha: this.particles.alpha.liveCount(this.time),
+      ribbons: this.ribbons.used, meshes: this.meshes.used, decals: this.decals.used,
+      lights: `${this.lights.stats.real}/${this.lights.real.length} (+${this.lights.stats.fake} fake)`, distort: this.screen.count,
+      visuals: this.live.size + this.ending.length + this.oneShots.length, stress: +this.budget.level.toFixed(2),
+    };
+  }
+}

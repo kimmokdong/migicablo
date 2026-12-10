@@ -90,7 +90,7 @@ const VERT_WIND = /* glsl */ `
 const FRAG_PARS = /* glsl */ `
 varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec3 vAAObjPos; varying vec3 vAAObjNrm; varying vec4 vAACol; varying vec2 vAAUv;
 uniform sampler2D tAlbedo, tNormalT, tOrm, tMoss;
-uniform float uTexScale, uUvScale, uRoughMul, uNormalStrength, uMoss, uWear, uAO, uMacro, uEmissiveI, uPulse, uTime, uWetness, uEmissiveBoost;
+uniform float uTexScale, uUvScale, uRoughMul, uNormalStrength, uMoss, uWear, uAO, uMacro, uEmissiveI, uPulse, uTime, uWetness, uFrost, uEmissiveBoost;
 uniform vec3 uTint, uEmissiveC, uAmbientTint; uniform float uRim;
 ${NOISE_GLSL}
 ${FOG_GLSL}
@@ -139,6 +139,9 @@ float aaMossMask = 0.0;
 // rain wetness: darker, glossier on up-facing surfaces
 float aaWet = uWetness * (0.55 + 0.45 * smoothstep(0.2, 0.9, aaWN.y));
 aaCol *= mix(1.0, 0.62, aaWet);
+// cold snap: rime on up-facing surfaces and in crevices
+float aaFrostM = uFrost * smoothstep(0.15, 0.85, aaWN.y * 0.7 + aaNoise(vAAWorldPos.xz * 1.7) * 0.5);
+aaCol = mix(aaCol, vec3(0.80, 0.88, 0.97), aaFrostM * 0.6);
 diffuseColor.rgb *= aaCol;
 `;
 const FRAG_ROUGH = /* glsl */ `
@@ -216,7 +219,7 @@ export function makeWorldMaterial(o: WorldMatOpts): THREE.MeshStandardMaterial {
     uRoughMul: { value: o.roughness ?? 1 }, uNormalStrength: { value: o.normalStrength ?? 1 }, uMoss: { value: o.moss ?? 0 }, uWear: { value: o.wear ?? 0.5 },
     uAO: { value: o.ao ?? 1 }, uMacro: { value: o.macro ?? 0.22 }, uEmissiveC: { value: new THREE.Color(o.emissive ?? 0x000000) },
     uEmissiveI: { value: o.emissiveIntensity ?? 0 }, uPulse: { value: o.pulse ?? 0 }, uWindAmp: { value: o.wind ?? 0 }, uRim: { value: o.rim ?? 0 },
-    uTime: GU.uTime, uWind: GU.uWind, uWetness: GU.uWetness, uEmissiveBoost: GU.uEmissiveBoost, uAmbientTint: GU.uAmbientTint,
+    uTime: GU.uTime, uWind: GU.uWind, uWetness: GU.uWetness, uFrost: GU.uFrost, uEmissiveBoost: GU.uEmissiveBoost, uAmbientTint: GU.uAmbientTint,
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };
   const defines: string[] = [];
@@ -253,10 +256,10 @@ export function makeWorldMaterial(o: WorldMatOpts): THREE.MeshStandardMaterial {
 // ---------------------------------------------------------------------------------------------------------------
 // Named material library — GLB material slots are replaced by these (see docs/TECHNICAL_DESIGN.md §6).
 const DEFS: Record<string, WorldMatOpts> = {
-  M_Stone:       { set: 'stone', scale: 1 / 3, tint: 0xd8cfdc, moss: 0.9, wear: 0.55, roughness: 1.0 },
-  M_StoneDark:   { set: 'stone', scale: 1 / 3, tint: 0x8d8496, moss: 0.7, wear: 0.6, roughness: 1.0 },
-  M_StoneFloor:  { set: 'flagstone', scale: 1 / 4, tint: 0xe0d6dc, moss: 0.8, wear: 0.35 },
-  M_Rock:        { set: 'rock', scale: 1 / 5, tint: 0xb9aebd, moss: 0.8, wear: 0.45, normalStrength: 1.2 },
+  M_Stone:       { set: 'stone', scale: 1 / 3, tint: 0xddd6c8, moss: 0.9, wear: 0.55, roughness: 1.0 },
+  M_StoneDark:   { set: 'stone', scale: 1 / 3, tint: 0x8f8a86, moss: 0.7, wear: 0.6, roughness: 1.0 },
+  M_StoneFloor:  { set: 'flagstone', scale: 1 / 4, tint: 0xe2dccf, moss: 0.8, wear: 0.35 },
+  M_Rock:        { set: 'rock', scale: 1 / 5, tint: 0xbab2ac, moss: 0.8, wear: 0.45, normalStrength: 1.2 },
   M_Gold:        { set: 'gold', scale: 1 / 1.2, tint: 0xffd9a0, metal: true, wear: 0.25, roughness: 0.9, macro: 0.08 },
   M_Metal:       { set: 'gold', scale: 1 / 1.2, tint: 0x6a6c7a, metal: true, wear: 0.3, roughness: 1.15, macro: 0.1 },
   M_Crystal:     { set: 'crystal', scale: 1 / 1.5, tint: 0xb48cff, roughness: 0.22, wear: 0.9, emissive: 0x8a4dff, emissiveIntensity: 2.2, emissiveMode: 'crystal', pulse: 0.25, flatShading: true, mapping: 'object', macro: 0 },
@@ -283,7 +286,7 @@ export function namedMaterial(name: string, variant: 'static' | 'moving' = 'stat
     if (!DEFS[name]) console.warn('[materials] unknown material name', name);
     const opts: WorldMatOpts = { ...d };
     if (variant === 'moving' && (opts.mapping ?? 'world') === 'world') { opts.mapping = 'object'; opts.moss = (opts.moss ?? 0) * 0.5; }
-    if (variant === 'moving') { opts.rim = 0.9; if (!opts.emissiveMode && !opts.emissiveIntensity) opts.emissiveMode = 'mask'; }
+    if (variant === 'moving') { opts.rim = 1.25; if (!opts.emissiveMode && !opts.emissiveIntensity) opts.emissiveMode = 'mask'; }
     m = makeWorldMaterial(opts);
     m.name = name;
     lib.set(key, m);

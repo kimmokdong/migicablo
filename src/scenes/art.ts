@@ -9,6 +9,9 @@ import { EnemyRenderer } from '../render/enemies';
 import type { EnemyStore } from '../sim/api';
 import { PlayerView } from '../render/player';
 import { GU } from '../render/globals';
+import { CloudSea } from '../render/cloudsea';
+import { WeatherFx } from '../render/weather';
+import type { Weather } from '../world/types';
 import { CameraRig } from '../render/camera';
 import { texturesPending } from '../render/materials';
 import { makeArtWorld } from '../world/artWorld';
@@ -23,6 +26,8 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
   await Promise.all(['env_arch', 'env_nature', 'env_landmarks', 'enemies', 'char_player'].map((p) => assets.loadPack(p)));
   const props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
   engine.scene.add(props.group);
+  const cloudSea = new CloudSea(engine.sky);
+  engine.scene.add(cloudSea.group);
   const grass = new Grass(world, engine.q.grass);
   engine.scene.add(grass.group);
   // --- demo enemies (static fake store until the sim drives this scene) ---
@@ -46,6 +51,8 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
       store.yaw[i] = Math.atan2(0 - x, 8 - z); store.vx[i] = Math.sin(store.yaw[i]) * 2; store.vz[i] = Math.cos(store.yaw[i]) * 2; store.anim[i] = rnd() * 5;
     }
   }
+  const weather = new WeatherFx(engine); weather.syncBase();
+  weather.set((params.get('weather') as Weather) || 'clear', 0.9, 0.4, true);
   const player = new PlayerView(assets);
   engine.scene.add(player.root);
   let pyaw = Math.PI, pspeed = 0;
@@ -70,7 +77,8 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
     world, rig, engine, assets, props, store, enemyR, player,
     anim(name: string) { player.play(name as any); },
     cam(x: number, z: number, yawDeg = 0, pitchDeg = 42, dist = 26) { pos.set(x, 0, z); rig.yaw = THREE.MathUtils.degToRad(yawDeg); rig.pitch = THREE.MathUtils.degToRad(pitchDeg); rig.distance = dist; rig.snap(x, heightAt(world, x, z), z); },
-    tod(t: TimeOfDay) { engine.setTimeOfDay(t); },
+    tod(t: TimeOfDay) { engine.setTimeOfDay(t); weather.syncBase(); },
+    weather(w: Weather) { weather.set(w, 0.9, 0.5); },
     missing() { return [...props.missing]; },
   };
 
@@ -89,6 +97,7 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
       player.update(dt, pos.x, y, pos.z, pyaw, pspeed);
       GU.uPlayerPos.value.set(pos.x, y, pos.z);
       rig.update(dt, pos.x, y, pos.z);
+      cloudSea.update(engine.camera); weather.update(dt);
       engine.focus.set(pos.x, y, pos.z);
       for (let i = 0; i < store.count; i++) store.anim[i] += dt;
       enemyR.sync(store);

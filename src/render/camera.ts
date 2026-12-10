@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export class CameraRig {
   yaw = 0;                 // radians; 0 = camera south of the target looking toward -Z
   pitch = THREE.MathUtils.degToRad(42);
-  distance = 26; minDistance = 14; maxDistance = 38;
+  distance = 23; minDistance = 14; maxDistance = 38;
   readonly target = new THREE.Vector3();
   private smoothed = new THREE.Vector3();
   private lead = new THREE.Vector3();

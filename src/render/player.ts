@@ -20,6 +20,8 @@ export class PlayerView {
   private dead = false;
   private tmpQ = new THREE.Quaternion(); private tmpQ2 = new THREE.Quaternion(); private tmpQ3 = new THREE.Quaternion(); private tmpV = new THREE.Vector3(); private axis = new THREE.Vector3();
   readonly staffTip = new THREE.Vector3(); readonly corePos = new THREE.Vector3();
+  /** soft staff glow: grounds the hero on the floor and keeps the silhouette readable in shadow */
+  readonly light = new THREE.PointLight(0xc4ccff, 7, 11, 1.7);
 
   constructor(assets: Assets) {
     const gltf = assets.gltf.get('char_player');
@@ -36,6 +38,7 @@ export class PlayerView {
       if (o.name.startsWith('SOCKET_')) this.sockets.set(o.name, o);
     });
     this.root.add(model);
+    this.light.position.set(0.3, 2.3, 0.35); this.root.add(this.light);
     this.mixer = new THREE.AnimationMixer(model);
     for (const clip of gltf.animations) {
       const a = this.mixer.clipAction(clip);

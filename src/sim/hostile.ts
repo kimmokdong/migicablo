@@ -159,10 +159,12 @@ function updTelegraph(ctx: SimCtx, f: FxRt): void {
     if (n[1] > 0) {
       const e = ctx.enemies;
       const oi = resolveEnemy(e, n[1], n[2]);
-      if (oi < 0 || ((n[3] >>> e.aiState[oi]) & 1) === 0) { ctx.fx.kill(f); return; }
-      n[2] = oi;
+      // the owner's own wind-up timer may end one step before the strike (float accumulation): tolerate that step
+      const late = f.age + ctx.dt * 1.5 >= n[0];
+      if (oi < 0 || (((n[3] >>> e.aiState[oi]) & 1) === 0 && !late)) { ctx.fx.kill(f); return; }
+      if (oi >= 0) n[2] = oi;
     }
-    if (f.age < n[0]) { f.power = f.age / n[0]; f.phase = 0; return; }
+    if (f.age + 1e-6 < n[0]) { f.power = f.age / n[0]; f.phase = 0; return; }
     // strike instant
     n[4] = 1; f.phase = 1; f.power = 1;
     if (f.dmg > 0 && playerInShape(ctx, f)) hurt(ctx, f, f.dmg, n[5]);

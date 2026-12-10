@@ -21,6 +21,16 @@ async function boot(): Promise<void> {
   const sceneName = params.get('scene') || 'art';
   let scene: SceneController;
   switch (sceneName) {
+    case 'lab': {
+      const { createLabScene } = await import('./scenes/lab');
+      scene = await createLabScene(engine, params);
+      break;
+    }
+    case 'game': {
+      const { createGameScene } = await import('./scenes/game');
+      scene = await createGameScene(engine, params);
+      break;
+    }
     case 'art':
     default: {
       const { createArtScene } = await import('./scenes/art');

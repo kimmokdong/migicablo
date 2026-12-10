@@ -66,7 +66,7 @@ enemy('sentinel', '파수병', 'guardian', 'charger', 78, 2.45, 0.95, 15, 10, 30
   armor: 0.2, scale: 1.35, mass: 4, params: { ...charge, warning: 0.95, dashSpeed: 14, slamRadius: 3, slamDamage: 14 },
 });
 enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 56, 2.1, 0.82, 10, 7, 200, {
-  armor: 0.16, mass: 3, spawnWeight: 3, params: { frontalShield: 1 },
+  armor: 0.16, mass: 3, spawnWeight: 2, params: { frontalShield: 1 },
 });
 enemy('blinker', '점멸체', 'rift', 'teleporter', 24, 3.6, 0.47, 8, 4, 180, {
   spawnWeight: 4, params: { cooldown: 3.5, warning: 0.6, distance: 8, range: 13, radius: 1.35, damage: 9 },
@@ -87,7 +87,7 @@ enemy('warden', '감시자', 'guardian', 'defender', 190, 2.2, 1.22, 18, 30, 0, 
   armor: 0.21, mass: 7, scale: 1.7, noSpawn: true,
   params: { cooldown: 5, warning: 1.1, radius: 8, width: 1.5, life: 0.75, damage: 20, range: 10 },
 });
-enemy('shatteredGuardian', '부서진 세계의 수호자', 'calamity', 'boss', 7200, 0.9, 2.8, 22, 0, 0, {
+enemy('shatteredGuardian', '부서진 세계의 수호자', 'calamity', 'boss', 7200, 0.9, 2.8, 14, 0, 0, {
   scale: 3, mass: 50, hoverHeight: 1.7, noSpawn: true,
 });
 enemy('collapseWraith', '붕괴의 망령', 'collapse', 'chaser', 18, 5.8, 0.41, 9, 0, 0, { noSpawn: true });

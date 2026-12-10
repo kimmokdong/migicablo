@@ -1,0 +1,80 @@
+// Tiny versioned localStorage wrapper. Namespace `arcane-ascension:v1`; one JSON blob per section.
+// Bump SAVE_VERSION and add a step to MIGRATIONS when a shape changes. Corrupt data falls back to defaults.
+import { DEFAULT_SETTINGS, type CodexSave, type MetaSave, type Settings } from './types';
+import { DEFAULT_CHARACTER } from '../data/characters';
+
+const NS = 'arcane-ascension:v1';
+export const SAVE_VERSION = 1;
+
+interface SaveFile { version: number; settings: Settings; meta: MetaSave; codex: CodexSave; }
+
+const defaultMeta = (): MetaSave => ({
+  shards: 0, unlockedCharacters: [DEFAULT_CHARACTER], unlockedDifficulties: [0, 1], runs: 0, wins: 0, bestWinTime: 0,
+  totalKills: 0, history: [], lastSeed: null,
+});
+const defaultCodex = (): CodexSave => ({ spells: {}, mastered: [], enemies: {} });
+const defaults = (): SaveFile => ({ version: SAVE_VERSION, settings: { ...DEFAULT_SETTINGS }, meta: defaultMeta(), codex: defaultCodex() });
+
+/** version n → n+1 transforms (index = from-version). */
+const MIGRATIONS: Array<(d: any) => any> = [
+  (d) => d,   // 0 → 1: pre-release blobs had no version field
+];
+
+function storage(): Storage | null {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
+}
+
+class SaveStore {
+  private data: SaveFile = defaults();
+  private listeners = new Set<() => void>();
+
+  constructor() { this.load(); }
+
+  load(): void {
+    const s = storage();
+    const raw = s?.getItem(NS);
+    if (!raw) { this.data = defaults(); return; }
+    try {
+      let d = JSON.parse(raw);
+      let v = typeof d.version === 'number' ? d.version : 0;
+      while (v < SAVE_VERSION && MIGRATIONS[v]) d = MIGRATIONS[v++](d);
+      const base = defaults();
+      this.data = {
+        version: SAVE_VERSION,
+        settings: { ...base.settings, ...(d.settings ?? {}) },
+        meta: { ...base.meta, ...(d.meta ?? {}) },
+        codex: { ...base.codex, ...(d.codex ?? {}) },
+      };
+    } catch {
+      this.data = defaults();
+    }
+  }
+  private save(): void {
+    try { storage()?.setItem(NS, JSON.stringify(this.data)); } catch { /* quota / private mode: keep in memory */ }
+    for (const l of this.listeners) l();
+  }
+  onChange(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+
+  get settings(): Settings { return this.data.settings; }
+  get meta(): MetaSave { return this.data.meta; }
+  get codex(): CodexSave { return this.data.codex; }
+
+  setSettings(patch: Partial<Settings>): Settings { this.data.settings = { ...this.data.settings, ...patch }; this.save(); return this.data.settings; }
+  updateMeta(fn: (m: MetaSave) => void): void { fn(this.data.meta); this.save(); }
+  updateCodex(fn: (c: CodexSave) => void): void { fn(this.data.codex); this.save(); }
+  /** Mark a spell seen (1) or discovered (2); never downgrades. */
+  discoverSpell(id: string, level: 1 | 2 = 2): void {
+    if ((this.data.codex.spells[id] ?? 0) >= level) return;
+    this.data.codex.spells[id] = level; this.save();
+  }
+  reset(): void { this.data = defaults(); this.save(); }
+  /** Replace all data (sandbox / tests). Not persisted unless `persist`. */
+  inject(d: Partial<Pick<SaveFile, 'meta' | 'codex' | 'settings'>>, persist = false): void {
+    if (d.meta) this.data.meta = { ...this.data.meta, ...d.meta };
+    if (d.codex) this.data.codex = { ...this.data.codex, ...d.codex };
+    if (d.settings) this.data.settings = { ...this.data.settings, ...d.settings };
+    if (persist) this.save(); else for (const l of this.listeners) l();
+  }
+}
+
+export const saveStore = new SaveStore();

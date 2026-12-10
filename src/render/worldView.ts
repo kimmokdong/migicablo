@@ -1,0 +1,36 @@
+import * as THREE from 'three';
+import type { Engine } from './engine';
+import type { Assets } from './assets';
+import { Terrain } from './terrain';
+import { PropRenderer } from './props';
+import { Grass } from './grass';
+import { CloudSea } from './cloudsea';
+import type { WorldData } from '../world/types';
+
+export const WORLD_PACKS = ['env_arch', 'env_nature', 'env_landmarks'];
+
+/** Everything static that visualises one WorldData: terrain, cliffs, instanced props, grass, cloud sea. */
+export class WorldView {
+  readonly group = new THREE.Group();
+  readonly terrain: Terrain; readonly props: PropRenderer; readonly grass: Grass; readonly cloudSea: CloudSea;
+
+  constructor(private engine: Engine, readonly world: WorldData, assets: Assets) {
+    this.terrain = new Terrain(world);
+    this.props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
+    this.cloudSea = new CloudSea(engine.sky);
+    this.grass = new Grass(world, engine.q.grass);
+    this.group.add(this.terrain.group, this.props.group, this.cloudSea.group, this.grass.group);
+    engine.scene.add(this.group);
+  }
+
+  update(dt: number): void {
+    this.cloudSea.update(this.engine.camera);
+    for (const o of this.props.objects) {
+      o.object.traverse((c) => {
+        if (c.name.startsWith('SealRing_') || c.name.startsWith('CoreRing_')) { const k = +c.name.slice(-1); c.rotation.y += dt * (0.5 + k * 0.3) * (k % 2 ? -1 : 1); }
+      });
+    }
+  }
+
+  dispose(): void { this.engine.scene.remove(this.group); }
+}

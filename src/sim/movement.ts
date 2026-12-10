@@ -9,7 +9,7 @@ import type { SimCtx, Vec2 } from './ctx';
 import { EnemyState } from './api';
 import { EF, SPAWNING_TIME, type EnemyRt } from './enemyStore';
 import { BALANCE } from '../data/balance';
-import { Walk, WORLD_CELLS } from '../world/types';
+import { Walk, WORLD_CELLS, type WorldData } from '../world/types';
 import { groundY, resolveCircle } from './worldQuery';
 import { rebuildGrid } from './spatial';
 import { killEnemy } from './deaths';
@@ -21,6 +21,34 @@ const GHALF = WORLD_CELLS / 2;
 const SMALL_R = 1;
 
 type Ext = EnemyRt & { safeX?: Float32Array; safeZ?: Float32Array };
+
+/** Per-world "clear" bitmap: 1 where every cell within ±2 is Open and no collider AABB (+2 m) touches the cell, so a
+ *  circle of radius ≤ 1 centred there needs no collision resolution. Built once per world. */
+const clearMaps = new WeakMap<WorldData, Uint8Array>();
+function clearMap(w: WorldData): Uint8Array {
+  let m = clearMaps.get(w);
+  if (m) return m;
+  const n = w.cells, half = (n * w.cell) / 2;
+  m = new Uint8Array(n * n);
+  for (let cz = 2; cz < n - 2; cz++) for (let cx = 2; cx < n - 2; cx++) {
+    let ok = 1;
+    for (let dz = -2; dz <= 2 && ok; dz++) for (let dx = -2; dx <= 2; dx++) if (w.walk[(cz + dz) * n + cx + dx] !== Walk.Open) { ok = 0; break; }
+    m[cz * n + cx] = ok;
+  }
+  for (const c of w.colliders) {
+    const ext = (c.t === 'circle' ? c.r : Math.hypot(c.hx, c.hz)) + 2;
+    const x0 = Math.max(0, Math.floor((c.x - ext + half) / w.cell)), x1 = Math.min(n - 1, Math.floor((c.x + ext + half) / w.cell));
+    const z0 = Math.max(0, Math.floor((c.z - ext + half) / w.cell)), z1 = Math.min(n - 1, Math.floor((c.z + ext + half) / w.cell));
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) m[cz * n + cx] = 0;
+  }
+  clearMaps.set(w, m);
+  return m;
+}
+function clearAt(w: WorldData, m: Uint8Array, x: number, z: number): boolean {
+  const half = (w.cells * w.cell) / 2;
+  const cx = Math.floor((x + half) / w.cell), cz = Math.floor((z + half) / w.cell);
+  return cx >= 0 && cz >= 0 && cx < w.cells && cz < w.cells && m[cz * w.cells + cx] === 1;
+}
 
 function walkCell(ctx: SimCtx, x: number, z: number): number {
   const w = ctx.world, half = (w.cells * w.cell) / 2;
@@ -41,6 +69,7 @@ export function integrateEnemies(ctx: SimCtx): void {
   const knockDecay = Math.exp(-BALANCE.knockDecay * dt);
   const yawT = Math.min(1, 10 * dt);
   const safeX = e.safeX, safeZ = e.safeZ;
+  const clear = clearMap(ctx.world);
   const n = e.count;
   for (let i = 0; i < n; i++) {
     const st = e.state[i];
@@ -91,7 +120,8 @@ export function integrateEnemies(ctx: SimCtx): void {
     const ox = e.x[i], oz = e.z[i], r = e.radius[i];
     if (vx !== 0 || vz !== 0) {
       const nx = ox + vx * dt, nz = oz + vz * dt;
-      if (floating) {
+      if (r <= 1 && clearAt(ctx.world, clear, nx, nz)) { e.x[i] = nx; e.z[i] = nz; }
+      else if (floating) {
         resolveCircle(ctx, nx, nz, r, true, true, tmpA);
         e.x[i] = tmpA.x; e.z[i] = tmpA.z;
       } else {

@@ -8,8 +8,8 @@
    "category": "pillar",
    "size": [
     2.16,
-    9.43,
-    2.17
+    9.44,
+    2.16
    ],
    "tris": 3342,
    "collider": {
@@ -28,10 +28,10 @@
    "category": "pillar",
    "size": [
     2.17,
-    9.44,
+    9.45,
     2.15
    ],
-   "tris": 3744,
+   "tris": 3712,
    "collider": {
     "t": "circle",
     "r": 0.86,
@@ -47,11 +47,11 @@
    "name": "Pillar_C",
    "category": "pillar",
    "size": [
-    2.56,
+    2.55,
     7.53,
     4.03
    ],
-   "tris": 2990,
+   "tris": 3010,
    "collider": {
     "t": "circle",
     "r": 0.86,
@@ -67,11 +67,11 @@
    "name": "PillarBroken_A",
    "category": "pillar_broken",
    "size": [
-    2.74,
+    2.75,
     1.71,
-    4.04
+    4.03
    ],
-   "tris": 2014,
+   "tris": 2008,
    "collider": {
     "t": "circle",
     "r": 0.91,
@@ -88,9 +88,9 @@
    "size": [
     2.64,
     3.35,
-    3.5
+    3.49
    ],
-   "tris": 2470,
+   "tris": 2476,
    "collider": {
     "t": "circle",
     "r": 0.91,
@@ -105,11 +105,11 @@
    "name": "PillarBroken_C",
    "category": "pillar_broken",
    "size": [
-    3.06,
+    3.08,
     5.39,
-    3.26
+    3.24
    ],
-   "tris": 2872,
+   "tris": 2894,
    "collider": {
     "t": "circle",
     "r": 0.91,
@@ -125,10 +125,10 @@
    "category": "pillar_fallen",
    "size": [
     6.69,
-    1.05,
-    3.8
+    1.06,
+    3.79
    ],
-   "tris": 3038,
+   "tris": 3032,
    "collider": {
     "t": "box",
     "hx": 3.6,
@@ -145,11 +145,11 @@
    "name": "PillarFallen_B",
    "category": "pillar_fallen",
    "size": [
-    5.78,
-    1.89,
+    5.79,
+    1.88,
     3.87
    ],
-   "tris": 3908,
+   "tris": 3894,
    "collider": {
     "t": "box",
     "hx": 3.4,
@@ -166,8 +166,8 @@
    "name": "Arch_A",
    "category": "arch",
    "size": [
-    9.63,
-    9.39,
+    9.62,
+    9.4,
     2.13
    ],
    "tris": 5862,
@@ -206,9 +206,9 @@
    "size": [
     11.2,
     8.52,
-    4.87
+    4.86
    ],
-   "tris": 6406,
+   "tris": 6392,
    "collider": null,
    "colliders": [
     {
@@ -244,7 +244,7 @@
    "size": [
     12.6,
     10.36,
-    2.21
+    2.22
    ],
    "tris": 11196,
    "collider": null,
@@ -280,9 +280,9 @@
    "size": [
     13.16,
     10.35,
-    5.49
+    5.48
    ],
-   "tris": 9478,
+   "tris": 9482,
    "collider": null,
    "colliders": [
     {
@@ -323,8 +323,8 @@
    "category": "wall",
    "size": [
     8.0,
-    2.29,
-    4.01
+    2.3,
+    4.02
    ],
    "tris": 2722,
    "collider": {
@@ -342,11 +342,11 @@
    "name": "Wall_B",
    "category": "wall",
    "size": [
-    8.02,
-    4.14,
-    4.21
+    8.01,
+    4.12,
+    4.12
    ],
-   "tris": 5394,
+   "tris": 4544,
    "collider": {
     "t": "box",
     "hx": 4.0,
@@ -364,10 +364,10 @@
    "category": "wall",
    "size": [
     8.02,
-    5.54,
-    2.83
+    5.55,
+    2.63
    ],
-   "tris": 5294,
+   "tris": 4962,
    "collider": {
     "t": "box",
     "hx": 4.0,
@@ -384,8 +384,8 @@
    "name": "WallCorner_A",
    "category": "wall_corner",
    "size": [
-    6.9,
-    4.21,
+    6.89,
+    4.2,
     7.37
    ],
    "tris": 4344,
@@ -396,16 +396,16 @@
      "hx": 2.8,
      "hz": 0.7,
      "h": 3.8,
-     "x": 0.65,
-     "z": 1.32
+     "x": 0.64,
+     "z": 1.33
     },
     {
      "t": "box",
      "hx": 0.7,
      "hz": 2.2,
      "h": 3.8,
-     "x": -1.55,
-     "z": -1.48
+     "x": -1.56,
+     "z": -1.47
     }
    ],
    "blocksCamera": true,
@@ -418,7 +418,7 @@
    "name": "Stairs_A",
    "category": "stairs",
    "size": [
-    5.64,
+    5.65,
     2.65,
     4.82
    ],
@@ -448,9 +448,9 @@
    "size": [
     9.42,
     2.01,
-    4.04
+    4.03
    ],
-   "tris": 4267,
+   "tris": 4222,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -501,11 +501,11 @@
    "name": "Plinth_B",
    "category": "plinth",
    "size": [
-    3.57,
-    2.03,
-    3.47
+    3.58,
+    2.04,
+    3.49
    ],
-   "tris": 2314,
+   "tris": 2270,
    "collider": {
     "t": "box",
     "hx": 1.3,
@@ -519,7 +519,7 @@
    ],
    "extras": {
     "sockets": [
-     "SOCKET_statue_0"
+     "SOCKET_statue_0.001"
     ]
    }
   },
@@ -529,7 +529,7 @@
    "size": [
     2.01,
     5.97,
-    2.02
+    2.0
    ],
    "tris": 1614,
    "collider": {
@@ -548,11 +548,11 @@
    "name": "Obelisk_B",
    "category": "obelisk",
    "size": [
-    4.53,
+    4.54,
     3.91,
-    3.21
+    3.2
    ],
-   "tris": 2666,
+   "tris": 2658,
    "collider": {
     "t": "box",
     "hx": 1.0,
@@ -569,7 +569,7 @@
    "category": "brazier",
    "size": [
     1.48,
-    1.69,
+    1.7,
     1.48
    ],
    "tris": 2604,
@@ -591,7 +591,7 @@
    "size": [
     2.09,
     8.11,
-    1.01
+    1.02
    ],
    "tris": 1972,
    "collider": {
@@ -612,9 +612,9 @@
    "name": "Banner_B",
    "category": "banner",
    "size": [
-    1.68,
-    6.41,
-    1.24
+    1.69,
+    6.4,
+    1.23
    ],
    "tris": 2312,
    "collider": null,
@@ -634,9 +634,9 @@
    "size": [
     1.79,
     6.52,
-    1.01
+    1.02
    ],
-   "tris": 2054,
+   "tris": 2042,
    "collider": {
     "t": "circle",
     "r": 0.5,
@@ -655,11 +655,11 @@
    "name": "Bridge_A",
    "category": "bridge",
    "size": [
-    5.63,
+    5.61,
     7.32,
     8.05
    ],
-   "tris": 6836,
+   "tris": 6818,
    "collider": null,
    "colliders": [
     {
@@ -698,9 +698,9 @@
    "size": [
     5.62,
     7.32,
-    7.14
+    7.13
    ],
-   "tris": 5638,
+   "tris": 5644,
    "collider": null,
    "colliders": [
     {
@@ -739,10 +739,10 @@
    "category": "bridge",
    "size": [
     5.94,
-    5.33,
-    4.56
+    5.32,
+    4.55
    ],
-   "tris": 4704,
+   "tris": 4718,
    "collider": null,
    "colliders": [
     {
@@ -780,11 +780,11 @@
    "name": "TempleFront_A",
    "category": "temple",
    "size": [
-    19.99,
+    19.98,
     15.07,
-    10.44
+    10.45
    ],
-   "tris": 28916,
+   "tris": 28904,
    "collider": null,
    "colliders": [
     {
@@ -864,11 +864,11 @@
    "name": "TempleRuin_A",
    "category": "temple",
    "size": [
-    16.01,
-    9.93,
-    14.84
+    16.0,
+    9.94,
+    14.86
    ],
-   "tris": 19954,
+   "tris": 19932,
    "collider": null,
    "colliders": [
     {
@@ -893,10 +893,10 @@
    "category": "floor_debris",
    "size": [
     1.98,
-    0.55,
-    2.36
+    0.56,
+    2.37
    ],
-   "tris": 1628,
+   "tris": 1636,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -909,10 +909,10 @@
    "category": "floor_debris",
    "size": [
     2.53,
-    0.47,
-    2.46
+    0.48,
+    2.49
    ],
-   "tris": 1598,
+   "tris": 1582,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -924,11 +924,11 @@
    "name": "FloorSlab_C",
    "category": "floor_debris",
    "size": [
-    2.63,
+    2.62,
     0.42,
     3.1
    ],
-   "tris": 1842,
+   "tris": 1834,
    "collider": null,
    "blocksCamera": false,
    "tags": [

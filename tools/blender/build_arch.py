@@ -527,7 +527,7 @@ def build_wall(name, seed, variant):
     elif variant == "B":   # mid wall with crenellated damage
         zc = 3.05
         prof = lambda x: 9.0 if x < 1.8 else 2.3 + (x - 1.8) * 0.12
-        ar.masonry(kit, rng, x0, x1, zf, zc, T, course=(0.62, 0.85), blen=(1.3, 2.2),
+        ar.masonry(kit, rng, x0, x1, zf, zc, T, course=(0.62, 0.85), blen=(1.3, 2.2), chips=(0, 1),
                    keep=lambda xa, xb, za, zb, ci: zb <= prof((xa + xb) / 2) + 0.1)
         x = x0
         while x < 1.8:   # coping course
@@ -545,7 +545,7 @@ def build_wall(name, seed, variant):
         h = zc + 1.07
     else:   # tall wall with arched window
         prof = ar.ruin_profile(rng, x0, x1, 5.7, 6.3, n=4)
-        ar.masonry(kit, rng, x0, x1, zf, 6.2, T, course=(0.85, 1.15), blen=(1.7, 2.7),
+        ar.masonry(kit, rng, x0, x1, zf, 6.2, T, course=(0.85, 1.15), blen=(1.7, 2.7), chips=(0, 1),
                    keep=lambda xa, xb, za, zb, ci: zb <= prof((xa + xb) / 2) + 0.1 or zb < 5.4)
         sill, spring, rin, rout = 1.9, 4.0, 0.85, 1.38
         arc = [(math.cos(a) * rout, spring + math.sin(a) * rout) for a in [PI * k / 16 for k in range(1, 16)]]
@@ -554,8 +554,7 @@ def build_wall(name, seed, variant):
         ar.arch_ring(kit, rng, 0, spring, rin, rout, T, 9, key_extra=0.2, key_proud=0.06)
         kit.add(stone((2.3, T + 0.2, 0.25), (0, 0, sill - 0.125), rng, s, top_mi=kit.mi("M_StoneFloor"), chips=(1, 2)))
         kit.cut(ar.chunk_cutter((4.0, -0.6, 5.6), 0.8, seed=seed + 2))
-        kit.cut(ar.chunk_cutter((-4.0, 0.6, 3.2), 0.55, seed=seed + 3))
-        loose_blocks(kit, rng, [(3.3, -1.6, 0.6), (-2.6, -1.7, 0.45)])
+        loose_blocks(kit, rng, [(3.3, -1.6, 0.6)])
         h = 6.2
     ob = kit.finalize(moss=0.55)
     register(ob, "wall", collider=box_col(4.0, T / 2 + 0.1, round(h, 1)), tags=["wall"] + (["tall"] if h > 4 else []))
@@ -725,8 +724,8 @@ def build_plinth(name, seed, variant):
         kit.cut(ar.crack_cutter([Vector((-0.86, -0.5 + 0.1 * i, 1.55 - 0.12 * i)) for i in range(9)], [Vector((-1, 0, 0))] * 9, 0.05, 0.12))
         ar.rubble(kit, rng, (1.4, -1.6, 0), 0.8, 5, size=(0.2, 0.4))
     ob = kit.finalize(moss=0.5)
-    sock = aa.add_empty(f"SOCKET_statue_0", (0, 0, 2.0), parent=ob)
-    register(ob, "plinth", collider=box_col(1.3, 1.3, 2.0), blocks=False, tags=["prop", "pedestal"], extras={"sockets": ["SOCKET_statue_0"]})
+    sock = aa.add_empty("SOCKET_statue_0", (0, 0, 2.0), parent=ob, kind="statue")
+    register(ob, "plinth", collider=box_col(1.3, 1.3, 2.0), blocks=False, tags=["prop", "pedestal"], extras={"sockets": [sock.name]})
     return ob
 
 

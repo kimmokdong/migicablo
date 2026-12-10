@@ -1,0 +1,392 @@
+/* ARCANE ASCENSION — UI design system.
+   Language: thin gold filigree lines, dark translucent violet-black plates, diamonds, serif display type.
+   Never: rounded web cards, pills, drop-shadow "material" panels, emoji.
+   Sizing: everything in rem; the root font-size follows min(vh, vw) so 16:9 → 21:9 → 4:3 scale cleanly
+   (1600×900 → 16px, 1280×720 → 12.8px). --ui-scale is the user setting. */
+
+:root {
+  --ui-scale: 1;
+  /* gold */
+  --gold-hi: #f6e3a8;
+  --gold: #d4b06a;
+  --gold-mid: #a88447;
+  --gold-lo: #6b5128;
+  --gold-a35: rgba(212, 176, 106, 0.35);
+  --gold-a18: rgba(212, 176, 106, 0.18);
+  --gold-line: linear-gradient(90deg, rgba(212,176,106,0) 0%, var(--gold) 18%, var(--gold-hi) 50%, var(--gold) 82%, rgba(212,176,106,0) 100%);
+  --gold-text: linear-gradient(180deg, #fff6d6 0%, #f0d38c 45%, #c09048 75%, #e9c97c 100%);
+  /* ink & plates */
+  --ink: #08060d;
+  --ink-2: #120d1b;
+  --plate: linear-gradient(180deg, rgba(22, 16, 32, 0.88) 0%, rgba(11, 8, 17, 0.84) 100%);
+  --plate-soft: linear-gradient(180deg, rgba(20, 14, 30, 0.62) 0%, rgba(10, 7, 16, 0.5) 100%);
+  --plate-solid: linear-gradient(180deg, #1a1325 0%, #0d0914 100%);
+  --plate-edge: rgba(212, 176, 106, 0.32);
+  /* text */
+  --text: #f2e9d8;
+  --text-2: #cbbfa8;
+  --text-3: #8e8372;
+  --text-4: #5f5749;
+  /* gameplay colours */
+  --hp-hi: #ff8a6a;
+  --hp: #d8323f;
+  --hp-lo: #6e0f1d;
+  --hp-lag: #f3d9a0;
+  --shield: #bfe8ff;
+  --xp-hi: #b8f2ff;
+  --xp: #59c7ff;
+  --xp-lo: #5a4fe0;
+  --ult: #ffcf6b;
+  --arcane: #9a7bff;
+  --hostile: #ff2f6d;
+  --good: #8fe0a2;
+  --weak: #ffd75e;
+  --resist: #8b93a6;
+  /* rarity */
+  --r0: #b7b0a2;
+  --r1: #63b6ff;
+  --r2: #c68cff;
+  --r3: #ffb648;
+  /* type */
+  --font-display: 'Noto Serif KR', 'Nanum Myeongjo', 'NanumMyeongjo', 'Batang', 'BatangChe', 'Gungsuh', 'AppleMyungjo', 'Times New Roman', serif;
+  --font-body: 'Pretendard', 'Pretendard Variable', 'Noto Sans KR', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif;
+  --font-latin-display: 'Cinzel', 'Trajan Pro', 'Cormorant SC', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif;
+  --fs-xs: 0.68rem;
+  --fs-s: 0.8rem;
+  --fs-m: 0.95rem;
+  --fs-l: 1.15rem;
+  --fs-xl: 1.5rem;
+  --fs-xxl: 2.2rem;
+  --fs-hero: 3.6rem;
+  /* motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-back: cubic-bezier(0.34, 1.4, 0.5, 1);
+  --t-fast: 120ms;
+  --t-med: 240ms;
+  --t-slow: 480ms;
+  /* shadows */
+  --shadow-plate: 0 0.4rem 1.6rem rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.6);
+  --glow-gold: 0 0 0.6rem rgba(246, 227, 168, 0.45), 0 0 1.6rem rgba(212, 176, 106, 0.22);
+}
+
+html {
+  font-size: calc(clamp(9px, min(1.778vh, 1vw), 30px) * var(--ui-scale));
+}
+
+/* ── Root ───────────────────────────────────────────────────────────────────────────── */
+.ui-root {
+  position: absolute; inset: 0; overflow: hidden;
+  font-family: var(--font-body);
+  font-size: var(--fs-m);
+  color: var(--text);
+  line-height: 1.4;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.ui-root * { box-sizing: border-box; }
+.ui-root .interactive, .ui-root button, .ui-root input, .ui-root select, .ui-root [data-interactive] { pointer-events: auto; }
+.ui-root button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.ui-root svg { display: block; overflow: visible; }
+.layer { position: absolute; inset: 0; }
+.hidden { display: none !important; }
+
+/* ── Typography ─────────────────────────────────────────────────────────────────────── */
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.gold-text {
+  background: var(--gold-text);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(0,0,0,0.85)) drop-shadow(0 0 0.5rem rgba(0,0,0,0.6));
+}
+.latin {
+  font-family: var(--font-latin-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.caption { font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.08em; }
+.label { font-size: var(--fs-s); color: var(--text-2); letter-spacing: 0.04em; }
+.num { font-variant-numeric: tabular-nums; }
+.shadowed { text-shadow: 0 1px 0 #000, 0 0 0.35rem rgba(0,0,0,0.9), 0 0 0.9rem rgba(0,0,0,0.6); }
+
+/* ── Plates & frames ────────────────────────────────────────────────────────────────── */
+.plate {
+  position: relative;
+  background: var(--plate);
+  box-shadow: var(--shadow-plate), inset 0 0 0 1px var(--plate-edge), inset 0 0 2.2rem rgba(120, 90, 200, 0.06);
+}
+.plate-soft {
+  position: relative;
+  background: var(--plate-soft);
+  box-shadow: inset 0 0 0 1px rgba(212,176,106,0.16);
+}
+/* Fading hairlines top + bottom (HUD strip language) */
+.hairlines { position: relative; }
+.hairlines::before, .hairlines::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 1px; background: var(--gold-line); pointer-events: none;
+}
+.hairlines::before { top: 0; }
+.hairlines::after { bottom: 0; opacity: 0.55; }
+/* Ornate four-corner filigree, overlaid by a pseudo element (no extra DOM) */
+.ornate::before {
+  content: ''; position: absolute; inset: -0.35rem; pointer-events: none; z-index: 2;
+  background:
+    var(--orn-tl) top left / 2.2rem 2.2rem no-repeat,
+    var(--orn-tr) top right / 2.2rem 2.2rem no-repeat,
+    var(--orn-br) bottom right / 2.2rem 2.2rem no-repeat,
+    var(--orn-bl) bottom left / 2.2rem 2.2rem no-repeat;
+}
+.ornate.ornate-s::before { inset: -0.25rem; background-size: 1.4rem 1.4rem, 1.4rem 1.4rem, 1.4rem 1.4rem, 1.4rem 1.4rem; }
+.ornate.ornate-hi::before {
+  background:
+    var(--orn-tl-hi) top left / 2.2rem 2.2rem no-repeat,
+    var(--orn-tr-hi) top right / 2.2rem 2.2rem no-repeat,
+    var(--orn-br-hi) bottom right / 2.2rem 2.2rem no-repeat,
+    var(--orn-bl-hi) bottom left / 2.2rem 2.2rem no-repeat;
+}
+/* Ornamental divider with central jewel */
+.divider {
+  position: relative; height: 1rem; width: 100%;
+  background: var(--orn-line) center / 100% 100% no-repeat;
+}
+.divider::after {
+  content: ''; position: absolute; left: 50%; top: 0; width: 4rem; height: 1rem; transform: translateX(-50%);
+  background: var(--orn-jewel) center / contain no-repeat;
+}
+.divider.plain::after { display: none; }
+.rule { height: 1px; background: var(--gold-line); opacity: 0.7; }
+
+/* ── Buttons ────────────────────────────────────────────────────────────────────────── */
+/* Chamfered gold-edged plate. The edge is the element background; the face is ::before inset 1px. */
+.btn {
+  --chamfer: 0.55rem;
+  --edge: linear-gradient(180deg, var(--gold-hi), var(--gold-mid) 50%, var(--gold-lo));
+  --face: linear-gradient(180deg, #241a31 0%, #140e1d 55%, #0e0a15 100%);
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 0.55rem;
+  min-height: 2.6rem; padding: 0 1.4rem;
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-m); letter-spacing: 0.06em;
+  color: var(--text);
+  background: var(--edge);
+  clip-path: polygon(var(--chamfer) 0, calc(100% - var(--chamfer)) 0, 100% 50%, calc(100% - var(--chamfer)) 100%, var(--chamfer) 100%, 0 50%);
+  transition: filter var(--t-fast) ease, transform var(--t-fast) var(--ease-out);
+  outline: none;
+  isolation: isolate;
+}
+.btn::before {
+  content: ''; position: absolute; inset: 1px; z-index: -1;
+  background: var(--face);
+  clip-path: inherit;
+}
+.btn::after {
+  content: ''; position: absolute; left: 12%; right: 12%; top: 1px; height: 40%; z-index: -1;
+  background: linear-gradient(180deg, rgba(255, 240, 200, 0.12), rgba(255, 240, 200, 0));
+}
+.btn:hover, .btn:focus-visible, .btn.is-focused {
+  --face: linear-gradient(180deg, #3a2a44 0%, #22172c 55%, #160f1d 100%);
+  color: #fff6dc;
+  filter: drop-shadow(0 0 0.45rem rgba(246, 227, 168, 0.45));
+}
+.btn:active { transform: translateY(1px) scale(0.985); }
+.btn.btn-primary {
+  --face: linear-gradient(180deg, #5b3f1d 0%, #36230f 60%, #21160a 100%);
+  color: #fff3d0;
+}
+.btn.btn-primary:hover, .btn.btn-primary:focus-visible { --face: linear-gradient(180deg, #7a5626 0%, #4a3114 60%, #2b1c0c 100%); }
+.btn.btn-danger { --edge: linear-gradient(180deg, #ff9b8a, #b8343e 50%, #5a121b); }
+.btn[disabled], .btn.is-disabled {
+  filter: grayscale(0.85) brightness(0.6); cursor: default; pointer-events: none;
+}
+.btn .btn-count {
+  font-family: var(--font-body); font-weight: 700; font-size: var(--fs-s); color: var(--gold-hi);
+  min-width: 1.4rem; text-align: center;
+}
+.btn-s { min-height: 2.1rem; padding: 0 1rem; font-size: var(--fs-s); --chamfer: 0.45rem; }
+.btn-l { min-height: 3.2rem; padding: 0 2.2rem; font-size: var(--fs-l); --chamfer: 0.75rem; }
+
+/* Key hint chip ("R", "Esc", "1") — a tiny bevelled keycap */
+.key {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.35rem; height: 1.35rem; padding: 0 0.3rem;
+  font-family: var(--font-body); font-size: var(--fs-xs); font-weight: 700; color: var(--gold-hi);
+  background: linear-gradient(180deg, rgba(60, 45, 30, 0.9), rgba(20, 14, 10, 0.9));
+  box-shadow: inset 0 0 0 1px rgba(212, 176, 106, 0.55), 0 1px 0 rgba(0, 0, 0, 0.8);
+  border-radius: 2px;
+  letter-spacing: 0;
+}
+.no-keyhints .key { display: none !important; }
+
+/* Text menu item: diamond marker + sweeping gold underline (title / pause menus) */
+.menu-item {
+  position: relative; display: flex; align-items: center; gap: 0.9rem;
+  padding: 0.5rem 1.2rem 0.5rem 2.1rem;
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-l); letter-spacing: 0.08em;
+  color: var(--text-2);
+  text-align: left; outline: none;
+  transition: color var(--t-fast) ease, padding var(--t-med) var(--ease-out);
+}
+.menu-item::before {
+  content: ''; position: absolute; left: 0.75rem; top: 50%; width: 0.5rem; height: 0.5rem;
+  transform: translateY(-50%) rotate(45deg) scale(0.6);
+  border: 1px solid var(--gold-mid); background: transparent;
+  transition: transform var(--t-med) var(--ease-back), background var(--t-fast);
+}
+.menu-item::after {
+  content: ''; position: absolute; left: 2.1rem; right: 0; bottom: 0.2rem; height: 1px;
+  background: linear-gradient(90deg, var(--gold-hi), rgba(212, 176, 106, 0));
+  transform: scaleX(0); transform-origin: left; transition: transform var(--t-med) var(--ease-out);
+}
+.menu-item:hover, .menu-item:focus-visible, .menu-item.is-focused {
+  color: #fff6dc; padding-left: 2.5rem;
+  text-shadow: 0 0 0.8rem rgba(246, 227, 168, 0.45);
+}
+.menu-item:hover::before, .menu-item:focus-visible::before, .menu-item.is-focused::before {
+  transform: translateY(-50%) rotate(45deg) scale(1); background: var(--gold-hi); border-color: var(--gold-hi);
+  box-shadow: 0 0 0.6rem var(--gold);
+}
+.menu-item:hover::after, .menu-item:focus-visible::after, .menu-item.is-focused::after { transform: scaleX(1); }
+.menu-item[disabled], .menu-item.is-disabled { color: var(--text-4); pointer-events: none; }
+.menu-item .menu-sub { font-family: var(--font-body); font-weight: 400; font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.04em; }
+
+/* Generic focus ring for any interactive element (keyboard / gamepad) */
+.ui-root :focus { outline: none; }
+.focus-ring:focus-visible, .focus-ring.is-focused {
+  box-shadow: 0 0 0 1px var(--gold-hi), 0 0 0.9rem rgba(246, 227, 168, 0.5);
+}
+
+/* ── Diamonds & pips ────────────────────────────────────────────────────────────────── */
+.diamond {
+  position: relative; width: 3rem; height: 3rem;
+}
+.diamond > .dia-edge, .diamond > .dia-face {
+  position: absolute; inset: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.dia-edge { background: linear-gradient(135deg, var(--gold-hi), var(--gold-mid) 45%, var(--gold-lo) 70%, var(--gold) 100%); }
+.dia-face { inset: 2px !important; background: radial-gradient(circle at 50% 40%, #2a1f38 0%, #120c1a 70%); }
+.pips { display: flex; gap: 0.18rem; align-items: center; }
+.pip {
+  width: 0.42rem; height: 0.42rem; transform: rotate(45deg);
+  background: rgba(0, 0, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(212, 176, 106, 0.55);
+}
+.pip.on { background: var(--gold-hi); box-shadow: 0 0 0.3rem rgba(246, 227, 168, 0.8); }
+.pip.next { background: transparent; box-shadow: inset 0 0 0 1px var(--gold-hi), 0 0 0.45rem rgba(246, 227, 168, 0.7); animation: pip-blink 1.1s ease-in-out infinite; }
+@keyframes pip-blink { 50% { background: rgba(246, 227, 168, 0.55); } }
+
+/* Element chip: hexagonal tag with glyph + name */
+.el-chip {
+  --c: var(--gold);
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  height: 1.45rem; padding: 0 0.6rem 0 0.4rem;
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.06em; color: var(--c);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 22%, transparent), color-mix(in srgb, var(--c) 6%, transparent));
+  clip-path: polygon(0.45rem 0, calc(100% - 0.45rem) 0, 100% 50%, calc(100% - 0.45rem) 100%, 0.45rem 100%, 0 50%);
+}
+.el-chip svg { width: 1rem; height: 1rem; }
+
+/* ── Screens ────────────────────────────────────────────────────────────────────────── */
+.screen {
+  position: absolute; inset: 0; display: flex; pointer-events: none;
+  animation: ui-fade-in var(--t-med) var(--ease-out) both;
+}
+.screen > * { pointer-events: auto; }
+.screen.passthrough > * { pointer-events: none; }
+.backdrop {
+  position: absolute; inset: 0; pointer-events: auto;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 50%, rgba(10, 6, 18, 0.55) 0%, rgba(6, 4, 10, 0.86) 100%);
+  backdrop-filter: blur(3px) saturate(0.8);
+}
+.backdrop.light { background: radial-gradient(ellipse 80% 70% at 50% 50%, rgba(10, 6, 18, 0.2) 0%, rgba(6, 4, 10, 0.7) 100%); backdrop-filter: none; }
+
+.panel {
+  position: relative; display: flex; flex-direction: column;
+  background: var(--plate);
+  box-shadow: var(--shadow-plate), inset 0 0 0 1px var(--plate-edge), inset 0 0 4rem rgba(110, 80, 200, 0.07);
+}
+.panel-header { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 1.6rem 2rem 0.6rem; }
+.panel-title { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); letter-spacing: 0.14em; }
+.panel-sub { font-size: var(--fs-s); color: var(--text-3); letter-spacing: 0.08em; }
+.panel-body { padding: 1rem 2rem; overflow: auto; }
+.panel-footer { display: flex; justify-content: center; gap: 1rem; padding: 0.8rem 2rem 1.4rem; }
+
+.section-title {
+  display: flex; align-items: center; gap: 0.6rem;
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-s); letter-spacing: 0.16em; color: var(--gold);
+  margin: 0 0 0.6rem;
+}
+.section-title::before { content: ''; width: 0.4rem; height: 0.4rem; transform: rotate(45deg); background: var(--gold); }
+.section-title::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold-a35), transparent); }
+
+/* Scrollbars */
+.scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--gold-mid) transparent; }
+.scroll::-webkit-scrollbar { width: 6px; }
+.scroll::-webkit-scrollbar-thumb { background: linear-gradient(180deg, var(--gold-mid), var(--gold-lo)); }
+
+/* Tabs: text tabs with diamond underline */
+.tabs { display: flex; gap: 0.2rem; justify-content: center; }
+.tab {
+  position: relative; padding: 0.55rem 1.1rem 0.75rem;
+  font-family: var(--font-display); font-weight: 700; font-size: var(--fs-s); letter-spacing: 0.1em; color: var(--text-3);
+  transition: color var(--t-fast);
+}
+.tab::after {
+  content: ''; position: absolute; left: 50%; bottom: 0.15rem; width: 0.4rem; height: 0.4rem;
+  transform: translateX(-50%) rotate(45deg) scale(0); background: var(--gold-hi); transition: transform var(--t-med) var(--ease-back);
+}
+.tab:hover, .tab:focus-visible { color: var(--text); }
+.tab.active { color: var(--gold-hi); text-shadow: 0 0 0.6rem rgba(246, 227, 168, 0.4); }
+.tab.active::after { transform: translateX(-50%) rotate(45deg) scale(1); }
+
+/* Form controls (settings) */
+.slider { -webkit-appearance: none; appearance: none; width: 100%; height: 1.4rem; background: transparent; cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(90deg, var(--gold) var(--fill, 50%), rgba(212, 176, 106, 0.2) var(--fill, 50%)); }
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 0.9rem; height: 0.9rem; margin-top: calc(-0.45rem + 1.5px); transform: rotate(45deg);
+  background: var(--gold-hi); box-shadow: 0 0 0 2px #120c1a, 0 0 0 3px var(--gold-mid), 0 0 0.6rem rgba(246, 227, 168, 0.6);
+}
+.slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px #120c1a, 0 0 0 3px var(--gold-hi), 0 0 1rem rgba(246, 227, 168, 0.9); }
+.slider::-moz-range-track { height: 3px; background: rgba(212, 176, 106, 0.2); }
+.slider::-moz-range-progress { height: 3px; background: var(--gold); }
+.slider::-moz-range-thumb { width: 0.8rem; height: 0.8rem; border: 0; border-radius: 0; transform: rotate(45deg); background: var(--gold-hi); }
+.seg { display: inline-flex; gap: 0; box-shadow: inset 0 0 0 1px var(--gold-a35); }
+.seg > button {
+  padding: 0.35rem 0.9rem; font-size: var(--fs-s); color: var(--text-3); letter-spacing: 0.04em;
+  transition: color var(--t-fast), background var(--t-fast);
+}
+.seg > button + button { box-shadow: -1px 0 0 var(--gold-a18); }
+.seg > button:hover, .seg > button:focus-visible { color: var(--text); background: rgba(212, 176, 106, 0.08); }
+.seg > button.active { color: #1a1207; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); font-weight: 700; }
+.text-input {
+  width: 100%; height: 2.6rem; padding: 0 1rem;
+  font-family: var(--font-display); font-size: var(--fs-l); letter-spacing: 0.16em; text-align: center; color: var(--gold-hi);
+  background: rgba(0, 0, 0, 0.45); border: 0; box-shadow: inset 0 0 0 1px var(--gold-a35);
+  user-select: text; -webkit-user-select: text;
+}
+.text-input:focus { box-shadow: inset 0 0 0 1px var(--gold-hi), 0 0 0.9rem rgba(246, 227, 168, 0.35); }
+
+/* ── Motion ─────────────────────────────────────────────────────────────────────────── */
+@keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(1.2rem); } to { opacity: 1; transform: none; } }
+@keyframes ui-drop { from { opacity: 0; transform: translateY(-0.8rem); } to { opacity: 1; transform: none; } }
+@keyframes ui-glow-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+@keyframes ui-shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+.rise { animation: ui-rise var(--t-slow) var(--ease-out) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-root *, .ui-root *::before, .ui-root *::after {
+    animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after {
+  animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
+}
