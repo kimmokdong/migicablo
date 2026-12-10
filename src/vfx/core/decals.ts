@@ -23,7 +23,7 @@ const VERT = /* glsl */ `
 ${VFX_COMMON}
 uniform sampler2D tHeight; uniform vec4 uHeightRect;   // minX, minZ, size, enabled
 attribute vec4 d0, d1, d2, d3, d4, d5;
-varying vec2 vL; varying vec4 vCol; varying vec4 vP; varying vec4 vT; varying vec3 vCol2; varying vec2 vW;
+varying vec2 vL; varying vec4 vCol; varying vec4 vP; varying vec4 vT; varying vec3 vCol2; varying vec2 vW; varying vec2 vH;
 float groundH(vec2 xz) {
   if (uHeightRect.w < 0.5) return 0.0;
   vec2 uv = (xz - uHeightRect.xy) / uHeightRect.z;
@@ -39,7 +39,7 @@ void main() {
   float y = groundH(xz) + 0.05 + d5.w;
   gl_Position = projectionMatrix * viewMatrix * vec4(xz.x, y, xz.y, 1.0);
   float fade = smoothstep(0.0, max(d4.z, 1e-4), age) * (1.0 - smoothstep(d4.y - d4.w, d4.y, age));
-  vL = l; vW = xz;
+  vL = l; vW = xz; vH = d0.zw;
   vCol = vec4(d2.rgb, d2.a * fade);
   vP = d3; vCol2 = d5.rgb;
   vT = vec4(d1.y, d1.z, d1.w, d4.y > 1e8 ? 0.0 : clamp(age / d4.y, 0.0, 1.0));
@@ -48,7 +48,7 @@ void main() {
 
 const FRAG = /* glsl */ `
 ${VFX_COMMON}
-varying vec2 vL; varying vec4 vCol; varying vec4 vP; varying vec4 vT; varying vec3 vCol2; varying vec2 vW;
+varying vec2 vL; varying vec4 vCol; varying vec4 vP; varying vec4 vT; varying vec3 vCol2; varying vec2 vW; varying vec2 vH;
 const float TAU = 6.2831853;
 float aaLine(float d, float w) { float fw = fwidth(d) * 1.2; return 1.0 - smoothstep(w, w + fw, abs(d)); }
 void main() {
@@ -110,7 +110,8 @@ void main() {
       vec2 q = abs(vL);
       inside = 1.0;
       fill = 1.0 - smoothstep(vP.x - 0.02, vP.x, vL.y * 0.5 + 0.5);
-      line = max(aaLine(q.x - 0.97, 0.025), aaLine(q.y - 0.985, 0.012));
+      vec2 edge = (1.0 - q) * vH;                       // world-space distance to the nearest edge → constant line width
+      line = 1.0 - smoothstep(0.05, 0.1, min(edge.x, edge.y));
     } else {
       float hang = vP.z;
       float aa = abs(atan(vL.x, vL.y));
