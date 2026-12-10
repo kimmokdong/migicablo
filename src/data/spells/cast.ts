@@ -49,8 +49,8 @@ export const EMBER_BOLT_LEVELS: SpellLevel[] = [
   { cd: 0.42, dmg: 9, count: 1, radius: 1.2, speed: 24, burn: 1.5 },
   { cd: 0.40, dmg: 10, count: 1, radius: 1.3, speed: 24, burn: 2 },
   { cd: 0.40, dmg: 11, count: 1, radius: 1.4, speed: 25, burn: 2.5 },
-  { cd: 0.38, dmg: 12, count: 2, radius: 1.7, speed: 25, burn: 3, spread: 1.2 },
-  { cd: 0.36, dmg: 13, count: 2, radius: 1.9, speed: 26, burn: 3.5, spread: 1.4 },
+  { cd: 0.38, dmg: 13, count: 2, radius: 2.0, speed: 25, burn: 3, spread: 1.2 },
+  { cd: 0.36, dmg: 16, count: 2, radius: 2.2, speed: 26, burn: 3.5, spread: 1.4 },
 ];
 
 // Prototype spells — absolute per-level overrides merged into SpellDef.levels by data/spells/index.ts.
@@ -59,7 +59,7 @@ export const EMBER_BOLT_LEVELS: SpellLevel[] = [
 //   chainLightning target  cd 0.55→0.45  mana 0      dmg 7→10 first hit   range 14  (4 → 6 targets, ×0.88 per jump)
 //   fireball       aimed   cd 1.1→0.9    mana 14→18  dmg 30→40 blast r2.5→3  range 16  (impact or aim point; 1 → 2 orbs at Lv4)
 //   stoneSpires    ground  cd 0.9→0.8    mana 28→32  dmg 60→100 r2.6→3.2 after 0.45→0.4 s  range 13 (+ ring of 6–8 spires)
-//   emberBolt      aimed   cd 0.42→0.36  mana 0      dmg 9→13 blast r1.2→1.9 (2 bolts at Lv4)  range 14  (emberPilgrim's starter)
+//   emberBolt      aimed   cd 0.42→0.36  mana 0      dmg 9→16 blast r1.2→2.2 (2 bolts at Lv4)  range 14  (emberPilgrim's starter)
 export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
   frostLances: [
     { cd: 0.40, dmg: 9, count: 1, fan: 0, pierce: 2, speed: 28, reach: 16, width: 0.3, chill: 1 },
@@ -101,11 +101,11 @@ const PROTOTYPE: Record<string, Omit<CastProfile, 'prototype'>> = {
 
 /** Generic cast types (all non-prototype spells). Fusions inherit the majority parent's type; a 1–1 tie is broken by
  *  the fused spell's own shape (noted per entry). */
-export const GENERIC_CAST: Record<string, { castType: CastType; aoe: number; channel?: number }> = {
+export const GENERIC_CAST: Record<string, { castType: CastType; aoe: number; channel?: number; manaMul?: number }> = {
   tidalWave: { castType: 'cone', aoe: 0 },
   miasma: { castType: 'ground', aoe: 3 },
   galeBlades: { castType: 'aimed', aoe: 0 },
-  prismRay: { castType: 'beam', aoe: 0, channel: 1.0 },
+  prismRay: { castType: 'beam', aoe: 0, channel: 1.0, manaMul: 1.6 },   // outlier cap: in-run DPS was ~3.6× the generic median
   umbralField: { castType: 'ground', aoe: 3.5 },
   gravityWell: { castType: 'ground', aoe: 5 },
   hellfire: { castType: 'ground', aoe: 4 },            // evolves fireball (aimed) but lands meteors on a point
@@ -119,7 +119,7 @@ export const GENERIC_CAST: Record<string, { castType: CastType; aoe: number; cha
 
 export function genericProfile(id: string, autoCds: readonly number[], range: number): CastProfile {
   const g = GENERIC_CAST[id] ?? { castType: 'aimed' as CastType, aoe: 0 };
-  const mana = autoCds.map(cd => (cd <= 0.8 ? 0 : Math.round(cd * 6)));
+  const mana = autoCds.map(cd => (cd <= 0.8 ? 0 : Math.round(cd * 6 * (g.manaMul ?? 1))));
   const useful = g.castType === 'self' ? Math.max(4, range * 0.6) : g.aoe > 0 ? g.aoe : 1.5;
   return { castType: g.castType, range, aoe: g.aoe, mana, useful, channel: g.channel ?? 0, prototype: false };
 }

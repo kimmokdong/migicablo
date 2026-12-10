@@ -13,6 +13,8 @@ import { makeArenaWorld } from '../../src/world/testWorld';
 import { generateWorld } from '../../src/world/index';
 const WORLD_KIND = process.argv.includes('--world') ? process.argv[process.argv.indexOf('--world') + 1] : 'arena';
 const GOD = process.argv.includes('--god');
+// --autocast: every slot toggled to auto, no buttons held (the bot still aims) — "everything on auto" comparison
+const AUTOCAST = process.argv.includes('--autocast');
 import { BASE_SPELLS, SPELLS } from '../../src/data/spells/index';
 import { Rng } from '../../src/core/rng';
 import {
@@ -53,6 +55,7 @@ function parseArgs(argv: string[]): Args {
       case '--difficulty': a.difficulty = Number(v) as 0 | 1 | 2; i++; break;
       case '--world': i++; break;   // read at module level (WORLD_KIND)
       case '--god': break;          // read at module level (GOD)
+      case '--autocast': break;     // read at module level (AUTOCAST)
       default: fail(`unknown argument ${k}`);
     }
   }
@@ -156,6 +159,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     if (!sim.player.alive || sim.ctx.progress.runOver) break;
     if (!idle && sim.player.catalysts > 0 && step % 60 === 0) { if (sim.useCatalyst()) { catalystsUsed++; continue; } }
     botInput(mb, sim, input);
+    if (AUTOCAST) { input.cast = 0; const sv = sim.player.spells; for (let k = 0; k < sv.length; k++) if (!sv[k].auto) sim.setAutoCast?.(k, true); }
     timer.time(() => sim.step(input));
     step++;
     onEvents(sim.drainEvents());

@@ -98,6 +98,7 @@ class Run {
   }
 
   key(code: string): void {
+    if (this.paused || this.ended || this.sim.pendingOffer) return;   // menu / card keys (1–4, Space …) must not leak into the run
     if (BIND.dash.includes(code)) this.edges.dash = true;
     if (BIND.ultimate.includes(code)) this.edges.ultimate = true;
     if (BIND.interact.includes(code)) this.edges.interact = true;

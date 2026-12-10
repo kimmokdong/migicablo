@@ -2,6 +2,7 @@
 // (armor, shield, brief invulnerability), regen, XP/level, ultimate charge & 원소 폭주 activation.
 import { playerSlowMul } from './enemyAI';
 import { MANA } from '../data/spells/cast';
+import { DIRECTOR } from '../data/director';
 import type { SimCtx, PlayerRt, Vec2 } from './ctx';
 import type { InputState } from './api';
 import type { ElementId } from '../data/elements';
@@ -102,7 +103,8 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   if (p.channelT > 0) p.channelT = Math.max(0, p.channelT - dt);
 
   // ---- regen (hp, mana)
-  if (m.regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + m.regen * dt);
+  const regen = m.regen + (DIRECTOR.difficulties[ctx.cfg.difficulty]?.regen ?? 0);   // difficulty 0: base regen
+  if (regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + regen * dt);
   if (p.mana < p.maxMana) p.mana = Math.min(p.maxMana, p.mana + p.manaRegen * dt);
 
   // ---- dash recharge

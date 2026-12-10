@@ -56,7 +56,8 @@ export function enemyColumns(store: EnemyRt): EnemyW2 {
 export function createDirector(ctx: SimCtx): DirectorRt {
   enemyColumns(ctx.enemies);
   return {
-    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst, nextPack: 1, wardenIndex: 0,
+    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst,
+    nextPack: D.difficulties[ctx.cfg.difficulty]?.opening?.firstPack ?? 1, wardenIndex: 0,
     lastSealWardenAt: -1e9, warned: false, nextWraithWave: D.collapseAt, wraithWave: 0, catalystMisses: 0, playerChillT: 0,
   };
 }
@@ -222,8 +223,11 @@ export function updateDirector(ctx: SimCtx): void {
   const rate = p.bossActive ? D.bossBudget : p.collapse ? D.collapseBudget + s.wraithWave * D.collapseBudgetGrowth : 1;
   s.budget = Math.min(D.creditCap, s.budget + curve(D.creditsPerSecond, minute) * rate *
     (1 + p.instability * D.instabilityBudget) * D.difficulties[ctx.cfg.difficulty].budget * ctx.dt);
-  const target = Math.min(room - (p.bossActive ? 0 : D.collapseSlots), Math.ceil(curve(D.alive, minute) * (p.bossActive ? D.bossBudget : 1)));
-  if (ctx.time >= s.nextWave) {
+  const target0 = Math.min(room - (p.bossActive ? 0 : D.collapseSlots), Math.ceil(curve(D.alive, minute) * (p.bossActive ? D.bossBudget : 1)));
+  const opening = D.difficulties[ctx.cfg.difficulty]?.opening;
+  const inOpening = !!opening && ctx.time < opening.until;
+  const target = inOpening ? Math.min(target0, opening!.alive) : target0;
+  if (ctx.time >= s.nextWave && !inOpening) {
     s.nextWave = ctx.time + D.waveInterval;
     if (alive < target) {
       const arc = spawnHeading(ctx);
@@ -257,7 +261,7 @@ export function updateDirector(ctx: SimCtx): void {
     }
   }
   // the very start: fill up to the target immediately-ish (one pack per second) so the first fight is not empty
-  if (ctx.time < 20 && alive < Math.min(target, 6) && s.budget >= 1 && ctx.tick % 60 === 0) {
+  if (!opening && ctx.time < 20 && alive < Math.min(target, 6) && s.budget >= 1 && ctx.tick % 60 === 0) {
     if (spawnRegular(ctx, normalType(ctx, bossFamily)) >= 0) s.budget--;
   }
 }
@@ -315,7 +319,8 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.shieldAmount[i] = e.lastShield[i] = e.shield[i];
   e.speed[i] = def.speed * speedTime * (swift ? mp.swift.speed : 1) * (heavy ? mp.heavy.speed : 1);
   e.contactDmg[i] = def.contactDamage;
-  e.dmgMul[i] = diff.damage * instability * (1 + D.damagePerMinute * minute) * (elite === 1 ? D.eliteDamage : 1) * collapseMul;
+  e.dmgMul[i] = diff.damage * instability * (1 + D.damagePerMinute * minute) * (elite === 1 ? D.eliteDamage : 1) * collapseMul *
+    (diff.opening && ctx.time < diff.opening.until && !boss ? diff.opening.damage : 1);
   e.baseDamage[i] = e.dmgMul[i];
   e.armor[i] = def.armor;
   e.mass[i] = def.mass * (heavy ? mp.heavy.mass : 1);

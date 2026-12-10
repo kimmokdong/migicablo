@@ -280,7 +280,7 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
     } else {
       const k = threat > 2 ? 0.6 : 1.2;
       vx += ux * k; vz += uz * k;
-      if (d < KITE.interactRange && INTERACT_KINDS.has(obj.kind) && sim.time - bot.lastInteract > 0.5) { out.interact = true; bot.lastInteract = sim.time; }
+      if (d < (obj.kind === 'core' ? 9.5 : obj.kind === 'crucible' ? 6.5 : KITE.interactRange) && INTERACT_KINDS.has(obj.kind) && sim.time - bot.lastInteract > 0.5) { out.interact = true; bot.lastInteract = sim.time; }
     }
   } else {
     bot.anchorA += KITE.orbitSpeed * (1 / 60);
