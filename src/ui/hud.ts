@@ -40,7 +40,7 @@ export class Hud {
   /** key labels shown on the five spell slots (set by the game scene from its bindings) */
   slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E', 'R'];
   /** key label shown in the interact prompt */
-  interactKey = 'G';
+  interactKey = 'G'; dashKey = 'Space'; ultimateKey = 'F';
   private promptKey!: HTMLElement; private hint!: HTMLElement; private hintT = 0;
   private dashPips: Array<{ el: HTMLElement; fill: HTMLElement; last: number; cls: LiveClass }> = [];
   private ultTag!: HTMLElement; private ultTagCls!: LiveClass;
@@ -217,13 +217,16 @@ export class Hud {
     el.append(this.vignette, this.hurt, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt, this.hint);
   }
 
+  /** Call after slotKeys / interactKey … change (key rebinding). */
+  refreshKeys(): void { this.promptKey.textContent = this.interactKey; }
+
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
     this.sim = sim; this.world = world; this.opts = { ...this.opts, ...opts };
     this.promptKey.textContent = this.interactKey;
     this.hintT = 28; this.hint.innerHTML = '';
     const k = this.slotKeys;
     const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
-    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row(['Space'], t('hint.dash')); row(['F'], t('hint.ultimate')); row(['1–5'], t('hint.auto'));
+    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row([this.dashKey], t('hint.dash')); row([this.ultimateKey], t('hint.ultimate')); row(['1–5'], t('hint.auto'));
     this.hint.classList.add('on');
     this.minimap.bind(world);
     const face = this.portrait.querySelector('.face')!;

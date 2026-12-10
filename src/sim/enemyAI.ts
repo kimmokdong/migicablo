@@ -139,7 +139,20 @@ export function updateEnemyAI(ctx: SimCtx): void {
       case B_CHASE: chase(ctx, e, i, floating, spd, ux, uz); break;
       case B_DEFEND:
         chase(ctx, e, i, floating, spd, ux, uz);
-        if (p.frontalShield) { e.flags[i] |= EF.Shielded; if (dist > 1e-4) e.yaw[i] = Math.atan2(ux, uz); }
+        if (p.frontalShield) {
+          e.flags[i] |= EF.Shielded;
+          // the shield turns toward the player at most turnRate rad/s (flanking by dashing around it works)
+          if (dist > 1e-4) {
+            const want = Math.atan2(ux, uz);
+            if (!p.turnRate) e.yaw[i] = want;
+            else {
+              let dy = want - e.yaw[i];
+              dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI;
+              const mx = p.turnRate * ctx.dt;
+              e.yaw[i] += dy > mx ? mx : dy < -mx ? -mx : dy;
+            }
+          }
+        }
         break;
       case B_CHARGE: charger(ctx, e, i, floating, spd, ux, uz, dist); break;
       case B_RANGED: ranged(ctx, e, i, floating, spd, ux, uz, dist); break;

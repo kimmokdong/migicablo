@@ -113,7 +113,7 @@ function leaderOf(ctx: SimCtx, f: FxRt): FxRt {
 function erupt(ctx: SimCtx, f: FxRt, bit: number, mul: number): void {
   const lead = leaderOf(ctx, f);
   const s = fxSpec(f, f.dmg * mul);
-  s.status = 'stagger'; s.statusPower = 1; s.statusDur = 0.4; s.heavy = true; s.knock = 2;
+  s.status = 'stagger'; s.statusPower = 1; s.statusDur = 0.4; s.heavy = true; s.knock = 2; s.below = true;
   s.originX = f.x - f.dx; s.originZ = f.z - f.dz;
   const e = ctx.enemies;
   const n = queryCircle(ctx, f.x, f.z, f.radius, Q);
@@ -158,7 +158,7 @@ function pillarExpire(ctx: SimCtx, f: FxRt): void {
   if (dmg > 0) {
     ctx.events.push({ t: 'burst', kind: 'pillarBlast', x: f.x, y: f.y + 0.6, z: f.z, radius: r, elements: f.elements, power: 1 });
     const s = fxSpec(f, dmg);
-    s.noCrit = true; s.heavy = true; s.status = 'stagger'; s.statusPower = 1; s.statusDur = 0.4; s.knock = 3; s.originX = f.x; s.originZ = f.z;
+    s.noCrit = true; s.heavy = true; s.below = true; s.status = 'stagger'; s.statusPower = 1; s.statusDur = 0.4; s.knock = 3; s.originX = f.x; s.originZ = f.z;
     const e = ctx.enemies;
     const n = queryCircle(ctx, f.x, f.z, r, Q);
     for (let j = 0; j < n; j++) if (e.state[Q[j]] === EnemyState.Alive) hitEnemy(ctx, Q[j], s);

@@ -7,6 +7,7 @@ import { navBtn, backBtn, escBack, pips } from './common';
 import type { ScreenFactory, ScreenCtx } from './types';
 import type { Settings, GraphicsPreset } from '../types';
 import { RELICS } from '../../data/relics';
+import { ACTIONS, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
 
 export const pauseScreen: ScreenFactory = (ctx) => {
   const run = ctx.getRun();
@@ -100,13 +101,16 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   };
 };
 
+/** Ends a key capture in progress (settings › controls); null when idle. */
+let stopCapture: (() => void) | null = null;
+
 // ── Settings ─────────────────────────────────────────────────────────────────────────────
-type Tab = 'graphics' | 'audio' | 'gameplay' | 'interface' | 'data';
+type Tab = 'controls' | 'graphics' | 'audio' | 'gameplay' | 'interface' | 'data';
 export const settingsScreen: ScreenFactory = (ctx, params) => {
   let tab: Tab = (params?.tab as Tab) ?? 'graphics';
   const body = h('div', 'settings-body');
   const tabs = h('div', 'tabs settings-tabs');
-  const TABS: Tab[] = ['graphics', 'audio', 'gameplay', 'interface', 'data'];
+  const TABS: Tab[] = ['graphics', 'audio', 'controls', 'gameplay', 'interface', 'data'];
   const tabEls = TABS.map((k) => {
     const b = h('button', 'tab', { 'data-nav': '', type: 'button', 'data-autofocus': k === tab || undefined }, t(`settings.tab.${k}`));
     b.addEventListener('click', () => { tab = k; ctx.sound('tick'); render(); });
@@ -125,7 +129,7 @@ export const settingsScreen: ScreenFactory = (ctx, params) => {
     tabs, h('div', 'rule settings-rule'), body,
     h('div', 'panel-footer', null, backBtn(ctx)));
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
-  return { el, onKey: escBack(ctx) };
+  return { el, onKey: escBack(ctx), dispose: () => stopCapture?.() };
 };
 
 function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rerender: () => void): HTMLElement[] {
@@ -160,6 +164,48 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
         row(t('settings.resScale'), slider(s.resolutionScale, 0.5, 1, 0.05, pct, (v) => set({ resolutionScale: v }))),
         row(t('settings.flashReduce'), toggle(s.flashReduction, (v) => set({ flashReduction: v }))),
       ];
+    case 'controls': {
+      // Click a key button, then press the new key / mouse button / wheel notch. A key already in use swaps places.
+      let map = keyMap(s.keys);
+      const note = h('div', 'caption bind-note', { text: t('bind.hint') });
+      const grid = h('div', 'bind-grid');
+      const btns = new Map<ActionId, HTMLElement>();
+      const paint = (): void => { for (const a of ACTIONS) { const b = btns.get(a)!; b.textContent = keyLabel(map[a]); b.classList.toggle('changed', map[a] !== DEFAULT_KEYS[a]); b.classList.remove('listening'); } };
+      const commit = (m: typeof map): void => { map = m; set({ keys: keyDiff(m) }); paint(); };
+      const listen = (a: ActionId): void => {
+        stopCapture?.();
+        const b = btns.get(a)!; b.classList.add('listening'); b.textContent = t('bind.listen'); note.textContent = t('bind.hint'); note.classList.remove('warn');
+        const take = (code: string, e: Event): void => {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (code === 'Escape') { stop(); paint(); return; }
+          if (!bindable(code)) { note.textContent = t('bind.reserved'); note.classList.add('warn'); return; }
+          stop(); commit(rebind(map, a, code)); ctx.sound('confirm');
+        };
+        const kd = (e: KeyboardEvent): void => take(e.code, e);
+        const md = (e: MouseEvent): void => take('Mouse' + e.button, e);
+        const wh = (e: WheelEvent): void => { if (e.deltaY !== 0) take(e.deltaY < 0 ? 'WheelUp' : 'WheelDown', e); };
+        const block = (e: Event): void => { e.preventDefault(); e.stopImmediatePropagation(); };   // the click / menu that follows the captured button
+        const stop = (): void => {
+          removeEventListener('keydown', kd, true); removeEventListener('mousedown', md, true); removeEventListener('wheel', wh, true);
+          setTimeout(() => { removeEventListener('click', block, true); removeEventListener('auxclick', block, true); removeEventListener('contextmenu', block, true); }, 60);
+          stopCapture = null;
+        };
+        addEventListener('keydown', kd, true); addEventListener('mousedown', md, true); addEventListener('wheel', wh, { capture: true, passive: false });
+        addEventListener('click', block, true); addEventListener('auxclick', block, true); addEventListener('contextmenu', block, true);
+        stopCapture = () => { stop(); paint(); };
+      };
+      for (const a of ACTIONS) {
+        const b = h('button', 'keybind', { 'data-nav': '', type: 'button' });
+        b.addEventListener('click', () => { ctx.sound('tick'); listen(a); });
+        btns.set(a, b);
+        grid.append(h('div', 'bind-row', null, h('span', 'bind-label', { text: t(`bind.${a}`) }), b));
+      }
+      const fixed = (label: string, keys: string): HTMLElement => h('div', 'bind-row fixed', null, h('span', 'bind-label', { text: label }), h('span', 'keybind fixed', { text: keys }));
+      grid.append(fixed(t('bind.move'), 'W A S D'), fixed(t('bind.auto'), '1 – 5'), fixed(t('bind.pause'), 'Esc'), fixed(t('bind.zoom'), t('bind.zoomKey')));
+      paint();
+      const reset = navBtn(t('bind.reset'), () => { stopCapture?.(); commit({ ...DEFAULT_KEYS }); note.textContent = t('bind.hint'); note.classList.remove('warn'); }, 'btn btn-s');
+      return [grid, h('div', 'bind-foot', null, note, reset)];
+    }
     case 'audio':
       return [
         row(t('settings.master'), slider(s.masterVolume, 0, 1, 0.05, pct, (v) => set({ masterVolume: v }))),

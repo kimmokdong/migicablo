@@ -79,11 +79,12 @@ export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocke
   const main = useFallback ? D.fallbackDominant : dominant;
   const side = useFallback ? D.fallbackMinor : minor;
 
+  const unlock = D.difficulties[ctx.cfg.difficulty]?.unlock ?? 1;
   // Normalise inside each family so adding a new role does not dilute the ecology weights.
   let selected = -1;
   let total = 0;
   for (const def of ENEMY_TYPES) {
-    if (def.noSpawn || def.unlockTime > time) continue;
+    if (def.noSpawn || def.unlockTime * unlock > time) continue;
     const weight = family === undefined
       ? (main.includes(def.family) ? D.dominantWeight : side.includes(def.family) ? D.minorWeight : 0)
       : Number(def.family === family);
@@ -91,7 +92,7 @@ export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocke
 
     let familyTotal = 0;
     for (const other of ENEMY_TYPES) {
-      if (!other.noSpawn && other.family === def.family && other.unlockTime <= time) familyTotal += other.spawnWeight;
+      if (!other.noSpawn && other.family === def.family && other.unlockTime * unlock <= time) familyTotal += other.spawnWeight;
     }
     const adjusted = weight * def.spawnWeight / familyTotal;
     total += adjusted;

@@ -44,7 +44,8 @@ export interface HitSpec {
   status2?: ExtStatusId; status2Power?: number; status2Dur?: number; // second status (fusions apply both)
   fromReaction?: number;               // REACTIONS index that produced this hit (never re-triggers itself)
   world?: boolean;                     // world-object damage (stats key 'world')
-  chain?: boolean;                     // lightning chain jump (ignores the bulwark frontal shield)
+  chain?: boolean;                     // lightning chain / strike (ignores the bulwark frontal shield)
+  below?: boolean;                     // eruption from the ground under the target (ignores the bulwark frontal shield)
   conduct?: boolean;                   // shock conduct arc (does not conduct again)
   split?: readonly number[];           // fusion damage split per element part (defaults to even)
 }
@@ -161,7 +162,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const ox = spec.originX ?? ctx.player.x, oz = spec.originZ ?? ctx.player.z;
   const purge = !!spec.purge || lightHit;
   let frontal = false;
-  if ((flagsE & EF.Shielded) !== 0 && !spec.purge && !spec.chain && !spec.dot) {
+  if ((flagsE & EF.Shielded) !== 0 && !spec.purge && !spec.chain && !spec.below && !spec.dot) {
     const dx = ox - e.x[i], dz = oz - e.z[i];
     const l = Math.hypot(dx, dz);
     if (l > 1e-4) {

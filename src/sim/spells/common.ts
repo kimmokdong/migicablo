@@ -101,7 +101,7 @@ function resetSpec(s: HitSpec): void {
   s.status2 = undefined; s.status2Power = undefined; s.status2Dur = undefined;
   s.knock = 0; s.knockX = undefined; s.knockZ = undefined; s.originX = undefined; s.originZ = undefined;
   s.purge = false; s.heavy = false; s.shatter = false; s.reaction = false; s.lifesteal = 0; s.fromReaction = undefined;
-  s.world = false; s.chain = false; s.conduct = false; s.split = undefined;
+  s.world = false; s.chain = false; s.below = false; s.conduct = false; s.split = undefined;
 }
 // fusion damage split: params.split = share of the first element (e.g. 0.6 → 60/40); cached arrays (no per-hit alloc)
 const SPLITS = new Map<number, number[]>();
@@ -228,7 +228,7 @@ export function chainStrike(ctx: SimCtx, first: number, spec: HitSpec, o: ChainO
     pts.push(cx, cy, cz);
     if (jumps < cap && ((e.mutation[cur] & MutationFlag.conductiveHull) !== 0)) jumps++;
     if (jumps < cap && e.shockT[cur] > 0 && j > 0) jumps++;
-    spec.amount = amt; spec.chain = j > 0 || !!wasChain;
+    spec.amount = amt; spec.chain = true;   // a lightning strike arcs around the bulwark frontal shield (also the first target)
     REACT_OUT.extraJumps = 0;
     hitEnemy(ctx, cur, spec);
     if (REACT_OUT.extraJumps > 0) { jumps = Math.min(cap, jumps + REACT_OUT.extraJumps); REACT_OUT.extraJumps = 0; }

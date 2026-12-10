@@ -29,7 +29,8 @@ export const DIRECTOR = {
   collapseBudget: 1.5, collapseBudgetGrowth: 0.025,
   collapsePressure: 1.6,   // ×hp and ×damage per minute of Collapse for newly spawned enemies (exponential)
   bossBudget: 0.35, bossSummonFallback: 'crystal' as EnemyFamily,
-  difficulties: [{ hp: 1, damage: 1, budget: 1 }, { hp: 1.3, damage: 1.25, budget: 1.15 }, { hp: 1.7, damage: 1.5, budget: 1.3 }],
+  // unlock: × enemy unlockTime (difficulty 0 "순례": later guardians / rifts / constructs). damage: × all enemy damage.
+  difficulties: [{ hp: 1, damage: 0.8, budget: 1, unlock: 1.6 }, { hp: 1.3, damage: 1.25, budget: 1.15, unlock: 1 }, { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1 }],
 };
 /** Hostile fx timing shared by AI / hostile.ts. */
 export const HOSTILE = {

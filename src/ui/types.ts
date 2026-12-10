@@ -14,10 +14,12 @@ export interface Settings {
   uiScale: number;             // 0.8 .. 1.3
   language: Lang;
   keyHints: boolean;
+  /** key bindings that differ from the defaults (action id → code); see src/core/bindings.ts */
+  keys?: Partial<Record<string, string>>;
 }
 export const DEFAULT_SETTINGS: Settings = {
   graphics: 'high', resolutionScale: 1, masterVolume: 0.8, musicVolume: 0.6, sfxVolume: 0.8, screenShake: 0.7,
-  flashReduction: false, damageNumbers: true, uiScale: 1, language: 'ko', keyHints: true,
+  flashReduction: false, damageNumbers: true, uiScale: 1, language: 'ko', keyHints: true, keys: {},
 };
 
 export interface RunRecord { seed: string; characterId: string; difficulty: number; victory: boolean; time: number; level: number; kills: number; date: number; }

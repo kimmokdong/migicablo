@@ -69,7 +69,7 @@ enemy('sentinel', '파수병', 'guardian', 'charger', 125, 2.45, 0.95, 15, 10, 3
   armor: 0.2, scale: 1.35, mass: 4, params: { ...charge, warning: 0.95, dashSpeed: 14, slamRadius: 3, slamDamage: 14 },
 });
 enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 90, 2.1, 0.82, 10, 7, 300, {
-  armor: 0.16, mass: 3, spawnWeight: 2, params: { frontalShield: 1 },
+  armor: 0.16, mass: 3, spawnWeight: 2, params: { frontalShield: 1, turnRate: 1.0 },   // shield turns ≤ 1 rad/s (~57°/s): circling close or dashing past flanks it
 });
 enemy('blinker', '점멸체', 'rift', 'teleporter', 38, 3.6, 0.47, 8, 4, 240, {
   spawnWeight: 4, params: { cooldown: 3.5, warning: 0.6, distance: 8, range: 13, radius: 1.35, damage: 9 },

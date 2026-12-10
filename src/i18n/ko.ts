@@ -486,6 +486,13 @@ export const KO: Record<string, string> = {
   // ── Settings ──────────────────────────────────────────────────────────────────────────
   'settings.title': '설정',
   'settings.tab.graphics': '그래픽',
+  'settings.tab.controls': '조작',
+  'bind.slot1': '주문 1번 칸', 'bind.slot2': '주문 2번 칸', 'bind.slot3': '주문 3번 칸', 'bind.slot4': '주문 4번 칸', 'bind.slot5': '주문 5번 칸',
+  'bind.dash': '대시', 'bind.ultimate': '원소 폭주', 'bind.interact': '상호작용',
+  'bind.move': '이동', 'bind.auto': '칸별 자동 시전 켜기/끄기', 'bind.pause': '일시 정지', 'bind.zoom': '카메라 확대·축소', 'bind.zoomKey': '마우스 휠',
+  'bind.listen': '입력 대기…', 'bind.reset': '기본값으로',
+  'bind.hint': '바꿀 칸을 누른 뒤 새 키, 마우스 버튼, 휠을 입력하세요. 이미 쓰는 키면 두 동작이 서로 바뀝니다. Esc로 취소. 휠에 주문을 넣으면 그 방향은 확대·축소 대신 시전에 쓰입니다.',
+  'bind.reserved': '그 키는 쓸 수 없습니다. 이동(WASD), 숫자 1–5, Ctrl·Alt·F키, 마우스 옆 버튼은 제외됩니다.',
   'settings.tab.audio': '소리',
   'settings.tab.gameplay': '게임 플레이',
   'settings.tab.interface': '인터페이스',

@@ -145,7 +145,8 @@ export function integrateEnemies(ctx: SimCtx): void {
 
     // ---- facing, animation, height
     const sp = Math.hypot(mvx, mvz);
-    if (sp > 0.2 && !immobile) e.yaw[i] = angleLerp(e.yaw[i], Math.atan2(mvx, mvz), yawT);
+    // a frontal-shield bearer (bulwark) turns its shield itself (enemyAI, limited turn rate) — not toward its motion
+    if (sp > 0.2 && !immobile && (e.flags[i] & EF.Shielded) === 0) e.yaw[i] = angleLerp(e.yaw[i], Math.atan2(mvx, mvz), yawT);
     if (e.frozenT[i] <= 0) {
       const base = e.speed[i] > 0.1 ? e.speed[i] : 1;
       const rate = 0.6 + 0.4 * Math.min(2.5, sp / base);

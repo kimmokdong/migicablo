@@ -29,21 +29,11 @@ import { heightAt, type WorldData } from '../world/types';
 import { randomSeedString } from '../core/rng';
 import type { SceneController } from '../main';
 import { DEV_TOOLS } from '../core/devtools';
+import { BIND, keyLabel, setBindings, wheelBound } from '../core/bindings';
 
 /** Dev profiler: exponential moving averages (ms) per frame section, read through window.__dev.prof. */
 export const PROF: Record<string, number> = { sim: 0, sync: 0, vfx: 0, audio: 0, ui: 0, misc: 0 };
 const mark = (key: string, t0: number): number => { const t = performance.now(); PROF[key] += (t - t0 - PROF[key]) * 0.05; return t; };
-
-/** Default key bindings (control redesign 2026-12-11). Mouse buttons are 'Mouse0' (left) / 'Mouse2' (right).
- *  TODO(settings): make these rebindable — the UI settings screen will write into this object. */
-export const BIND = {
-  slots: ['Mouse0', 'Mouse2', 'KeyQ', 'KeyE', 'KeyR'],
-  dash: ['Space'], ultimate: ['KeyF'], interact: ['KeyG'],
-  autoToggle: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'],
-};
-/** Short label for a key code, shown on the skill bar. */
-export const keyLabel = (code: string): string => code === 'Mouse0' ? 'LMB' : code === 'Mouse2' ? 'RMB' : code === 'Mouse1' ? 'MMB' : code === 'Space' ? 'Space'
-  : code.startsWith('Key') ? code.slice(3) : code.startsWith('Digit') ? code.slice(5) : code;
 
 /** Presentation objects that live for the whole session and are re-used by every run. */
 class Stage {
@@ -84,6 +74,8 @@ class Run {
   /** dev autopilot (&bot=): overrides the input every sim step and observes the drained events */
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
   private acc = 0; private castAnimT = 0; private edges = { dash: false, ultimate: false, interact: false };
+  /** a wheel notch bound to a spell slot holds that slot's button for a moment (seconds left, per slot) */
+  private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
   /** mouse position in normalised device coordinates; null until the mouse has moved (then the sim aims at the nearest enemy) */
   mouse: { x: number; y: number } | null = null;
@@ -97,6 +89,12 @@ class Run {
     stage.setWorld(world);
     stage.player.revive();
     const p = this.sim.player; stage.rig.snap(p.x, p.y, p.z); stage.rig.zoomBoost = 0;
+  }
+
+  /** One wheel notch on a bound direction: edge actions fire once, a spell slot is held for 0.12 s. */
+  wheel(code: 'WheelUp' | 'WheelDown'): void {
+    this.key(code);
+    const slot = BIND.slots.indexOf(code); if (slot >= 0) this.wheelHold[slot] = 0.12;
   }
 
   key(code: string): void {
@@ -127,7 +125,11 @@ class Run {
       if (Math.hypot(rx, ry) > 0.3) { padAimX = rx; padAimZ = -ry; this.padAim = true; }
       break;
     }
-    for (let i = 0; i < BIND.slots.length; i++) if (k.has(BIND.slots[i])) cast |= 1 << i;
+    const nowT = performance.now(), idt = Math.min(0.1, (nowT - this.lastInputT) / 1000); this.lastInputT = nowT;
+    for (let i = 0; i < BIND.slots.length; i++) {
+      if (k.has(BIND.slots[i])) cast |= 1 << i;
+      if (this.wheelHold[i] > 0) { cast |= 1 << i; this.wheelHold[i] -= idt; }
+    }
     this.input.cast = cast;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
     this.stage.rig.basis(this.fwd, this.right);
@@ -296,6 +298,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     if (QUALITY[s.graphics] && s.graphics !== engine.quality) engine.setQuality(s.graphics);
     audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume });
     stage.shakeScale = s.screenShake; stage.flashScale = s.flashReduction ? 0.3 : 1;
+    setBindings(s.keys);
+    ui.hud.slotKeys = BIND.slots.map(keyLabel); ui.hud.dashKey = keyLabel(BIND.dash[0]); ui.hud.ultimateKey = keyLabel(BIND.ultimate[0]); ui.hud.interactKey = keyLabel(BIND.interact[0]); ui.hud.refreshKeys();
   };
 
   const ui = new GameUI(uiRoot, {
@@ -325,7 +329,11 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   const kd = (e: KeyboardEvent) => { if (e.repeat) return; keys.add(e.code); if (e.code === 'Space') e.preventDefault(); run?.key(e.code); };
   const ku = (e: KeyboardEvent) => keys.delete(e.code);
   const blur = () => keys.clear();
-  const wheel = (e: WheelEvent) => { if (run && !run.paused) stage.rig.zoom(Math.sign(e.deltaY) * 2); };
+  const wheel = (e: WheelEvent) => {
+    if (!run || run.paused || run.sim.pendingOffer || e.deltaY === 0) return;
+    const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
+    if (wheelBound(code)) run.wheel(code); else stage.rig.zoom(Math.sign(e.deltaY) * 2);
+  };
   // mouse: cursor = aim point, buttons = spell slots (codes 'Mouse0' / 'Mouse2'); clicks on UI controls are left to the UI
   const onUi = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('button, input, select, a, [data-ui-click]');
   const mm = (e: MouseEvent) => { if (run) run.mouse = { x: (e.clientX / innerWidth) * 2 - 1, y: -(e.clientY / innerHeight) * 2 + 1 }; };
@@ -335,7 +343,6 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
   addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true });
 
-  ui.hud.slotKeys = BIND.slots.map(keyLabel);
   const titleWorld = makeArtWorld();
   const EMPTY_ENEMIES = { count: 0 } as SimApi['enemies']; const EMPTY_PICKUPS = { count: 0 } as SimApi['pickups'];
   stage.setWorld(titleWorld);

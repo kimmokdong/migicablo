@@ -45,6 +45,31 @@ export interface PoiRt {
   started: boolean;                    // first update ran (guards, visuals)
   coreIdx: number;                     // index of the core POI or −1
   guarded: Uint8Array;                 // guarded chest pack already spawned
+  /** Device footprint per POI (m): outer radius of the colliders standing on it (generated worlds: core engine 6.8,
+   *  crucible 4, spring 2.1 …). Touch / interact distances are measured from this edge, not the centre — otherwise a
+   *  device bigger than the radius can never be reached (the core could not be entered on generated worlds). */
+  foot: Float32Array;
+}
+
+function footprints(ctx: SimCtx): Float32Array {
+  const pois = ctx.world.pois, out = new Float32Array(pois.length);
+  const cols = ctx.world.colliders ?? [];
+  for (let k = 0; k < pois.length; k++) {
+    let fr = 0;
+    for (const c of cols) {
+      const d = Math.hypot(c.x - pois[k].x, c.z - pois[k].z);
+      const r = c.t === 'circle' ? c.r : Math.hypot(c.hx, c.hz);
+      if (d < 1.5 || d < r) fr = Math.max(fr, d + r);
+    }
+    out[k] = fr;
+  }
+  return out;
+}
+/** Squared distance from the player to a POI's device edge (0 inside). */
+function edge2(foot: number, d2: number): number {
+  if (foot <= 0) return d2;
+  const e = Math.max(0, Math.sqrt(d2) - foot);
+  return e * e;
 }
 
 export function createPois(ctx: SimCtx): PoiRt {
@@ -54,6 +79,7 @@ export function createPois(ctx: SimCtx): PoiRt {
   return {
     count: n, state: new Uint8Array(n), progress: new Float32Array(n), trickleT: new Float32Array(n),
     lastTick: new Int32Array(n), fx: new Array<FxRt | null>(n).fill(null), fxId: new Int32Array(n), started: false, coreIdx: core, guarded: new Uint8Array(n),
+    foot: footprints(ctx),
   };
 }
 
@@ -224,14 +250,15 @@ export function updatePois(ctx: SimCtx, input: InputState): void {
     const poi = pois[k], st = s.state[k];
     const dx = poi.x - px, dz = poi.z - pz, d2 = dx * dx + dz * dz;
     if (poi.kind === 'seal') { updateSeal(ctx, k, d2, input.interact); continue; }
+    const e2 = edge2(s.foot[k], d2);
     if (poi.kind === 'core') {
-      if (p.coreOpen && st === PS_OPEN && !p.bossActive && !p.bossDefeated && d2 <= OBJECTIVES.coreRadius ** 2) enterCore(ctx, k);
-      else if (st === PS_OPEN && d2 <= ir2 && d2 < bestD) { best = k; bestD = d2; }
+      if (p.coreOpen && st === PS_OPEN && !p.bossActive && !p.bossDefeated && (d2 <= OBJECTIVES.coreRadius ** 2 || e2 <= tr2)) enterCore(ctx, k);
+      else if (st === PS_OPEN && e2 <= ir2 && e2 < bestD) { best = k; bestD = e2; }
       continue;
     }
     if (st !== PS_IDLE || !ONCE.has(poi.kind)) continue;
-    if (AUTO.has(poi.kind) && d2 <= tr2) { useOnce(ctx, k); continue; }
-    if (d2 <= ir2 && d2 < bestD) { best = k; bestD = d2; }
+    if (AUTO.has(poi.kind) && e2 <= tr2) { useOnce(ctx, k); continue; }
+    if (e2 <= ir2 && e2 < bestD) { best = k; bestD = e2; }
   }
   if (input.interact && best >= 0) {
     if (pois[best].kind === 'core') { if (p.coreOpen && !p.bossActive && !p.bossDefeated) enterCore(ctx, best); }
