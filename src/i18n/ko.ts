@@ -310,8 +310,8 @@ export const KO: Record<string, string> = {
   // ── Base spell level lines (match src/data/spells/base.ts) ────────────────────────────
   'spell.emberBolt': '불씨 탄',
   'spell.emberBolt.desc': '조준한 방향으로 연사하는 작은 불씨. 마나를 쓰지 않고, 닿으면 작게 폭발해 연소를 남깁니다.',
-  'spell.emberBolt.lv1': '작은 폭발을 일으키는 불씨 탄을 연사합니다', 'spell.emberBolt.lv2': '피해 · 연소 시간 증가', 'spell.emberBolt.lv3': '폭발 반경 증가',
-  'spell.emberBolt.lv4': '불씨 탄 2개', 'spell.emberBolt.lv5': '더 빠르게 연사',
+  'spell.emberBolt.lv1': '작은 폭발을 일으키는 불씨 탄을 연사합니다', 'spell.emberBolt.lv2': '피해 · 연소 시간 증가', 'spell.emberBolt.lv3': '피해 · 폭발 반경 증가',
+  'spell.emberBolt.lv4': '불씨 탄 2개 · 폭발 반경 확대', 'spell.emberBolt.lv5': '피해 증가 · 더 빠르게 연사',
   'stat.mana': '마나 소모', 'cast.aimed': '조준 발사', 'cast.target': '자동 조준', 'cast.ground': '지점 지정', 'cast.cone': '부채꼴', 'cast.beam': '광선', 'cast.self': '자신 중심',
   'cast.mana': '마나 {n}', 'cast.free': '마나 없음', 'cast.rapid': '연사',
   'spell.fireball.lv1': '조준한 곳으로 날아가 폭발하는 화염구를 던집니다',
