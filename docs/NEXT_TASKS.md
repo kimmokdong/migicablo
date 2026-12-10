@@ -1,6 +1,6 @@
 # NEXT TASKS
 
-Last update: 2026-12-11 03:20. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
+Last update: 2026-12-11 02:50. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
 
 > **User decisions that gate the plan**
 > - 2026-12-11 — control redesign (box at the top of `docs/GAME_DESIGN.md`): manual casting on LMB / RMB / Q / E / R, mana,
@@ -19,7 +19,7 @@ playtest should answer:
 4. Density and pace on 순례 (difficulty 0): too quiet, right, or still a horde?
 5. Readability: telegraphs, damage numbers, shadows, the player under effects.
 
-## Done since the hand-off (2026-12-11 03:10)
+## Done since the hand-off (2026-12-11 02:50)
 - Boss winnable on difficulty 0 (bot: 3 wins / 6 seeds), bots dodge telegraphs, bulwark shield bash telegraph,
   `castFail` reasons `noTarget` / `invalid` shown over the slot. Release build refreshed.
 - Boss notes for later: untelegraphed body contact, phase-3 double patterns vs one dash charge, sweep beam only
