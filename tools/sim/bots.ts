@@ -30,6 +30,7 @@ export interface BotState {
   poiDone: Map<number, boolean>;         // poi id → finished (from events)
   sealsDone: number;
   sealActive: boolean;
+  sealPoi: number;                       // poi id of the seal being channelled (-1 none)
   coreOpen: boolean; bossStarted: boolean;
   lastX: number; lastZ: number; stuckT: number; detourT: number; detourSign: number;
   lastInteract: number;
@@ -45,7 +46,7 @@ export function createBot(sim: SimApi, policy: MovementPolicy, seed: string): Bo
     sx += (cx + 0.5) * w.cell - half; sz += (cz + 0.5) * w.cell - half; c++;
   }
   return {
-    policy, world: w, cx: c ? sx / c : 0, cz: c ? sz / c : 0, anchorA: 0, poiDone: new Map(), sealsDone: 0, sealActive: false,
+    policy, world: w, cx: c ? sx / c : 0, cz: c ? sz / c : 0, anchorA: 0, poiDone: new Map(), sealsDone: 0, sealActive: false, sealPoi: -1,
     coreOpen: false, bossStarted: false, lastX: sim.player.x, lastZ: sim.player.z, stuckT: 0, detourT: 0, detourSign: 1,
     lastInteract: -10, rng: new Rng(`${seed}/bot`),
   };
@@ -55,8 +56,8 @@ export function createBot(sim: SimApi, policy: MovementPolicy, seed: string): Bo
 export function botObserve(bot: BotState, events: readonly SimEvent[]): void {
   for (const e of events) {
     if (e.t === 'poi') { if (e.state === 'used' || e.state === 'done' || e.state === 'boss') bot.poiDone.set(e.poi, true); if (e.state === 'boss') bot.bossStarted = true; }
-    else if (e.t === 'seal' && e.stage === 'start') bot.sealActive = true;
-    else if (e.t === 'seal' && e.stage === 'done') { bot.sealActive = false; bot.poiDone.set(e.poi, true); bot.sealsDone = Math.max(bot.sealsDone, e.count); }
+    else if (e.t === 'seal' && e.stage === 'start') { bot.sealActive = true; bot.sealPoi = e.poi; }
+    else if (e.t === 'seal' && e.stage === 'done') { bot.sealActive = false; bot.sealPoi = -1; bot.poiDone.set(e.poi, true); bot.sealsDone = Math.max(bot.sealsDone, e.count); }
     else if (e.t === 'boss' && e.stage === 'intro') bot.bossStarted = true;
   }
 }
@@ -70,6 +71,9 @@ const INTERACT_KINDS = new Set(['altar', 'crucible', 'core']);
 function objective(bot: BotState, sim: SimApi): Poi | null {
   const p = sim.player, pois = bot.world.pois;
   if (bot.policy !== 'objective') return null;
+  // an active seal channel wins over everything (generated worlds have chests within 25 m of seals: the old detour
+  // rule walked the bot out of the ring ~1.5 s after the start)
+  if (bot.sealActive) { for (const poi of pois) if (poi.id === bot.sealPoi) return poi; }
   if (p.level < KITE.objectiveLevel && sim.time < KITE.objectiveTime) return null;
   // detours: chests/altars/springs/crucible within 25 m (spring only when hurt)
   let best: Poi | null = null, bestD = KITE.detourRange;
@@ -140,8 +144,56 @@ function navDir(w: WorldData, px: number, pz: number, tx: number, tz: number, ou
 }
 const NAV_OUT = { x: 0, z: 0 };
 
+// =================================================================================================================
+// Casting (manual casting, 2026-12-11): every bot aims (targetX/Z) and holds slot bits.
+//  * rapid (0-mana) slots: held whenever an enemy is within their range — aim at the nearest enemy (elites preferred
+//    when they are within 1.5× the nearest distance);
+//  * mana slots: pressed only when worth it — ≥ 3 enemies within the spell's area of the best point in range, or an
+//    elite in range — and then the aim moves to that point for this step.
+const CQ: number[] = [];
+export function botCast(sim: SimApi, out: InputState): void {
+  const p = sim.player, e = sim.enemies, views = p.spells;
+  let best = -1, bd = Infinity;
+  CQ.length = 0;
+  for (let i = 0; i < e.count; i++) {
+    if (e.state[i] === EnemyState.Dying || (e.ally && e.ally[i])) continue;
+    const d = Math.hypot(e.x[i] - p.x, e.z[i] - p.z);
+    if (d > 20) continue;
+    CQ.push(i);
+    const w = d / (e.elite[i] ? 1.5 : 1);
+    if (w < bd) { bd = w; best = i; }
+  }
+  out.cast = 0;
+  if (best < 0) { out.targetX = p.x + p.aimX * 6; out.targetZ = p.z + p.aimZ * 6; return; }
+  const nd = Math.hypot(e.x[best] - p.x, e.z[best] - p.z);
+  let ax = e.x[best], az = e.z[best];
+  let mask = 0;
+  const mana = p.mana ?? 0;
+  for (let s = 0; s < views.length; s++) {
+    const v = views[s];
+    const range = v.range ?? 12, cost = v.manaCost ?? 0;
+    if (cost === 0) { if (nd <= range + 1) mask |= 1 << s; continue; }
+    if (v.cooldown > 0 || mana < cost) continue;
+    // best cluster point within range
+    const r = Math.max(2.5, v.aoe || 0);
+    let bc = 0, bx = 0, bz = 0, elite = false;
+    for (const i of CQ) {
+      const di = Math.hypot(e.x[i] - p.x, e.z[i] - p.z);
+      if (v.castType !== 'self' && di > range) continue;
+      if (e.elite[i]) elite = true;
+      let c = 0;
+      for (const j of CQ) if (Math.hypot(e.x[j] - e.x[i], e.z[j] - e.z[i]) <= r) c++;
+      if (c > bc) { bc = c; bx = e.x[i]; bz = e.z[i]; }
+    }
+    if (v.castType === 'self') { if (bc >= 3 || elite) mask |= 1 << s; continue; }
+    if (bc >= 3 || (elite && bc >= 1)) { mask |= 1 << s; ax = bx; az = bz; break; }   // one big spell per step
+  }
+  out.cast = mask; out.targetX = ax; out.targetZ = az;
+}
+
 export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput()): InputState {
   out.moveX = 0; out.moveZ = 0; out.dash = false; out.ultimate = false; out.interact = false;
+  botCast(sim, out);
   if (bot.policy === 'idle') return out;
   const p = sim.player, w = bot.world;
   const px = p.x, pz = p.z;

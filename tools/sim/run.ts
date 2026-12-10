@@ -98,6 +98,8 @@ export interface RunResult {
   step: { avg: number; p95: number; max: number; n: number }; eventsDropped: number; hash: string;
   offers: number; catalystsUsed: number; lastHits: Array<{ time: number; amount: number; element?: string }>;
   hpAtMinute: number[];
+  lowManaShare: number;            // share of steps with mana < 20 % of max (manual casting)
+  castFails: number;
 }
 
 export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, minutes: number, character = 'emberPilgrim', difficulty: 0 | 1 | 2 = 0): RunResult {
@@ -110,7 +112,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
   const maxSteps = Math.round(minutes * 60 * STEPS_PER_S);
   const levelAtMinute: number[] = [], hpAtMinute: number[] = [];
   const alivePerMinute: Array<{ avg: number; max: number }> = [];
-  let minSum = 0, minN = 0, minMax = 0, allSum = 0, allN = 0, allMax = 0;
+  let minSum = 0, minN = 0, minMax = 0, allSum = 0, allN = 0, allMax = 0, lowMana = 0, manaN = 0, castFails = 0;
   const seals: number[] = [];
   let bossStart: number | null = null, bossEnd: number | null = null, victory = false, offers = 0, catalystsUsed = 0;
   const spellTimeline: RunResult['spellTimeline'] = [];
@@ -132,7 +134,8 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
       else if (e.t === 'runEnd') victory = e.victory;
       else if (e.t === 'spellChange' && (e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary' || e.change === 'new' || e.change === 'master')) {
         spellTimeline.push({ time: r2(sim.time), spellId: e.spellId, change: e.change });
-      } else if (e.t === 'playerHit') { lastHits.push({ time: r2(sim.time), amount: r2(e.amount), element: e.element }); if (lastHits.length > 8) lastHits.shift(); }
+      } else if (e.t === 'castFail') castFails++;
+      else if (e.t === 'playerHit') { lastHits.push({ time: r2(sim.time), amount: r2(e.amount), element: e.element }); if (lastHits.length > 8) lastHits.shift(); }
     }
   };
   trackOwnership();
@@ -157,6 +160,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     step++;
     onEvents(sim.drainEvents());
     if (step % 30 === 0) trackOwnership();
+    manaN++; if ((sim.player.mana ?? 100) < 0.2 * (sim.player.maxMana ?? 100)) lowMana++;
     if (step % STEPS_PER_S === 0) {
       const a = aliveCount(sim);
       minSum += a; minN++; if (a > minMax) minMax = a;
@@ -186,6 +190,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     levelAtMinute, hpAtMinute, aliveAvg: r2(allSum / Math.max(1, allN)), aliveMax: allMax, alivePerMinute,
     seals, bossStart, bossEnd, spellTimeline, dps, step: roundStep(timer.summary()),
     eventsDropped: sim.ctx.events.dropped, hash: simHash(sim), offers, catalystsUsed, lastHits,
+    lowManaShare: r3(lowMana / Math.max(1, manaN)), castFails,
   };
 }
 function roundStep(s: { avg: number; p95: number; max: number; n: number }) { return { avg: r3(s.avg), p95: r3(s.p95), max: r3(s.max), n: s.n }; }
@@ -200,7 +205,7 @@ function printRun(r: RunResult, quiet: boolean): void {
     console.log(`hp per minute:    ${r.hpAtMinute.join(' ')}`);
     console.log(`alive per minute (avg/max): ${r.alivePerMinute.map(a => `${Math.round(a.avg)}/${a.max}`).join(' ')}`);
   }
-  console.log(`alive enemies avg=${r.aliveAvg} max=${r.aliveMax}`);
+  console.log(`alive enemies avg=${r.aliveAvg} max=${r.aliveMax}; mana<20% share=${r.lowManaShare}; castFail=${r.castFails}`);
   console.log(`seals at: ${r.seals.length ? r.seals.map(mmss).join(', ') : 'none'}; boss start=${r.bossStart === null ? '-' : mmss(r.bossStart)} end=${r.bossEnd === null ? '-' : mmss(r.bossEnd)}`);
   const evo = r.spellTimeline.filter(e => e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary');
   console.log(`evolutions/fusions: ${evo.length ? evo.map(e => `${mmss(e.time)} ${e.change} ${e.spellId}`).join(', ') : 'none'}`);

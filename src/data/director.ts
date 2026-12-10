@@ -2,19 +2,28 @@
 import type { EnemyFamily } from './defs';
 
 // Minute-indexed. Spawn credits refill as kills open room under the alive target.
+// MANUAL CASTING density (2026-12-11): 20–40 alive normally, arriving in PACKS (one family, one direction, every
+// packEvery s) with breathing room between them; the 30 s waves are larger packs; hordes (60–80 alive) only come from
+// seal defence and the Collapse. No more per-step trickle.
 export const DIRECTOR = {
-  alive: [8, 40, 56, 76, 98, 120, 143, 169, 197, 224, 250, 275, 301, 327, 354, 380, 401, 420, 432, 439, 450],
-  creditsPerSecond: [4.8, 6.6, 8.7, 10.8, 13.2, 15.6, 18.0, 20.7, 23.4, 26.1, 28.8, 31.5, 34.2, 36.9, 39.6, 42.3, 45.0, 47.7, 50.4, 53.1, 55.8],
-  minute: 60, creditCap: 40, startCredits: 8, spawnBatch: 12, cap: 450,
+  alive: [12, 20, 24, 27, 30, 32, 34, 35, 36, 37, 38, 39, 40, 40, 40, 40, 40, 40, 40, 40, 40],
+  creditsPerSecond: [3.0, 3.6, 4.0, 4.4, 4.8, 5.2, 5.6, 6.0, 6.4, 6.8, 7.2, 7.6, 8.0, 8.4, 8.8, 9.2, 9.6, 10, 10.4, 10.8, 11.2],
+  minute: 60, creditCap: 24, startCredits: 8, spawnBatch: 12, cap: 90,
+  packEvery: [6, 8] as [number, number], packEveryHungry: 2, packSize: 3, packSizePerMinute: 0.25, packMaxSize: 9, packHalfArc: 0.18,
+  waveOverflow: 8,         // a 30 s wave may push alive this far above the target
+  // XP per enemy = def.xp × min(xpMax, xpBase + xpQuad·minute²): the alive count is flat (20–40), so the kill rate is
+  // too; XP per kill grows instead, keeping ~38 level-ups in a 20-minute run (xpNext curve unchanged).
+  xpBase: 1.5, xpQuad: 0.095, xpMax: 11,
   rMin: 22, rMax: 30, forwardChance: 0.6, forwardHalfArc: 70 * Math.PI / 180, minMotion: 0.15, attempts: 10,
-  recycleDistance: 60, waveFirst: 30, waveInterval: 30, waveStartSize: 6, waveSizePerMinute: 0.65,
-  waveMaxSize: 19, waveHalfArc: Math.PI / 6,
+  recycleDistance: 60, waveFirst: 30, waveInterval: 30, waveStartSize: 6, waveSizePerMinute: 0.35,
+  waveMaxSize: 12, waveHalfArc: Math.PI / 6,
   eliteFirst: 300, eliteInterval: 52, eliteIntervalMin: 45, eliteIntervalMax: 60, eliteHp: 4, eliteScale: 1.25, eliteDamage: 1.14,
   eliteSecondMutationAt: 1, wardenAt: [540, 900], wardenSealSkipWindow: 240,
   dominantWeight: 0.42, minorWeight: 0.16, mutationChance: 0.05, mutationChancePerInstability: 0.035,
   fallbackDominant: ['crystal', 'wisp'] as EnemyFamily[], fallbackMinor: ['rift'] as EnemyFamily[],
   instabilityStats: 0.1, instabilityBudget: 0.08,
-  hpPerMinute: 0.16, hpPerMinuteSquared: 0.0035, damagePerMinute: 0.045, speedPerMinute: 0.012,
+  hpPerMinute: 0.04, hpPerMinuteSquared: 0.0005,   // manual: trash stays 2–3 rapid hits (+ player damage growth)
+  damagePerMinute: 0.045, speedPerMinute: 0.012,
   collapseWarningAt: 1080, collapseAt: 1200, collapseWaveInterval: 10,
   collapseWaveStartSize: 8, collapseWaveGrowth: 3, collapseWaveMax: 50, collapseSlots: 16,
   collapseBudget: 1.5, collapseBudgetGrowth: 0.025,
@@ -36,7 +45,7 @@ export const LOOT = {
 };
 export const OBJECTIVES = {
   interactRadius: 2.5, touchRadius: 1.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,
-  sealTrickleEvery: 2.5, sealElites: 2, sealMinRange: 10, sealMaxRange: 15, healFraction: 0.35,
+  sealTrickleEvery: 2.5, sealTrickleCount: 3, sealElites: 2, sealMinRange: 10, sealMaxRange: 15, healFraction: 0.35,
   guardedChestGuards: 3, guardRange: 7, guardAmbushRange: 18, tabletXp: 12, resCrystalXp: 22, xpBurstGems: 4, resonanceSeconds: 20,
   requiredSeals: 3, sealProgressEvery: 1, sealWardenRange: 6,
 };

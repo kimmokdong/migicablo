@@ -47,6 +47,19 @@ export interface SpellSlotRt {
   acquiredAt: number;                  // sim time
   /** behaviour-private persistent state (e.g. orbit angle, alternating pulse phase) */
   state: Float64Array;                 // length 8
+  // ---- manual casting (control redesign 2026-12-11)
+  auto: boolean;                       // per-slot auto-cast toggle
+  manaCost: number;                    // current mana cost (profile × level, before ultimate/mods)
+}
+
+/** Per-step casting input (copied from InputState by sim.step; read by spells/index.ts). */
+export interface CastInput {
+  hasAim: boolean;                     // false → legacy aim (nearest enemy)
+  aimX: number; aimZ: number;          // world-space aim point (unclamped)
+  held: number;                        // slot bits held this step
+  prevHeld: number;                    // slot bits held last step (rising-edge detection)
+  failSent: number;                    // slot bits whose current press already emitted castFail
+  legacy: boolean;                     // InputState.cast absent → every slot behaves as an unguarded auto slot (old callers/tests)
 }
 
 /** Player runtime = public PlayerState + internals. */
@@ -64,6 +77,11 @@ export interface PlayerRt extends PlayerState {
   damageTaken: number;
   standingStillT: number;
   spellViews: SpellSlotView[]; passiveViews: PassiveView[]; relicViews: RelicView[];
+  // ---- manual casting (required here; optional in the public PlayerState type)
+  mana: number; maxMana: number; manaRegen: number;
+  faceAimT: number;                    // seconds left facing the aim direction after a cast
+  faceAimX: number; faceAimZ: number;
+  channelT: number;                    // seconds left of beam channelling (movement slowed)
 }
 
 export interface Progress {
@@ -107,6 +125,7 @@ export interface SimCtx {
   env: EnvRt;
   offers: OfferRt;
   progress: Progress;
+  cast: CastInput;
   stats: RunStats;
   hooks: Hooks;
   dev: { invincible: boolean; noSpawn: boolean };

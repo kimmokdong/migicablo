@@ -110,7 +110,10 @@ export type SimEvent =
   | { t: 'env'; kind: string; x: number; z: number; radius: number }              // environment object changed (puddle frozen, crystal shattered…)
   | { t: 'announce'; key: string; params?: Record<string, string | number> }       // HUD banner (i18n key)
   | { t: 'boss'; stage: 'intro' | 'phase' | 'defeated'; phase: number }
-  | { t: 'runEnd'; victory: boolean };
+  | { t: 'runEnd'; victory: boolean }
+  // ---- manual casting (control redesign 2026-12-11): a held slot button could not cast for lack of mana.
+  //      Emitted on the RISING EDGE of the press only (UI flashes the mana bar / slot).
+  | { t: 'castFail'; slot: number; reason: 'mana' };
 
 // ---------------------------------------------------------------------------------------------------------------
 export interface SpellSlotView {

@@ -18,10 +18,12 @@ import { queryCircle } from '../../spatial';
 import { RESONANCE } from '../../../data/environment';
 import { resonanceFactor, weatherMul, worldReaction } from '../../environment';
 import { CAST, fxSpec, rot, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx } from '../common';
+// MANUAL CASTING (2026-12-11): the line-from-the-player design below is replaced by a ground-targeted eruption at the
+// aim point (see `cast`). The spire/pillar/aftershock fx machinery is unchanged.
 
 const ERUPT_T = 0.3;
 const PILLAR_R = 0.8, PILLAR_MAX = 6, PILLAR_HITS = 3, PILLAR_BLAST_R = 2.5, RES_BLAST_R = 2;
-const STAR_LINES = 8, STAR_LEN = 10;
+const STAR_LINES = 8, STAR_LEN = 6;
 const Q = new Int32Array(2048);
 
 function markBits(f: FxRt, id: number, bit: number): number {
@@ -34,47 +36,71 @@ function markBits(f: FxRt, id: number, bit: number): number {
   return 0;
 }
 
+/** One spire fx. `leader` null → this spire leads (owns the hit memory). Returns the fx. */
+function spire(ctx: SimCtx, slot: Parameters<SpellBehaviour['cast']>[1], x: number, z: number, dx: number, dz: number,
+  r: number, dmg: number, delay: number, after: number, life: number, last: boolean, idx: number, leader: FxRt | null, leaderIdx: number): FxRt | null {
+  const f = spawnSpellFx(ctx, slot, { kind: 'stoneSpire', x, y: 0, z, dx, dz, radius: r, life, dmg, phase: 0 });
+  if (!f) return null;
+  f.data[0] = delay; f.data[1] = idx; f.data[2] = last ? 1 : 0;
+  const L = leader ?? f;
+  f.n[0] = L.id; f.n[2] = leader ? leaderIdx : ctx.fx.active.length - 1; f.n[1] = after;
+  return f;
+}
+
 export const stoneSpires: SpellBehaviour = {
   kind: 'stoneSpires',
+  // Manual casting (2026-12-11): GROUND-targeted. A player-coloured telegraph ('spireTelegraph') marks the aim point
+  // for `delay` s, then one big spire erupts there (radius, dmg), followed 0.08 s later by a ring of `ring` smaller
+  // spires around it (ringR, ringDmg; each enemy is hit once per pass by the centre OR the ring). Lv3 the centre
+  // stays as a pillar · Lv4 aftershock (centre + ring re-erupt 0.5 s later at 50 %) · Lv5 every 4th cast a radial
+  // star of 8 lines (6 m) out of the impact.
   cast(ctx, slot, p, t) {
-    const pl = ctx.player;
-    const star = !!p.starEvery && (slot.castCount + 1) % p.starEvery === 0;
-    const lines = star ? STAR_LINES : (p.lines ?? 1) + CAST.extra;
-    const spacing = p.spacing ?? 1.2, start = p.start ?? 1.5;
-    const count = star ? Math.floor((STAR_LEN - start) / spacing) + 1 : (p.count ?? 6);
-    const r = (p.radius ?? 1) * CAST.area;
-    const fan = p.fan ?? 0;
+    const x0 = t.x, z0 = t.z;
+    if (isVoid(ctx, x0, z0)) return;
+    const r = (p.radius ?? 2.6) * CAST.area;
     const dmg = p.dmg * weatherMul(ctx, 'earthDamage');
-    for (let L = 0; L < lines; L++) {
-      let a: number;
-      if (star) a = L * (Math.PI * 2 / STAR_LINES);
-      else if (lines === 2) a = L === 0 ? -fan : fan;
-      else a = (L - (lines - 1) / 2) * fan;
-      rot(t.dx, t.dz, a, V);
+    const delay = p.delay ?? 0.45;
+    const ringN = p.ring ?? 0, ringR = (p.ringR ?? 1) * CAST.area, ringD = r + ringR * 0.6;
+    const ringDelay = delay + 0.08;
+    const after = p.aftershock ? ringDelay + 0.5 : 0;
+    const outer = ringN > 0 ? ringD + ringR : r;
+    const tel = spawnSpellFx(ctx, slot, { kind: 'spireTelegraph', x: x0, y: 0, z: z0, dx: t.dx, dz: t.dz, radius: outer, life: delay, dmg: 0, phase: 0 });
+    if (tel) { tel.data[0] = delay; tel.data[1] = r; }
+    const lifeOf = (d: number) => Math.max(d, after) + ERUPT_T + 0.05;
+    const lead = spire(ctx, slot, x0, z0, t.dx, t.dz, r, dmg, delay, after, lifeOf(Math.max(ringDelay, delay)), true, 0, null, -1);
+    if (!lead) return;
+    const leadIdx = lead.n[2];
+    for (let k = 0; k < ringN; k++) {
+      rot(t.dx, t.dz, k * (Math.PI * 2 / ringN), V);
+      const x = x0 + V.x * ringD, z = z0 + V.z * ringD;
+      if (isVoid(ctx, x, z)) continue;
+      spire(ctx, slot, x, z, V.x, V.z, ringR, (p.ringDmg ?? dmg * 0.5) * weatherMul(ctx, 'earthDamage'), ringDelay, after, lifeOf(ringDelay), false, k + 1, lead, leadIdx);
+    }
+    const star = !!p.starEvery && (slot.castCount + 1) % p.starEvery === 0;
+    if (!star) return;
+    const spacing = p.spacing ?? 1.2, count = Math.floor(STAR_LEN / spacing);
+    for (let L = 0; L < STAR_LINES; L++) {
+      rot(t.dx, t.dz, L * (Math.PI * 2 / STAR_LINES) + Math.PI / STAR_LINES, V);
       const dx = V.x, dz = V.z;
-      let leader: FxRt | null = null;
-      let leaderIdx = -1;
+      let sl: FxRt | null = null, sli = -1;
       for (let k = 0; k < count; k++) {
-        const d = start + k * spacing;
-        const x = pl.x + dx * d, z = pl.z + dz * d;
+        const d = outer + 0.6 + k * spacing;
+        const x = x0 + dx * d, z = z0 + dz * d;
         if (isVoid(ctx, x, z)) break;
-        const delay = k * (p.delay ?? 0.06);
-        const last = k === count - 1 || isVoid(ctx, pl.x + dx * (d + spacing), pl.z + dz * (d + spacing));
-        // the line is done at the last spire's delay; aftershock 0.5 s later
-        const lineEnd = (count - 1) * (p.delay ?? 0.06);
-        const after = p.aftershock ? lineEnd + 0.5 : 0;
-        const f = spawnSpellFx(ctx, slot, {
-          kind: 'stoneSpire', x, y: 0, z, dx, dz, radius: r, life: Math.max(k === 0 ? lineEnd : delay, after) + ERUPT_T + 0.05, dmg, phase: 0,
-        });
+        const dl = ringDelay + 0.05 + k * 0.05;
+        const f = spire(ctx, slot, x, z, dx, dz, 1, dmg * 0.4, dl, 0, Math.max(dl, ringDelay + 0.05 + (count - 1) * 0.05) + ERUPT_T + 0.05, false, k, sl, sli);
         if (!f) break;
-        f.data[0] = delay; f.data[1] = k; f.data[2] = last ? 1 : 0;
-        if (!leader) { leader = f; leaderIdx = ctx.fx.active.length - 1; }
-        f.n[0] = leader.id; f.n[2] = leaderIdx; f.n[1] = after;
-        if (last) break;
+        if (!sl) { sl = f; sli = f.n[2]; }
       }
     }
   },
 };
+
+/** Player-coloured ground telegraph for the pending eruption (power 0 → 1 over the delay). Visual only. */
+registerSpellFx('spireTelegraph', (_ctx, f) => {
+  const d = f.data[0] || 0.4;
+  f.power = Math.min(1, f.age / d);
+});
 
 function leaderOf(ctx: SimCtx, f: FxRt): FxRt {
   const a = ctx.fx.active;

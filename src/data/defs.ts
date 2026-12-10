@@ -140,7 +140,8 @@ export interface RelicDef {
 }
 export interface CharacterDef {
   id: string; nameKo: string; i18n: string;
-  element: ElementId; startSpell: string;
+  element: ElementId; startSpell: string;          // slot 0 (LMB): must be a 0-mana rapid spell (manual casting)
+  extraStartSpells?: string[];                     // further starting spells (slots 1..), e.g. the character's signature spell
   baseHp: number; moveSpeed: number;
   ultimate: string;                    // 'overload' (원소 폭주)
   patch: ModPatch;                     // passive trait

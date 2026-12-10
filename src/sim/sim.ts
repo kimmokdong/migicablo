@@ -34,7 +34,7 @@ import './hostile';            // registers hostile fx behaviours at module load
 
 
 const FALLBACK_CHARACTER: CharacterDef = {
-  id: 'emberPilgrim', nameKo: '불의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'fireball',
+  id: 'emberPilgrim', nameKo: '불의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'emberBolt',
   baseHp: 100, moveSpeed: 6.5, ultimate: 'overload', patch: {},
 };
 
@@ -77,6 +77,7 @@ export class Sim implements SimApi {
       cfg, world, rng, tick: 0, time: 0, dt: SIM_DT, events: new EventQueue(),
       enemies: createEnemyStore(), pickups: createPickups(), fx,
       progress, stats, hooks,
+      cast: { hasAim: false, aimX: 0, aimZ: 0, held: 0, prevHeld: 0, failSent: 0, legacy: true },
       dev: { invincible: !!cfg.dev?.invincible, noSpawn: !!cfg.dev?.noSpawn },
       scratch: new Int32Array(2048), scratch2: new Int32Array(2048), scratch3: new Int32Array(2048),
       tmp: { x: 0, z: 0 }, tmp2: { x: 0, z: 0 },
@@ -104,6 +105,7 @@ export class Sim implements SimApi {
     mods.recomputeMods(ctx);
     ctx.player.hp = ctx.player.maxHp;
     spells.grantSpell(ctx, ch.startSpell, 1);
+    for (const id of ch.extraStartSpells ?? []) spells.grantSpell(ctx, id, 1);
     for (const s of cfg.dev?.startSpells ?? []) spells.grantSpell(ctx, s.id, s.level);
 
     // exploration bitmaps
@@ -162,6 +164,8 @@ export class Sim implements SimApi {
   get elementPool(): readonly ElementId[] { return offers.elementPool(this.ctx); }
   get collapseIn(): number { return OBJECTIVES_COLLAPSE_AT - this.ctx.time; }
   useCatalyst(): boolean { return offers.useCatalyst(this.ctx); }
+  setAutoCast(slot: number, on: boolean): void { spells.setAutoCast(this.ctx, slot, on); this.refreshViews(); }
+  swapSlots(a: number, b: number): void { spells.swapSlots(this.ctx, a, b); this.refreshViews(); }
 
   step(raw: InputState): void {
     const ctx = this.ctx;
@@ -172,6 +176,13 @@ export class Sim implements SimApi {
     const l = Math.hypot(mx, mz);
     if (l > 1) { mx /= l; mz /= l; }
     inp.moveX = mx; inp.moveZ = mz; inp.dash = !!raw.dash; inp.ultimate = !!raw.ultimate; inp.interact = !!raw.interact;
+    // manual casting input (control redesign): aim point + held slot bits; `cast` absent = legacy auto-cast
+    const ci = ctx.cast;
+    ci.prevHeld = ci.held;
+    ci.hasAim = Number.isFinite(raw.targetX) && Number.isFinite(raw.targetZ);
+    if (ci.hasAim) { ci.aimX = raw.targetX as number; ci.aimZ = raw.targetZ as number; }
+    ci.legacy = raw.cast === undefined;
+    ci.held = ci.legacy ? 0 : ((raw.cast as number) | 0) & 31;
 
     ctx.events.beginStep();
     ctx.tick++;
@@ -206,11 +217,7 @@ export class Sim implements SimApi {
       }
       views.length = slots.length;
     }
-    for (let i = 0; i < slots.length; i++) {
-      const s = slots[i], v = views[i];
-      v.id = s.id; v.elements = s.def.elements; v.level = s.level; v.maxLevel = s.def.maxLevel; v.tier = s.def.tier;
-      v.mastered = s.mastered; v.cooldown = s.cooldown; v.cooldownMax = s.cooldownMax; v.damageDealt = s.damageDealt;
-    }
+    for (let i = 0; i < slots.length; i++) spells.fillSlotView(ctx, slots[i], views[i]);
     p.spells = views;
     p.passives = p.passiveViews;
     p.relics = p.relicViews;

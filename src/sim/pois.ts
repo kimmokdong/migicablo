@@ -134,7 +134,7 @@ function sealTrickle(ctx: SimCtx, k: number): void {
   if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn) return;
   const poi = ctx.world.pois[k], rng = ctx.rng.poi;
   const fam = dominantFamily(ctx);
-  for (let g = 0; g < 2; g++) {
+  for (let g = 0; g < OBJECTIVES.sealTrickleCount; g++) {
     const type = pickEnemyType(ctx, rng, fam);
     if (type >= 0) spawnEnemyNear(ctx, rng, type, poi.x, poi.z, OBJECTIVES.sealMinRange, OBJECTIVES.sealMaxRange, { flags: EF.Seal });
   }

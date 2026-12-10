@@ -15,6 +15,7 @@ export interface DirectorRt {
   budget: number;
   nextWave: number;
   nextElite: number;
+  nextPack: number;
   wardenIndex: number;
   lastSealWardenAt: number;            // sim time a seal wave last spawned a warden (−∞ none) → skips a scheduled warden
   warned: boolean;
@@ -55,7 +56,7 @@ export function enemyColumns(store: EnemyRt): EnemyW2 {
 export function createDirector(ctx: SimCtx): DirectorRt {
   enemyColumns(ctx.enemies);
   return {
-    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst, wardenIndex: 0,
+    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst, nextPack: 1, wardenIndex: 0,
     lastSealWardenAt: -1e9, warned: false, nextWraithWave: D.collapseAt, wraithWave: 0, catalystMisses: 0, playerChillT: 0,
   };
 }
@@ -107,11 +108,11 @@ function spawnHeading(ctx: SimCtx): number {
     : rng.range(-Math.PI, Math.PI);
 }
 
-function ringPosition(ctx: SimCtx, type: number, out: Vec2, arc?: number): boolean {
+function ringPosition(ctx: SimCtx, type: number, out: Vec2, arc?: number, halfArc: number = D.waveHalfArc): boolean {
   const rng = ctx.rng.spawn;
   const p = ctx.player;
   for (let attempt = 0; attempt < D.attempts; attempt++) {
-    const yaw = arc === undefined ? spawnHeading(ctx) : arc + rng.range(-D.waveHalfArc, D.waveHalfArc);
+    const yaw = arc === undefined ? spawnHeading(ctx) : arc + rng.range(-halfArc, halfArc) * (attempt < 3 ? 1 : 3);
     const radius = rng.range(D.rMin, D.rMax);
     const x = p.x + Math.sin(yaw) * radius;
     const z = p.z + Math.cos(yaw) * radius;
@@ -123,8 +124,8 @@ function ringPosition(ctx: SimCtx, type: number, out: Vec2, arc?: number): boole
   return false;
 }
 
-function ringSpawn(ctx: SimCtx, type: number, opts?: SpawnOptions, arc?: number): number {
-  if (!ringPosition(ctx, type, ctx.tmp, arc)) return -1;
+function ringSpawn(ctx: SimCtx, type: number, opts?: SpawnOptions, arc?: number, halfArc?: number): number {
+  if (!ringPosition(ctx, type, ctx.tmp, arc, halfArc)) return -1;
   return spawnEnemyOfType(ctx, type, ctx.tmp.x, ctx.tmp.z, opts);
 }
 
@@ -144,13 +145,13 @@ function normalType(ctx: SimCtx, family?: string): number {
   return family === 'wisp' ? ENEMY_INDEX.wisp : ENEMY_INDEX.shardling;
 }
 
-function spawnRegular(ctx: SimCtx, type: number, arc?: number): number {
+function spawnRegular(ctx: SimCtx, type: number, arc?: number, halfArc?: number): number {
   const instability = ctx.progress.instability;
   if (!ctx.rng.spawn.chance(D.mutationChance + instability * D.mutationChancePerInstability)) {
-    return ringSpawn(ctx, type, undefined, arc);
+    return ringSpawn(ctx, type, undefined, arc, halfArc);
   }
   const mutation = rollMutation(ctx.rng.spawn, ctx.world.ecology.mutations, 1 + instability, 1);
-  return ringSpawn(ctx, type, { mutation }, arc);
+  return ringSpawn(ctx, type, { mutation }, arc, halfArc);
 }
 
 export function updateDirector(ctx: SimCtx): void {
@@ -227,21 +228,41 @@ export function updateDirector(ctx: SimCtx): void {
       const arc = spawnHeading(ctx);
       const family = bossFamily ?? ENEMY_TYPES[normalType(ctx)].family;
       const size = Math.min(D.waveMaxSize, Math.floor(D.waveStartSize + minute * D.waveSizePerMinute));
-      for (let j = 0; j < size && alive < target && s.budget >= 1; j++) {
+      for (let j = 0; j < size && alive < target + D.waveOverflow; j++) {
         if (spawnRegular(ctx, normalType(ctx, family), arc) >= 0) {
           alive++;
-          s.budget--;
+          s.budget = Math.max(0, s.budget - 1);
         }
       }
+      s.nextPack = Math.max(s.nextPack, ctx.time + D.packEvery[0]);    // breathing room after a wave
     }
   }
 
-  for (let j = 0; j < D.spawnBatch && alive < target && s.budget >= 1; j++) {
-    if (spawnRegular(ctx, normalType(ctx, bossFamily)) < 0) break;
-    alive++;
-    s.budget--;
+  // packs: one family from one direction, every packEvery s while under the alive target
+  if (ctx.time >= s.nextPack && alive < target && s.budget >= 1) {
+    const rng = ctx.rng.spawn;
+    // breathing room shrinks with the deficit: a near-full field waits 6–8 s, a half-empty one only packEveryHungry s
+    const deficit = (target - alive) / Math.max(1, target);
+    const hunger = Math.min(1, deficit * 2);
+    s.nextPack = ctx.time + rng.range(D.packEvery[0], D.packEvery[1]) * (1 - hunger) + D.packEveryHungry * hunger;
+    const arc = spawnHeading(ctx);
+    const family = bossFamily ?? ENEMY_TYPES[normalType(ctx)].family;
+    const base = Math.floor(D.packSize + minute * D.packSizePerMinute);
+    const size = Math.min(D.packMaxSize, Math.max(base, Math.ceil((target - alive) * 0.5)), target - alive + 2);
+    for (let j = 0; j < size && s.budget >= 1; j++) {
+      if (spawnRegular(ctx, normalType(ctx, family), arc, D.packHalfArc) < 0) continue;
+      alive++;
+      s.budget--;
+    }
+  }
+  // the very start: fill up to the target immediately-ish (one pack per second) so the first fight is not empty
+  if (ctx.time < 20 && alive < Math.min(target, 6) && s.budget >= 1 && ctx.tick % 60 === 0) {
+    if (spawnRegular(ctx, normalType(ctx, bossFamily)) >= 0) s.budget--;
   }
 }
+
+/** XP multiplier for enemies spawned at `minute` (manual-casting density). */
+export function xpScale(minute: number): number { return Math.min(D.xpMax, D.xpBase + D.xpQuad * minute * minute); }
 
 /** Spawn one enemy of ENEMY_TYPES[typeIdx] at (x,z) with full stat scaling. Returns index or -1. */
 export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: number, opts?: SpawnOptions): number {
@@ -297,7 +318,7 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.baseDamage[i] = e.dmgMul[i];
   e.armor[i] = def.armor;
   e.mass[i] = def.mass * (heavy ? mp.heavy.mass : 1);
-  e.xp[i] = (e.flags[i] & EF.NoXp) !== 0 ? 0 : def.xp * (elite === 1 ? D.eliteHp : 1);
+  e.xp[i] = (e.flags[i] & EF.NoXp) !== 0 ? 0 : def.xp * xpScale(ctx.time / D.minute) * (elite === 1 ? D.eliteHp : 1);
   e.aiCd[i] = def.params.cooldown ? def.params.cooldown * 0.25 + (e.id[i] % 19) / 20 : 0;
   e.trailCd[i] = (e.id[i] % 19) / 20;
   return i;

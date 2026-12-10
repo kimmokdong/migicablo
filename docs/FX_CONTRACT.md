@@ -993,6 +993,46 @@ EnemyStore type only so mock stores stay valid):
 | `SimApi.collapseIn` | `number` | seconds until Collapse (`1200 − time`; negative once running) → collapse/boss HUD timer. |
 | `SimApi.useCatalyst()` | `() => boolean` | spend one Catalyst to open the evolve/fuse choice (crucible-style offer); false if nothing eligible / no catalyst / offer open. |
 
+### 9.1 Manual casting (control redesign 2026-12-11)
+
+Input and API (fields declared by the coordinator in `api.ts`; the sim fills all of them):
+| Field | Type | Semantics |
+|---|---|---|
+| `InputState.targetX/targetZ` | `number?` | world aim point. Absent/NaN → aim at the nearest enemy (≤ 25 m), else straight ahead. |
+| `InputState.cast` | `number?` | bitmask of HELD slot buttons (bit s = slot s; 5 bits used). Held = repeat whenever ready. **Absent = legacy mode**: every slot auto-casts with the old targeting rules and costs no mana (headless tests / old callers only; the game must always send `cast`, even 0). |
+| `SpellSlotView.manaCost` | `number` | mana per cast at the current level (0 while the ultimate is active). |
+| `SpellSlotView.auto` | `boolean` | auto-cast toggle of this slot. |
+| `SpellSlotView.castType` | `CastType` | `aimed` (projectile/line toward the aim) · `target` (snaps to an enemy) · `ground` (lands at the aim point) · `cone` · `beam` · `self` (centred on the player). Drives the reticle. |
+| `SpellSlotView.range` | `number` | the aim point is clamped to this distance (draw the range ring / clamp the reticle here). |
+| `SpellSlotView.aoe` | `number` | reticle radius at the aim point (0 = none); already includes area mods and the ultimate. |
+| `PlayerState.mana / maxMana / manaRegen` | `number` | mana (100 / 100 / 6 per s at start). |
+| `SimApi.setAutoCast(slot, on)` | method | toggles a slot's auto-cast. |
+| `SimApi.swapSlots(a, b)` | method | swaps two slots (cooldown, level, auto flag travel with the spell). |
+
+Rules the UI may rely on: a slot casts when (held OR auto) AND `cooldown ≤ 0` AND `mana ≥ manaCost`. An auto slot
+only fires when an enemy is in the spell's useful area at the aim point and never takes mana below 30 % of max;
+manual presses ignore both guards. `target` spells hold (no cooldown, no mana) when no enemy is within 4 m of the aim
+point or within ±45° of the aim direction. `player.yaw` faces the cast direction for 0.35 s after each cast. While a
+`beam` spell channels (1 s after a cast) the player moves at 50 % speed.
+
+New event: `{ t: 'castFail', slot, reason: 'mana' }` — a held press could not cast for lack of mana. Emitted ONCE per
+press (on the press, or when the cooldown ends during the press); never repeated while the button stays held.
+→ flash the slot / mana bar.
+
+New FxEntity kind:
+| kind | beh | fields | Visual |
+|---|---|---|---|
+| `spireTelegraph` | `spireTelegraph` | x,z = aim point; `radius` = outer radius of the coming eruption (centre spire + ring); `life` = delay (0.40–0.45 s); `power` 0 → 1 over the delay; `data[0]` = delay, `data[1]` = centre-spire radius; `elements` ['earth']; `hostile` false | **player-coloured** ground circle (NOT the hostile red telegraph) that fills as it charges; vanishes when the spires erupt. |
+
+Changed spell semantics (same kinds, same fields):
+- `fireball` orbs no longer home: they fly straight toward the (range-clamped) aim point on a low arc (apex 0.7 m)
+  and burst on the first enemy body touched or at the aim point. `n[0..1]`/`data[0..1]` = aim point; `targetIdx` unused.
+- `stoneSpires`: no more lines from the player. One big `stoneSpire` (radius = level radius 2.6–3.2) erupts at the
+  aim point after the telegraph, then a ring of 6–8 small `stoneSpire`s (radius 1) 0.08 s later; Lv5 star = 8 short
+  lines of small spires radiating from the impact. Pillar = the centre spire.
+- New starter spell `emberBolt` (emberPilgrim's slot 0, 0 mana): uses `fxKind`/kind `fireball` with a small blast
+  (r1.2–1.9) — the VFX can reuse the fireball visual at a smaller scale (`radius`). Not in the offer pool.
+
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

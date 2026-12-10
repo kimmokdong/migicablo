@@ -15,13 +15,13 @@ const IDLE: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, int
 test('fusion frees a slot and re-enables newSpell cards', () => {
   const seed = 'fusion-slot';
   const pool = buildElementPool(seed, 'fire', 'wind');
-  const extra = pool.filter(e => e !== 'fire' && e !== 'wind').map(e => BASE_SPELL_BY_ELEMENT[e]!).slice(0, 3);
+  const extra = pool.filter(e => e !== 'fire' && e !== 'wind').map(e => BASE_SPELL_BY_ELEMENT[e]!).slice(0, 2);
   const world = makeArenaWorld(seed, { environment: { resonance: 'wind' } });
   const sim = createSim({
     seed, characterId: 'emberPilgrim', difficulty: 0, world,
     dev: { noSpawn: true, invincible: true, startSpells: [{ id: 'galeBlades', level: 5 }, ...extra.map(id => ({ id, level: 2 }))] },
   });
-  // Character start spell fireball Lv1 → master it.
+  // Manual casting: emberPilgrim starts with emberBolt (slot 0); fireball (mastered) is the 5th slot.
   sim.dev.grantSpell('fireball', 5);
   sim.step(IDLE);
   while (sim.pendingOffer) sim.skipOffer();

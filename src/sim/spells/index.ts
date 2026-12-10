@@ -1,13 +1,14 @@
 // [W3] Spell framework: slots, cooldowns, targeting, behaviour dispatch, level/evolve/fuse/master rules.
 import type { SimCtx, SpellSlotRt } from '../ctx';
+import type { SpellSlotView } from '../api';
 import type { ElementId } from '../../data/elements';
 import { pairKey } from '../../data/elements';
-import { EVOLUTIONS, FUSIONS, SPELLS } from '../../data/spells';
+import { CAST_PROFILES, EVOLUTIONS, FUSIONS, MANA, SPELLS, type CastProfile } from '../../data/spells';
 import { COMBAT, REACTION_COUNT } from '../../data/reactions';
 import { RESONANCE, MANA_PHASE } from '../../data/environment';
 import { BEHAVIOURS } from './behaviours/index';
 import { beginCast, CAST, slotSpec, hitCircle, type Target } from './common';
-import { densestPoint, nearestEnemy, queryCircle, randomEnemy, strongestEnemy } from '../spatial';
+import { densestPoint, nearestEnemy, queryCapsule, queryCircle, randomEnemy, strongestEnemy } from '../spatial';
 import { weatherAdd, manaPhaseElement, resonanceFactor } from '../environment';
 import { statusColumns } from '../statuses';
 
@@ -138,6 +139,15 @@ export function cooldownFor(ctx: SimCtx, slot: SpellSlotRt): number {
   return cd * (1 - red) / (ctx.player.ultActive > 0 ? 2 : 1) * phase * (ctx.env ? ctx.env.deviceCast : 1);
 }
 
+/** Per-step casting (control redesign 2026-12-11).
+ *  A slot casts when (held OR auto) AND cooldown ≤ 0 AND mana ≥ cost (ultimate active: every cast is free).
+ *  - held = InputState.cast bit; a held slot repeats whenever ready. Manual presses ignore the auto guards; a press that
+ *    lacks mana emits `castFail` on its rising edge only.
+ *  - auto slot (not held): fires at the aim point only if a living enemy is in the spell's useful area there, and never
+ *    takes mana below MANA.autoReserve × maxMana.
+ *  - legacy (InputState.cast absent): every slot behaves like the old auto-cast (authored targeting rules, no guards,
+ *    no mana) so headless tests and old callers keep working.
+ *  A cast with nothing to hit (target spell without a target / legacy without a target) is held: no cooldown, no mana. */
 export function updateSpells(ctx: SimCtx): void {
   const sp = ctx.spells;
   const dt = ctx.dt;
@@ -145,27 +155,108 @@ export function updateSpells(ctx: SimCtx): void {
   sp.lifestealBudget = Math.min(lsCap, sp.lifestealBudget + lsCap * dt);
   if (!ctx.player.alive) { refreshSpellViews(ctx); return; }
   const rangeCap = weatherAdd(ctx, 'targetRangeCap') || Infinity;      // dense fog: auto-target ≤ 12 m
+  const ci = ctx.cast, pl = ctx.player;
+  const legacy = !ci || ci.legacy;
+  if (ci) ci.failSent &= ci.held & ci.prevHeld;           // a released (or newly pressed) button may report again
   for (let s = 0; s < sp.slots.length; s++) {
     const slot = sp.slots[s];
     if (slot.cooldown > 0) slot.cooldown -= dt;
+    const bit = 1 << s;
+    const held = legacy || (ci.held & bit) !== 0;
+    const auto = !held && slot.auto;
+    if (!held && !auto) continue;
     if (slot.cooldown > 0) continue;
     const def = slot.def;
     const beh = BEHAVIOURS[def.kind];
     if (!beh) { slot.cooldown = 1; continue; }
-    const range = Math.min(def.range, rangeCap);
+    const prof = CAST_PROFILES[slot.id];
+    const range = Math.min(legacy ? def.range : (prof?.range ?? def.range), rangeCap);
+    const cost = legacy || pl.ultActive > 0 ? 0 : slot.manaCost;
+    if (cost > pl.mana + 1e-6) {
+      // once per press: the first time a held press is blocked by mana (a press during the cooldown reports when
+      // the cooldown ends). Never repeats while the button stays held.
+      if (!auto && (ci.failSent & bit) === 0) { ci.failSent |= bit; ctx.events.push({ t: 'castFail', slot: s, reason: 'mana' }); }
+      continue;
+    }
+    if (auto && cost > 0 && pl.mana - cost < MANA.autoReserve * pl.maxMana) continue;
     const targeting = def.tags?.includes('bestLine') ? 'bestLine' : def.targeting;
     const dr = def.levels[slot.level - 1].dr ?? 3;
-    if (!acquireTarget(ctx, targeting, range, T, dr)) { slot.cooldown = 0; continue; }
+    if (legacy) { if (!acquireTarget(ctx, targeting, range, T, dr)) { slot.cooldown = 0; continue; } }
+    else if (!resolveAim(ctx, prof, range, T)) { slot.cooldown = 0; continue; }
+    if (auto && !usefulAt(ctx, prof, range, T)) { slot.cooldown = 0; continue; }
     castSlot(ctx, s, slot, range);
-    // relic rule: echoCast — 15 % chance to cast once more (combat stream)
+    if (cost > 0) pl.mana = Math.max(0, pl.mana - cost);
+    pl.faceAimT = MANA.faceAimT; pl.faceAimX = T.dx; pl.faceAimZ = T.dz;
+    if (prof && prof.channel > 0 && !legacy) pl.channelT = prof.channel;
+    // relic rule: echoCast — 15 % chance to cast once more (combat stream), free
     if (ctx.mods?.rules.has('echoCast') && ctx.rng.combat.next() < COMBAT.echoCastChance) {
-      if (acquireTarget(ctx, targeting, range, T, dr)) castSlot(ctx, s, slot, range);
+      const ok = legacy ? acquireTarget(ctx, targeting, range, T, dr) : resolveAim(ctx, prof, range, T);
+      if (ok) castSlot(ctx, s, slot, range);
     }
     slot.cooldownMax = cooldownFor(ctx, slot);
     slot.cooldown += slot.cooldownMax;
     if (slot.cooldown < 0) slot.cooldown = 0;
   }
   refreshSpellViews(ctx);
+}
+
+const QA = new Int32Array(2048);
+
+/** Manual aim resolution: aim point (input, else nearest enemy, else ahead) clamped to `range` from the player.
+ *  target: enemy nearest the clamped aim point within MANA.snap, else the nearest enemy within ±45° of the aim
+ *  direction and `range`; none → false (cast held). self: centred on the player, direction = aim. */
+export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: number, t: Target): boolean {
+  const p = ctx.player, ci = ctx.cast;
+  let ax: number, az: number;
+  if (ci && ci.hasAim) { ax = ci.aimX; az = ci.aimZ; }
+  else {
+    const i = nearestEnemy(ctx, p.x, p.z, MANA.legacyAim);
+    if (i >= 0) { ax = ctx.enemies.x[i]; az = ctx.enemies.z[i]; }
+    else { ax = p.x + p.aimX * range * 0.5; az = p.z + p.aimZ * range * 0.5; }
+  }
+  let dx = ax - p.x, dz = az - p.z;
+  let d = Math.hypot(dx, dz);
+  if (d > 1e-3) { dx /= d; dz /= d; } else { const l = Math.hypot(p.aimX, p.aimZ) || 1; dx = p.aimX / l; dz = p.aimZ / l; d = 0; }
+  if (d > range) d = range;
+  t.dx = dx; t.dz = dz; t.dist = d; t.x = p.x + dx * d; t.z = p.z + dz * d; t.idx = -1; t.id = -1;
+  const type = prof?.castType ?? 'aimed';
+  if (type === 'self') { t.x = p.x; t.z = p.z; t.dist = 0; return true; }
+  let i = nearestEnemy(ctx, t.x, t.z, MANA.snap);
+  if (i >= 0) {
+    const e = ctx.enemies;
+    if (Math.hypot(e.x[i] - p.x, e.z[i] - p.z) > range + e.radius[i]) i = -1;
+  }
+  if (type === 'target') {
+    if (i < 0) {
+      // nearest to the player in the aim direction (±45°)
+      const e = ctx.enemies, n = queryCircle(ctx, p.x, p.z, range, QA);
+      let bd = Infinity;
+      for (let j = 0; j < n; j++) {
+        const k = QA[j]; const ex = e.x[k] - p.x, ez = e.z[k] - p.z; const el = Math.hypot(ex, ez);
+        if (el > 1e-3 && (ex * dx + ez * dz) / el < Math.SQRT1_2) continue;
+        if (el < bd) { bd = el; i = k; }
+      }
+    }
+    if (i < 0) return false;
+    const e = ctx.enemies;
+    t.idx = i; t.id = e.id[i]; t.x = e.x[i]; t.z = e.z[i];
+    const tx = t.x - p.x, tz = t.z - p.z, tl = Math.hypot(tx, tz);
+    t.dist = tl; if (tl > 1e-3) { t.dx = tx / tl; t.dz = tz / tl; }
+    return true;
+  }
+  if (i >= 0) { t.idx = i; t.id = ctx.enemies.id[i]; }
+  return true;
+}
+
+/** Auto-cast guard: a living enemy inside the spell's useful area at the resolved aim. */
+export function usefulAt(ctx: SimCtx, prof: CastProfile | undefined, range: number, t: Target): boolean {
+  const p = ctx.player;
+  const type = prof?.castType ?? 'aimed';
+  const u = prof?.useful ?? 2;
+  if (type === 'target') return t.idx >= 0;
+  if (type === 'ground') return queryCircle(ctx, t.x, t.z, u, QA) > 0;
+  if (type === 'self') return queryCircle(ctx, p.x, p.z, u, QA) > 0;
+  return queryCapsule(ctx, p.x, p.z, p.x + t.dx * range, p.z + t.dz * range, u, QA) > 0;
 }
 
 function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number): void {
@@ -182,7 +273,34 @@ function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number): voi
   });
 }
 
-/** Mirror slots into player.spellViews (idempotent; W1 may also refresh). */
+/** Mana cost of a slot at its current level (profile; before ultimate). */
+export function manaCostOf(slot: SpellSlotRt): number {
+  const prof = CAST_PROFILES[slot.id];
+  if (!prof) return 0;
+  return prof.mana[Math.min(prof.mana.length, slot.level) - 1] ?? 0;
+}
+
+/** Write one slot's public view (cooldowns + manual-casting fields). Reticle `aoe` = the real hit radius at the aim
+ *  point (level radius param when the spell has one, × area mods × ultimate), so the reticle never lies. */
+export function fillSlotView(ctx: SimCtx, s: SpellSlotRt, v: SpellSlotView): void {
+  v.id = s.id; v.elements = s.def.elements; v.level = s.level; v.maxLevel = s.def.maxLevel; v.tier = s.def.tier;
+  v.mastered = s.mastered; v.cooldown = Math.max(0, s.cooldown); v.cooldownMax = s.cooldownMax; v.damageDealt = s.damageDealt;
+  const prof = CAST_PROFILES[s.id];
+  s.manaCost = manaCostOf(s);
+  v.manaCost = ctx.player && ctx.player.ultActive > 0 ? 0 : s.manaCost;
+  v.auto = s.auto;
+  v.castType = prof?.castType ?? 'aimed';
+  v.range = prof?.range ?? s.def.range;
+  let aoe = prof?.aoe ?? 0;
+  if (aoe > 0) {
+    const lvR = s.def.levels[s.level - 1].radius;
+    if (lvR !== undefined && (prof?.prototype ?? false)) aoe = lvR;
+    aoe *= (1 + (ctx.mods ? ctx.mods.area : 0)) * (ctx.player && ctx.player.ultActive > 0 ? 1.3 : 1);
+  }
+  v.aoe = aoe;
+}
+
+/** Mirror slots into player.spellViews (idempotent; sim.ts refreshes them too). */
 export function refreshSpellViews(ctx: SimCtx): void {
   const pl = ctx.player;
   if (!pl || !pl.spellViews) return;
@@ -190,11 +308,31 @@ export function refreshSpellViews(ctx: SimCtx): void {
   for (let k = 0; k < slots.length; k++) {
     const s = slots[k];
     const v = pl.spellViews[k] ??= { id: s.id, elements: s.def.elements, level: s.level, maxLevel: s.def.maxLevel, tier: s.def.tier, mastered: s.mastered, cooldown: 0, cooldownMax: 0, damageDealt: 0 };
-    v.id = s.id; v.elements = s.def.elements; v.level = s.level; v.maxLevel = s.def.maxLevel; v.tier = s.def.tier;
-    v.mastered = s.mastered; v.cooldown = Math.max(0, s.cooldown); v.cooldownMax = s.cooldownMax; v.damageDealt = s.damageDealt;
+    fillSlotView(ctx, s, v);
   }
   pl.spellViews.length = slots.length;
   pl.spells = pl.spellViews;
+}
+
+/** Toggle per-slot auto-cast. */
+export function setAutoCast(ctx: SimCtx, slot: number, on: boolean): void {
+  const s = ctx.spells.slots[slot];
+  if (s) { s.auto = !!on; refreshSpellViews(ctx); }
+}
+
+/** Swap two slots (which spell sits on which button). Cooldowns/auto flags travel with the spell. */
+export function swapSlots(ctx: SimCtx, a: number, b: number): void {
+  const sl = ctx.spells.slots;
+  if (a === b || a < 0 || b < 0 || a >= sl.length || b >= sl.length) return;
+  const t = sl[a]; sl[a] = sl[b]; sl[b] = t;
+  // persistent effects remember their slot index (owner) for stats: remap
+  const fx = ctx.fx.active;
+  for (let k = 0; k < fx.length; k++) {
+    const f = fx[k];
+    if (!f.alive || f.hostile) continue;
+    if (f.owner === a) f.owner = b; else if (f.owner === b) f.owner = a;
+  }
+  refreshSpellViews(ctx);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -214,8 +352,9 @@ function makeSlot(ctx: SimCtx, id: string, level: number): SpellSlotRt {
   const lv = Math.max(1, Math.min(def.maxLevel, Math.floor(level)));
   const slot: SpellSlotRt = {
     id, def, level: lv, mastered: false, cooldown: 0.25, cooldownMax: def.levels[lv - 1].cd, damageDealt: 0, castCount: 0,
-    acquiredAt: ctx.time, state: new Float64Array(8),
+    acquiredAt: ctx.time, state: new Float64Array(8), auto: false, manaCost: 0,
   };
+  slot.manaCost = manaCostOf(slot);
   slot.mastered = isMastered(slot);
   return slot;
 }

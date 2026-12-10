@@ -1,6 +1,7 @@
 // [W1] Player: movement (acceleration), world collision with sliding, dash (charges, i-frames), damage intake
 // (armor, shield, brief invulnerability), regen, XP/level, ultimate charge & 원소 폭주 activation.
 import { playerSlowMul } from './enemyAI';
+import { MANA } from '../data/spells/cast';
 import type { SimCtx, PlayerRt, Vec2 } from './ctx';
 import type { InputState } from './api';
 import type { ElementId } from '../data/elements';
@@ -39,6 +40,7 @@ export function createPlayer(ctx: SimCtx, ch: CharacterDef): PlayerRt {
     dashCooldown: 0, dashCooldownMax: BALANCE.dashCooldown, dashing: 0,
     ultCharge: 0, ultActive: 0,
     invuln: 0, alive: true, chilled: 0,
+    mana: MANA.max, maxMana: MANA.max, manaRegen: MANA.regen, faceAimT: 0, faceAimX: 0, faceAimZ: 1, channelT: 0,
     castPulse: 0,
     aimX: 0, aimZ: 1,
     spells: [], passives: [], relics: [],
@@ -83,7 +85,7 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   }
   const chillMul = playerSlowMul(ctx);
   p.chilled = chillMul < 1 ? 1 : 0;   // 0..1 flag for HUD/VFX (the actual slow is HOSTILE.playerChillSlow)
-  p.moveSpeed = p.baseMoveSpeed * (1 + m.moveSpeed) * chillMul;
+  p.moveSpeed = p.baseMoveSpeed * (1 + m.moveSpeed) * chillMul * (p.channelT > 0 ? MANA.channelSlow : 1);
   p.pickupRadius = BALANCE.pickupRadius * (1 + m.pickupRadius);
   p.armor = Math.min(BALANCE.maxArmor, BALANCE.playerArmor + m.armor);
   p.dashChargesMax = Math.max(1, 1 + Math.floor(m.dashCharges));
@@ -96,8 +98,12 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   if (p.castPulse > 0) p.castPulse = Math.max(0, p.castPulse - dt / BALANCE.castPulseDuration);
   if (p.ultActive > 0) p.ultActive = Math.max(0, p.ultActive - dt);
 
-  // ---- regen
+  if (p.faceAimT > 0) p.faceAimT = Math.max(0, p.faceAimT - dt);
+  if (p.channelT > 0) p.channelT = Math.max(0, p.channelT - dt);
+
+  // ---- regen (hp, mana)
   if (m.regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + m.regen * dt);
+  if (p.mana < p.maxMana) p.mana = Math.min(p.maxMana, p.mana + p.manaRegen * dt);
 
   // ---- dash recharge
   if (p.dashCharges < p.dashChargesMax) {
@@ -174,15 +180,21 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   const speed = Math.hypot(p.vx, p.vz);
   if (speed < 0.1 && p.dashT <= 0) p.standingStillT += dt; else p.standingStillT = 0;
 
-  // ---- auto-aim: nearest enemy within aimRange (grid reflects the previous step), else last move direction
-  const ni = nearestEnemy(ctx, p.x, p.z, BALANCE.aimRange);
-  if (ni >= 0) {
+  // ---- aim: direction to the input aim point (manual casting); without one, nearest enemy within aimRange
+  //      (grid reflects the previous step), else last move direction
+  const ci = ctx.cast;
+  const ni = ci && ci.hasAim ? -1 : nearestEnemy(ctx, p.x, p.z, BALANCE.aimRange);
+  if (ci && ci.hasAim) {
+    const ax = ci.aimX - p.x, az = ci.aimZ - p.z, al = Math.hypot(ax, az);
+    if (al > 1e-3) { p.aimX = ax / al; p.aimZ = az / al; }
+  } else if (ni >= 0) {
     const ax = ctx.enemies.x[ni] - p.x, az = ctx.enemies.z[ni] - p.z, al = Math.hypot(ax, az);
     if (al > 1e-4) { p.aimX = ax / al; p.aimZ = az / al; } else { p.aimX = p.faceX; p.aimZ = p.faceZ; }
   } else { p.aimX = p.faceX; p.aimZ = p.faceZ; }
 
   // ---- facing
   if (p.dashT > 0) p.yaw = Math.atan2(p.dashDirX, p.dashDirZ);
+  else if (p.faceAimT > 0) p.yaw = Math.atan2(p.faceAimX, p.faceAimZ);      // ~0.35 s after a cast: face the cast
   else if (speed > 0.5) p.yaw = Math.atan2(p.vx, p.vz);
   else p.yaw = Math.atan2(p.aimX, p.aimZ);
 

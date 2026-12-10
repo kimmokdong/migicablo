@@ -2,9 +2,10 @@
 import type { CharacterDef } from './defs';
 
 export const CHARACTERS: Record<string, CharacterDef> = {
-  /** 재의 순례자 — trait: Burn duration +15% (rule 'burnDuration'). */
+  /** 재의 순례자 — trait: Burn duration +15% (rule 'burnDuration'). Manual casting: starts with the 0-mana rapid
+   *  'emberBolt' (slot 0); fireball (mana) is offered like any base spell. */
   emberPilgrim: {
-    id: 'emberPilgrim', nameKo: '재의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'fireball',
+    id: 'emberPilgrim', nameKo: '재의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'emberBolt',
     baseHp: 100, moveSpeed: 6.5, ultimate: 'overload', patch: { rules: ['burnDuration'] },
   },
   /** 서리 기록관 (locked) — trait: Chill duration +20% (rule 'longChill'). */

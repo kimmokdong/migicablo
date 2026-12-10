@@ -3,6 +3,7 @@
 // to the nearest enemy within 4 m of it, else detonates at the last point.
 // Lv3 Kindling (death rule: burning enemies dying burst r2, cap 8/s per spell) · Lv4 Ember Pool [G] r2 3 s ·
 // Lv5 every 4th cast one Great Orb (r5, 80 abs) leaving a Fire Ring [G] (annulus 4.5–5.0, 4 s, ringDps + Burn).
+// MANUAL CASTING (2026-12-11): no homing — straight flight to the aim point, detonates on the first enemy touched.
 // fx 'fireball' / 'fireballGreat' (beh 'fireball'): phase 0 flight, 1 burst (0.25 s); n[0..1] target point,
 //   n[2..3] start, n[4] flight time, n[5] arc height, n[6] duration mult, n[7] great flag, n[8] re-homed flag;
 //   data[0..1] target point, data[2] flight time.
@@ -11,37 +12,18 @@ import type { SimCtx, SpellSlotRt } from '../../ctx';
 import type { SpellLevel } from '../../../data/defs';
 import type { ElementId } from '../../../data/elements';
 import { type FxRt } from '../../fx';
-import { resolveEnemy } from '../../enemyStore';
-import { EnemyState } from '../../api';
 import { nearestEnemy, queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
 import { registerDeathRule } from '../../statuses';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { CAST, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, type Target, registerSpellFx, gy, Y_OFF } from '../common';
 
-const ARC_H = 2.5;
+const ARC_H = 0.7;            // manual casting: low, readable arc
+const IMPACT_R = 0.9;
 const START_Y = 1.3;
 const MAX_FLIGHT = 1.4;
 const QN = new Int32Array(2048);
-const NEAR = new Int32Array(8);
-const NEAR_D = new Float64Array(8);
 const ST_GREAT = 0;            // slot.state[0] = casts counted for the Great Orb
-
-/** k nearest alive enemies within r of the player → NEAR[0..n). */
-function kNearest(ctx: SimCtx, r: number, k: number): number {
-  const e = ctx.enemies, p = ctx.player;
-  const n = queryCircle(ctx, p.x, p.z, r, QN);
-  let c = 0;
-  for (let j = 0; j < n; j++) {
-    const i = QN[j];
-    if (e.state[i] !== EnemyState.Alive) continue;
-    const dx = e.x[i] - p.x, dz = e.z[i] - p.z, d = dx * dx + dz * dz;
-    let pos = c < k ? c : k;
-    while (pos > 0 && NEAR_D[pos - 1] > d) { if (pos < k) { NEAR[pos] = NEAR[pos - 1]; NEAR_D[pos] = NEAR_D[pos - 1]; } pos--; }
-    if (pos < k) { NEAR[pos] = i; NEAR_D[pos] = d; if (c < k) c++; }
-  }
-  return c;
-}
 
 function launch(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, tx: number, tz: number, tIdx: number, k: number, great: boolean): void {
   const pl = ctx.player;
@@ -62,6 +44,8 @@ function launch(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, tx: number, tz: n
 
 export const fireball: SpellBehaviour = {
   kind: 'fireball',
+  // Manual casting (2026-12-11): orbs fly STRAIGHT toward the aim point (t.x/t.z, already clamped to range) and
+  // explode on the first enemy they touch or at the aim point. Extra orbs land `spread` m to either side of it.
   cast(ctx, slot, p, t: Target) {
     const n = (p.count ?? 1) + CAST.extra;
     let great = false;
@@ -69,13 +53,10 @@ export const fireball: SpellBehaviour = {
       slot.state[ST_GREAT] += 1;
       if (slot.state[ST_GREAT] >= p.greatEvery) { slot.state[ST_GREAT] = 0; great = true; }
     }
-    const m = kNearest(ctx, CAST.range, Math.min(8, n));
-    const e = ctx.enemies;
+    const sp = p.spread ?? 1.5;
     for (let k = 0; k < n; k++) {
-      const g = great && k === 0;
-      if (m === 0) { launch(ctx, slot, p, t.x + k * 1.2, t.z, t.idx, k, g); continue; }
-      const i = NEAR[k % m];
-      launch(ctx, slot, p, e.x[i], e.z[i], i, k, g);
+      const off = k === 0 ? 0 : (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * sp;
+      launch(ctx, slot, p, t.x + t.dz * off, t.z - t.dx * off, -1, k, great && k === 0);
     }
   },
 };
@@ -97,19 +78,6 @@ function explode(ctx: SimCtx, f: FxRt): void {
 
 registerSpellFx('fireball', (ctx, f) => {
   if (f.phase === 1) { f.power = envelope(f.age, f.life, 0, 0.25); return; }
-  // home on the target while it lives; on death re-home once to the nearest enemy within 4 m of it
-  if (f.targetId >= 0) {
-    const i = resolveEnemy(ctx.enemies, f.targetId, f.targetIdx);
-    if (i >= 0) { f.targetIdx = i; f.n[0] = ctx.enemies.x[i]; f.n[1] = ctx.enemies.z[i]; }
-    else {
-      f.targetId = -1;
-      if (f.n[8] === 0) {
-        f.n[8] = 1;
-        const j = nearestEnemy(ctx, f.n[0], f.n[1], 4);
-        if (j >= 0) { f.targetIdx = j; f.targetId = ctx.enemies.id[j]; f.n[0] = ctx.enemies.x[j]; f.n[1] = ctx.enemies.z[j]; }
-      }
-    }
-  }
   const T = f.n[4];
   const u = Math.min(1, f.age / T);
   const px = f.x, pz = f.z;
@@ -120,7 +88,9 @@ registerSpellFx('fireball', (ctx, f) => {
   if (l > 1e-4) { f.dx = dx / l; f.dz = dz / l; }
   f.data[0] = f.n[0]; f.data[1] = f.n[1]; f.data[2] = T;
   f.power = 1;
-  if (u >= 1) {
+  // impact: the first enemy body the orb touches (after a short arming distance so it never pops on the caster)
+  const hit = f.age > 0.05 && nearestEnemy(ctx, f.x, f.z, IMPACT_R) >= 0;
+  if (u >= 1 || hit) {
     explode(ctx, f);
     f.phase = 1; f.n[Y_OFF] = 0.6; f.life = f.age + 0.25;
   }
