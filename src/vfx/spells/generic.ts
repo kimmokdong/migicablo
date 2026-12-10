@@ -119,7 +119,7 @@ class TelegraphVisual extends EntityVisual {
   constructor(private type: DecalType) { super(); }
   protected onInit(s: FxState): void {
     this.endDuration = 0.18;
-    this.d = this.decal(this.type); this.d.color = [HOSTILE[0] * 1.6, HOSTILE[1] * 1.6, HOSTILE[2] * 1.6]; this.d.fadeIn = 0.08;
+    this.d = this.decal(this.type); this.d.color = [HOSTILE[0] * 1.25, HOSTILE[1] * 1.25, HOSTILE[2] * 1.25]; this.d.fadeIn = 0.08;
     this.glow = this.decal(DecalType.Glow); this.glow.color = [HOSTILE[0] * 0.5, HOSTILE[1] * 0.5, HOSTILE[2] * 0.5];
     this.place(s);
   }
@@ -130,7 +130,7 @@ class TelegraphVisual extends EntityVisual {
       d.x = s.x + s.dx * L * 0.5; d.z = s.z + s.dz * L * 0.5; d.hx = s.radius; d.hz = L * 0.5; d.rot = rot;
     } else { d.x = s.x; d.z = s.z; d.hx = d.hz = s.radius; d.rot = rot; d.p2 = this.type === DecalType.TeleCone ? (s.dataLen > 0 ? s.data[0] : 0.55) : (s.dataLen > 0 ? s.data[0] : 0.6); }
     d.p0 = clamp01(s.power); d.commit();
-    this.glow.x = d.x; this.glow.z = d.z; this.glow.hx = d.hx * 1.3; this.glow.hz = d.hz * 1.3; this.glow.rot = rot; this.glow.alpha = 0.15 + 0.25 * s.power; this.glow.commit();
+    this.glow.x = d.x; this.glow.z = d.z; this.glow.hx = d.hx * 1.3; this.glow.hz = d.hz * 1.3; this.glow.rot = rot; this.glow.alpha = 0.04 + 0.1 * s.power; this.glow.commit();
   }
   protected onUpdate(s: FxState): void { this.place(s); }
   protected override onEnd(): void { this.d.fadeAway(this.sys.time, 0.15); this.glow.fadeAway(this.sys.time, 0.15); }

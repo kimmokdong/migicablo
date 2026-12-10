@@ -14,7 +14,7 @@ interface Look {
 const BASE: Look = { motes: 0.55, moteColor: 0xffd9a8, moteSize: 1, rain: 0, snow: 0, sparks: 0, sparkColor: 0xb48cff, wet: 0, frost: 0, fogMul: 1, wind: 0.35, emissive: 1, exposure: 1 };
 export const WEATHER_LOOK: Record<Weather, Look> = {
   clear:            { ...BASE },
-  rain:             { ...BASE, motes: 0.15, rain: 1, wet: 1, fogMul: 1.9, wind: 0.5, exposure: 0.9 },
+  rain:             { ...BASE, motes: 0.15, rain: 1, wet: 1, fogMul: 1.6, wind: 0.5, exposure: 0.98 },
   gale:             { ...BASE, motes: 1, moteSize: 1.3, wind: 1, fogMul: 1.15 },
   coldSnap:         { ...BASE, motes: 0.2, moteColor: 0xd8ecff, snow: 1, frost: 1, fogMul: 1.5, wind: 0.45, exposure: 0.95 },
   heatWave:         { ...BASE, motes: 0.8, moteColor: 0xffb070, sparks: 0.5, sparkColor: 0xff8a3a, fogMul: 1.25, wind: 0.2, exposure: 1.06 },

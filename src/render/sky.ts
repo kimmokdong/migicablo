@@ -21,7 +21,7 @@ export const TOD: Record<TimeOfDay, TodPreset> = {
     sunElevation: 27, sunAzimuth: 222, sunColor: 0xffcf96, sunIntensity: 4.0,
     skyZenith: 0x3d3a78, skyMid: 0x8a5f9e, skyHorizon: 0xffb07a, skyBelow: 0x6b5a8c,
     sunGlow: 0xff9a5a, sunDisk: 14, cloudLit: 0xffc9a0, cloudShade: 0x6a4f86, cloudCover: 0.5,
-    stars: 0.15, moon: 0.5, hemiSky: 0x7f9be6, hemiGround: 0x6e6258, hemiIntensity: 0.8, envIntensity: 0.34,
+    stars: 0.15, moon: 0.5, hemiSky: 0x8aa2ee, hemiGround: 0x7c6e66, hemiIntensity: 1.05, envIntensity: 0.38,
     fogColor: 0x9c8aa6, fogSun: 0xffb489, fogDensity: 0.0017, exposure: 1.0, saturation: 1.06, contrast: 1.06, tint: 0xfff2e8, emissiveBoost: 1.0,
   },
   dawn: {

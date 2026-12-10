@@ -119,9 +119,11 @@ void main() {
       line = max(aaLine(r - 0.985, 0.012) * step(aa, hang), aaLine((aa - hang) * r, 0.015) * step(r, 1.0));
     }
     float pulse = 0.85 + 0.15 * sin(t * 9.0);
-    float fa = inside * (0.14 + 0.36 * fill * pulse);
-    a = max(fa, line);
-    rgb = vCol.rgb * (fa + line * 2.2);
+    // Readability over drama: a crisp outline carries the shape; the fill is faint so many overlapping telegraphs do not
+    // paint the ground solid red (late-game review 2026-12-10). The wind-up fill is the only part that gets denser.
+    float fa = inside * (0.045 + 0.2 * fill * pulse);
+    a = max(fa, line * 0.9);
+    rgb = vCol.rgb * (fa * 0.9 + line * 1.9);
   } else if (type < 9.5) {                            // Fire ring (additive, flames run around the circle)
     float w = max(vP.z, 0.02), rc = 1.0 - w;
     float band = exp(-pow((r - rc) / w, 2.0) * 2.0);

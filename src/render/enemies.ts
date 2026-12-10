@@ -98,12 +98,12 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         if (vSurf.z > 0.5) aaCol = mix(aaCol, vITint.rgb * (0.4 + 0.6 * dot(aaCol, vec3(0.333))), vITint.a);
         // statuses
         float aaFrozen = vFx.z;
-        aaCol = mix(aaCol, vec3(0.62, 0.84, 1.0), max(aaFrozen * 0.75, vStatus2.y * 0.35));
+        aaCol = mix(aaCol, vec3(0.50, 0.72, 0.95), max(aaFrozen * 0.6, vStatus2.y * 0.3));
         aaCol = mix(aaCol, vec3(0.34, 0.62, 0.12), vStatus.z * 0.45);
         aaCol = mix(aaCol, vec3(0.16, 0.05, 0.26), vStatus.w * 0.5);
         aaCol *= mix(1.0, 0.65, vStatus2.x);
         diffuseColor.rgb *= aaCol;`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.12, max(vFx.z, vStatus2.x * 0.8)), 0.04, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.28, max(vFx.z, vStatus2.x * 0.8)), 0.04, 1.0);`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y * (1.0 - vFx.z);`)
       .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
       .replace('#include <emissivemap_fragment>', `
@@ -122,11 +122,12 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           float fl = aaNoise3(vObj * 4.0 + vec3(0.0, -uTime * 3.0, 0.0));
           rad += vec3(2.6, 0.9, 0.2) * vStatus.x * (fr * 1.2 + smoothstep(0.55, 0.8, fl) * 0.9);
           rad += vec3(1.6, 1.4, 3.2) * vStatus.y * step(0.55, fract(uTime * 17.0 + vSeed * 9.0)) * (0.3 + fr);
-          rad += vec3(0.5, 0.9, 1.6) * vFx.z * fr * 1.6;
+          rad += vec3(0.5, 0.9, 1.6) * vFx.z * fr * 0.9;
           rad += vec3(0.35, 1.2, 0.2) * vStatus.z * fr * 0.8;
           rad += vec3(1.8, 0.5, 0.25) * step(0.5, vFx.w) * fr * (0.9 + 0.3 * sin(uTime * 2.3));
           // hit flash
-          rad += vec3(2.4, 2.2, 2.6) * vFx.x * vFx.x;
+          // rim-weighted so an enemy that is hit continuously (DoT, beams) keeps its shape instead of turning into a white blob
+          rad += vec3(1.5, 1.4, 1.7) * vFx.x * vFx.x * (0.3 + fr * 1.4);
           // death dissolve edge burns in the colour of the killing element
           if (aaDis > 0.001) { float edge = smoothstep(aaDis * 1.15 + 0.1, aaDis * 1.15 - 0.06, aaDn); rad += vITint.rgb * edge * 7.0; }
           totalEmissiveRadiance = rad;

@@ -59,7 +59,7 @@ alb = mix(alb, alb * grassCol / max(dot(grassCol, vec3(0.333)), 0.05), wG * 0.5)
 // soft darkening near coasts + large-scale stains
 alb *= mix(0.72, 1.0, smoothstep(0.0, 0.5, vExtra.x)) * mix(0.9, 1.08, aaNoise(wuv * 0.09 + 31.0));
 float wet = uWetness * (0.6 + 0.4 * vExtra.z) + vExtra.z * 0.55;
-alb *= mix(1.0, 0.6, clamp(wet, 0.0, 1.0));
+alb *= mix(1.0, 0.78, clamp(wet, 0.0, 1.0));   // wet reads through gloss; darkening more than this turns dusk / night rain to mud
 alb = mix(alb, vec3(0.80, 0.88, 0.97), uFrost * 0.55 * smoothstep(0.2, 0.8, aaNoise(wuv * 1.3) * 0.6 + aaNoise(wuv * 0.21 + 9.0) * 0.6));
 diffuseColor.rgb *= alb;
 float stoneW = (wF + wC) * (1.0 - og);

@@ -8,9 +8,10 @@ import { elUi } from './dom';
 export type WorldToScreen = (x: number, y: number, z: number, out: { x: number; y: number; visible: boolean }) => void;
 
 const F_CRIT = 1, F_WEAK = 2, F_RESIST = 4, F_DOT = 8, F_REACTION = 16;
-const MAX_LIVE = 220;
-const SPAWN_CAP_PER_FRAME = 36;
+const MAX_LIVE = 90;                 // was 220 — past ~90 the numbers hide the fight instead of describing it
+const SPAWN_CAP_PER_FRAME = 12;
 const DOT_MERGE = 0.25;
+const HIT_MERGE = 0.3;               // ordinary hits on the same enemy within this window add up into one number
 const LIFE = 0.85, LIFE_CRIT = 1.05;
 
 interface Num {
@@ -24,6 +25,7 @@ export class DamageNumbers {
   private pool: Num[] = [];
   private live: Num[] = [];
   private dotIndex = new Map<number, Num>();     // enemy id → open DoT accumulator
+  private hitIndex = new Map<number, Num>();     // enemy id → open ordinary-hit accumulator
   private spawnedThisFrame = 0;
   private w2s: WorldToScreen | null = null;
   private tmp = { x: 0, y: 0, visible: false };
@@ -56,6 +58,16 @@ export class DamageNumbers {
         return;
       }
     }
+    const critNow = (e.flags & F_CRIT) !== 0;
+    if (!dot && !critNow) {
+      // rapid spells hit the same enemy many times a second: one growing number reads better than a column of small ones
+      const open = this.hitIndex.get(e.enemy);
+      if (open && open.alive && !open.dot && open.age < HIT_MERGE && (open.flags & F_CRIT) === 0) {
+        open.amount += e.amount; open.text = fmt(open.amount); open.age = Math.min(open.age, 0.08);
+        open.x = e.x; open.y = e.y; open.z = e.z; open.flags |= e.flags & (F_WEAK | F_REACTION);
+        return;
+      }
+    }
     if (this.spawnedThisFrame >= SPAWN_CAP_PER_FRAME) return;
     let n = this.pool.pop();
     if (!n) {
@@ -76,7 +88,7 @@ export class DamageNumbers {
     if (crit) n.size *= 1.35;
     if ((e.flags & F_REACTION) !== 0) n.size *= 1.15;
     this.live.push(n);
-    if (dot) this.dotIndex.set(e.enemy, n);
+    if (dot) this.dotIndex.set(e.enemy, n); else if (!crit) this.hitIndex.set(e.enemy, n);
   }
 
   handleEvents(events: SimEvent[]): void {
@@ -85,7 +97,7 @@ export class DamageNumbers {
 
   clearAll(): void {
     for (const n of this.live) { n.alive = false; this.pool.push(n); }
-    this.live.length = 0; this.dotIndex.clear();
+    this.live.length = 0; this.dotIndex.clear(); this.hitIndex.clear();
   }
 
   update(dt: number): void {
@@ -153,6 +165,7 @@ export class DamageNumbers {
       if (n.age < n.life) { this.live[w++] = n; continue; }
       n.alive = false;
       if (n.dot && this.dotIndex.get(n.enemy) === n) this.dotIndex.delete(n.enemy);
+      if (!n.dot && this.hitIndex.get(n.enemy) === n) this.hitIndex.delete(n.enemy);
       this.pool.push(n);
     }
     this.live.length = w;

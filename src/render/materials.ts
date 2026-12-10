@@ -138,7 +138,7 @@ float aaMossMask = 0.0;
 #endif
 // rain wetness: darker, glossier on up-facing surfaces
 float aaWet = uWetness * (0.55 + 0.45 * smoothstep(0.2, 0.9, aaWN.y));
-aaCol *= mix(1.0, 0.62, aaWet);
+aaCol *= mix(1.0, 0.8, aaWet);
 // cold snap: rime on up-facing surfaces and in crevices
 float aaFrostM = uFrost * smoothstep(0.15, 0.85, aaWN.y * 0.7 + aaNoise(vAAWorldPos.xz * 1.7) * 0.5);
 aaCol = mix(aaCol, vec3(0.80, 0.88, 0.97), aaFrostM * 0.6);
