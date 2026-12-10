@@ -169,6 +169,7 @@ export const KO: Record<string, string> = {
   'hud.sealPaused': '봉인 범위를 벗어났습니다',
   'hud.lowHp': '위험',
   'hud.empty': '빈 슬롯',
+  'hint.cast': '주문 시전 (누르고 있으면 연속)', 'hint.dash': '대시', 'hint.ultimate': '원소 폭주', 'hint.auto': '칸별 자동 시전 켜기/끄기',
   'hud.lockedSlot': '잠긴 슬롯',
   'hud.resonance': '{element} 공명',
 

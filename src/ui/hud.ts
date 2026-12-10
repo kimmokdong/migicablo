@@ -39,6 +39,9 @@ export class Hud {
   private manaBar!: HTMLElement; private manaFill!: LiveBar; private manaNum!: LiveText;
   /** key labels shown on the five spell slots (set by the game scene from its bindings) */
   slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E', 'R'];
+  /** key label shown in the interact prompt */
+  interactKey = 'G';
+  private promptKey!: HTMLElement; private hint!: HTMLElement; private hintT = 0;
   private dashPips: Array<{ el: HTMLElement; fill: HTMLElement; last: number; cls: LiveClass }> = [];
   private ultTag!: HTMLElement; private ultTagCls!: LiveClass;
   private time!: LiveText; private timeCls!: LiveClass; private inst!: HTMLElement; private instLast = -1;
@@ -205,14 +208,23 @@ export class Hud {
     this.toasts = h('div', 'hud-toasts');
     this.prompt = h('div', 'hud-prompt shadowed');
     const pt = h('span');
-    this.prompt.append(h('span', 'key', { text: 'E' }), pt);
+    this.promptKey = h('span', 'key', { text: this.interactKey });
+    this.prompt.append(this.promptKey, pt);
+    // controls hint: shown for the first seconds of every run (manual casting is new to the player)
+    this.hint = h('div', 'hud-hint shadowed');
     this.promptText = new LiveText(pt);
 
-    el.append(this.vignette, this.hurt, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt);
+    el.append(this.vignette, this.hurt, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt, this.hint);
   }
 
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
     this.sim = sim; this.world = world; this.opts = { ...this.opts, ...opts };
+    this.promptKey.textContent = this.interactKey;
+    this.hintT = 28; this.hint.innerHTML = '';
+    const k = this.slotKeys;
+    const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
+    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row(['Space'], t('hint.dash')); row(['F'], t('hint.ultimate')); row(['1–5'], t('hint.auto'));
+    this.hint.classList.add('on');
     this.minimap.bind(world);
     const face = this.portrait.querySelector('.face')!;
     face.innerHTML = portraitSvg(this.opts.characterId);
@@ -332,6 +344,7 @@ export class Hud {
     if (this.bannerT <= 0 && this.bannerQueue.length) this.showBanner(this.bannerQueue.shift()!);
     // prompt
     this.updatePrompt();
+    if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hint.classList.remove('on'); }
   }
 
   private updateSlots(spells: SpellSlotView[]): void {

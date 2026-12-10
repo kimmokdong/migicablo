@@ -263,7 +263,7 @@
 .hud-mana .fill { background: linear-gradient(180deg, #a9d4ff 0%, #4b8df0 45%, #2a56b8 100%); }
 .hud-mana .mnum { position: absolute; left: calc(100% + 0.4rem); top: 50%; transform: translateY(-50%); font-size: var(--fs-xs); font-family: var(--font-display); color: #b9d6ff; letter-spacing: 0.03em; }
 .hud-mana.hit { animation: hud-bar-hit 260ms ease-out; box-shadow: 0 0 0 1px #6fa8ff, 0 0 10px #4b8df0; }
-.slot .skey { position: absolute; left: 50%; top: -0.75rem; transform: translateX(-50%); z-index: 2; padding: 0 0.3rem; min-width: 1.1rem; text-align: center;
+.slot .skey { position: absolute; left: 50%; top: -0.75rem; transform: translateX(-50%); z-index: 2; padding: 0 0.3rem; min-width: 1.1rem; text-align: center; white-space: nowrap;
   font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs); letter-spacing: 0.04em; color: #fff6d8;
   background: rgba(10,7,16,0.85); box-shadow: inset 0 0 0 1px var(--gold-mid); border-radius: 0.2rem; }
 .slot .skey:empty, .slot .scost:empty { display: none; }
@@ -277,3 +277,12 @@
 .slot.deny .sd-wrap { animation: slot-deny 240ms ease-out; }
 @keyframes slot-deny { 0% { transform: translateX(0); } 25% { transform: translateX(-3px); } 60% { transform: translateX(3px); } 100% { transform: translateX(0); } }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
+
+/* controls hint shown at the start of a run */
+.hud-hint { position: absolute; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: 96vw; bottom: 10.4rem; display: none; gap: 1.4rem; align-items: center; white-space: nowrap;
+  padding: 0.4rem 1.6rem; font-size: var(--fs-s); color: var(--text); letter-spacing: 0.03em;
+  background: linear-gradient(90deg, rgba(10,7,16,0), rgba(10,7,16,0.78) 12%, rgba(10,7,16,0.78) 88%, rgba(10,7,16,0)); }
+.hud-hint.on { display: flex; animation: ui-rise 260ms var(--ease-out) both; }
+.hud-hint .hrow { display: inline-flex; align-items: center; gap: 0.3rem; }
+.hud-hint .key { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; padding: 0 0.3rem; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs);
+  color: #fff6d8; background: rgba(10,7,16,0.9); box-shadow: inset 0 0 0 1px var(--gold-mid); border-radius: 0.2rem; }
