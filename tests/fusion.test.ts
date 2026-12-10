@@ -1,3 +1,4 @@
+import type { Offer } from '../src/sim/api';
 // [W4] Fusion frees a slot: 5 spells incl. mastered fireball + galeBlades → fuse → 4 slots incl. infernoTornado Lv1,
 // and a newSpell card becomes possible again. Needs W1 (createSim, makeArenaWorld) and W3 (grantSpell/fuseSpells/
 // eligibleFusions) to be implemented.
@@ -30,7 +31,7 @@ test('fusion frees a slot and re-enables newSpell cards', () => {
 
   sim.dev.forceOffer('crucible');
   sim.step(IDLE);
-  const offer = sim.pendingOffer;
+  const offer = pending(sim);
   assert.ok(offer, 'crucible offer opened');
   const fuse = offer.cards.find(c => c.kind === 'fuse' && c.id === 'infernoTornado');
   assert.ok(fuse, 'fusion card offered');
@@ -49,10 +50,13 @@ test('fusion frees a slot and re-enables newSpell cards', () => {
   for (let k = 0; k < 60 && !sawNewSpell; k++) {
     sim.dev.forceOffer('levelUp');
     sim.step(IDLE);
-    const o = sim.pendingOffer;
+    const o = pending(sim);
     if (!o) continue;
     sawNewSpell = o.cards.some(c => c.kind === 'newSpell');
     sim.skipOffer();
   }
   assert.ok(sawNewSpell, 'a newSpell card appears once a slot is free');
 });
+
+/** Read the pending offer without TS control-flow narrowing (it changes behind step()). */
+function pending(s: { readonly pendingOffer: Offer | null }): Offer | null { return s.pendingOffer; }

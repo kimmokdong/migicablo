@@ -41,6 +41,16 @@ export const EVOLVED_SPELLS = [
   ], { fxKind: 'absoluteZeroNova', tags: ['nova', 'control'] }),
 ];
 
+/** Sim-derived balance factor per tier level (`pw`, multiplied into every hit/DoT this spell deals; reactions excluded).
+ *  Fitted so the benchmark (tests/spells.test.ts, SPELL_DATABASE §0.4) lands on the doc's power-unit targets
+ *  (II-1/II-2/II-3 = 1.4/1.7/2.0 PU ≈ 390/475/560 pack DPS); clamped to 0.2–2.0. */
+export const EVOLVED_PW: Readonly<Record<string, readonly number[]>> = {
+  hellfire: [0.26, 0.42, 0.44],
+  thunderstorm: [1.07, 0.91, 0.33],
+  absoluteZero: [2.0, 2.0, 1.33],
+};
+for (const d of EVOLVED_SPELLS) d.levels.forEach((l, i) => { l.pw = EVOLVED_PW[d.id]?.[i] ?? 1; });
+
 export const EVOLUTION_RECIPES: EvolutionDef[] = [
   { from: 'fireball', to: 'hellfire' },
   { from: 'chainLightning', to: 'thunderstorm' },

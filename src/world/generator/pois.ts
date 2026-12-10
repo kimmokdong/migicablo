@@ -57,7 +57,7 @@ export function chooseSeals(g: Gen, rng: Rng, ctx: PoiContext): number[] {
     const set = rng.shuffle([...cand]).slice(0, 5);
     const d = set.map((s) => ctx.nodeDist[s.id]).sort((a, b) => a - b);
     let score = 0;
-    score -= d[0] < 62 ? 60 + (62 - d[0]) * 4 : d[0] > 108 ? 60 + (d[0] - 108) * 4 : 0;
+    score -= d[0] < 65 ? 60 + (65 - d[0]) * 4 : d[0] > 105 ? 60 + (d[0] - 105) * 4 : 0;
     if (maxD >= 188) score -= Math.max(0, 184 - d[4]) > 0 ? 60 + (184 - d[4]) * 3 : 0;
     let minPair = 1e9;
     for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) minPair = Math.min(minPair, len(set[i].x - set[j].x, set[i].z - set[j].z));

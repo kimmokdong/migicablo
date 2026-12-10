@@ -37,6 +37,9 @@ const materials: Record<EnemyFamily, string[]> = {
 
 const charge = { range: 9, warning: 0.8, distance: 12, dashSpeed: 16, recovery: 1, cooldown: 2.4 };
 export const ENEMY_TYPES: EnemyDef[] = [];
+/** Global contact-damage tuning knob (bot-tuned v1: the authored table × 0.7). */
+const CONTACT_SCALE = 0.7;
+
 function enemy(
   id: string, nameKo: string, family: EnemyFamily, role: EnemyDef['role'],
   hp: number, speed: number, radius: number, contactDamage: number, xp: number, unlockTime: number,
@@ -45,52 +48,52 @@ function enemy(
   const floating = family === 'wisp' || family === 'construct' || family === 'collapse' || family === 'calamity';
   ENEMY_TYPES.push({
     id, index: ENEMY_TYPES.length, nameKo, i18n: 'enemy.' + id, family, role, materials: materials[family],
-    hp, speed, radius, contactDamage, xp, unlockTime, floating, armor: 0, mass: 1, scale: 1,
+    hp, speed, radius, contactDamage: Math.round(contactDamage * CONTACT_SCALE * 10) / 10, xp, unlockTime, floating, armor: 0, mass: 1, scale: 1,
     hoverHeight: floating ? 1.25 : 0, spawnWeight: 1, params: {}, elementMul: matchups[family], ...tuning,
   });
 }
 
-enemy('shardling', '파편충', 'crystal', 'chaser', 12, 3.2, 0.43, 6, 2, 0, { spawnWeight: 5 });
-enemy('dartling', '돌진 파편', 'crystal', 'charger', 17, 3.8, 0.48, 8, 3, 60, { spawnWeight: 2, params: charge });
-enemy('geode', '정동석', 'crystal', 'defender', 42, 1.95, 0.75, 9, 5, 120, { armor: 0.32, mass: 2.8, scale: 1.25 });
-enemy('splitter', '분열체', 'crystal', 'splitter', 32, 2.65, 0.66, 7, 4, 150, { params: { children: 3 } });
-enemy('splitterling', '작은 분열체', 'crystal', 'chaser', 6, 3.7, 0.28, 4, 1, 0, { scale: 0.62, mass: 0.55, noSpawn: true });
-enemy('wisp', '마력 정령', 'wisp', 'chaser', 10, 3.35, 0.4, 5, 2, 0, { spawnWeight: 5 });
-enemy('hexwisp', '저주 정령', 'wisp', 'ranged', 19, 3.1, 0.48, 5, 4, 90, {
+enemy('shardling', '파편충', 'crystal', 'chaser', 19, 3.2, 0.43, 6, 2, 0, { spawnWeight: 5 });
+enemy('dartling', '돌진 파편', 'crystal', 'charger', 27, 3.8, 0.48, 8, 3, 60, { spawnWeight: 2, params: charge });
+enemy('geode', '정동석', 'crystal', 'defender', 67, 1.95, 0.75, 9, 5, 120, { armor: 0.32, mass: 2.8, scale: 1.25 });
+enemy('splitter', '분열체', 'crystal', 'splitter', 51, 2.65, 0.66, 7, 4, 150, { params: { children: 3 } });
+enemy('splitterling', '작은 분열체', 'crystal', 'chaser', 10, 3.7, 0.28, 4, 1, 0, { scale: 0.62, mass: 0.55, noSpawn: true });
+enemy('wisp', '마력 정령', 'wisp', 'chaser', 16, 3.35, 0.4, 5, 2, 0, { spawnWeight: 5 });
+enemy('hexwisp', '저주 정령', 'wisp', 'ranged', 30, 3.1, 0.48, 5, 4, 90, {
   spawnWeight: 2, params: { near: 10, range: 14, warning: 0.5, boltSpeed: 9, boltRadius: 0.35, boltLife: 2.4, damage: 8, cooldown: 3.2 },
 });
-enemy('bloomwisp', '개화 정령', 'wisp', 'support', 28, 2.35, 0.53, 5, 6, 240, {
+enemy('bloomwisp', '개화 정령', 'wisp', 'support', 45, 2.35, 0.53, 5, 6, 240, {
   params: { radius: 7, healRate: 0.04, interval: 0.25, range: 7 },
 });
-enemy('sentinel', '파수병', 'guardian', 'charger', 78, 2.45, 0.95, 15, 10, 300, {
+enemy('sentinel', '파수병', 'guardian', 'charger', 125, 2.45, 0.95, 15, 10, 300, {
   armor: 0.2, scale: 1.35, mass: 4, params: { ...charge, warning: 0.95, dashSpeed: 14, slamRadius: 3, slamDamage: 14 },
 });
-enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 56, 2.1, 0.82, 10, 7, 200, {
+enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 90, 2.1, 0.82, 10, 7, 200, {
   armor: 0.16, mass: 3, spawnWeight: 2, params: { frontalShield: 1 },
 });
-enemy('blinker', '점멸체', 'rift', 'teleporter', 24, 3.6, 0.47, 8, 4, 180, {
+enemy('blinker', '점멸체', 'rift', 'teleporter', 38, 3.6, 0.47, 8, 4, 180, {
   spawnWeight: 4, params: { cooldown: 3.5, warning: 0.6, distance: 8, range: 13, radius: 1.35, damage: 9 },
 });
-enemy('devourer', '포식체', 'rift', 'zone', 62, 2.5, 0.85, 12, 9, 330, {
+enemy('devourer', '포식체', 'rift', 'zone', 99, 2.5, 0.85, 12, 9, 330, {
   mass: 2.5, params: { cooldown: 4, radius: 2.2, life: 6, warning: 0.6, damage: 8 },
 });
-enemy('broodrift', '균열 산란체', 'rift', 'summoner', 75, 1.95, 0.82, 8, 10, 420, {
+enemy('broodrift', '균열 산란체', 'rift', 'summoner', 120, 1.95, 0.82, 8, 10, 420, {
   mass: 2.5, params: { cooldown: 6, warning: 0.85, radius: 3, children: 3, cap: 12, range: 20 },
 });
-enemy('ringOrb', '고리 구체', 'construct', 'turret', 43, 1.35, 0.62, 6, 7, 260, {
+enemy('ringOrb', '고리 구체', 'construct', 'turret', 69, 1.35, 0.62, 6, 7, 260, {
   spawnWeight: 3, params: { cooldown: 5, warning: 1, life: 0.4, length: 22, radius: 0.65, damage: 13, range: 21 },
 });
-enemy('prismCore', '프리즘 핵', 'construct', 'support', 58, 1.9, 0.65, 6, 9, 480, {
+enemy('prismCore', '프리즘 핵', 'construct', 'support', 93, 1.9, 0.65, 6, 9, 480, {
   params: { radius: 8, shield: 0.25, interval: 8, range: 8 },
 });
-enemy('warden', '감시자', 'guardian', 'defender', 190, 2.2, 1.22, 18, 30, 0, {
+enemy('warden', '감시자', 'guardian', 'defender', 304, 2.2, 1.22, 18, 30, 0, {
   armor: 0.21, mass: 7, scale: 1.7, noSpawn: true,
   params: { cooldown: 5, warning: 1.1, radius: 8, width: 1.5, life: 0.75, damage: 20, range: 10 },
 });
-enemy('shatteredGuardian', '부서진 세계의 수호자', 'calamity', 'boss', 7200, 0.9, 2.8, 14, 0, 0, {
+enemy('shatteredGuardian', '부서진 세계의 수호자', 'calamity', 'boss', 15000, 0.9, 2.8, 14, 0, 0, {
   scale: 3, mass: 50, hoverHeight: 1.7, noSpawn: true,
 });
-enemy('collapseWraith', '붕괴의 망령', 'collapse', 'chaser', 18, 5.8, 0.41, 9, 0, 0, { noSpawn: true });
+enemy('collapseWraith', '붕괴의 망령', 'collapse', 'chaser', 29, 5.8, 0.41, 9, 0, 0, { noSpawn: true });
 
 export const ENEMY_INDEX: Record<string, number> = Object.assign(Object.create(null), Object.fromEntries(ENEMY_TYPES.map(e => [e.id, e.index])));
 export const ENEMY_AI = {

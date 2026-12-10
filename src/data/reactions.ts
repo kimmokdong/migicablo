@@ -32,7 +32,7 @@ export const STATUS = {
 } as const;
 
 /** Status ids accepted by applyStatus beyond defs.StatusId (W3 extension). */
-export type ExtStatusId = StatusId | 'grounded' | 'crush' | 'stun';
+export type ExtStatusId = StatusId | 'grounded' | 'crush' | 'stun' | 'slow';
 
 export const COMBAT = {
   critChance: 0.05, critMul: 1.5,

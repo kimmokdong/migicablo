@@ -24,14 +24,32 @@ export function spell(
 export const LDM = [1, 1.1, 1.22, 1.36, 1.5] as const;
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const deg = (d: number) => d * Math.PI / 180;
-/** Build 5 absolute rows: `base` (Lv1) + per-level overrides; keys in `scaled` are multiplied by LDM. */
-function rows(base: SpellLevel, scaled: string[], lv: Array<Partial<SpellLevel>>): SpellLevel[] {
+/** Sim-derived balance factor per spell and level, multiplied into the LDM-scaled damage keys. Fitted so the headless
+ *  benchmark (tests/spells.test.ts: 30 immortal dummies in a 10 m disc, SPELL_DATABASE §0.4) reproduces the doc's
+ *  per-spell pack-DPS targets (§1 summary table; Lv2/Lv4 = geometric interpolation). The doc's own numbers are
+ *  design-time assumptions that "the headless sim must re-derive" (§0.4); mechanics are unchanged. Keeps every base
+ *  spell within 0.6–1.6× of the median pack DPS at equal level (director balance rule). */
+export const TUNE: Readonly<Record<string, readonly number[]>> = {
+  fireball: [2.36, 2.11, 2.12, 0.94, 0.87],
+  tidalWave: [1.3, 0.65, 0.72, 0.77, 0.83],
+  frostLances: [2.37, 1.61, 2.21, 2.57, 2.6],
+  chainLightning: [0.61, 0.35, 0.46, 0.37, 0.42],
+  miasma: [0.25, 0.25, 0.53, 0.93, 1.09],
+  galeBlades: [1.97, 2.0, 2.0, 0.99, 1.06],
+  stoneSpires: [0.8, 0.82, 1.19, 0.77, 0.78],
+  prismRay: [0.38, 0.41, 0.58, 0.65, 0.72],
+  umbralField: [0.37, 0.48, 0.64, 0.55, 0.69],
+  gravityWell: [0.95, 0.98, 0.93, 0.91, 1.17],
+};
+
+/** Build 5 absolute rows: `base` (Lv1) + per-level overrides; keys in `scaled` are multiplied by LDM × tune. */
+function rows(base: SpellLevel, scaled: string[], lv: Array<Partial<SpellLevel>>, tune: readonly number[] = [1, 1, 1, 1, 1]): SpellLevel[] {
   const out: SpellLevel[] = [];
   let cur: SpellLevel = { ...base };
   for (let l = 0; l < 5; l++) {
     cur = { ...cur, ...(lv[l] ?? {}) } as SpellLevel;
     const row: SpellLevel = { ...cur };
-    for (const k of scaled) if (row[k] !== undefined) row[k] = r1(row[k] * LDM[l]);
+    for (const k of scaled) if (row[k] !== undefined) row[k] = r1(row[k] * LDM[l] * tune[l]);
     out.push(row);
   }
   return out;
@@ -45,7 +63,7 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 1.3, dmg: 26, count: 1, radius: 2.5, speed: 14, burn: 4 },
     ['dmg', 'burn', 'kindleDmg', 'poolDps', 'ringDps'],
     [{}, { count: 2 }, { radius: 3, kindling: 1, kindleDmg: 10 }, { count: 3, pool: 3, poolDps: 6 },
-      { greatEvery: 4, greatDmg: 80, greatR: 5, ring: 4, ringDps: 10 }],
+      { greatEvery: 4, greatDmg: 80, greatR: 5, ring: 4, ringDps: 10 }], TUNE.fireball,
   ), { fxKind: 'fireball', tags: ['projectile', 'aoe'] }),
 
   // 1.2 tidalWave — expanding annulus sector [G]. arc · reach · width 1.5 · speed 12 · knock (m; elite 1, boss 0) ·
@@ -55,7 +73,7 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 2.2, dmg: 14, dr: 4, arc: deg(70), reach: 10, width: 1.5, speed: 12, knock: 3, wet: 4, puddles: 1, puddleR: 1.5, puddleLife: 6 },
     ['dmg'],
     [{}, { arc: deg(110), reach: 12, puddles: 2 }, { undertow: 0.6 }, { twin: 1, puddleR: 2, puddles: 3 },
-      { springEvery: 3, springReach: 14, springMul: 1.4, springKnock: 4, puddleLife: 8, wet: 6 }],
+      { springEvery: 3, springReach: 14, springMul: 1.4, springKnock: 4, puddleLife: 8, wet: 6 }], TUNE.tidalWave,
   ), { groundOnly: true, fxKind: 'tidalWave', tags: ['wave', 'aoe'] }),
 
   // 1.3 frostLances — fan of piercing lances (chest height). count [+N] · fan (total angle) · speed 24 · reach 16 ·
@@ -66,7 +84,7 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 1.1, dmg: 12, count: 3, fan: deg(15), speed: 24, reach: 16, pierce: 3, width: 0.25, chill: 1 },
     ['dmg', 'shardDmg'],
     [{}, { count: 5, fan: deg(40), pierce: 4 }, { splinter: 3, shardDmg: 5 }, { pierce: 999, frostLine: 2 },
-      { glacierEvery: 3, glacierDmg: 45, glacierShard: 8 }],
+      { glacierEvery: 3, glacierDmg: 45, glacierShard: 8 }], TUNE.frostLances,
   ), { fxKind: 'frostLance', tags: ['projectile', 'pierce'] }),
 
   // 1.4 chainLightning — instant chain from Strongest. chains: jumps (targets − 1) [+N] · jumpR · falloff · restrike:
@@ -77,7 +95,7 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 1.2, dmg: 18, chains: 3, jumpR: 5, falloff: 0.88, restrike: 0.35, bolts: 1 },
     ['dmg'],
     [{}, { bolts: 2 }, { fork: 0.35, jumpR: 6 }, { overcharge: 1, chains: 5 },
-      { skyEvery: 5, skyDmg: 90, skyBlast: 30, revisit: 0.5 }],
+      { skyEvery: 5, skyDmg: 90, skyBlast: 30, revisit: 0.5 }], TUNE.chainLightning,
   ), { fxKind: 'chainLightning', tags: ['chain', 'instant'] }),
 
   // 1.5 miasma — lobbed vial (0.7 s) → drifting poison cloud. dmg = impact (r3) · count [+N] (2nd ≥ 6 m apart) ·
@@ -87,7 +105,7 @@ export const BASE_SPELLS: SpellDef[] = [
   spell('miasma', '독안개', ['poison'], 0, 'densest', 12, ['poison'], rows(
     { cd: 3, dmg: 8, dr: 3, count: 1, radius: 3, life: 5, tick: 0.5, stacks: 1, drift: 0.6 },
     ['dmg', 'burst'],
-    [{}, { radius: 3.6, count: 2 }, { contagion: 1 }, { merge: 1, stackCap: 15 }, { pulse: 2, burst: 3 }],
+    [{}, { radius: 3.6, count: 2 }, { contagion: 1 }, { merge: 1, stackCap: 15 }, { pulse: 2, burst: 3 }], TUNE.miasma,
   ), { fxKind: 'miasmaCloud', tags: ['zone', 'dot'] }),
 
   // 1.6 galeBlades — boomerang blades (Aim ±30°). count [+N] · reach (out) · speed 12 out / 14 back · radius 0.6 ·
@@ -98,7 +116,7 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 1.6, dmg: 8, count: 2, reach: 7, speed: 12, back: 14, radius: 0.6, knock: 1.5 },
     ['dmg', 'orbitDmg'],
     [{}, { count: 3, reach: 8 }, { spiral: 1, lift: 0.6 }, { count: 4, orbit: 1, orbitDmg: 8 },
-      { cycloneEvery: 6, cycloneDmg: 12 }],
+      { cycloneEvery: 6, cycloneDmg: 12 }], TUNE.galeBlades,
   ), { fxKind: 'galeBlade', tags: ['projectile', 'knockback'] }),
 
   // 1.7 stoneSpires — lines of eruptions [G], heavy, Stagger. count per line · lines [+N] · fan (between lines) ·
@@ -109,7 +127,7 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 1.8, dmg: 34, count: 6, lines: 1, fan: 0, spacing: 1.2, start: 1.5, radius: 1, delay: 0.06 },
     ['dmg'],
     [{}, { lines: 2, fan: deg(20), count: 7 }, { pillar: 4 }, { lines: 3, fan: deg(25), aftershock: 0.5 },
-      { starEvery: 4, pillarBlast: 30 }],
+      { starEvery: 4, pillarBlast: 30 }], TUNE.stoneSpires,
   ), { groundOnly: true, fxKind: 'stoneSpire', tags: ['line', 'heavy'] }),
 
   // 1.8 prismRay — sweeping beam on Best line(14, 0.8). reach · width 0.8 · sweep (angle over sweepT 0.5 s) · hold 0.5 s
@@ -119,7 +137,7 @@ export const BASE_SPELLS: SpellDef[] = [
   spell('prismRay', '프리즘 광선', ['light'], 0, 'aim', 14, ['purge'], rows(
     { cd: 2, dmg: 16, reach: 14, width: 0.8, sweep: deg(40), sweepT: 0.5, hold: 0.5, holdDmg: 3 },
     ['dmg', 'holdDmg', 'verdictDmg'],
-    [{}, { sweep: deg(70), reach: 18 }, { refract: 1 }, { twin: 1 }, { verdict: 1.2, verdictDmg: 6, shards: 3 }],
+    [{}, { sweep: deg(70), reach: 18 }, { refract: 1 }, { twin: 1 }, { verdict: 1.2, verdictDmg: 6, shards: 3 }], TUNE.prismRay,
   ), { fxKind: 'prismRay', tags: ['beam', 'pierce', 'bestLine'] }),
 
   // 1.9 umbralField — curse zone (fade-in 0.4 s, tick 0.5 s). dmg per tick · radius · life · count [+N] (2nd ≥ 6 m) ·
@@ -129,7 +147,7 @@ export const BASE_SPELLS: SpellDef[] = [
   spell('umbralField', '저주의 장', ['dark'], 0, 'densest', 10, ['curse'], rows(
     { cd: 3.5, dmg: 6, dr: 3.5, radius: 3.5, life: 4, count: 1, tick: 0.5, curse: 0.15, linger: 2 },
     ['dmg'],
-    [{}, { radius: 4.2, slow: 0.2 }, { wraiths: 1 }, { count: 2 }, { collapse: 0.2 }],
+    [{}, { radius: 4.2, slow: 0.2 }, { wraiths: 1 }, { count: 2 }, { collapse: 0.2 }], TUNE.umbralField,
   ), { fxKind: 'umbralField', tags: ['zone', 'debuff', 'lifesteal'] }),
 
   // 1.10 gravityWell — thrown (0.5 s) → pull zone → implosion (heavy). dmg = implosion base (+perEnemy per enemy
@@ -140,6 +158,6 @@ export const BASE_SPELLS: SpellDef[] = [
     { cd: 4, dmg: 16, dr: 5, count: 1, radius: 5, pull: 3, life: 2.5, tickDmg: 2, implR: 2.5, perEnemy: 2 },
     ['dmg', 'tickDmg', 'perEnemy', 'debrisDmg', 'tetherDps'],
     [{}, { radius: 6, implR: 3 }, { debris: 6, debrisDmg: 10 }, { count: 2, tether: 1, tetherDps: 6 },
-      { repulse: 6, crush: 3 }],
+      { repulse: 6, crush: 3 }], TUNE.gravityWell,
   ), { fxKind: 'gravityWell', tags: ['zone', 'pull'] }),
 ];

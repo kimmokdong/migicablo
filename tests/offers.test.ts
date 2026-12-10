@@ -113,7 +113,7 @@ test('weights: owned ×2.5, resonance ×1.3, fuse partner ×1.5', () => {
   if (pool.includes('wind') && BASE_SPELL_BY_ELEMENT.wind) {
     assert.ok(Math.abs(byKey.get(`newSpell:${BASE_SPELL_BY_ELEMENT.wind}`)! - 1.5) < 1e-9);
   }
-  for (const id in PASSIVES) assert.equal(byKey.get(`newPassive:${id}`), 1);
+  for (const id in PASSIVES) assert.equal(byKey.get(`newPassive:${id}`), OFFER_TUNING.weightNewPassive);
 });
 
 test('mastery guarantee on first eligible level-up, then pity after 3 misses', () => {

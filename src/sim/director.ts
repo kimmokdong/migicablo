@@ -264,7 +264,11 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   const minute = (boss ? Math.max(CALAMITY.hpScaleTime, ctx.time) : ctx.time) / D.minute;
   const instability = 1 + ctx.progress.instability * D.instabilityStats;
   const speedTime = 1 + D.speedPerMinute * minute;
-  const hpTime = 1 + D.hpPerMinute * minute + D.hpPerMinuteSquared * minute * minute;
+  // Collapse (세계 붕괴): every enemy spawned after collapseAt gets exponential pressure (hp & damage) so that
+  // stalling the boss is never a safe strategy (GAME_DESIGN §3: "forces the boss or death").
+  const collapseMin = ctx.progress.collapse && !boss ? Math.max(0, ctx.time - D.collapseAt) / D.minute : 0;
+  const collapseMul = Math.pow(D.collapsePressure, collapseMin);
+  const hpTime = (1 + D.hpPerMinute * minute + D.hpPerMinuteSquared * minute * minute) * collapseMul;
   const swift = (mutation & MutationFlag.swift) !== 0;
   const heavy = (mutation & MutationFlag.heavy) !== 0;
   const mp = MUTATION_PARAMS;
@@ -289,7 +293,7 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.shieldAmount[i] = e.lastShield[i] = e.shield[i];
   e.speed[i] = def.speed * speedTime * (swift ? mp.swift.speed : 1) * (heavy ? mp.heavy.speed : 1);
   e.contactDmg[i] = def.contactDamage;
-  e.dmgMul[i] = diff.damage * instability * (1 + D.damagePerMinute * minute) * (elite === 1 ? D.eliteDamage : 1);
+  e.dmgMul[i] = diff.damage * instability * (1 + D.damagePerMinute * minute) * (elite === 1 ? D.eliteDamage : 1) * collapseMul;
   e.baseDamage[i] = e.dmgMul[i];
   e.armor[i] = def.armor;
   e.mass[i] = def.mass * (heavy ? mp.heavy.mass : 1);

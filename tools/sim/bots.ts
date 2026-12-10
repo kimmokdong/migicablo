@@ -14,8 +14,10 @@ export const CARD_POLICIES: CardPolicy[] = ['fire-first', 'lightning-chain', 'ic
 
 const KITE = {
   enemyRange: 14, hostilePad: 3, hostileWeight: 12, gemRange: 18, gemWeight: 0.35,
-  orbitRadius: 20, orbitSpeed: 0.05, anchorWeight: 0.25, probe: 2, dashRange: 2.2,
+  orbitRadius: 26, orbitSpeed: 0.2, anchorWeight: 0.25, probe: 2, dashRange: 2.2,
   sealRing: 9, sealKeep: 6.5, detourRange: 25, interactRange: 2.5, objectiveLevel: 8, objectiveTime: 240,
+  // competent pacing: seal k is attempted no earlier than sealAt[k] (s); the core no earlier than coreAt.
+  sealAt: [300, 600, 840, 1e9, 1e9], coreAt: 960,
 };
 
 // =================================================================================================================
@@ -27,6 +29,7 @@ export interface BotState {
   anchorA: number;                       // orbit anchor angle
   poiDone: Map<number, boolean>;         // poi id → finished (from events)
   sealsDone: number;
+  sealActive: boolean;
   coreOpen: boolean; bossStarted: boolean;
   lastX: number; lastZ: number; stuckT: number; detourT: number; detourSign: number;
   lastInteract: number;
@@ -42,7 +45,7 @@ export function createBot(sim: SimApi, policy: MovementPolicy, seed: string): Bo
     sx += (cx + 0.5) * w.cell - half; sz += (cz + 0.5) * w.cell - half; c++;
   }
   return {
-    policy, world: w, cx: c ? sx / c : 0, cz: c ? sz / c : 0, anchorA: 0, poiDone: new Map(), sealsDone: 0,
+    policy, world: w, cx: c ? sx / c : 0, cz: c ? sz / c : 0, anchorA: 0, poiDone: new Map(), sealsDone: 0, sealActive: false,
     coreOpen: false, bossStarted: false, lastX: sim.player.x, lastZ: sim.player.z, stuckT: 0, detourT: 0, detourSign: 1,
     lastInteract: -10, rng: new Rng(`${seed}/bot`),
   };
@@ -52,7 +55,8 @@ export function createBot(sim: SimApi, policy: MovementPolicy, seed: string): Bo
 export function botObserve(bot: BotState, events: readonly SimEvent[]): void {
   for (const e of events) {
     if (e.t === 'poi') { if (e.state === 'used' || e.state === 'done' || e.state === 'boss') bot.poiDone.set(e.poi, true); if (e.state === 'boss') bot.bossStarted = true; }
-    else if (e.t === 'seal' && e.stage === 'done') { bot.poiDone.set(e.poi, true); bot.sealsDone = Math.max(bot.sealsDone, e.count); }
+    else if (e.t === 'seal' && e.stage === 'start') bot.sealActive = true;
+    else if (e.t === 'seal' && e.stage === 'done') { bot.sealActive = false; bot.poiDone.set(e.poi, true); bot.sealsDone = Math.max(bot.sealsDone, e.count); }
     else if (e.t === 'boss' && e.stage === 'intro') bot.bossStarted = true;
   }
 }
@@ -77,10 +81,11 @@ function objective(bot: BotState, sim: SimApi): Poi | null {
   }
   if (best) return best;
   if (sim.coreOpen || sim.sealsActivated >= sim.sealsRequired) {
-    if (sim.bossActive || bot.bossStarted) return null;
+    if (sim.bossActive || bot.bossStarted || sim.time < KITE.coreAt) return null;
     for (const poi of pois) if (poi.kind === 'core') return poi;
     return null;
   }
+  if (sim.time < KITE.sealAt[Math.min(sim.sealsActivated, KITE.sealAt.length - 1)] && !bot.sealActive) return null;
   bestD = Infinity;
   for (const poi of pois) {
     if (poi.kind !== 'seal' || bot.poiDone.get(poi.id)) continue;
@@ -114,18 +119,48 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   // --- hostile fx (telegraphs, bolts, zones) — the seal field itself is "hostile"-coloured but harmless
   for (const f of sim.fx) {
     if (!f.hostile || f.kind === 'sealField' || f.kind === 'coreGate') continue;
-    const dx = px - f.x, dz = pz - f.z, d = Math.hypot(dx, dz) + 1e-3;
-    const reach = f.radius + KITE.hostilePad + (f.length > 0 ? f.length : 0);
-    if (d > reach) continue;
-    const edge = Math.max(0.3, d - f.radius);
-    const wgt = KITE.hostileWeight / (edge * edge);
+    // lines/beams/cones: distance to the segment (x,z) → (x,z) + (dx,dz)·length; circles/rings: to the centre
+    let qx = f.x, qz = f.z;
+    if (f.length > 0 && f.kind !== 'telegraphRing' && f.kind !== 'ringShock') {
+      const t = Math.max(0, Math.min(f.length, (px - f.x) * f.dx + (pz - f.z) * f.dz));
+      qx = f.x + f.dx * t; qz = f.z + f.dz * t;
+    }
+    let dx = px - qx, dz = pz - qz, d = Math.hypot(dx, dz) + 1e-3;
+    const ring = f.kind === 'telegraphRing' || f.kind === 'ringShock';
+    let edge: number;
+    if (ring) {
+      // band at radius R (ringShock grows toward `length`): move away from the band, inward if already inside
+      const R = f.kind === 'ringShock' ? Math.max(f.radius, f.length) : f.radius;
+      const band = (f.data[0] || 1.5) / 2;
+      const off = d - R;
+      if (Math.abs(off) > band + KITE.hostilePad) continue;
+      edge = Math.max(0.3, Math.abs(off) - band);
+      if (off < 0) { dx = -dx; dz = -dz; }
+    } else {
+      if (d < 0.05) { dx = -f.dz; dz = f.dx; d = 1; }   // exactly on the line: step sideways
+      if (d > f.radius + KITE.hostilePad) continue;
+      edge = Math.max(0.3, d - f.radius);
+    }
+    const wgt = Math.min(6, KITE.hostileWeight / (edge * edge));
     vx += (dx / d) * wgt; vz += (dz / d) * wgt;
-    if (d - f.radius < closest) closest = Math.max(0, d - f.radius);
+    if (edge < closest) closest = edge;
   }
   // normalise the threat vector so attractions can compete
   let tl = Math.hypot(vx, vz);
   const threat = tl;
   if (tl > 1) { vx /= tl; vz /= tl; tl = 1; }
+
+  // --- objective pacing: competent bots keep out of seal rings / the core until they decide to take them
+  if (bot.policy === 'objective') {
+    const obj0 = objective(bot, sim);
+    for (const poi of w.pois) {
+      if (obj0 && obj0.id === poi.id) continue;
+      const avoidR = poi.kind === 'seal' && !bot.poiDone.get(poi.id) ? 11 : poi.kind === 'core' && !bot.bossStarted ? 6.5 : 0;
+      if (avoidR === 0) continue;
+      const dx = px - poi.x, dz = pz - poi.z, d = Math.hypot(dx, dz) + 1e-3;
+      if (d < avoidR) { const k = 3 * (avoidR - d) / avoidR + 0.5; vx += (dx / d) * k; vz += (dz / d) * k; }
+    }
+  }
 
   // --- gems
   const pk = sim.pickups;
@@ -142,8 +177,9 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
     const dx = obj.x - px, dz = obj.z - pz, d = Math.hypot(dx, dz) + 1e-3;
     if (obj.kind === 'seal') {
       // stay inside the ring: weak pull near the centre, strong pull near the edge
-      const k = d < KITE.sealKeep * 0.5 ? 0.1 : d < KITE.sealKeep ? 0.5 : 2.5;
+      const k = !bot.sealActive ? 1.5 : d < KITE.sealKeep * 0.5 ? 0.1 : d < KITE.sealKeep ? 0.5 : 2.5;
       vx += (dx / d) * k; vz += (dz / d) * k;
+      if (d < 3.5 && !bot.sealActive) out.interact = true;   // start the channel at the device (decision)
     } else {
       const k = threat > 2 ? 0.6 : 1.2;
       vx += (dx / d) * k; vz += (dz / d) * k;
@@ -151,7 +187,12 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
     }
   } else {
     bot.anchorA += KITE.orbitSpeed * (1 / 60);
-    const ax = bot.cx + Math.sin(bot.anchorA) * KITE.orbitRadius, az = bot.cz + Math.cos(bot.anchorA) * KITE.orbitRadius;
+    // during the Calamity: circle the boss at spell range instead of the island centre
+    let ocx = bot.cx, ocz = bot.cz, orad = KITE.orbitRadius;
+    if (sim.bossActive) {
+      for (let i = 0; i < e.count; i++) if (e.elite[i] === 3 && e.state[i] !== EnemyState.Dying) { ocx = e.x[i]; ocz = e.z[i]; orad = 11; break; }
+    }
+    const ax = ocx + Math.sin(bot.anchorA) * orad, az = ocz + Math.cos(bot.anchorA) * orad;
     const dx = ax - px, dz = az - pz, d = Math.hypot(dx, dz) + 1e-3;
     const k = KITE.anchorWeight * Math.min(1, d / 8);
     vx += (dx / d) * k; vz += (dz / d) * k;
@@ -172,15 +213,41 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   let l = Math.hypot(vx, vz);
   if (l < 1e-4) return out;
   vx /= l; vz /= l;
-  // --- never toward Void / into obstacles: rotate until walkable at 1 m and 2 m ahead
-  const base = Math.atan2(vx, vz);
-  let ok = false;
-  for (let k = 0; k < 18 && !ok; k++) {
-    const off = (k === 0 ? 0 : Math.ceil(k / 2) * (k % 2 ? 1 : -1)) * (Math.PI / 9);
-    const a = base + off, sx = Math.sin(a), sz = Math.cos(a);
-    if (walkable(w, px + sx * KITE.probe, pz + sz * KITE.probe) && walkable(w, px + sx, pz + sz)) { vx = sx; vz = sz; ok = true; }
+  // --- look-ahead direction sampler: 16 candidates scored by preference minus danger along a short path
+  //     (enemy proximity at 1.2/2.5/4 m ahead + hostile fx footprints); unwalkable candidates are rejected.
+  let bestS = -Infinity, bx = 0, bz = 0;
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * Math.PI * 2, sx = Math.sin(a), sz = Math.cos(a);
+    if (!walkable(w, px + sx * KITE.probe, pz + sz * KITE.probe) || !walkable(w, px + sx, pz + sz)) continue;
+    let danger = 0;
+    for (let si = 0; si < 3; si++) {
+      const dist = si === 0 ? 1.2 : si === 1 ? 2.5 : 4;
+      const qx = px + sx * dist, qz = pz + sz * dist;
+      for (let i = 0; i < e.count; i++) {
+        if (e.state[i] === EnemyState.Dying || (e.ally && e.ally[i])) continue;
+        const ex = e.x[i] - qx, ez = e.z[i] - qz;
+        if (ex > 6 || ex < -6 || ez > 6 || ez < -6) continue;
+        const edge = Math.max(0.35, Math.hypot(ex, ez) - e.radius[i] - 0.4);
+        danger += (e.elite[i] >= 2 ? 2 : 1) / (edge * edge);
+      }
+      for (const f of sim.fx) {
+        if (!f.hostile || f.kind === 'sealField' || f.kind === 'coreGate') continue;
+        let fx = f.x, fz = f.z;
+        if (f.length > 0 && f.kind !== 'telegraphRing' && f.kind !== 'ringShock') {
+          const t = Math.max(0, Math.min(f.length, (qx - f.x) * f.dx + (qz - f.z) * f.dz)); fx = f.x + f.dx * t; fz = f.z + f.dz * t;
+        }
+        const d = Math.hypot(qx - fx, qz - fz);
+        if (f.kind === 'telegraphRing' || f.kind === 'ringShock') {
+          const R = f.kind === 'ringShock' ? Math.max(f.radius, f.length) : f.radius;
+          if (Math.abs(d - R) < (f.data[0] || 1.5) / 2 + 0.8) danger += 6;
+        } else if (d < f.radius + 0.8) danger += 6;
+      }
+    }
+    const sc = 2.2 * (sx * vx + sz * vz) - danger;
+    if (sc > bestS) { bestS = sc; bx = sx; bz = sz; }
   }
-  if (!ok) {   // boxed in: head to the island centre
+  if (bestS > -Infinity) { vx = bx; vz = bz; }
+  else {   // boxed in: head to the island centre
     const dx = bot.cx - px, dz = bot.cz - pz; l = Math.hypot(dx, dz) + 1e-3; vx = dx / l; vz = dz / l;
   }
   out.moveX = vx; out.moveZ = vz;
@@ -222,7 +289,7 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
     case 'spellLevel': s = 40 + c.toLevel * 2 + (c.lines.includes('card.mastery') ? 8 : 0); break;
     case 'newSpell': {
       const owned = p.spells.length;
-      s = owned < 3 ? 42 : owned < 5 ? 30 : 0;
+      s = owned < 3 ? 46 : owned < 5 ? 43 : 0;
       if (pol === 'fusion-greedy' && c.synergy?.partners?.length) s += 10;
       break;
     }

@@ -18,7 +18,9 @@ export interface ValidationReport { ok: boolean; issues: ValidationIssue[]; metr
 export const RULES = {
   playerInflate: 0.3, erodeCells: 1,
   startClear: 12, combatDiscR: 9, combatDiscs: 5,
-  linkClearGround: 2.5, linkClearBridge: 1.5,     // half-widths (m): 5 m corridors, 3 m bridges
+  // chamfer clearance at the corridor centre (cell-centre distance; a free band of W cells reads ≈ (W + 1) / 2):
+  // 2.5 ⇒ ≥ 5 m corridors; bridges 1.3 ⇒ the 3.5 m deck between the rails (thin rail boxes discretise conservatively)
+  linkClearGround: 2.5, linkClearBridge: 1.3,
   sealNearest: [60, 110] as [number, number], sealFarthest: 180, earlyReward: 40,
   occlusionMax: 0.08, occlusionDist: 6, tallH: 3,
   maxProps: 2500, maxColliders: 1500, area: [18000, 45000] as [number, number],

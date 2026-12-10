@@ -44,6 +44,7 @@ export interface PoiRt {
   fxId: Int32Array;
   started: boolean;                    // first update ran (guards, visuals)
   coreIdx: number;                     // index of the core POI or −1
+  guarded: Uint8Array;                 // guarded chest pack already spawned
 }
 
 export function createPois(ctx: SimCtx): PoiRt {
@@ -52,7 +53,7 @@ export function createPois(ctx: SimCtx): PoiRt {
   for (let k = 0; k < n; k++) if (ctx.world.pois[k].kind === 'core') { core = k; break; }
   return {
     count: n, state: new Uint8Array(n), progress: new Float32Array(n), trickleT: new Float32Array(n),
-    lastTick: new Int32Array(n), fx: new Array<FxRt | null>(n).fill(null), fxId: new Int32Array(n), started: false, coreIdx: core,
+    lastTick: new Int32Array(n), fx: new Array<FxRt | null>(n).fill(null), fxId: new Int32Array(n), started: false, coreIdx: core, guarded: new Uint8Array(n),
   };
 }
 
@@ -97,11 +98,17 @@ function xpBurst(ctx: SimCtx, poi: Poi, total: number): void {
   }
 }
 
+/** Guarded-chest packs ambush: they spawn around the chest when the player first comes within guardAmbushRange
+ *  (so a chest near the start never sends elites at a player who has not chosen to go there). */
 function spawnGuards(ctx: SimCtx): void {
   if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn) return;
-  const pois = ctx.world.pois, rng = ctx.rng.poi;
+  const pois = ctx.world.pois, rng = ctx.rng.poi, s = ctx.pois;
+  const px = ctx.player.x, pz = ctx.player.z, r2 = OBJECTIVES.guardAmbushRange ** 2;
   for (let k = 0; k < pois.length; k++) {
-    if (pois[k].kind !== 'guardedChest') continue;
+    if (pois[k].kind !== 'guardedChest' || s.guarded[k]) continue;
+    const dx = pois[k].x - px, dz = pois[k].z - pz;
+    if (dx * dx + dz * dz > r2) continue;
+    s.guarded[k] = 1;
     const fam = dominantFamily(ctx);
     for (let g = 0; g < OBJECTIVES.guardedChestGuards; g++) {
       const type = pickEnemyType(ctx, rng, fam, 300);
@@ -206,8 +213,8 @@ export function updatePois(ctx: SimCtx, input: InputState): void {
     s.started = true;
     enemyColumns(ctx.enemies);
     for (let k = 0; k < s.count; k++) if (pois[k].kind === 'seal') ensureVisual(ctx, k, 'sealField', OBJECTIVES.sealRadius);
-    spawnGuards(ctx);
   }
+  if ((ctx.tick & 15) === 0) spawnGuards(ctx);
   if (p.runOver || !ctx.player.alive) return;
   const px = ctx.player.x, pz = ctx.player.z;
   const ir2 = OBJECTIVES.interactRadius ** 2, tr2 = OBJECTIVES.touchRadius ** 2;
@@ -216,7 +223,7 @@ export function updatePois(ctx: SimCtx, input: InputState): void {
   for (let k = 0; k < s.count; k++) {
     const poi = pois[k], st = s.state[k];
     const dx = poi.x - px, dz = poi.z - pz, d2 = dx * dx + dz * dz;
-    if (poi.kind === 'seal') { updateSeal(ctx, k, d2); continue; }
+    if (poi.kind === 'seal') { updateSeal(ctx, k, d2, input.interact); continue; }
     if (poi.kind === 'core') {
       if (p.coreOpen && st === PS_OPEN && !p.bossActive && !p.bossDefeated && d2 <= OBJECTIVES.coreRadius ** 2) enterCore(ctx, k);
       else if (st === PS_OPEN && d2 <= ir2 && d2 < bestD) { best = k; bestD = d2; }
@@ -242,13 +249,16 @@ function enterCore(ctx: SimCtx, k: number): void {
   startBoss(ctx);
 }
 
-function updateSeal(ctx: SimCtx, k: number, d2: number): void {
+/** Seal activation is a decision: an idle seal starts when the player presses interact within sealStartRadius (4 m) of the
+ *  device or touches it (within interactRadius). Walking through the ring does nothing. Once started, the channel only
+ *  needs the player inside the ring (pause outside, never reset). */
+function updateSeal(ctx: SimCtx, k: number, d2: number, interact: boolean): void {
   const s = ctx.pois, poi = ctx.world.pois[k], st = s.state[k];
   if (st === PS_DONE) return;
   const inside = d2 <= OBJECTIVES.sealRadius ** 2;
   const f = visual(ctx, k) ?? ensureVisual(ctx, k, 'sealField', OBJECTIVES.sealRadius);
   if (st === PS_IDLE) {
-    if (!inside) return;
+    if (!((interact && d2 <= OBJECTIVES.sealStartRadius ** 2) || d2 <= OBJECTIVES.interactRadius ** 2)) return;
     setState(ctx, k, PS_CHANNEL, 'channel');
     ctx.events.push({ t: 'seal', poi: poi.id, stage: 'start', count: ctx.progress.sealsActivated });
     s.trickleT[k] = OBJECTIVES.sealTrickleEvery;

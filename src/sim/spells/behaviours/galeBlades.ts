@@ -94,8 +94,8 @@ registerSpellFx('galeBlade', (ctx, f) => {
   if (pass === 0) {
     f.n[3] = Math.min(reach, f.n[3] + OUT_SPEED * f.n[4] * dt);
     const d = f.n[3];
-    // spiral: the launch yaw turns as the blade travels (half a turn over the reach)
-    const a = f.n[2] + (f.data[0] === 1 ? (d / reach) * Math.PI * 0.5 : 0);
+    // spiral: the heading swings out and back (±35°) as the blade travels → wider swept band (≈2× area)
+    const a = f.n[2] + (f.data[0] === 1 ? Math.sin((d / reach) * Math.PI) * 0.6 : 0);
     f.x = f.n[0] + Math.sin(a) * d; f.z = f.n[1] + Math.cos(a) * d;
     if (d >= reach) f.data[1] = 1;
   } else if (pass === 1) {

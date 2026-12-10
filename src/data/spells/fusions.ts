@@ -66,6 +66,17 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'thermalShock', tags: ['zone', 'reaction'] }),
 ];
 
+/** Sim-derived balance factor per tier level (`pw`, multiplied into every hit/DoT this spell deals; reactions excluded).
+ *  Fitted so the benchmark (tests/spells.test.ts, SPELL_DATABASE §0.4) lands on the doc's power-unit targets
+ *  (F1/F2/F3 = 2.0/2.5/3.0 PU ≈ 560/700/840 pack DPS); clamped to 0.2–2.0. */
+export const FUSED_PW: Readonly<Record<string, readonly number[]>> = {
+  infernoTornado: [0.46, 0.23, 0.2],
+  stormDeluge: [2.0, 1.07, 0.81],
+  emSingularity: [0.77, 0.51, 0.52],
+  thermalShock: [1.26, 0.66, 0.52],
+};
+for (const d of FUSED_SPELLS) d.levels.forEach((l, i) => { l.pw = FUSED_PW[d.id]?.[i] ?? 1; });
+
 export const FUSION_RECIPES: FusionDef[] = [
   { a: 'fire', b: 'wind', result: 'infernoTornado' },
   { a: 'water', b: 'lightning', result: 'stormDeluge' },

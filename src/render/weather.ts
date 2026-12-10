@@ -53,7 +53,7 @@ export class WeatherFx {
       const g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute('position', quad.getAttribute('position')); g.setAttribute('uv', quad.getAttribute('uv'));
       g.setAttribute('aSeed', seeds(count, 3)); g.setAttribute('aRnd', seeds(count + 7, 3)); g.instanceCount = count;
       const m = new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, blending, fog: false,
+        transparent: true, depthWrite: false, blending, fog: false, premultipliedAlpha: blending === THREE.AdditiveBlending,
         uniforms: { uTime: GU.uTime, uWind: GU.uWind, uBox: { value: new THREE.Vector3(...box) }, uAmount: { value: 0 }, uColor: { value: new THREE.Color(0xffffff) }, uSize: { value: 1 }, uSunDir: GU.uSunDir, uSunColor: GU.uSunColor, ...uniforms },
         vertexShader: `attribute vec3 aSeed; attribute vec3 aRnd; uniform float uAmount, uSize; varying vec2 vUv; varying float vA; varying float vR;\n${WRAP}\n${vs}`,
         fragmentShader: `precision highp float; uniform vec3 uColor, uSunDir, uSunColor; uniform float uAmount; varying vec2 vUv; varying float vA; varying float vR;\n${fs}`,
@@ -74,7 +74,7 @@ export class WeatherFx {
         gl_Position = projectionMatrix * mv; vUv = uv - 0.5; vR = aRnd.x;
         vA = aaFade(w) * (0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * (1.0 + aRnd.x * 2.0) + aRnd.y * 30.0)));
       }`, /* glsl */ `
-      void main() { float d = length(vUv) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.0) * vA; if (a < 0.003) discard; gl_FragColor = vec4(uColor * (0.9 + vR * 1.6) * a, 1.0); }`, {}, THREE.AdditiveBlending);
+      void main() { float d = length(vUv) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.0) * vA; if (a < 0.003) discard; gl_FragColor = vec4(uColor * (0.9 + vR * 1.6) * a, 0.0); }`, {}, THREE.AdditiveBlending);
 
     // --- rain: velocity-stretched streaks ---
     this.rain = mk(Math.floor(9000 * scale), [44, 30, 44], /* glsl */ `${fade}
@@ -112,7 +112,7 @@ export class WeatherFx {
         w += (dir * position.y * (0.16 + aRnd.y * 0.22) + side * position.x * 0.035) * keep;
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); vUv = uv - 0.5; vR = aRnd.x; vA = aaFade(w) * tw * tw;
       }`, /* glsl */ `
-      void main() { float a = pow(max(0.0, 1.0 - abs(vUv.x) * 2.0), 1.5) * smoothstep(-0.5, 0.35, vUv.y) * (1.0 - smoothstep(0.35, 0.5, vUv.y)) * vA; if (a < 0.004) discard; gl_FragColor = vec4(uColor * 3.2 * a, 1.0); }`, {}, THREE.AdditiveBlending);
+      void main() { float a = pow(max(0.0, 1.0 - abs(vUv.x) * 2.0), 1.5) * smoothstep(-0.5, 0.35, vUv.y) * (1.0 - smoothstep(0.35, 0.5, vUv.y)) * vA; if (a < 0.004) discard; gl_FragColor = vec4(uColor * 3.2 * a, 0.0); }`, {}, THREE.AdditiveBlending);
 
     engine.scene.add(this.group);
   }

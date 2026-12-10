@@ -61,8 +61,7 @@ export function landAt(g: Gen, x: number, z: number): number {
   return (L[iz * s + ix] * (1 - tx) + L[iz * s + ix + 1] * tx) * (1 - tz) + (L[(iz + 1) * s + ix] * (1 - tx) + L[(iz + 1) * s + ix + 1] * tx) * tz;
 }
 
-export const RP: Record<string, number> = {}; const pnow = () => (globalThis as any).performance.now(); let pt = 0; const lap = (k: string) => { const t = pnow(); RP[k] = (RP[k] ?? 0) + t - pt; pt = t; };
-export function rasterize(g: Gen): void { pt = pnow();
+export function rasterize(g: Gen): void {
   const { n, s, half, plan } = g, P = plan.params, ns = plan.noiseSeed;
   const nodes = plan.nodes, links = plan.links;
   const land = g.land, height = g.height;
@@ -81,7 +80,6 @@ export function rasterize(g: Gen): void { pt = pnow();
     WX[v] = vx - half + (cwx[k] * (1 - tx) + cwx[k + 1] * tx) * (1 - tz) + (cwx[k + cs] * (1 - tx) + cwx[k + cs + 1] * tx) * tz;
     WZ[v] = vz - half + (cwz[k] * (1 - tx) + cwz[k + 1] * tx) * (1 - tz) + (cwz[k + cs] * (1 - tx) + cwz[k + cs + 1] * tx) * tz;
   }
-  lap('warp');
   // ---- land: smooth union per island (hard max between islands) ------------------------------------------------------
   const owner = new Int16Array(s * s).fill(-1);
   const M = P.margin, K = 7;
@@ -116,7 +114,6 @@ export function rasterize(g: Gen): void { pt = pnow();
     stamp(f.island, Math.min(A.x, B.x, C.x), Math.min(A.z, B.z, C.z), Math.max(A.x, B.x, C.x), Math.max(A.z, B.z, C.z),
       (x, z) => M * 0.6 - triSdf(A.x, A.z, B.x, B.z, C.x, C.z, x, z));
   }
-  lap('stamp');
   // coast detail
   for (let vz = 0; vz < s; vz++) for (let vx = 0; vx < s; vx++) {
     const v = vz * s + vx, l = land[v];
@@ -124,7 +121,6 @@ export function rasterize(g: Gen): void { pt = pnow();
     else land[v] = clamp(l, -8, 8);
     if (vx < 3 || vz < 3 || vx > n - 3 || vz > n - 3) land[v] = -8;
   }
-  lap('coast');
   // ---- bridges: find the coast crossings, lay a thin deck strip (walkable, hidden under the Bridge modules) -----------
   for (const l of links) {
     if (l.kind !== 'bridge') continue;
@@ -145,10 +141,9 @@ export function rasterize(g: Gen): void { pt = pnow();
       for (let vx = Math.max(0, Math.floor(x0 + half)); vx <= Math.min(n, Math.ceil(x1 + half)); vx++) {
         const d = segDistFast(vx - half, vz - half, A.x, A.z, ddx, ddz, il2), t = segT.t;
         if (d > 2.8 || t < tA - 3 / L || t > tB + 3 / L) continue;
-        const v = vz * s + vx; land[v] = Math.max(land[v], Math.min(1.3, 2.35 - d));
+        const v = vz * s + vx; land[v] = Math.max(land[v], Math.min(1.3, 2.55 - d));
       }
   }
-  lap('bridges');
   // ---- heights ------------------------------------------------------------------------------------------------------
   const NN = nodes.length, LL = links.length;
   const lAx = new Float64Array(LL), lAz = new Float64Array(LL), lDx = new Float64Array(LL), lDz = new Float64Array(LL), lIl2 = new Float64Array(LL), lW = new Float64Array(LL), lPath = new Float64Array(LL);
@@ -160,7 +155,7 @@ export function rasterize(g: Gen): void { pt = pnow();
   });
   const dn = new Float64Array(NN), dl = new Float64Array(LL), tl = new Float64Array(LL);
   const vFloor = new Float32Array(s * s).fill(99), vRidge = new Float32Array(s * s);
-  const vNode = new Int16Array(s * s).fill(-1), vPath = new Float32Array(s * s).fill(99), vStair = new Uint8Array(s * s);
+  const vND = new Float32Array(s * s), vNode = new Int16Array(s * s).fill(-1), vPath = new Float32Array(s * s).fill(99), vStair = new Uint8Array(s * s);
   const ridgeOn = P.ridge > 0.05, ridgeStart = 2.6 + P.weights.canyon * 1.8;
   // spatial culling: 16 m blocks list the shapes within the Shepard falloff (44 m)
   const BS = 16, NB = Math.ceil(s / BS), FALL = 34, allN = nodes.map((_, i) => i), allL = links.map((_, j) => j);
@@ -200,16 +195,25 @@ export function rasterize(g: Gen): void { pt = pnow();
       if (l.kind === 'stairs' && l.s0 !== undefined && t >= l.s0 - 0.02 && t <= l.s1! + 0.02 && d < 0) stair = 1;
     }
     let h: number;
-    if (bd <= 0) h = nodeHeight(g, nodes[bn], x, z, bd);
-    else if (bld <= 0) h = linkProfile(g, links[bl], tl[bl]);
-    else {
+    let inside = 0;
+    if (bd <= 0) for (const i of cn) if (dn[i] < 3) inside++;
+    if (bd <= 0 && inside <= 1) h = nodeHeight(g, nodes[bn], x, z, bd);
+    else if (bd <= 0) {
+      // overlapping / touching nodes: blend their floors so no crease (slope block) forms on the seam
       let sw = 0, sh = 0;
-      for (const i of cn) { const d = dn[i]; if (d >= FALL) continue; const w = wOf(d); sw += w; sh += w * nodes[i].elevation; }
-      for (const j of cl) { const d = dl[j]; if (d >= FALL) continue; const w = wOf(d); sw += w; sh += w * linkProfile(g, links[j], tl[j]); }
-      h = sw > 0 ? sh / sw : nodes[bn].elevation;
+      for (const i of cn) { const d = dn[i]; if (d >= 3) continue; const w = wOf((d > 0 ? d : 0) + 1); sw += w; sh += w * (d <= 0 ? nodeHeight(g, nodes[i], x, z, d) : nodes[i].elevation); }
+      h = sh / sw;
+    } else {
+      // Shepard (p = 4) over nearby shapes with a 1 m core: inside one capsule its profile dominates, overlapping
+      // capsules blend smoothly (no creases), and the filler between shapes forms short terrace banks
+      let sw = 0, sh = 0;
+      for (const i of cn) { const d = dn[i] + 1; if (d >= FALL) continue; const w = wOf(d); sw += w; sh += w * nodes[i].elevation; }
+      for (const j of cl) { const d = (dl[j] > 0 ? dl[j] : 0) + 1; if (d >= FALL) continue; const w = wOf(d); sw += w; sh += w * linkProfile(g, links[j], tl[j]); }
+      h = sw > 0 ? sh / sw : bld <= 0 ? linkProfile(g, links[bl], tl[bl]) : nodes[bn].elevation;
     }
     const fd = Math.min(bd, bld);
-    vFloor[v] = fd; vNode[v] = bn; vPath[v] = pathD; vStair[v] = stair;
+    vFloor[v] = fd; vNode[v] = bn; vPath[v] = pathD; vStair[v] = stair; vND[v] = bd;
+    if (bl >= 0 && bld < 3 && links[bl].kind === 'bridge') vStair[v] |= 2;   // bridge decks: keep exact heights
     if (fd > 0) h += (lat(nFill, vx, vz) - 0.5) * 2 * P.noiseAmp * smoothstep(0, 9, fd);
     if (ridgeOn && fd > ridgeStart) {
       const mask = P.ridge >= 0.9 ? 1 : smoothstep(0.56 - P.ridge * 0.45, 0.7 - P.ridge * 0.45, lat(nMask, vx, vz));
@@ -218,9 +222,23 @@ export function rasterize(g: Gen): void { pt = pnow();
         vRidge[v] = r; h += r;
       }
     }
-    height[v] = Math.round(h * 1000) / 1000;
+    height[v] = h;
   }
-  lap('heights');
+  // crease relaxation: 3 box-blur passes over walkable filler / corridor vertices (not node floors inside, stairs or
+  // ridges) — removes 1 m seams between shapes of different elevation that would otherwise read as blocked slopes
+  {
+    const tmp = new Float32Array(s * s);
+    for (let pass = 0; pass < 4; pass++) {
+      tmp.set(height);
+      for (let vz = 1; vz < n; vz++) for (let vx = 1; vx < n; vx++) {
+        const v = vz * s + vx;
+        if (land[v] < 0.3 || vND[v] <= -3 || vStair[v] || vRidge[v] > 0.3) continue;
+        if (land[v - s - 1] < 0 || land[v - s + 1] < 0 || land[v + s - 1] < 0 || land[v + s + 1] < 0) continue;
+        height[v] = (tmp[v - s - 1] + tmp[v - s] + tmp[v - s + 1] + tmp[v - 1] + tmp[v] + tmp[v + 1] + tmp[v + s - 1] + tmp[v + s] + tmp[v + s + 1]) / 9;
+      }
+    }
+    for (let v = 0; v < s * s; v++) height[v] = Math.round(height[v] * 1000) / 1000;
+  }
   // ---- cells ----------------------------------------------------------------------------------------------------------
   const { walk, surface, region, floorDist, ridge } = g;
   walk.fill(Walk.Void); surface.fill(Surface.None); region.fill(-1);
@@ -239,7 +257,7 @@ export function rasterize(g: Gen): void { pt = pnow();
     region[i] = bn;
     const n1 = fbm(x * 0.11, z * 0.11, ns + 51, 3), n2 = fbm(x * 0.06 + 7, z * 0.06 - 3, ns + 52, 2);
     const nd = nodes[bn], dnc = nodeSdf(nd, x, z), jitter = (n1 - 0.5) * 5;
-    const stair = vStair[v0] | vStair[v1] | vStair[v2] | vStair[v3];
+    const stair = (vStair[v0] | vStair[v1] | vStair[v2] | vStair[v3]) & 1;
     let sf: number = Surface.Grass;
     if (dnc + jitter * 0.6 < 0) sf = nodeSurface(nd, dnc, n1, n2);
     else {
@@ -254,7 +272,6 @@ export function rasterize(g: Gen): void { pt = pnow();
     surface[i] = sf;
     if (l > 0.6) walk[i] = !stair && (rg > 1.0 || slope > 0.75) ? Walk.Blocked : Walk.Open;
   }
-  lap('cells');
 }
 
 function nodeSurface(nd: GNode, dn: number, n1: number, n2: number): number {

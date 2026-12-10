@@ -170,6 +170,11 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     }
   }
   let spellMul = 1;
+  // per-level `pw` balance factor of evolved/fused spells (sim-derived; scales the spell's own hits and DoTs)
+  if (spec.spellId && !spec.reaction && !spec.world) {
+    const k = slotFor(ctx, spec.slot, spec.spellId);
+    if (k >= 0) { const sl = ctx.spells.slots[k]; const pw = sl.def.levels[sl.level - 1].pw; if (pw) spellMul *= pw; }
+  }
   if (spec.spellId && mods && mods.rules.size > 0) {
     const sd = SPELLS[spec.spellId];
     if (sd) {

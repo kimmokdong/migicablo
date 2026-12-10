@@ -62,3 +62,9 @@ test('mods, curse, armor and takenMul multiply', () => {
   near(calc({ armor: 0.25 }).damage, 75);
   near(calc({ takenMul: 0.8 }).damage, 80);
 });
+
+test('fusion split ratio: 60/40 parts each take their own multiplier', () => {
+  const r = calc({ partMul: [1.25, 0.75], partSplit: [0.6, 0.4] });
+  near(r.damage, 60 * 1.25 + 40 * 0.75);
+  assert.ok(r.flags & HitFlag.Weak && r.flags & HitFlag.Resist);
+});

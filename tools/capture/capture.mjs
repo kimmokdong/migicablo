@@ -30,7 +30,9 @@ mkdirSync(dirname(out), { recursive: true });
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: args.headed !== 'true',
-  args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--disable-gpu-vsync=false',
+  // --novsync true: uncapped frame rate, so --perf reports the real frame cost instead of a multiple of the refresh interval
+  args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu',
+    ...(args.novsync ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : ['--disable-gpu-vsync=false']),
     '--autoplay-policy=no-user-gesture-required', '--mute-audio', `--window-size=${W},${H}`],
 });
 const ctx = await browser.newContext({

@@ -60,9 +60,9 @@ export const BALANCE = {
 // Calibrated against W2's director (credits ≈ 1 → 12 /s, ≈2–5 XP per kill):
 //   level 2 needs 10 XP (≈ 5 early kills, ~10 s), Σ(1..9) ≈ 800 XP (≈ level 10 at ~3:30),
 //   Σ(1..39) ≈ 27 000 XP (≈ level 40 at 20:00). The lead re-tunes these three constants with the bot.
-const XP_BASE = 10;
-const XP_SCALE = 10;
-const XP_EXPONENT = 1.4;
+const XP_BASE = 15;
+const XP_SCALE = 12;
+const XP_EXPONENT = 1.85;
 
 /** XP needed to go from `level` to `level + 1`. */
 export function xpNext(level: number): number {

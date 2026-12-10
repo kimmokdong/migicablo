@@ -25,6 +25,7 @@ export class WorldView {
 
   update(dt: number): void {
     this.cloudSea.update(this.engine.camera);
+    this.grass.update(this.engine.focus.x, this.engine.focus.z);
     for (const o of this.props.objects) {
       o.object.traverse((c) => {
         if (c.name.startsWith('SealRing_') || c.name.startsWith('CoreRing_')) { const k = +c.name.slice(-1); c.rotation.y += dt * (0.5 + k * 0.3) * (k % 2 ? -1 : 1); }
@@ -32,5 +33,11 @@ export class WorldView {
     }
   }
 
-  dispose(): void { this.engine.scene.remove(this.group); }
+  dispose(): void {
+    this.engine.scene.remove(this.group);
+    this.terrain.dispose();
+    // grass / cloud geometry is owned by this view; prop geometry belongs to the shared asset packs (only free instance buffers)
+    for (const g of [this.grass.group, this.cloudSea.group]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (o as THREE.InstancedMesh).dispose?.(); } });
+    this.props.group.traverse((o) => (o as THREE.InstancedMesh).dispose?.());
+  }
 }

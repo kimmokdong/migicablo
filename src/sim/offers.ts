@@ -36,6 +36,7 @@ export const OFFER_TUNING = {
   weightOwned: 2.5,             // owned-and-not-maxed spell / passive
   weightFusePartner: 1.5,       // element that fuses with a mastered spell (and is not itself mastered)
   weightResonance: 1.3,         // run's resonant element
+  weightNewPassive: 0.45,       // per unowned passive (bot-tuned: 12 passives at ×1 crowded out new spells)
   masteryChance: 0.35,          // per eligible evolve/fuse option per level-up after the first guarantee
   masteryPity: 3,               // level-ups without a mastery card before it is guaranteed again
   startRerolls: 2, startBanishes: 2,
@@ -368,7 +369,7 @@ function passiveCandidates(ctx: SimCtx): WeightedCard[] {
     if (have) {
       if (have.level < def.maxLevel) cards.push(weighted(passiveCard(def, have.level), OFFER_TUNING.weightOwned));
     } else if (owned.length < MAX_PASSIVE_SLOTS) {
-      cards.push(weighted(passiveCard(def, 0)));
+      cards.push(weighted(passiveCard(def, 0), OFFER_TUNING.weightNewPassive));
     }
   }
   return cards;

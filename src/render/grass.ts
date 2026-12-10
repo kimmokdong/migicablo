@@ -88,10 +88,19 @@ function foliageMaterial(flower: boolean): THREE.MeshStandardMaterial {
 
 /** Instanced grass tufts + wildflowers on Grass/Dirt surfaces. */
 export class Grass {
+  static readonly CHUNK = 24;
   readonly group = new THREE.Group();
+  private chunks: THREE.InstancedMesh[] = [];
   constructor(world: WorldData, density: number) {
     const n = world.cells, half = (n * world.cell) / 2;
-    const tufts: number[] = [], flowers: number[] = [];   // x, z, scale, rot, tint
+    // Bucketed into CHUNK-sized cells so each bucket is frustum-culled and distance-culled on its own (the whole world
+    // can hold > 150k tufts; only what is near the camera should ever reach the GPU).
+    const CH = Grass.CHUNK, nch = Math.ceil((n * world.cell) / CH);
+    const tufts: number[][] = [], flowers: number[][] = [];   // per chunk: x, z, scale, rot, tint
+    const bucket = (arr: number[][], x: number, z: number): number[] => {
+      const k = Math.min(nch - 1, Math.max(0, Math.floor((z + half) / CH))) * nch + Math.min(nch - 1, Math.max(0, Math.floor((x + half) / CH)));
+      return (arr[k] ??= []);
+    };
     for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
       const i = cz * n + cx; const sf = world.surface[i];
       if (world.walk[i] === Walk.Void && sf === Surface.None) continue;
@@ -102,31 +111,42 @@ export class Grass {
         const hx = hash(i * 31 + k * 7 + 2), hz = hash(i * 17 + k * 13 + 5);
         const x = (cx + hx) * world.cell - half, z = (cz + hz) * world.cell - half;
         const patch = Math.sin(x * 0.21 + Math.sin(z * 0.13) * 2.0) * 0.5 + 0.5;
-        tufts.push(x, z, 0.26 + hash(i * 5 + k) * 0.2 + patch * 0.2, hash(i * 7 + k * 3) * 6.283, hash(i * 11 + k * 5));
+        bucket(tufts, x, z).push(x, z, 0.26 + hash(i * 5 + k) * 0.2 + patch * 0.2, hash(i * 7 + k * 3) * 6.283, hash(i * 11 + k * 5));
       }
       if (sf === Surface.Grass && hash(i * 41 + 9) < 0.085 * Math.min(1.5, density)) {
         const x = (cx + hash(i * 43)) * world.cell - half, z = (cz + hash(i * 47)) * world.cell - half;
-        flowers.push(x, z, 0.8 + hash(i * 53) * 0.7, hash(i * 59) * 6.283, hash(i * 61));
+        bucket(flowers, x, z).push(x, z, 0.8 + hash(i * 53) * 0.7, hash(i * 59) * 6.283, hash(i * 61));
       }
     }
-    const mk = (geo: THREE.BufferGeometry, data: number[], flower: boolean) => {
-      const count = data.length / 5; if (!count) return;
-      const mesh = new THREE.InstancedMesh(geo, foliageMaterial(flower), count);
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(), t = new THREE.Vector3(), c = new THREE.Color();
-      for (let k = 0; k < count; k++) {
-        const x = data[k * 5], z = data[k * 5 + 1], sc = data[k * 5 + 2], tint = data[k * 5 + 4];
-        t.set(x, heightAt(world, x, z) - 0.02, z); q.setFromAxisAngle(up, data[k * 5 + 3]); s.set(sc, sc * (0.8 + tint * 0.5), sc);
-        mesh.setMatrixAt(k, m.compose(t, q, s));
-        if (flower) { if (tint < 0.55) c.setHex(0x8f6cf0); else if (tint < 0.85) c.setHex(0x5f8cf5); else c.setHex(0xf0e6ff); }
-        else c.setRGB(0.82 + tint * 0.36, 0.86 + tint * 0.22, 0.75 + (1 - tint) * 0.3);
-        mesh.setColorAt(k, c);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sv = new THREE.Vector3(), t = new THREE.Vector3(), c = new THREE.Color();
+    const mk = (geo: THREE.BufferGeometry, buckets: number[][], flower: boolean) => {
+      const material = foliageMaterial(flower);
+      for (const data of buckets) {
+        if (!data || !data.length) continue;
+        const count = data.length / 5;
+        const mesh = new THREE.InstancedMesh(geo, material, count);
+        for (let k = 0; k < count; k++) {
+          const x = data[k * 5], z = data[k * 5 + 1], sc = data[k * 5 + 2], tint = data[k * 5 + 4];
+          t.set(x, heightAt(world, x, z) - 0.02, z); q.setFromAxisAngle(up, data[k * 5 + 3]); sv.set(sc, sc * (0.8 + tint * 0.5), sc);
+          mesh.setMatrixAt(k, m.compose(t, q, sv));
+          if (flower) { if (tint < 0.55) c.setHex(0x8f6cf0); else if (tint < 0.85) c.setHex(0x5f8cf5); else c.setHex(0xf0e6ff); }
+          else c.setRGB(0.82 + tint * 0.36, 0.86 + tint * 0.22, 0.75 + (1 - tint) * 0.3);
+          mesh.setColorAt(k, c);
+        }
+        mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor!.needsUpdate = true;
+        mesh.castShadow = false; mesh.receiveShadow = true; mesh.name = flower ? 'flowers' : 'grass';
+        mesh.computeBoundingSphere(); mesh.frustumCulled = true;
+        this.chunks.push(mesh); this.group.add(mesh);
       }
-      mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor!.needsUpdate = true;
-      mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = flower ? 'flowers' : 'grass';
-      this.group.add(mesh);
     };
     mk(tuftGeometry(5, 7), tufts, false);
     mk(flowerGeometry(), flowers, true);
+  }
+
+  /** Hide buckets that are too far from the focus point to matter (call once per frame). */
+  update(fx: number, fz: number, maxDist = 95): void {
+    const lim = maxDist + Grass.CHUNK * 0.75;
+    for (const mesh of this.chunks) { const bs = mesh.boundingSphere!; mesh.visible = Math.hypot(bs.center.x - fx, bs.center.z - fz) < lim; }
   }
   dispose(): void { this.group.removeFromParent(); }
 }

@@ -3,7 +3,10 @@ import type { Assets } from './assets';
 import { namedMaterial } from './materials';
 import type { PropInstance } from '../world/types';
 
-/** Static world props: one InstancedMesh per (module part × material). */
+const REGION = 48;
+const FAR = /^(DistantIsle|IslandUnder)/;
+
+/** Static world props: one InstancedMesh per (module part × material × 48 m region). */
 export class PropRenderer {
   readonly group = new THREE.Group();
   readonly missing = new Set<string>();
@@ -20,13 +23,16 @@ export class PropRenderer {
         this.group.add(object); this.objects.push({ prop: p, object });
         continue;
       }
-      let arr = byModule.get(p.module); if (!arr) byModule.set(p.module, (arr = []));
+      // bucket by region so every InstancedMesh has a tight bounding sphere (frustum + shadow-frustum culling)
+      const key = FAR.test(p.module) ? p.module : `${p.module}|${Math.floor(p.x / REGION)},${Math.floor(p.z / REGION)}`;
+      let arr = byModule.get(key); if (!arr) byModule.set(key, (arr = []));
       arr.push(p);
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), t = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-    for (const [name, list] of byModule) {
+    for (const [key, list] of byModule) {
+      const name = key.split('|')[0];
       const def = assets.modules.get(name)!;
-      const far = /^(DistantIsle|IslandUnder)/.test(name);
+      const far = FAR.test(name);
       for (const part of def.parts) {
         const mesh = new THREE.InstancedMesh(part.geometry, namedMaterial(part.materialName), list.length);
         mesh.name = `${name}/${part.name}`;

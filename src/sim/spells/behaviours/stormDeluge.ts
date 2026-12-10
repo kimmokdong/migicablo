@@ -11,7 +11,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { hitEnemy } from '../../combat';
+import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
 import { spawnPuddle, worldReaction } from '../../environment';
@@ -31,6 +31,9 @@ export const stormDeluge: SpellBehaviour = {
 };
 
 const DP = { x: 0, z: 0 };
+// local copies: death rules of other spells may reuse common.H while we loop
+const ARC: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
+const TOR: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 
 /** True if enemy id was struck by this cell within the last second (reads the fx hit memory, no mutation). */
 function recentlyHit(f: FxRt, id: number, now: number): boolean {
@@ -80,7 +83,7 @@ function strike(ctx: SimCtx, f: FxRt, i: number): void {
   const arcR = p?.arcR ?? 3, max = p?.arcMax ?? 6;
   const m = queryCircle(ctx, x, z, arcR, Q2);
   const pts: number[] = [];
-  const s2 = fxSpec(f, f.dmg * (p?.arc ?? 0.5));
+  const s2 = Object.assign(ARC, fxSpec(f, f.dmg * (p?.arc ?? 0.5)));
   s2.chain = true; s2.noCrit = true;
   s2.status = 'shock'; s2.statusPower = 1; s2.statusDur = 3;
   let c = 0;
@@ -103,7 +106,7 @@ function torrent(ctx: SimCtx, f: FxRt): void {
   ctx.events.push({ t: 'burst', kind: 'stormTorrent', x: f.x, y: gy(ctx, f.x, f.z) + 0.5, z: f.z, radius: f.radius, elements: f.elements, power: 1 });
   const e = ctx.enemies;
   const n = queryCircle(ctx, f.x, f.z, f.radius, Q);
-  const s = fxSpec(f, amt);
+  const s = Object.assign(TOR, fxSpec(f, amt));
   s.status = 'shock'; s.statusPower = 1; s.statusDur = 3;
   for (let j = 0; j < n; j++) { const i = Q[j]; if (e.state[i] === EnemyState.Alive && e.wetT[i] > 0) hitEnemy(ctx, i, s); }
   // 6 puddles on a ring, electrified (world reaction at the cell's depth)

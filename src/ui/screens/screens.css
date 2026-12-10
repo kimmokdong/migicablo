@@ -23,7 +23,8 @@
 .title-vignette {
   position: absolute; inset: 0; pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(6, 4, 10, 0.78) 0%, rgba(6, 4, 10, 0.5) 26%, rgba(6, 4, 10, 0) 52%),
+    radial-gradient(ellipse 34% 60% at 20% 50%, rgba(6, 4, 10, 0.55) 0%, rgba(6, 4, 10, 0) 100%),
+    linear-gradient(90deg, rgba(6, 4, 10, 0.86) 0%, rgba(6, 4, 10, 0.66) 28%, rgba(6, 4, 10, 0) 56%),
     linear-gradient(0deg, rgba(6, 4, 10, 0.55) 0%, rgba(6, 4, 10, 0) 22%);
 }
 .title-col { position: absolute; left: 5.5rem; top: 50%; transform: translateY(-52%); width: 36rem; display: flex; flex-direction: column; gap: 2.4rem; }

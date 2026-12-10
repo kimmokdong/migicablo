@@ -240,6 +240,7 @@ export class Hud {
     // HP
     const maxHp = Math.max(1, p.maxHp);
     const hpF = Math.max(0, p.hp) / maxHp;
+    if (this.lastHp < 0) this.hpLagV = hpF;
     if (this.lastHp >= 0 && p.hp < this.lastHp - 0.01) this.hpLagHold = 0.45;
     if (p.hp > this.lastHp) this.hpLagV = Math.max(this.hpLagV, hpF);
     this.lastHp = p.hp;

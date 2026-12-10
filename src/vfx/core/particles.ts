@@ -150,7 +150,7 @@ export class ParticlePool {
   readonly data: Float32Array;
   readonly mesh: THREE.Mesh;
   private buf: THREE.InstancedInterleavedBuffer;
-  private head = 0;
+  private head = 0; private scan = 0; private hi = 0;
   private dMin = Infinity; private dMax = -1; private wrapped = false;
   spawnedThisFrame = 0;
 
@@ -163,7 +163,7 @@ export class ParticlePool {
     g.setIndex([0, 1, 2, 0, 2, 3]);
     this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1).setUsage(THREE.DynamicDrawUsage);
     for (let k = 0; k < 10; k++) g.setAttribute('a' + k, new THREE.InterleavedBufferAttribute(this.buf, 4, k * 4));
-    g.instanceCount = capacity;
+    g.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...VU }, vertexShader: VERT, fragmentShader: FRAG,
       defines: additive ? { ADDITIVE: '' } : {},
@@ -178,20 +178,24 @@ export class ParticlePool {
     this.mesh.name = additive ? 'vfx.particles.add' : 'vfx.particles.alpha';
   }
 
-  /** Reserve the next slot and return its float offset (caller fills STRIDE floats). */
-  alloc(): number {
-    const i = this.head; this.head = (this.head + 1) % this.capacity;
-    if (this.head === 0) this.wrapped = true;
+  /**
+   * Reserve a slot and return its float offset (caller fills STRIDE floats).
+   * Lowest-dead-slot-first: live particles stay packed at the front of the buffer so only [0, hi) is drawn. Drawing the
+   * whole pool is NOT free even when every particle is dead — on ANGLE/D3D11 a large dynamic instance buffer with many
+   * attributes is re-streamed on every draw (measured: ~12 ms per frame for 49k idle instances).
+   */
+  alloc(now: number): number {
+    const d = this.data, cap = this.capacity; let i = this.scan;
+    while (i < cap && now - d[i * STRIDE + 3] < d[i * STRIDE + 7]) i++;      // skip slots that are still alive (or not born yet)
+    if (i >= cap) { i = this.head; this.head = (this.head + 1) % cap; }        // pool full: steal in ring order
+    else this.scan = i + 1;
+    if (i + 1 > this.hi) this.hi = i + 1;
     if (i < this.dMin) this.dMin = i; if (i > this.dMax) this.dMax = i;
     this.spawnedThisFrame++;
     return i * STRIDE;
   }
   /** Fraction (0..1) of a sample of slots that are still alive — pool pressure for the budget manager. */
-  pressure(now: number): number {
-    let alive = 0; const n = 64, step = Math.max(1, Math.floor(this.capacity / n));
-    for (let k = 0; k < n; k++) { const o = ((k * step) % this.capacity) * STRIDE; if (now - this.data[o + 3] < this.data[o + 7]) alive++; }
-    return alive / n;
-  }
+  pressure(_now: number): number { return this.hi / this.capacity; }
   liveCount(now: number): number {
     let alive = 0; const d = this.data;
     for (let o = 0; o < d.length; o += STRIDE) if (now - d[o + 3] < d[o + 7]) alive++;
@@ -199,10 +203,14 @@ export class ParticlePool {
   }
   clear(): void {
     for (let i = 0; i < this.capacity; i++) { this.data[i * STRIDE + 3] = -1e9; this.data[i * STRIDE + 7] = 0; }
-    this.dMin = 0; this.dMax = this.capacity - 1; this.head = 0;
+    this.dMin = 0; this.dMax = this.capacity - 1; this.head = 0; this.scan = 0; this.hi = 0;
   }
-  flush(): void {
-    this.spawnedThisFrame = 0;
+  flush(now: number): void {
+    this.spawnedThisFrame = 0; this.scan = 0;
+    // shrink the drawn range past dead particles at the end (amortised: each slot is popped once per fill)
+    const d = this.data; let hi = this.hi;
+    while (hi > 0 && now - d[(hi - 1) * STRIDE + 3] >= d[(hi - 1) * STRIDE + 7]) hi--;
+    this.hi = hi; (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = hi; this.mesh.visible = hi > 0;
     if (this.dMax < 0) return;
     this.buf.clearUpdateRanges();
     this.buf.addUpdateRange(this.dMin * STRIDE, (this.dMax - this.dMin + 1) * STRIDE);
@@ -237,7 +245,7 @@ export class Particles {
   spawn(s: PSpec, em: Emitter, px: number, py: number, pz: number, vx: number, vy: number, vz: number, orbit?: OrbitArgs): void {
     const R = this.rng;
     const pool = s.blend === 'alpha' ? this.alpha : this.add;
-    const o = pool.alloc(), d = pool.data;
+    const o = pool.alloc(this.time), d = pool.data;
     const life = rr(R, s.life) * em.life;
     const size = rr(R, s.size) * em.size;
     const v = s.vel, ac = s.accel, j = s.velJitter ?? 0;
@@ -341,7 +349,7 @@ export class Particles {
   private orbitArgs: OrbitArgs = { r0: 0, theta: 0, omega: 0, vr: 0 };
 
   update(time: number): void { this.time = time; }
-  flush(): void { this.add.flush(); this.alpha.flush(); }
+  flush(): void { this.add.flush(this.time); this.alpha.flush(this.time); }
   clear(): void { this.add.clear(); this.alpha.clear(); }
   pressure(): number { return Math.max(this.add.pressure(this.time), this.alpha.pressure(this.time)); }
 }

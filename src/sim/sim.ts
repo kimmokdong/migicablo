@@ -32,7 +32,6 @@ import * as enemyAI from './enemyAI';
 import * as statuses from './statuses';
 import './hostile';            // registers hostile fx behaviours at module load (W2)
 
-type Installer = Partial<Record<string, (ctx: SimCtx) => void>>;
 
 const FALLBACK_CHARACTER: CharacterDef = {
   id: 'emberPilgrim', nameKo: '불의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'fireball',
@@ -95,12 +94,12 @@ export class Sim implements SimApi {
     ctx.env = environment.createEnv(ctx);
     ctx.offers = offers.createOffers(ctx);
 
-    // hook installers (called only if the owning module exports them)
-    (combat as unknown as Installer).installCombatHooks?.(ctx);
-    (spells as unknown as Installer).installSpellHooks?.(ctx);
-    (offers as unknown as Installer).installOfferHooks?.(ctx);
-    (deaths as unknown as Installer).installDeathHooks?.(ctx);
-    (pois as unknown as Installer).installPoiHooks?.(ctx);
+    // hook installers (fixed order = deterministic hook call order)
+    combat.installCombatHooks(ctx);
+    spells.installSpellHooks(ctx);
+    offers.installOfferHooks(ctx);
+    deaths.installDeathHooks(ctx);
+    pois.installPoiHooks(ctx);
 
     mods.recomputeMods(ctx);
     ctx.player.hp = ctx.player.maxHp;

@@ -77,7 +77,7 @@ export class Engine {
   private ao: N8AOPostPass | null = null;
   private tone!: ToneMappingEffect;
   private toneMode: ToneMappingMode = ToneMappingMode.ACES_FILMIC;
-  private width = 1; private height = 1;
+  width = 1; height = 1;
   private clearCol = new THREE.Color(0, 0, 0);
   time = 0;
 

@@ -26,6 +26,7 @@ export interface StatusColumns {
   freezeImmT: Float32Array; stunIcd: Float32Array; airIcd: Float32Array; staggerIcd: Float32Array;
   groundedT: Float32Array; crushT: Float32Array; markT: Float32Array; blightT: Float32Array; magnetT: Float32Array;
   tenImmT: Float32Array; statueT: Float32Array; poisonCap: Float32Array; collideN: Float32Array;
+  slowT: Float32Array; slowAmt: Float32Array;   // generic zone slow (umbral field, well tethers)
   rIcd: Float32Array[];        // per-reaction ICD columns (index = REACTIONS index)
 }
 type ERt = EnemyRt & StatusColumns;
@@ -37,7 +38,7 @@ export function statusColumns(store: EnemyRt): ERt {
   const cols: Record<string, unknown> = {
     burnSrc: new Uint8Array(c), poisonSrc: new Uint8Array(c), curseSrc: new Uint8Array(c),
     heat: f(), pitHeat: f(), freezeImmT: f(), stunIcd: f(), airIcd: f(), staggerIcd: f(), groundedT: f(), crushT: f(),
-    markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(),
+    markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(), slowT: f(), slowAmt: f(),
   };
   const rIcd: Float32Array[] = [];
   for (let r = 0; r < REACTION_COUNT; r++) { const a = f(); rIcd.push(a); cols['rIcd' + r] = a; }  // named → swap-removed
@@ -231,6 +232,12 @@ export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: 
       if (curSrc) e.curseSrc[i] = curSrc;
       break;
     }
+    case 'slow': {
+      // generic slow (power = fraction removed); strongest wins, joins the slow bucket
+      if (e.slowT[i] <= 0 || power >= e.slowAmt[i]) e.slowAmt[i] = power;
+      if (dur > e.slowT[i]) e.slowT[i] = dur;
+      break;
+    }
     case 'crush': {
       isNew = e.crushT[i] <= 0;
       if (dur > e.crushT[i]) e.crushT[i] = dur;
@@ -352,6 +359,7 @@ export function updateStatuses(ctx: SimCtx): void {
     if (e.poisonT[i] > 0) { e.poisonT[i] -= dt; if (e.poisonT[i] <= 0) { e.poisonT[i] = 0; e.poisonN[i] = 0; e.poisonCap[i] = 0; } }
     if (e.curseT[i] > 0) { e.curseT[i] -= dt; if (e.curseT[i] <= 0) { e.curseT[i] = 0; e.curseAmt[i] = 0; } }
     if (e.crushT[i] > 0) e.crushT[i] -= dt;
+    if (e.slowT[i] > 0) { e.slowT[i] -= dt; if (e.slowT[i] <= 0) e.slowAmt[i] = 0; }
     if (e.staggerT[i] > 0) { e.staggerT[i] -= dt; if (e.staggerT[i] < 0) e.staggerT[i] = 0; }
     if (e.staggerIcd[i] > 0) e.staggerIcd[i] -= dt;
     if (e.airT[i] > 0) { e.airT[i] -= dt; if (e.airT[i] < 0) e.airT[i] = 0; }
@@ -405,6 +413,7 @@ export function updateStatuses(ctx: SimCtx): void {
         m *= 1 - c;
       }
       if (e.wetT[i] > 0) m *= 1 - STATUS.wet.slow;
+      if (e.slowT[i] > 0) m *= 1 - e.slowAmt[i];
       e.slowMul[i] = Math.max(slowFloor(e, i), m);
     }
   }

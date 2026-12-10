@@ -1,0 +1,1016 @@
+# FX_CONTRACT — sim → VFX / UI / audio contract (sim v1)
+
+Authoritative description of everything the simulation exposes for presentation. VFX, UI and audio are implemented from
+this document alone; nobody should need to read `src/sim/**`. Sources: `src/sim/api.ts` (types), the W1–W4 fragments
+(`tools/sim/fx_fragments/`), every spell behaviour module, and the sim code itself. Where a fragment disagreed with the
+code, this document describes the **code**; the differences are listed in §10 "Discrepancies found".
+
+---
+
+## 1. Purpose, how to read, global conventions
+
+### 1.1 What the presentation layer reads
+| Channel | Type | Cadence | Use |
+|---|---|---|---|
+| `sim.fx` | `readonly FxEntity[]` | every frame | persistent effects (projectiles, zones, beams, telegraphs, world states). One visual per `FxEntity.id`. |
+| `sim.drainEvents()` | `SimEvent[]` | once per rendered frame | one-shot effects (bursts, chains, hits, kills, statuses, reactions, banners, sounds). |
+| `sim.enemies` | `EnemyStore` (SoA) | every frame | enemy pose, animation drivers, status overlays. |
+| `sim.pickups` | `PickupStore` (SoA) | every frame | gems / orbs. |
+| `sim.player` | `PlayerState` | every frame | player pose, HUD. |
+| `sim.pendingOffer` | `Offer \| null` | when non-null the sim is paused | level-up / chest / altar cards. |
+| scalars | `time`, `instability`, `sealsActivated/Required`, `coreOpen`, `bossActive`, `collapseIn`, `elementPool`, `stats` | HUD | |
+
+The sim steps at a fixed 1/60 s (`SIM_DT`). Several sim steps may happen per rendered frame; drain events once per frame
+and play them all. `step()` is a no-op while an offer is pending and after `runEnd`.
+
+### 1.2 How to read the per-kind tables
+Every FxEntity kind is documented with: `x,y,z` meaning · `dx,dz` · `radius` · `length` · `phase` values · `power`
+envelope · `data[i]` · `life` · movement. Fields not listed are unused (default: `dx,dz = (0,1)`, `length = 0`,
+`phase = 0`, `data[] = 0`). "env(a/b)" means `power = clamp(min(age/a, (life−age)/b), 0, 1)` (fade-in a s, fade-out b s).
+
+### 1.3 Global conventions
+- **Axes / yaw.** XZ is the ground plane, +Y up. Yaw 0 faces **+Z**; `yaw = atan2(dx, dz)`; a direction for yaw `a` is
+  `(sin a, cos a)`. Positive yaw rotates +Z toward +X. All angles stored in `data[]` use this convention (radians).
+- **Absolute y.** Every `FxEntity.y`, `burst.y`, and every `chain.points` y is an **absolute world height**
+  (terrain height + offset). Moving player-spell effects re-sample the terrain every step (they hug slopes). Points on
+  enemies use `enemies.y[i] + 1` (≈ chest). Hostile telegraphs use ground height unless noted (muzzle height for
+  floating shooters). Exception: the boss summon `riftSummon` burst has `y = 0` (§10).
+- **`radius` / `length` are gameplay truth.** They are the exact hit volume (circle radius, capsule half-width, ring
+  outer radius, beam length …) after all mods (area passives, ultimate ×1.3, weather). Draw to them; never recompute
+  sizes from level tables. The player's own radius (0.4 m) is added by the sim for hostile hits — do not add it.
+  Projectile meshes may be visually larger than their hit radius, but zone/beam/ring edges must match.
+- **`dx,dz`** is a unit XZ heading where meaningful (travel direction, beam direction, line direction).
+- **`power` (0..1)** is the intensity envelope computed by the sim (fade-in/out, charge, flash). Multiply emissive,
+  opacity, particle rate by it. A kind may legitimately sit at `power 0` (hidden/waiting) — render nothing then.
+- **`phase`** is a per-kind discrete state (listed per kind). Detect transitions by comparing with last frame's value.
+- **`level` / `tier` / `elements`.** `level` = spell level (1..5 base, 1..3 evolved/fused). `tier` 0 base, 1 evolved
+  (Tier II), 3 fusion (2 apex and 4 legendary are reserved; none exist in v1). `elements` = spell elements; fusions carry
+  2 — colour both. Hostile/world kinds: see §4/§3 (often `[]`).
+- **`seed`** 0..1, stable per entity, for visual variation (rotation offsets, noise phase).
+- **`hostile`** true = enemy/boss attack or objective danger → reserved **hostile colour language** (W2 art rule: never
+  reuse player-element palettes for hostile kinds; never paint player spells in the hostile palette, including the
+  `dashNova` relic and `hellfireMeteor` telegraph which are player-coloured). `sealField` is hostile until completed.
+- **`spellId`** = owning spell (`''` for enemy/world). World-zone kinds have `spellId ''` and no owner.
+- **Lifetimes / death tails.** The sim kills an entity when `age ≥ life` or earlier (impact, merge, consumption). It is
+  then simply absent from `sim.fx`. The renderer owns a short **death tail** (dissolve, fade, ember fall-off; ≈0.1–0.4 s)
+  started when an id disappears. No extra event is sent unless listed (e.g. `burst` on impact). `life = Infinity` marks
+  persistent objective visuals. `life` may be **extended** at runtime (re-cast refresh, merges) — read it every frame.
+- **Pooling / identity.** Key visuals by `FxEntity.id` (monotonic, never reused within a run). FxEntity objects are pooled
+  inside the sim: never hold a reference across frames; diff by id. **Enemy and pickup indices are not stable**
+  across steps (swap-remove, compaction). Key per-enemy visuals by `enemies.id[i]`; render pickups as per-frame instances.
+- **Event volume caps.** Per step ≤ 480 events, ≤ 220 `hit`, ≤ 80 `status`. Critical events (`levelUp`, `runEnd`, `boss`,
+  `seal`, `announce`, `spellChange`, `poi`, `ultimate`) are never dropped. Status events ≤ 30/s, reaction events ≤ 40 per
+  reaction kind per second (damage still resolves without an event).
+- **Element ids / indices** (`ELEMENT_IDS`, used by `deathElement`): 0 fire · 1 water · 2 ice · 3 lightning · 4 poison ·
+  5 wind · 6 earth · 7 light · 8 dark · 9 gravity. `255` = none.
+
+---
+
+## 2. Player spells
+
+General:
+- `cast` event per cast: `kind` = the spell's **cast kind** (table below), `x,y,z` = player hand (`player.y + 1.2`),
+  `dx,dz` = aim/target direction, `level`, `tier`, `elements`. `player.castPulse` jumps to 1. A relic (`echoCast`) may
+  cast a spell twice in one step (two `cast` events).
+- During the ultimate (`player.ultActive > 0`) every spell's areas are ×1.3 (already in `radius/length`) and cooldowns
+  halved — expect denser casting.
+- `[G]` = ground-only effect: hits only grounded enemies (draw it on the ground plane).
+- Projectile counts gain `+N` from the `projectiles` stat; the Lv tables list base counts.
+- "Mastered" = base spell at Lv5 (`spellChange change:'master'`); each Lv5 row is the mastery upgrade (마스터).
+
+| Spell id | 이름 | Element | Tier | Cast kind | FxEntity kinds | Bursts | Chains |
+|---|---|---|---|---|---|---|---|
+| fireball | 화염구 | fire | 0 | `fireball` | fireball, fireballGreat, emberPool, fireRing | fireballExplosion, fireballGreat, kindling | — |
+| tidalWave | 해일 | water | 0 | `tidalWave` | tidalWave, springTide, (world `puddle`) | — | — |
+| frostLances | 서리 창 | ice | 0 | `frostLance` | frostLance, glacierSpear, iceShard, frostLine | — | — |
+| chainLightning | 연쇄 번개 | lightning | 0 | `chainLightning` | skyBolt, chainEcho (invisible) | skyBolt | chainLightning, skyBolt |
+| miasma | 독안개 | poison | 0 | `miasmaCloud` | miasmaVial, miasmaCloud, miasmaMini | miasmaSplash, miasmaMerge, miasmaPulse, miasmaBurst | — |
+| galeBlades | 바람 칼날 | wind | 0 | `galeBlade` | galeBlade, cyclone | — | — |
+| stoneSpires | 대지 송곳 | earth | 0 | `stoneSpire` | stoneSpire, stonePillar | pillarBlast | — |
+| prismRay | 프리즘 광선 | light | 0 | `prismRay` | prismRay, prismShard | — | prismRefract |
+| umbralField | 저주의 장 | dark | 0 | `umbralField` | umbralField, wraith | umbralCollapse, wraithHit | — |
+| gravityWell | 중력장 | gravity | 0 | `gravityWell` | gravityWell, debrisShard, wellTether | gravityImplode, gravityRepulse | — |
+| hellfire | 지옥불 | fire | 1 | `hellfireMeteor` | hellfireMeteor, hellfirePit, fireWall | hellfireImpact, hellfireCombust | — |
+| thunderstorm | 천둥 폭풍 | lightning | 1 | `stormCloud` | stormCloud | thunderStrike, thunderclap | thunderstorm |
+| absoluteZero | 절대 영도 | ice | 1 | `absoluteZeroNova` | absoluteZeroNova, coldAura | statueShatter | iceShards |
+| infernoTornado | 지옥불 토네이도 | fire+wind (60/40) | 3 | `infernoTornado` | infernoTornado, tornadoTrail, emberBolt | tornadoBinary | — |
+| stormDeluge | 전격 폭우 | water+lightning (30/70) | 3 | `stormDeluge` | stormDeluge, (world `puddle`) | stormTorrent | stormBolt, stormArc |
+| emSingularity | 전자기 특이점 | lightning+gravity (70/30) | 3 | `emSingularity` | emSingularity | emDischarge | emTether, emSnap |
+| thermalShock | 열충격 | fire+ice (50/50) | 3 | `thermalShock` | thermalShock | thermalCold, thermalHeat, thermalFracture | thermalShard |
+| (ultimate) | 원소 폭주 | lightning | — | — | — | ultimateNova | — |
+
+Evolution recipes: fireball → hellfire, chainLightning → thunderstorm, frostLances → absoluteZero. Fusion recipes (two
+mastered base spells): fire+wind → infernoTornado, water+lightning → stormDeluge, lightning+gravity → emSingularity,
+fire+ice → thermalShock.
+
+### 2.1 fireball 화염구 (homing orbs → blast)
+**`fireball` / `fireballGreat`** (one entity per orb)
+| Field | Meaning |
+|---|---|
+| x,z | lerp from the launch point (player position at cast) to the current target point by `u = age/T`; the target point follows the target enemy while it lives, re-homes once to the nearest enemy ≤ 4 m when it dies, else stays. |
+| y | ground + `1.3(1−u) + 0.4u + H·4u(1−u)`, arc apex H = 2.5 m (orbs with odd index 2.0 m) → a lob. In phase 1: ground + 0.6. |
+| dx,dz | actual horizontal motion direction (trail orientation). |
+| radius | **blast radius** (2.5 Lv1–2, 3.0 Lv3+, Great Orb 5.0; ×area). The orb body is a visual choice (≈ r0.4, Great ≈ r0.8). |
+| phase | 0 flight · 1 burst (lasts 0.25 s after impact; `life` is reset to impact + 0.25). |
+| power | 1 in flight; phase 1 fades 1 → 0 over 0.25 s. |
+| data[0..1] | current target point x,z (impact marker). data[2] = total flight time T = clamp(dist/14, 0.2, 1.4) s. |
+| life | T + 1 nominal; real end = impact + 0.25 s. |
+Impact emits burst `fireballExplosion` (power 0.7) or `fireballGreat` (power 1) at ground + 0.6, `radius` = blast radius.
+
+**`emberPool`** [G] (Lv4+, one per impact): x,y,z centre on the ground, radius 2 (×area), life 3 s (×duration), env(0.15/0.5).
+Glowing cracked ground; ticks Burn every 0.5 s.
+
+**`fireRing`** [G] (Lv5 Great Orb only): annulus, `radius` = outer radius 5 (×area), `length` = band width 0.5; hit band is
+`[radius − length − 0.3, radius + 0.3]`. life 4 s, env(0.2/0.6). Draw a burning ring of fire, not a disc.
+
+**burst `kindling`** (Lv3+): a Burning enemy dies → r2 pop at ground + 0.5, power 0.5 (≤ 8/s).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 1 orb, blast r2.5, Burn | fist-sized orb, teardrop sparks, small scorch decal |
+| 2 | 2 orbs (2nd → 2nd-nearest enemy) | two orbs with intertwined trails (apex 2.5 / 2.0 m) |
+| 3 | blast r3.0 + Kindling death pops | ember-flower pops on burning deaths; heat-haze shell on blast |
+| 4 | 3 orbs; each impact leaves an `emberPool` r2 3 s | lingering cracked-lava decals |
+| 5 마스터 "태양 핵" | every 4th cast orb #0 is `fireballGreat` (r5) leaving a `fireRing` | white-hot core, corona ribbons, shock-distortion ring, 1 pooled light per Great Orb |
+If there are fewer enemies than orbs, orbs share targets; with no enemy in range orbs fly to points 1.2 m apart.
+
+### 2.2 tidalWave 해일 (expanding wave sector [G])
+**`tidalWave` / `springTide`**
+| Field | Meaning |
+|---|---|
+| x,y,z | wave **origin** (player position at cast), fixed. |
+| dx,dz | arc centre direction (fixed). |
+| radius | current **leading-edge distance** from the origin (starts at 1 m, +12 m/s). |
+| length | wave thickness 1.5 m (×area×weather). Hit band = `[radius − length, radius]` inside the arc. |
+| phase | 0 outbound · 1 returning (Lv3 Undertow). |
+| power | env(0.08/0.15). |
+| data[0] | arc angle (rad): 70° Lv1, 110° Lv2+; `2π` for `springTide`. data[1] = current edge distance (= radius). data[2] = 0 outbound / 1 returning. |
+| life | outbound time (+ return time with undertow) + 0.05. |
+Return pass (Lv3+): edge shrinks from reach back to 3 m at 10 m/s, then the entity ends. Puddles (`puddle`, §3.1) spawn
+when the edge first reaches max range: spread over the central 80 % of the arc at reach (spring tide: 6 on a 10 m ring).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | crescent 70°, reach 10 m, 1 puddle r1.5 (6 s) | thin foam crest, droplets |
+| 2 | 110°, reach 12 m, 2 puddles | taller crest, spray sheet |
+| 3 | Undertow: wave returns (phase 1) at 60 % dmg, drags sideways | visible backwash, reversed foam, wet-sheen decal |
+| 4 | Twin tide: a 2nd entity in the opposite direction; 3 puddles r2 per wave | two crescents, ground ripples |
+| 5 마스터 "만조" | every 3rd cast both waves are replaced by one `springTide` (360°, reach 14, no undertow), 6 puddles on a 10 m ring; puddles 8 s | full ring wall of water with foam crown, screen-edge droplet streaks, low surge |
+
+### 2.3 frostLances 서리 창 (piercing lances)
+**`frostLance`**: x,z = lance tip, starts 0.6 m ahead of the player, moves along `dx,dz` at 24 m/s (×projSpeed) for 16 m.
+y = ground + 1.2 (chest height). radius 0.25 (capsule r, ×area). length 1.4 = visual body length (trailing from the tip).
+power 1. Ends when range is spent or pierce runs out (then x,z snaps to the last enemy hit). No events on end — play a
+small frost puff in the death tail. life = 16/speed + 0.1.
+
+**`glacierSpear`** (Lv5, every 3rd cast, centre of the fan): same behaviour as frostLance, y offset 1.3, radius 0.8
+(width 1.6), length 3, 20 m, infinite pierce. At max range it shatters into 8 `iceShard` (360°).
+
+**`iceShard`**: small piercing shard, radius 0.2, length 0.6, 20 m/s, y = parent's height. Splinter (Lv3): 3 shards in
+a 30° cone, 5 m, spawned when a lance hits a Frozen enemy or spends its pierce. Spear shatter: 8 shards, 360°, 6 m.
+
+**`frostLine`** [G] (Lv4+, not for the spear): capsule on the ground from the lance's start point along `dx,dz` for
+`length` m (= distance flown), half-width `radius` 0.4 (×area). y = ground + 0.05. life 2 s (×duration), env(0.1/0.5).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 3 lances, 15° fan, pierce 3 | slim hexagonal shards, faint frost trail |
+| 2 | 5 lances, 40° fan, pierce 4 | wider fan, cyan streaks |
+| 3 | Splinter → `iceShard` ×3 | shard bursts with tinkling glints |
+| 4 | unlimited pierce + `frostLine` per lance | frost-creep decals painting lines |
+| 5 마스터 "빙하 창" | + `glacierSpear` every 3rd cast (Freezes non-elites) → 8 shards at range | huge crystal spear, refractive core, frost ribbon, shatter flash |
+
+### 2.4 chainLightning 연쇄 번개 (instant chains)
+No projectile. Each bolt emits one **`chain` event `chainLightning`**: `points` = xyz polyline starting at the player
+hand (`player.y + 1.4`) then each target chest (`enemy.y + 1`). A re-strike (no new target in range) appends the same
+target again at +0.4 m height (draw a second crack on it). Forks are **separate** `chainLightning` events with 2 points
+(branch start → fork target) and power 0.7. Normal power 1.
+- Lv4 Overcharge: the first segment (hand → first target) is its own event with power **1.3** (thicker core); the chain
+  continues in a second event starting at the first target. 0.5 s later the first target is struck again: a vertical
+  `chainLightning` event from `y+6` to `y+1` above it, power 0.7. (An invisible `chainEcho` entity with power 0 exists
+  for that 0.5 s — **do not render `chainEcho`**.)
+- Lv5 Sky Bolt (every 5th cast, Strongest ≤ 16 m): burst `skyBolt` (r3, ground + 0.2), chain `skyBolt` from `y+16` to
+  `y+0.5` over the target, and FxEntity **`skyBolt`**: x,z target, y ground, radius 3 (blast), length 16 (bolt height),
+  life 0.3, power fades over the last 0.25 s (scorch star + afterglow column).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 1 bolt from Strongest, 4 targets, jump 5 m, re-strike 35 % | thin violet-white polyline, small flash per target |
+| 2 | 2 bolts (2nd from Nearest) | double crack, brighter flash |
+| 3 | fork 35 % per jump, jump 6 m | branching forks, residual glow on struck enemies |
+| 4 | Overcharge (power 1.3 first segment + echo strike), 6 targets | thicker first core + ground scorch star |
+| 5 마스터 "뇌운 낙뢰" | + Sky Bolt every 5th cast; re-strike 50 % | storm-cloud flicker above the player, vertical bolt with screen flash (cap 2 Hz) |
+Extra jumps (Shocked targets, conductive hulls, Crystal Conduct, mana storm) simply lengthen the polyline.
+
+### 2.5 miasma 독안개 (lobbed vial → drifting cloud)
+**`miasmaVial`**: x,z lerp player → target point over 0.7 s; y = ground + `1.3(1−u) + 12u(1−u)` (apex ≈ 3.6 m).
+dx,dz toward the target. radius 0.25. power 1. Lands at 0.7 s (killed) → burst `miasmaSplash` (r3, ground + 0.2,
+power 0.6) + a `miasmaCloud`.
+
+**`miasmaCloud` / `miasmaMini`** (cloud zone, gas: hits floaters)
+| Field | Meaning |
+|---|---|
+| x,z | cloud centre; **drifts** 0.6 m/s toward the enemy centroid ≤ 8 m (gale weather: with the wind). Minis drift only with gale. |
+| y | ground. |
+| radius | cloud radius: 3 (Lv1), 3.6 (Lv2+) ×area×weather; mini 1.5. Grows on merges (+0.5, max 5). |
+| phase | 1 (constant). |
+| power | env(0.3/0.6). |
+| data[0] | Lv5 pulse timer 0 → 1 over the 2 s pulse period (resets at each pulse); 0 below Lv5. |
+| data[1] | number of clouds merged into this one (Lv4+). |
+| life | 5 s ×duration×weather (mini 2.5 s); extended by merges (sum of remaining, ≤ 10 s) and by wind pushes (+1 s). |
+World interactions (it is an env `poisonCloud`): fire → `gasExplosion` consumes the cloud (entity removed); wind →
+`gasPush` moves it 6 m and grows it ×1.3; light → `gasBurnOff` removes it (§3).
+
+Bursts: `miasmaMerge` (Lv4: at the midpoint, radius = merged radius, power 0.5; the absorbed cloud vanishes without
+expiry burst), `miasmaPulse` (Lv5: radius = cloud r + 1, power 0.6, each 2 s), `miasmaBurst` (Lv5: on expiry, radius =
+cloud r, power 1).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 1 cloud r3, 5 s | low billowing green cloud, bubbles |
+| 2 | r3.6; 2 vials to clusters ≥ 6 m apart | thicker cloud, dark-olive ground stain |
+| 3 | Contagion: poisoned (≥ 3 stacks) deaths spawn `miasmaMini` (cap 8) | small spore puffs on deaths |
+| 4 | Merge (`miasmaMerge`), stack cap 15 | clouds visibly flow together, radius jumps |
+| 5 마스터 "역병의 개화" | pulse ring every 2 s, expiry `miasmaBurst` | spore flowers in the cloud, pulse rings driven by data[0], wet pop |
+
+### 2.6 galeBlades 바람 칼날 (boomerangs)
+**`galeBlade`**
+| Field | Meaning |
+|---|---|
+| x,z | blade position. Out: from the launch point along the launch yaw to `reach`; spiral path (Lv3+) swings the heading by `0.6·sin(π·d/reach)` rad. Back: homes on the player's **current** position at 14 m/s (spiral blades curve 0.5 rad). Orbit (Lv4+): circles the player at r2.5 for 0.8 s (one turn). |
+| y | ground + 1. |
+| dx,dz | actual motion direction. |
+| radius | blade hit radius 0.6 (×area). |
+| data[0] | path type: 0 line, 1 spiral. data[1] = pass: 0 out, 1 back, 2 orbit. |
+| power | env(0.05/—) (fade-in only). |
+| life | 6 s nominal; the blade ends when it reaches the player (no orbit) or the orbit completes. |
+Blades crossing a Lv5 cyclone are flung at 2× speed (+50 % damage) for the rest of their path — visible from the speed.
+
+**`cyclone`** (Lv5, every 6 s): x,z roams toward the densest cluster at 4 m/s (+wind), y ground, radius 2.5 (×area),
+data[0] = spin angle (+9 rad/s), life 4 s (×duration), env(0.25/0.4). Spawns up to 8 m toward the densest point.
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 2 blades at aim ±30°, out 7 m | mint crescent blades, white streak ribbons |
+| 2 | 3 blades at 120°, offset rotates 40°/cast, out 8 m | triple pinwheel |
+| 3 | spiral path (data[0]=1); out+back hits lift (Airborne) | spiral ribbons, dust lifted |
+| 4 | 4 blades; orbit pass (data[1]=2) | brief protective ring of blades |
+| 5 마스터 "선풍" | + `cyclone` every 6 s | funnel of streak ribbons, spiral dust decal, whistling |
+
+### 2.7 stoneSpires 대지 송곳 (eruption lines [G], heavy)
+**`stoneSpire`** (one entity per spire; all spires of a line are spawned at cast time)
+| Field | Meaning |
+|---|---|
+| x,y,z | spire centre on the ground (`1.5 + k·1.2` m from the player along the line). Lines stop at Void. |
+| dx,dz | line direction. |
+| radius | eruption radius 1 (×area). |
+| phase | 0 pending (not yet erupted) · 1 erupting · 3 aftershock re-eruption (Lv4+). |
+| power | 0.25 while pending (show at most a faint crack, or nothing); eruption: env over 0.35 s (rise 0.05, fall 0.15), then 0.15 (rubble stub) until life ends; aftershock repeats the envelope. |
+| data[0] | eruption delay (s since spawn) = `index × 0.06`. data[1] = index in line. data[2] = 1 for the last spire of the line. |
+| life | until its eruption (or the aftershock 0.5 s after the line completes) + 0.35 s. |
+Erupt visual on the phase 0 → 1 (and 1 → 3) edge: basalt wedge thrust, dust burst.
+
+**`stonePillar`** (Lv3+, at the last spire of each line): x,z,y ground, dx,dz line dir, radius 0.8 (obstacle), life 4 s
+(×duration; ×2 with earth resonance), env(0.1/0.3). data[0] = enemy-contact count 0..3 (draw progressive cracks; breaks
+at 3). Max 6 alive (oldest retired). On end: burst `pillarBlast` (r2.5 Lv5, or r2 with earth resonance; at y + 0.6)
+— if neither applies, the pillar just crumbles (death tail).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 1 line × 6 spires | basalt wedges, ochre crack decal |
+| 2 | 2 lines at ±20°, 7 spires | twin lines, dust bursts |
+| 3 | last spire → `stonePillar` 4 s | pillars with glowing ochre seams |
+| 4 | 3 lines (−25°, 0°, +25°) + aftershock (phase 3) at 50 % | second eruption with thrown debris |
+| 5 마스터 "대지의 이빨" | every 4th cast: radial star of 8 lines × 8 spires (10 m); pillars explode (`pillarBlast`) | radial crack-star decal, small camera-safe shake, deep rumble |
+
+### 2.8 prismRay 프리즘 광선 (sweeping beam)
+**`prismRay`** (one per beam)
+| Field | Meaning |
+|---|---|
+| x,z | follow the player every step; y = ground + 1.3 (chest height). |
+| dx,dz | current beam direction. Sweep: yaw lerps data[0] → data[1] over 0.5 s; hold: data[1]; verdict: toward the target. |
+| length | beam length 14 (Lv1) / 18 (Lv2+) ×√area×weather. Verdict: `min(full, distance to target + 0.5)`. |
+| radius | beam half-width 0.4 (×area). |
+| phase | 0 sweep (0.5 s) · 1 hold (0.5 s) · 2 Verdict lance (Lv5 primary beam, 1.2 s). |
+| power | env(0.05/0.1); verdict with no target ≤ 0.3. |
+| data[0] | start yaw · data[1] end yaw · data[2] sweep progress 0..1 (1 after the sweep). |
+| data[3..4] | refraction point x,z (Lv3+) · data[5] = 1 once refracted this sweep (0→1 edge = flash). |
+| data[6] | Verdict ramp tick count (damage +5 %/tick) → intensify the lance with it. |
+| life | 0.5 + 0.5 (hold) or 0.5 + 1.2 (verdict). |
+Refraction (Lv3+, once per sweep): at the first elite/shielded enemy or crystal/ice sheet the beam touches, two
+sub-beams of 8 m at the beam yaw ±30° fire **instantly** from (data[3], data[4]) — draw them as a ~0.15 s flash when
+data[5] goes 0 → 1 (they are not entities).
+Twin (Lv4+): a second `prismRay` mirrored (opposite arc, opposite rotation, never Verdict, life 1.0 s).
+
+**`prismShard`** (Lv5: enemies killed by Prism burst into up to 3 homing shards): x,z homes on a target at 14 m/s,
+y = ground + 1.2, radius 0.3, life 1.2 s, dx,dz motion dir; dies on impact (no burst).
+
+**chain `prismRefract`** (light-resonance runs only): a 6 m ray from a Prism kill along player → corpse at `y+1.3`, power 0.6.
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 40° sweep, 14 m, hold 0.5 s | gold beam, geometric sigil at origin |
+| 2 | 70° sweep, 18 m | longer beam, prismatic fringe |
+| 3 | Refraction (data[3..5]) | rainbow-fringed split rays, lens flare at split |
+| 4 | Twin Rays (2nd entity) | two beams crossing like scissors |
+| 5 마스터 "광휘의 심판" | hold → Verdict lance (phase 2) on Strongest; kills → `prismShard` ×3 | thick white-gold lance, sigil ring at target, chromatic pulse |
+
+### 2.9 umbralField 저주의 장 (curse zone)
+**`umbralField`**: x,z = densest cluster (fixed), y ground, radius 3.5 (Lv1) / 4.2 (Lv2+) ×area×weather(fog etc.),
+phase 1 (constant while visible), life 4 s (×duration), env(0.4/0.5). Ticks every 0.5 s (first tick at 0.4 s).
+On expiry at Lv5 burst **`umbralCollapse`** (radius = field r, y + 0.4, power 1) — the field's phase-2 state is never
+observable (§10); use the burst for the collapse.
+
+**`wraith`** (Lv3+): homing ghost, x,z → nearest enemy (≤ 10 m) at 9 m/s, y = ground + 1.1, radius 0.4, life 3 s,
+env(0.1/0.3), dx,dz motion dir. On impact burst `wraithHit` (r0.8 at target chest, power 0.6). Cap 6 alive. If it has
+no target it lingers in place and fades.
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | 1 field r3.5, Curse | black ground pool, violet rim tendrils |
+| 2 | r4.2, −20 % speed inside | rising wisps |
+| 3 | deaths inside release `wraith` | ghost wisps streaking out |
+| 4 | 2 fields (2nd at next densest ≥ 6 m) | — |
+| 5 마스터 "망각의 수확" | Collapse burst on expiry | inverted-glow implosion, vignette darkening pulse, reversed whoosh |
+
+### 2.10 gravityWell 중력장 (thrown singularity → pull → implosion)
+**`gravityWell`**
+| Field | Meaning |
+|---|---|
+| x,z | phase 0: lerp player → landing point over 0.5 s; then fixed at the landing point. |
+| y | phase 0: ground + `1.2 + 10u(1−u)` (thrown arc); phase 1: ground + 1; phase 2/3: ground + 0.8. |
+| radius | pull radius 5 (Lv1) / 6 (Lv2+) ×area×weather. |
+| phase | 0 thrown (0.5 s) · 1 pull (2.5 s ×duration) · 2 implode (0.3 s) · 3 repulse (Lv5, starts 0.4 s after implosion, 0.3 s). |
+| power | 0.4 in flight; pull env fade-in 0.2; implode 1 → 0 over 0.3 s; repulse envelope over 0.3 s. |
+| data[0] | implosion radius 2.5 / 3 (×area×weather). data[1] = repulse radius (6 at Lv5, else 0). |
+Implosion: burst `gravityImplode` (radius = data[0], at the well, power `min(1, 0.5 + enemies/16)`). Repulse: burst
+`gravityRepulse` (radius = data[1], power 1).
+
+**`debrisShard`** (Lv3+, 6 per implosion, evenly spread + seed rotation): x,z flies outward along dx,dz at 16 m/s for 6 m
+(life 0.375 s), y = ground + 0.8, radius 0.35, env(0/0.1).
+**`wellTether`** (Lv4+, between consecutive wells ≤ 10 m apart): capsule from well A's landing point (x,z) along dx,dz
+for `length` m to well B, half-width `radius` 1, y = ground + 0.6, life = throw + pull time, env(0.6/0.2).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| 1 | pull r5 → implosion r2.5 | indigo sphere, pink accretion ring, lensing |
+| 2 | pull r6, implosion r3 | wider lensing, orbiting dust |
+| 3 | implosion throws 6 `debrisShard` | debris orbits then flies out |
+| 4 | 2 wells + `wellTether` | glowing tether line between wells |
+| 5 마스터 "붕괴점" | repulse wave r6 (phase 3) + Crush | double shockwave (in, then out), strong lensing pulse, sub-bass thump |
+
+### 2.11 hellfire 지옥불 (Tier II of fireball; levels II-1..II-3 = `level` 1..3)
+**`hellfireMeteor`** (player palette, a friendly telegraph): x,z = impact point (fixed). y = ground + 14 while waiting
+(`power 0`, meteors after the first wait `k × 0.12` s), then falls linearly to the ground over 0.5 s (`power 1`).
+dx,dz = (0.35, 0.94) fixed slant hint for the trail. radius = impact radius 3 (×area) → draw the landing marker at it.
+phase 0 throughout (it is removed on the impact step). life = delay + 0.55.
+Impact: burst `hellfireImpact` (r = impact r, ground + 0.4) + a `hellfirePit`.
+
+**`hellfirePit`** [G]: x,z,y ground, radius 3.5 (II-1/II-2) / 4 (II-3) ×area, phase 1, life 4 s (×duration),
+env(0.2/0.5). Max 3 pits per spell (the oldest is removed early). Enemies inside build Heat → **`hellfireCombust`**
+burst (r2, at enemy ground + 0.8, power 1) when they combust (≤ 10/s; II-3 chains popcorn-style).
+
+**`fireWall`** [G] (II-2+): capsule from the new pit's centre (x,z) along dx,dz for `length` (= distance to an older
+pit ≤ 9 m); half-width `radius` 0.6. y = ground + 0.05, phase 1. data[0..1] = the two pit ids (render may use them to
+anchor ends). power = min(both pits' power, env(0.25/0.3)); dies with either pit.
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| II-1 | 1 meteor; pit r3.5; Heat → Combust | meteor with smoke ribbon, crater decal with emissive lava cracks, 1 pooled light per pit |
+| II-2 | 2 meteors; pits ≤ 9 m joined by `fireWall` | vertical fire-curtain meshes between pits |
+| II-3 | pits r4; Combust gives Heat to neighbours (chain combustions) | popcorn combustion chains, heat haze over the network |
+
+### 2.12 thunderstorm 천둥 폭풍 (Tier II of chainLightning)
+**`stormCloud`** (persistent while casting; re-casts every 1 s refresh `life` = 3.5 s)
+| Field | Meaning |
+|---|---|
+| x,z | data[1]=0: follows the player with ~1 s first-order lag. data[1]=1 (II-3 roaming cloud): moves at 6 m/s toward the densest point ≤ 18 m of the player. |
+| y | ground + 9 (cloud base). |
+| radius | strike zone 9 (×√area). |
+| phase | 1. |
+| power | env(0.4/0.5). |
+| data[0] | strike flash 1 → 0 (decays 5/s); set to 1 on every strike. data[1] = roaming-cloud flag. |
+Every strike (0.3 s II-1, 0.22 s II-2+): chain **`thunderstorm`** (cloud centre at y+9 → target chest → jumps), burst
+**`thunderStrike`** (r1.2 at target y + 0.2). II-3: every 10th strike of a cloud adds burst **`thunderclap`** (r4).
+II-2+: strikes electrify puddles/crystals ≤ 2 m (world `puddleElectrify` etc., §3).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| II-1 | 1 cloud, strike every 0.3 s, chains to 2 | dark rolling cloud, internal violet flashes, branching bolt ribbons, scorch stars |
+| II-2 | strike every 0.22 s, electrify ground | denser strikes, electrified puddles |
+| II-3 | + roaming 2nd cloud; Thunderclap every 10th strike | two clouds; clap shockwave. Screen flash rate cap 3 Hz |
+
+### 2.13 absoluteZero 절대 영도 (Tier II of frostLances, self-centred)
+**`absoluteZeroNova`**: x,z = player at cast (fixed), y = ground + 0.2. radius grows 0.3 → data[0] over 0.25 s
+(data[0] = nova radius 6 II-1 / 7.5 II-2+, ×area). phase 1. life 0.35 s, env(0.03/0.1). Expanding hex-frost dome flash.
+**`coldAura`**: x,z follow the player, y = ground + 0.05, radius 3 (×area), phase 1, life refreshed to 6 s by each cast
+(effectively permanent while owned), env(0.3/0.5). Frost-creep decal around the player.
+**Ice Statues**: non-elite enemies Frozen by this spell. There is **no dedicated public channel**: they appear as
+`frozen > 0` on non-elite enemies (draw the ice shell for every frozen enemy; §10).
+II-3 shatter: burst **`statueShatter`** (r3 at the statue chest, power 1) + chain **`iceShards`** (pairs statue → each hit enemy).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| II-1 | nova r6 + cold aura r3; frozen non-elites become statues | hex-frost dome flash, frost-creep decal, ice-shell overlay |
+| II-2 | nova r7.5; statue Freeze 2 s; touching a statue chills | larger dome; frost spreading from statues |
+| II-3 | statues shatter (next nova / freeze end) | crystal debris + chime, shard lines |
+
+### 2.14 infernoTornado 지옥불 토네이도 (fusion fire 60 / wind 40)
+**`infernoTornado`**
+| Field | Meaning |
+|---|---|
+| x,z | roams toward the densest point (re-target 1 s) at 4 m/s (gale ×1.4 + wind drift); never closer than 3 m to the player. Binary lock (F2+): both tornadoes orbit their midpoint at r2.2 (2 rad/s) for 2 s. |
+| y | ground. |
+| radius | core radius 2.5 (×area), +0.15 per enemy Burn it eats (max +1.5). |
+| length | pull radius 5 (×area). |
+| phase | 1. |
+| power | env(0.3/0.5). |
+| data[0] | spin angle (+8 rad/s). data[1] = feed level 0..1 (10 feeds). data[2] = 1 while binary-locked. |
+| life | 6 s (F1–F2) / 8 s (F3) ×duration. |
+Binary lock start: burst **`tornadoBinary`** (r5 at the midpoint, y + 2).
+
+**`tornadoTrail`** [G]: one segment every 0.4 s at the tornado position; y = ground + 0.05, radius 1 (2 m wide),
+life 3 s (×duration; rain ×0.5, heat wave ×1.5), env(0.15/0.6), data[0] = 1 while flaring (F3 expiry, 1 s, double damage).
+**`emberBolt`** (F3, 8 on expiry, evenly around data[0]): x,z flies along dx,dz at 20 m/s (10 m), y = ground + 1.5,
+radius 0.5, life 0.5 s, env(0/0.1).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| F1 | 1 tornado 6 s, pull, burning trail, feeding | twisted funnel ~8 m: flame-noise inner shell + mint streak outer shell, embers on curl noise, scorch trail, orange pooled light, heat haze |
+| F2 | 2 tornadoes (2nd ~8 m to the side); binary lock 2 s (+30 %) | two funnels; light directional shake on lock |
+| F3 | life 8 s; expiry ejects 8 `emberBolt` + trail flare | funnel grows toward ~11 m; ember volley; trail flares |
+Funnel height may scale with data[1] (feeding). Palette #FFB84A → #FF5A1F, streaks #D8FFF2, soot black.
+
+### 2.15 stormDeluge 전격 폭우 (fusion water 30 / lightning 70)
+**`stormDeluge`**: x,z cell centre (drifts 1 m/s toward the next densest point), y = ground (draw the cloud disc at
+~9 m above; bolts start at ground + 9). radius 7 (F1) / 8 (F2+) (+2 in rain) ×area. phase 1. life 6 s (×duration;
+heat wave ×0.75). env(0.4/0.6). data[0] = bolt flash 1 → 0 (decays 4/s). data[1] = 1 once the Torrent fired.
+Everything inside is Wet (rain streaks inside the cylinder, wet-sheen decal).
+Each bolt: chain **`stormBolt`** (ground+9 → target chest, power 1); arcs to Wet neighbours ≤ 3 m: chain **`stormArc`**
+(pairs struck → neighbour, power 0.7, max 6). Mana storm: 25 % double strikes.
+F3 Torrent (last 1 s): burst **`stormTorrent`** (radius = cell r, ground + 0.5) and 6 dynamic puddles r1.5 (8 s) on a
+ring at 0.6 × radius, immediately electrified (`puddle` phase 1, §3).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| F1 | cell r7, 1 bolt / 0.4 s, arcs | dark cloud disc with violet flicker, rain, vertical bolts + low skimming arcs, hex ripple |
+| F2 | 2 bolts per interval, r8 | doubled bolt rate |
+| F3 | Torrent + 6 electrified puddles | collapse downpour, electrified puddle ring |
+Flash per bolt capped 2 Hz. Palette #4FC3F7, #D8F6FF, #E9E4FF, #7C6CFF.
+
+### 2.16 emSingularity 전자기 특이점 (fusion lightning 70 / gravity 30)
+**`emSingularity`**
+| Field | Meaning |
+|---|---|
+| x,z | stationary core at the densest point. y = ground + 1.2. |
+| radius | tether reach 8 (×area) (also the Magnetar pull radius). |
+| length | discharge radius 3 (×area). |
+| phase | 1 tethering (3 s) · 2 yank (0.3 s) · 3 Magnetar (F3, 2 s) · 4 fade-out (0.35 s, after discharge or magnetar). |
+| power | phase 1 fade-in 0.25 s; phase 3 = 1; phase 4 fades 1 → 0 over 0.35 s. |
+| data[0] | live tether count (0 after discharge). data[1] = discharge flash 1 → 0 (decays 3/s). |
+| life | 3 + 0.3 (+2 F3) + 0.35. |
+Tethers are chain events: **`emTether`** every 0.25 s — `points` are pairs (anchor → enemy chest); anchor = core
+(y+1.2) or, for F2 second-order tethers, the parent tethered enemy; power `min(1, 0.4 + n/12)`. Render tethers from the
+latest event and keep each ~0.3 s (they refresh every 0.25 s).
+Discharge (end of phase 2): burst **`emDischarge`** (radius = length 3, at core height, power 1) and chain **`emSnap`**
+(pairs snapped enemy → neighbour ≤ 4 m, power 0.8). Magnetar (F3) silently deletes hostile fx within 3 m of the core
+(enemy bolts vanish — play an absorb spark on the id disappearing near the core).
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| F1 | ≤ 8 tethers, reel in, discharge r3 | metal ring core with spinning field-line torus shells, jagged violet tethers, scorch star + hit-stop at discharge |
+| F2 | second-order tethers (≤ 16) | tether web (enemy → enemy lines) |
+| F3 | Magnetar 2 s (phase 3): pull r8, absorbs enemy projectiles | lensing on the core, iron-filing streams |
+Palette #E9E4FF, #7C6CFF, #FF7AE0, #2B1B6B.
+
+### 2.17 thermalShock 열충격 (fusion fire 50 / ice 50)
+**`thermalShock`**
+| Field | Meaning |
+|---|---|
+| x,z | cycle centre (densest point), fixed. y ground. |
+| radius | phase radius 5 (×area). |
+| phase | 0 cold/charging (0.8 s) · 1 heat (0.3 s) · 2 done (0.1 s tail). |
+| power | env(0.05/0.3); 0 while a second cycle waits (see below). |
+| data[0] | temperature −1 (cold) → +1 (heat), linear over the 0.8 s delay → drive blue → orange. data[1] = fractures this cycle. |
+| life | 1.2 s. |
+Cold phase start: burst **`thermalCold`** (r5, ground + 0.3, elements [ice]). Heat (phase 0 → 1): burst
+**`thermalHeat`** (r5, ground + 0.4, elements [fire]); each marked enemy fractures: burst **`thermalFracture`** (r1.2 at
+its chest, power 1 if it was Frozen else 0.7) + chain **`thermalShard`** (pairs fracture → up to 3 shard targets ≤ 4 m,
+elements [ice], power 0.7). Thermal Marks are not exposed per enemy (§10).
+F2 second cycle: a new `thermalShock` entity at the then-densest point, waiting 0.3 s with `power 0` and `age` held at 0
+(phase 0), then it runs its own cold → heat.
+
+| Lv | Gameplay | Visual change |
+|---|---|---|
+| F1 | cold (Chill + Mark) → heat 0.8 s later → fractures | blue frost dome + hex shard ring → orange flame bloom through cracks; frost decal cracking orange; pooled light blue → orange |
+| F2 | 2 cycles per cast | second dome hops to the next cluster |
+| F3 | fractures chain into marked neighbours ≤ 3 m (≤ 6) | fracture chains, 2-frame hit-stop on clusters |
+Palette #BEEBFF, #6FC8FF → #FFB84A, #FF5A1F.
+
+### 2.18 Ultimate 원소 폭주
+`ultimate` event (`x,z` player) + `announce.ultimate`, then burst **`ultimateNova`**: at player (`y + 0.5`), radius 9,
+elements `[lightning]`, power 1 (+ its `hit` events). `player.ultActive` counts 8 → 0 s: keep an aura on the player;
+all spell areas are ×1.3 and cooldowns halved during it.
+
+### 2.19 Other player-side bursts
+- **`dashNova`** (relic 질주의 장화 `dashBoots`, rule `dashNova`): at the player position at dash start, radius 3,
+  elements `[fire]`, power 1, not hostile. Flat fire ring expanding to exactly 3 m in ≈ 0.25 s, embers, scorch fading
+  ≈ 1 s — player fire palette, never hostile.
+
+---
+
+## 3. World zones and environment objects
+
+World objects come from `world.envObjects` (static: `puddle`, `crystal`, `heatVent`, `sporePod`, `rubble`, `brazier`,
+`dryBrush`, `manaConduit`) — the renderer draws those from world data. At runtime spells add **dynamic** objects
+(puddles, poison clouds, rubble). Timed states are mirrored by world-zone FxEntities (`spellId ''`, not hostile).
+`brazier` has no reactions in v1.
+
+### 3.1 `puddle` (dynamic puddles only)
+Spawned by tidalWave / stormDeluge torrent. x,y,z centre on the ground, radius (weather-scaled; may grow by corrosive
+spread), life (weather-scaled). power: fade-in 0.3 s, fade-out over the last 1 s.
+phase = current state of the linked puddle: **0 water · 1 electrified · 2 ice sheet · 3 toxic · 4 mud**.
+Static (world) puddles have **no** `puddle` entity — draw them from world data and show their state from the state
+entities below (§10).
+
+### 3.2 Timed state entities (`envState`; kind = state key)
+x,y,z = object centre on the ground; `radius` = the object's radius (not the effect range — effect ranges are in the
+`env` event radius); life = state duration; power = `min(1, age/0.15, (life−age)/0.3)`. The state ends when the entity
+disappears (some ends produce an event, listed).
+| kind | Object · trigger element | Duration | Visual | End |
+|---|---|---|---|---|
+| `puddleElectrify` | puddle · lightning (arcs to other puddles ≤ 4 m: chain `puddleArc`) | 3 s | crackling water, blue-violet sparks (damages enemies) | — |
+| `puddleFreeze` | puddle · ice (also cold snap after 4 s) | 6 s | ice sheet (slows, chills) | melts early on fire (`env iceMelt`) |
+| `puddleToxic` | puddle · poison | 8 s | green corrosive pool | water grows it (`corrosiveSpread`), fire → smoke |
+| `puddleMud` | puddle · earth | 6 s | mud (slows) | — |
+| `puddleLift` | puddle · gravity | 1 s | water lifted into a floating orb | burst `puddleLift` (r2.5 splash, ground + 0.3) |
+| `flammableIgnite` | dryBrush · fire (lightning 50 %) | 8 s | burning brush; burn radius max(r, 2.5) | static brush is burnt for the rest of the run (ash) — no event |
+| `crystalRefract` | crystal · light | 3 s | glowing crystal | burst `crystalPulse` (r4, ground + 1) |
+| `crystalCapacitor` | crystal · lightning | 3 s | charging crystal | chain `crystalCapacitor` (crystal y+2 → ≤ 4 enemies ≤ 8 m) |
+| `deviceCharge` | manaConduit · lightning | 10 s | charged device (player cooldowns ×0.85 within 8 m) | — |
+| `deviceBeam` | manaConduit · light | 6 s | device firing | one chain `deviceBeam` per second (device y+2 → nearest enemy ≤ 14 m) |
+Non-state world entities (also `envState` behaviour):
+| kind | Meaning |
+|---|---|
+| `puddleSteam` | steam column r2 for 2 s where a puddle was boiled (puddle consumed for 20 s) |
+| `steamCloud` | Steam Burst reaction cloud r3, 2 s; y = victim's feet height |
+| `crystalBeam` | refracted ray 0.2 s: origin x,z, y = ground + 1.5, dx,dz, length 10, radius 0.6 (two per `crystalRefract`, ±0.61 rad off the incoming direction) |
+
+### 3.3 World poison clouds (`envCloud`)
+`toxicSmoke` (from a toxic puddle hit by fire: r3, 4 s) and `sporeCloud` (spore pod hit by wind: r2.2, 4 s, spawned 2 m
+downwind). x,z drift with the wind; y ground; radius; power = `min(1, age/0.3, (life−age)/0.6)`; elements `[poison]`.
+
+### 3.4 Object reactions (`env` events — `{kind, x, z, radius}`)
+`radius` = the effect radius (what to draw). Events marked (+burst/+chain) also emit that one-shot.
+| env kind | Object × element | radius | Effect / extra one-shots |
+|---|---|---|---|
+| `puddleElectrify` | puddle × lightning | puddle r | state 3 s; chain `puddleArc` to each puddle ≤ 4 m (ground + 0.2, power 0.6) |
+| `puddleFreeze` | puddle × ice, cold snap | puddle r | state 6 s |
+| `puddleSteam` | puddle × fire | 2 | `puddleSteam` entity; puddle gone for 20 s (static) / removed (dynamic) |
+| `puddleToxic` | puddle × poison | puddle r | state 8 s |
+| `puddleMud` | puddle × earth | puddle r | state 6 s |
+| `puddleSpray` | puddle × wind | 3 | spray cone away from the source (gale: downwind) wets enemies |
+| `puddleLift` | puddle × gravity | 2.5 | state 1 s, then burst `puddleLift` |
+| `iceMelt` | ice sheet × fire | puddle r | ice → water |
+| `corrosiveSpread` | toxic puddle × water | new r | puddle grows +1 m (max +3) |
+| `corrosiveSmoke` | toxic puddle × fire | 3 | spawns `toxicSmoke` |
+| `gasExplosion` | poisonCloud / sporePod × fire | r + 1 | + burst `gasExplosion` (ground + 0.5, elements [poison, fire]); cloud consumed (spore pod regrows 30 s) |
+| `gasPush` | poisonCloud × wind | cloud r | cloud moves 6 m, grows ×1.3, +1 s; sporePod × wind → `sporeCloud` (pod regrows 30 s) |
+| `gasBurnOff` | poisonCloud × light | cloud r | cloud removed |
+| `flammableIgnite` | dryBrush × fire / lightning | max(r, 2.5) | state 8 s |
+| `fireSpread` | gale weather pulse | 1 | Burn jumped downwind to the enemy at (x,z) |
+| `crystalRefract` | crystal × light | 10 | 2 `crystalBeam`s + state 3 s → burst `crystalPulse` |
+| `crystalCapacitor` | crystal × lightning | 8 | state 3 s → chain `crystalCapacitor` |
+| `crystalShatter` | crystal × heavy/earth | 4 | + burst `crystalShatter` (ground + 1, [earth]); crystal gone 20 s; leaves invisible dynamic rubble (§10) |
+| `rubblePull` | rubble × gravity | 2 | + burst `rubblePull` (ground + 0.5, [earth]); static rubble gone for the run |
+| `ventThermal` | heatVent × ice | 4 | + burst `ventThermal` ([water]) — steam blast |
+| `ventErupt` | heatVent × fire (heat wave: every 15 s) | 3 | + burst `ventErupt` ([fire]) — lifts enemies |
+| `ventGeyser` | heatVent × water | 2.5 | geyser lift (no burst) |
+| `deviceOverload` | manaConduit × dark | 6 | + burst `deviceOverload` (ground + 1, [dark]) |
+| `deviceCharge` | manaConduit × lightning | 8 | state 10 s |
+| `deviceBeam` | manaConduit × light | 14 | state 6 s, 1 beam/s |
+| `weatherShift` | scheduled weather change | 0 | at the player; follows `announce.weatherShift` |
+| `rubbleSpawn` | (reserved; never emitted in v1) | 0.8 | — |
+Consumed static objects (crystal 20 s, boiled puddle 20 s, spore pod 30 s, burnt brush / pulled rubble for the run) have
+**no state channel**: hide them on the event and restore after the listed time.
+
+### 3.5 Weather pulses
+- Mana storm: every few seconds a strike on a random enemy ≤ 20 m of the player: chain `manaStrike` (y+14 → y+0.5) +
+  burst `manaStrike` (r1.6, ground + 0.2, [lightning]).
+- Rain re-wets enemies within 30 m every 6 s (status events only). Gale spreads Burn downwind (`env fireSpread`).
+- Heat wave self-erupts every heat vent every 15 s (`ventErupt`). Cold snap freezes puddles older than 4 s.
+
+---
+
+## 4. Hostile attacks and telegraphs
+
+All kinds below have `hostile: true`, `spellId ''`, `level 1`, `tier 0` and use the hostile colour language. `y` is the
+ground height at (x,z) unless stated. **`elements` is `[]` for every telegraph and every telegraph follow-up**
+(`enemyBolt`, `enemyBeam`, `ringShock`, `sweepBeam`, `fragmentFall`, `volatileBlast`) — the element only reaches
+`playerHit.element`. Only the ground zones carry `elements` (§4.3). `radius` = exact hit volume (player radius is added
+by the sim). `seed` stable per entity.
+
+### 4.1 Telegraph semantics (`telegraphCircle`, `telegraphLine`, `telegraphRing`, `telegraphCone`, `volatileBlast`)
+- `life = warn + 0.12`. `warn` = `life − 0.12`.
+- **phase 0 = warning**: `power = age / warn` (0 → 1). Outline at full size from the first frame; fill grows with power
+  (fill-to-edge).
+- **phase 1 = strike instant**: first step with `age ≥ warn`; power then decays 1 → 0 over 0.12 s. Sharp flash at full
+  geometry. Damage (if any) and the follow-up entity happen on this step.
+- **Cancel**: an enemy-owned telegraph can vanish while still in phase 0 (owner died, frozen, staggered, slowed below
+  80 %, or knocked back during the wind-up) → fade out in ≈ 0.1 s, no flash. Boss and death-blast telegraphs have no
+  owner and never cancel. On boss defeat every hostile fx (except `sealField`/`coreGate`) is removed at once.
+- Telegraphs never move after spawn.
+
+| kind | Geometry | data[] |
+|---|---|---|
+| `telegraphCircle` | disc at x,z, radius | — |
+| `telegraphLine` | capsule from x,z along (dx,dz) for `length`, half-width `radius` | — |
+| `telegraphRing` | annulus at x,z; `radius` = FINAL ring radius (the follow-up grows 0 → radius) | [0] band width (hit band `radius ± width/2`), [1] gap half-angle, [2] gap count n, [3..3+n−1] gap centre yaws (0..2π) |
+| `telegraphCone` | sector at x,z facing (dx,dz), range `length` (= radius) | [0] half-angle, [1] sweep sign: the beam sweeps from `centre − sign·half` to `centre + sign·half` (draw a leading-edge arrow) |
+| `volatileBlast` | disc, radius 3.4, warn 1.2 s, damages at strike | — (also burst `volatileBlast` at strike) |
+Ring gaps are SAFE wedges through the whole ring (centre to radius).
+
+Uses:
+| Source | kind | Numbers | Follow-up |
+|---|---|---|---|
+| dartling / sentinel (charger) | telegraphLine, radius = enemy radius, length 12 | warn 0.8 / 0.95 s | the enemy dashes along it (16 / 14 m/s) — no entity |
+| sentinel slam | telegraphCircle r3 at the dash end | warn = 0.95 + dash time (≈ 1.81 s); damages at strike | — |
+| hexwisp (ranged) | telegraphLine, radius 0.35, length 21.6, **y = muzzle** (enemy y + 0.9·scale) | warn 0.5 s | `enemyBolt` |
+| ringOrb (turret) | telegraphLine, radius 0.65, length 22, **y = orb** (enemy y + 0.6·scale) | warn 1.0 s | `enemyBeam` |
+| warden (seal mini-boss) | telegraphRing r8, width 1.5, no gaps | warn 1.1 s | `ringShock` 0.75 s (playerHit element earth) |
+| blinker | telegraphCircle r1.35 at the destination, damages at strike | warn 0.6 s | bursts `blinkOut` (origin, r = enemy r) / `blinkIn` (destination, r1.35) when it teleports |
+| broodrift (summoner) | telegraphCircle r3, 3 m in front | warn 0.85 s, no damage | burst `riftSummon` (r3) as children appear |
+| volatile mutation corpse | volatileBlast | r3.4, 1.2 s | burst `volatileBlast` |
+| boss | see §4.5 | | |
+
+### 4.2 Damaging hostile entities
+| kind | Geometry | life | Behaviour / visual |
+|---|---|---|---|
+| `enemyBolt` | sphere at x,y,z (muzzle height), radius 0.35, moves along (dx,dz) at 9 m/s (`vx,vz` internal) | ≤ 2.4 s | hexwisp curse bolt (dark). Dies when it damages the player or hits a Blocked cell / tall collider (burst `enemyBoltFizzle`, r 0.35, power 0.5). Dashing through it does not consume it. phase 0, power 1. |
+| `enemyBeam` | capsule from x,z along (dx,dz), length 22, half-width 0.65, y = orb height | 0.4 s | ringOrb beam (lightning). Damages once. power 1 → 0 over life. |
+| `sweepBeam` | capsule from x,z (boss) along the CURRENT (dx,dz), length 28, half-width 0.8 | 2.5 s | dx,dz updated each step: yaw = data[0] + (data[1] − data[0])·age/life. Hits at most every 0.5 s. power 1, fades over the last 10 %. |
+| `ringShock` | annulus at x,z, current radius `radius` grows 0 → `length` over life; band width data[0]; gaps as telegraphRing data[1..] | 1.75 s boss / 0.75 s warden | hits once. power 1 → 0.5. |
+| `fragmentFall` | disc at x,z, radius 2.5 | 0.45 s | boss shard impact: damage + burst `fragmentImpact` on its first update (= strike step). Shard lands at age 0; crater/debris fade with power 1 → 0. |
+
+### 4.3 Hostile ground zones (`elements` set for tinting)
+All: phase 0 = warning (power 0 → 1, harmless), phase 1 = damaging (ticks every 0.5 s while the player is inside;
+re-entering damages at once), power fades 1 → 0 over the last 0.5 s.
+| kind | Source | radius | warn | life | elements |
+|---|---|---|---|---|---|
+| `voidPool` | devourer (every 4 s) | 2.2 | 0.6 s | 6 s | [dark] |
+| `acidPool` | corrosiveHull trail / death | 1.4 / 1.82 | 0.45 / 0.55 s | 3.2 s | [poison] |
+| `emberZone` | fireCore trail / death | 1.2 / 2.0 | 0.45 / 0.65 s | 2.6 s | [fire] |
+
+### 4.4 Non-damaging hostile visuals and enemy-drawn effects
+- **`supportLink`**: prismCore → shielded ally tether. x,y,z = prism (updated each step; y = prism feet), data[0..2] =
+  ally x,y,z (feet), (dx,dz) unit toward the ally, `length` = horizontal distance, `radius` 0.15 (beam thickness hint),
+  life 0.6 s, power 1 → 0. Removed early if either end dies. Emitted every 8 s, ≤ 6 links.
+- Drawn from the enemy itself (no fx entity): bloomwisp heal aura r7 (type `bloomwisp`), empowering aura r6
+  (`mutation & 512`), shielded-mutation barrier (`shield > 0`), bulwark frontal shield (type `bulwark`; see §6),
+  splitting (burst `mutationSplit`, r = 2 × enemy r, when the enemy shrinks and clones appear).
+
+### 4.5 Seal / core / boss
+- **`sealField`** (one per seal POI, `life Infinity`): x,y,z = seal POI, radius 9 (channel ring; player must be inside),
+  data[0] = Poi.id, power = channel progress 0..1 (25 s total), phase 0 idle · 1 channelling (player inside) · 2 paused
+  (started, player outside) · 3 completed. `hostile` true until completed, then false. Completion: burst `sealComplete`
+  (r9, not hostile).
+- **`coreGate`** (spawned when the core opens, `hostile false`, persistent): radius 4 = trigger radius (entering starts
+  the boss), data[0] = Poi.id, phase 0 open (inviting) · 1 boss active · 2 boss defeated.
+- **Boss 부서진 세계의 수호자 (`shatteredGuardian`)**: enemy type with `elite 3`, scale 3, hovers 1.7 m, drifts toward the
+  player at 0.9 m/s leashed 6 m around the core, always faces the player. `attack` ramps 0 → 1 during the last second
+  before each pattern. Intro: 2.4 s without patterns; first pattern ≈ 3.4 s after start.
+  | Pattern | Telegraph | Follow-up |
+  |---|---|---|
+  | sweep | telegraphCone at the boss, facing the player, length 28, half-angle 0.95 rad, warn 1.25 s | `sweepBeam` 2.5 s |
+  | ring | telegraphRing r31 centred on the boss, width 1.5, gap half-angle 0.23, warn 1.1 s | `ringShock` 1.75 s |
+  | fragments | n telegraphCircle r2.5; the first 5 around the player's predicted position, the rest scattered ≤ 12 m; warn 1.2 + k·0.04 s (staggered) | `fragmentFall` each |
+  | summon | telegraphCircle r7, 4 m in front of the boss, warn 1.05 s, no damage | burst `riftSummon` r7 as the pack appears |
+  | Phase (hp) | Interval | Patterns per volley | Ring gaps | Fragments | Summons | Damage |
+  |---|---|---|---|---|---|---|
+  | 1 (100–66 %) | 5.8 s | 1 | 2 | 8 | 5 | ×1.00 |
+  | 2 (66–33 %) | 4.8 s | 1 | 3 | 12 | 8 | ×1.08 |
+  | 3 (33–0 %) | 3.6 s | **2 at once** | 3 | 16 | 11 | ×1.16 |
+  Order cycles `world.calamity.patterns` first, then sweep → ring → fragments → summon. Phase change: the next pattern
+  comes ≤ 1.5 s later.
+
+---
+
+## 5. Statuses and reactions
+
+### 5.1 Status intensity channels (`EnemyStore`, 0..1, derived every step)
+| Channel | Formula / meaning | Visual |
+|---|---|---|
+| `burn` | `min(1, 0.35 + dps/16) · min(1, timeLeft/0.4)` (Heat raises dps) | flames, ember drip |
+| `wet` | `min(1, timeLeft/0.6)` | glossy sheen, drips |
+| `chill` | chill stacks / freeze threshold (5, elite 8; ice resonance/weather vary) | frost crust building up |
+| `frozen` | `min(1, timeLeft/0.25)` while Frozen | full ice shell (statues included), anim stops |
+| `shock` | `min(1, timeLeft/0.5)` | crackling arcs |
+| `poison` | stacks / 10 | green veins, bubbles |
+| `curse` | `min(1, timeLeft/0.4)` | violet sigil / dark aura |
+| `airborne` | `min(1, timeLeft/0.3)`; the sim already raises `enemies.y` by 1.5 × airborne | tumble |
+| `grounded` | 1 when a **floating** enemy is forced down (pulled + 1 s, frozen, slammed) | render at ground height, broken hover glow |
+| `stagger` | `min(1, staggerTime/0.15)` (stagger, shock micro-stun, barrier-break stun) | stun stars / recoil pose |
+| `shieldMax` | max shield seen (bar = `shield / shieldMax`) | shield bar |
+Hard control (frozen / stagger / airborne) stops movement; `anim` also stops while frozen.
+
+### 5.2 `status` events `{enemy (id), status, x, y (chest), z}` — on the application edge only, ≤ 30/s
+| status | i18n `status.<id>` (ko) | When |
+|---|---|---|
+| burn | 연소 | Burn starts (re-applications add Heat silently) |
+| wet | 습윤 | Wet starts |
+| chill | 냉기 | first Chill stack (not emitted when the stack immediately freezes) |
+| freeze | 빙결 | Frozen starts |
+| shock | 감전 | Shock starts |
+| poison | 중독 | first Poison stack |
+| curse | 저주 | Curse starts |
+| airborne | 공중 | lifted (elites get `stagger` instead; bosses immune) |
+| stagger | 경직 | stagger starts (ICD 2 s) |
+| grounded | (no key yet) | a floating enemy becomes Grounded |
+| crush | (no key yet) | Crush starts (gravityWell Lv5) |
+| purge | 정화 | a shield or an enemy buff was stripped by Light/purge |
+| tenacity | (no key yet; label "저항") | boss / mini-boss became control-immune for 5 s |
+`slow` and `stun` exist internally but emit **no** status event (§10).
+
+### 5.3 Reactions (`reaction` event `{kind, x, y, z, radius, elements}`; x,y,z = target chest unless noted)
+Label i18n key `reaction.<kind>`; floating-label policy (first 3 per run, then elites only) is the renderer's.
+`radius` is ×1.15 under the `wideReactions` rule for area reactions (always use the event value). ≤ 40 events per kind per second.
+| kind | Trigger (hit element × status) | radius | elements | Visual / extra |
+|---|---|---|---|---|
+| `shatter` | heavy hit × Frozen (also ice-resonance frozen deaths) | 3 | [ice] | ice burst; chain `iceShards` (≤ 6 shard targets, power 1 / 0.7 on death) |
+| `toxicDetonation` | fire × Poison ≥ 3 | 3 | [poison] | green-orange explosion, applies Burn |
+| `conductiveSurge` | lightning × Wet | 6 | [lightning] | chain `conductiveSurge` to ≤ 10 Wet enemies |
+| `flashFreeze` | ice × Wet | 0.8 | [ice] | instant freeze crust |
+| `steamBurst` | water × Burn | 2.5 (y − 0.4) | [water] | + `steamCloud` entity r3 2 s; knockback |
+| `purgingFlare` | light × Curse | 3 | [light] | white flare; heals the player up to 5 HP (no playerHeal event, §10) |
+| `gravitySlam` | gravity × Airborne | 2 (y − 0.9, ground impact) | [gravity] | slam crater, Grounded |
+| `overload` | fire × Shock | 2 | [fire, lightning] | electric fire blast, Stagger |
+| `crystalConduct` | lightning × Frozen | 1 | [lightning] | +2 chain jumps, hit ×1.4 |
+| `thermalCrack` | fire × Chill ≥ 2 / Frozen | 1 | [fire] | crack + steam, hit ×1.6 |
+| `crushingSpire` | earth × pulled/Grounded | 1 | [earth] | spike impale, hit ×1.5, brief stun |
+| `wildfire` | wind × Burn | 4 | [fire] | chain `wildfire` (cone downwind/away, ≤ 4) |
+| `windChill` | wind × Wet | 1 | [wind] | frost gust, +Chill |
+| `corrosiveSpread` | water × Poison | 3 | [poison] | chain `corrosiveSpread` to Wet neighbours (power 0.7) |
+| `blight` | poison × Curse | 1 | [poison] | rot mark (poison ×1.5 for a while) |
+| `magnetize` | gravity × Shock | 1.5 | [gravity] | chain `magnetize` arcs to Shocked neighbours (power 0.6), Grounded |
+| `barrierBreak` | light breaks a shield | 1.2 | [light] | shield shatter + stun |
+`evaporate` (fire × Wet, hit ×1.3) resolves without a reaction event (only `hit` with the Reaction flag).
+Existing ko labels: 파쇄! (`reaction.shatter`), 순간 빙결! (`flashFreeze`), 증기 폭발! (`steamBurst`), 불길 확산!
+(`wildfire`); the other keys still need entries (the file uses older ids — §10).
+Spell-specific exclusions: stormDeluge never triggers conductiveSurge, thermalShock never thermalCrack, infernoTornado
+never wildfire.
+
+### 5.4 Reaction / mechanic chains (`chain` kinds not owned by a spell)
+| chain kind | Source | points | power |
+|---|---|---|---|
+| `iceShards` | shatter reaction, ice-resonance death shatter, absoluteZero statue shatter | pairs (centre → target) | 1 / 0.7 |
+| `conductiveSurge` | reaction | pairs | 1 |
+| `wildfire` | reaction | pairs (centre y−0.2 → target y+0.8) | 1 |
+| `corrosiveSpread` | reaction | pairs | 0.7 |
+| `magnetize` | reaction | pairs | 0.6 |
+| `conduct` | Shock conduct: 10 % of any lightning hit arcs to the nearest Shocked enemy ≤ 4 m | 2 points | 0.4 |
+| `puddleArc`, `crystalCapacitor`, `deviceBeam`, `manaStrike` | environment (§3) | | |
+`chain.points` is a flat xyz list. Spell chains (`chainLightning`, `thunderstorm`, `skyBolt`, `prismRefract`) are
+polylines (consecutive points connected); all "pairs" chains are independent segments `(p0→p1), (p2→p3), …`.
+
+---
+
+## 6. Player, pickups, enemy-state channels
+
+### 6.1 Player (`sim.player`)
+- `x,y,z` (y = ground), `yaw` (faces move direction; aim direction when still; dash direction while dashing), `vx,vz`.
+- `dashing` 1 → 0 during the 0.18 s / 7 m dash. `dashCooldown/dashCooldownMax` = time to the next charge (0 when full).
+- `invuln > 0`: i-frames (dash 0.25 s, post-hit 0.5 s) → blink/translucency.
+- `castPulse` 1 → 0 over 0.25 s after any cast → cast arm animation.
+- `aimX,aimZ`: auto-aim unit vector (nearest enemy ≤ 25 m, else last move direction) → reticle / upper-body twist.
+- `ultCharge` 0..1; `ultActive` seconds left (8 s) → aura while > 0.
+- `chilled`: **0.15 while slowed by a frostCore contact (1.5 s), else 0** → frost overlay / HUD icon (treat > 0 as on).
+- `alive=false` → death pose. `hp/maxHp/shield`, `level/xp/xpNext`, `spells[]` (SpellSlotView: id, elements, level,
+  maxLevel, tier, mastered, cooldown, cooldownMax, damageDealt), `passives[]`, `relics[]`, `rerolls`, `banishes`,
+  `catalysts`, `shards` → HUD.
+
+### 6.2 Pickups (`sim.pickups`, SoA, capacity 6144)
+| kind | value | Visual |
+|---|---|---|
+| 0 `Xp` | XP 1–9 | small blue-white crystal gem (size may scale gently with value) |
+| 1 `XpBig` | XP ≥ 10 (elite drops, merged gems) | larger glowing gem, distinct silhouette |
+| 2 `Heal` | ≤ 1 = fraction of max HP (0.2 from kills) | red/green heart-ish orb |
+| 3 `Shard` | shard count | gold shard |
+| 4 `Magnet` | — | magnet/vortex icon; pulls every gem |
+| 5 `Catalyst` | count | rare prismatic orb |
+`y` = ground + 0.3 (add your own bob). `age` since spawn (pop-in over ~0.2 s). `attract` 0..1: > 0 = being pulled
+(ramps to 1 in 0.25 s; accelerates to 25 m/s, vanishes 0.6 m from the player) → stretch/trail. Crowded distant gems
+merge silently (survivor's value grows, may switch 0 → 1). Indices are not stable — instance per frame.
+
+### 6.3 Enemies (`sim.enemies`, SoA)
+| Field | Meaning for rendering |
+|---|---|
+| `id` | stable id — key per-enemy visuals / trails by it. |
+| `type` | index into ENEMY_TYPES (shardling, dartling, geode, splitter, splitterling, wisp, hexwisp, bloomwisp, sentinel, bulwark, blinker, devourer, broodrift, ringOrb, prismCore, warden, shatteredGuardian, collapseWraith). |
+| `state`, `stateTime` | 0 Spawning (0.5 s rise-in, no movement) · 1 Alive · 2 Dying (0.7 s death anim, then removed). |
+| `x,y,z` | y = ground + hover (floating families wisp/construct/collapse/calamity hover 1.25 m; boss 1.7) + 1.5 × airborne. |
+| `vx,vz`, `yaw` | actual velocity; yaw turns smoothly toward velocity (AI overrides for bulwarks, turrets, wind-ups, boss). |
+| `radius`, `scale` | hit radius and mesh scale (elites ×1.25; splitting clones shrink). |
+| `hp,maxHp,shield,shieldMax` | bars. |
+| `anim` | free-running phase (0.6–1.6× real time by speed; frozen stops it). |
+| `attack` | 0..1 wind-up progress (charger, hexwisp aim, warden slam, broodrift summon, blinker, ringOrb); 1 while dashing/firing; boss: last second before a pattern; prismCore 1 on shield pulse. Reset to 0 by stagger. |
+| `hitFlash` | 1 on hit, decays ×0.85 per step. |
+| status channels | §5.1. |
+| `mutation` | bitmask: 1 fireCore, 2 frostCore, 4 conductiveHull, 8 corrosiveHull, 16 splitting, 32 shielded, 64 swift, 128 heavy, 256 volatile, 512 empowering. |
+| `elite` | 0 normal, 1 elite (×1.25 scale), 2 mini-boss (warden), 3 boss. |
+| `deathElement` | valid in Dying: element index of the killing blow → per-element death VFX; **255 = none** (fell off the edge, dev kill). |
+| `ally` | 1 = fights for the player (reserved; never set in v1). |
+Bulwark frontal shield: the internal flag is not exposed — draw it on `type == bulwark`, `state Alive`, `frozen == 0`,
+`stagger == 0`, on the +yaw side (±60°).
+
+### 6.4 Death and falling
+- A `kill` event fires once when an enemy enters Dying (`{enemyType, x,y,z, element, elite, radius}`; `element` = killing
+  element, else last element that hit it, else `light`). Dying lasts 0.7 s; render the death using `deathElement`
+  (255 → generic dissolve).
+- **Falling**: a ground enemy knocked over a Void edge keeps its horizontal momentum and `y` drops with 20 m/s² gravity
+  for 0.8 s (no event at fall start), then becomes Dying (`kill` at its current position, `deathElement 255`) and keeps
+  falling 0.7 s until removed. Render normally (it sinks past the island edge); a fading trail/scream is welcome. Fell-off
+  enemies skip mutation death effects.
+- Mutation death effects: volatile → `volatileBlast` telegraph; fireCore → `emberZone` r2; corrosiveHull → `acidPool`
+  r1.82; splitter role → splitterlings burst out.
+
+---
+
+## 7. Events reference (`SimEvent`)
+
+| t | Fields | Notes |
+|---|---|---|
+| `cast` | spellId, kind (cast kind §2), x,y,z (hand), dx,dz, level, tier, elements | cast flash, whoosh per spell |
+| `burst` | kind, x,y,z, radius, elements, power, dx?, dz?, hostile? | one-shot area effect; table below |
+| `chain` | kind, points (xyz flat), elements, power | lightning/arc/shard lines; §2, §3, §5.4 |
+| `hit` | enemy (id), x,y,z (chest), amount, element (first element of the hit), flags | damage number; flags below |
+| `kill` | enemyType, x,y,z, element, elite, radius | §6.4 |
+| `reaction` | kind, x,y,z, radius, elements | §5.3 |
+| `status` | enemy (id), status, x,y,z | §5.2 |
+| `playerHit` | amount (after armor, incl. shield-absorbed part), x,z = **source** position, element? | hurt flash, directional indicator toward (x,z), number; 0.5 s invuln follows |
+| `playerHeal` | amount (HP gained) | green motes + number (regen and purgingFlare emit nothing) |
+| `dash` | x,z (start), dx,dz | afterimage streak 7 m / 0.18 s, whoosh |
+| `pickup` | kind (PickupKind 1–5), value | collect sparkle/sound; plain Xp (0) is not evented — use `player.xp` changes |
+| `levelUp` | level | ring burst, HUD flash; an offer usually follows |
+| `spellChange` | spellId, change: new · level · master · evolve · fuse (`legendary` reserved, not emitted in v1) | HUD slot animation, banner |
+| `ultimate` | x,z | §2.18 |
+| `poi` | poi (id), state, x,z | states: `used` (chest, guardedChest, altar, crucible, cursedAltar, spring, tablet, resCrystal), `channel` (seal started or resumed), `paused`, `done` (seal), `open` (core opened), `boss` (core entered) |
+| `seal` | poi, stage, count | `start` (count = seals done so far), `progress` every 1 s (count = **percent** 0..100), `done` (count = seals done incl. this) |
+| `env` | kind, x,z, radius | §3.4 |
+| `announce` | key, params? | banner table below |
+| `boss` | stage, phase | `intro` (1) on start, `phase` (2/3), `defeated` (final phase) |
+| `runEnd` | victory | false on player death (once), true after boss defeat; the sim stops stepping |
+
+**`hit.flags`** (bitmask): 1 Crit · 2 Weak (element ×>1) · 4 Resist (×<1) · 8 Dot (Burn/Poison tick) · 16 Reaction
+(reaction damage or a hit that triggered one) · 32 Shield (hit landed on shield) · 64 Kill.
+
+**All `burst` kinds**
+| kind | Owner | radius | hostile |
+|---|---|---|---|
+| fireballExplosion, fireballGreat, kindling | fireball | blast r / 5 / 2 | no |
+| skyBolt | chainLightning | 3 | no |
+| miasmaSplash, miasmaMerge, miasmaPulse, miasmaBurst | miasma | 3 / merged r / r+1 / r | no |
+| pillarBlast | stoneSpires | 2.5 (or 2) | no |
+| umbralCollapse, wraithHit | umbralField | field r / 0.8 | no |
+| gravityImplode, gravityRepulse | gravityWell | implosion r / 6 | no |
+| hellfireImpact, hellfireCombust | hellfire | 3 / 2 | no |
+| thunderStrike, thunderclap | thunderstorm | 1.2 / 4 | no |
+| statueShatter | absoluteZero | 3 | no |
+| tornadoBinary | infernoTornado | 5 | no |
+| stormTorrent | stormDeluge | cell r | no |
+| emDischarge | emSingularity | 3 | no |
+| thermalCold, thermalHeat, thermalFracture | thermalShock | 5 / 5 / 1.2 | no |
+| ultimateNova | ultimate | 9 | no |
+| dashNova | relic | 3 | no |
+| gasExplosion, crystalShatter, crystalPulse, rubblePull, ventThermal, ventErupt, deviceOverload, puddleLift, manaStrike | environment | §3 | no |
+| volatileBlast, fragmentImpact, enemyBoltFizzle, blinkOut, blinkIn, riftSummon, mutationSplit | enemies / boss | 3.4 / 2.5 / 0.35 / enemy r / 1.35 / 3 or 7 / 2×enemy r | **yes** |
+| sealComplete | seal | 9 | no |
+| resCrystalShatter | resonance-crystal POI (elements [resonance]) | 2 | no |
+
+**`announce` keys** (HUD banner; ko text lives in `src/i18n/ko.ts`)
+| key | params | When |
+|---|---|---|
+| `announce.runStart` | timeOfDay, weather, resonance (ElementId), seed | first drain |
+| `announce.ultimateReady` | — | ultCharge reaches 1 (once per charge) |
+| `announce.ultimate` | — | ultimate activated ("원소 폭주") |
+| `announce.collapseWarning` | — | 18:00 (boss not started) |
+| `announce.collapseStart` | — | 20:00 (boss not started) |
+| `announce.weatherShiftWarning` | weather | 30 s before a scheduled weather shift |
+| `announce.weatherShift` | weather | weather changed (+ `env weatherShift`) |
+| `announce.sealInsight` | aspect (ElementId), pattern (calamity pattern id), calamity (type), n (seal count) | each seal completed |
+| `announce.wardRemoved` | ward (ward id), left (wards remaining) | an optional seal beyond the required count removed a boss ward |
+| `announce.coreOpen` | — | required seals done |
+| `announce.tabletLore` | poi (Poi.id) | lore tablet used |
+| `announce.bossIntro` | calamity, aspect, wards (active wards adding HP) | boss start |
+| `announce.bossPhase` | phase | phase 2 / 3 |
+| `announce.victory` | — | boss defeated |
+| `announce.relic` | id (relic id) | any relic acquired; UI shows `relic.<id>.name` + icon |
+| `announce.curse` | `{cost:'maxHp', percent:20}` or `{cost:'instability', amount:1}` | cursed-altar relic chosen |
+| `announce.crucibleEmpty` | — | crucible/catalyst used with nothing eligible |
+
+---
+
+## 8. Offers / UI
+
+### 8.1 `Offer`
+`{ id (monotonic), reason, cards[], canReroll, canBanish, canSkip }`. While `pendingOffer` is non-null the sim is paused.
+Calls: `chooseOffer(cardKey)`, `rerollOffer()`, `banishOffer(cardKey)`, `skipOffer()` (always allowed; heals 5 % max
+HP), `useCatalyst()` (spend a Catalyst → crucible-style offer; false if none / nothing eligible / offer open).
+Reroll ×2 and Banish ×2 per run (+1 each with relic wayfarerCompass) — shown by `player.rerolls/banishes`. Banish:
+that card id never appears again this run; only that card is redrawn (a banish that would empty the offer is refused).
+Queued POI offers open before pending level-ups.
+
+| reason | Source | Cards | Reroll/banish |
+|---|---|---|---|
+| `levelUp` | each level gained | 3 (+offerCards stat) spell/passive cards + mastery cards (evolve/fuse); filler specials only when exhausted | yes |
+| `chest` | chest / guardedChest POI | 75 %: 3 relics (guarded +1 rarity tier); 25 % (unguarded): 1 passive-upgrade card | yes |
+| `seal` | after a seal completes | 3 relics (seals 4/5: +1/+2 rarity tiers) | yes |
+| `altar` | altar POI (element) | ≤ 3 cards of that element (new spell / +1 level incl. evolved/fused containing it), else its evolve/fuse, else 1 passive | yes |
+| `crucible` | crucible POI or `useCatalyst()` | ALL eligible evolve/fuse/legendary cards | no |
+| `cursedAltar` | cursed altar POI | 3 legendary-tier relics; every card shows the same `card.curse.*` cost line | yes |
+
+### 8.2 `OfferCard` fields
+- `key` unique within the offer: `<kind>:<id>` (`newSpell:fireball`, `fuse:infernoTornado`, `relic:emberHeart`, `special:heal`).
+- `kind`: newSpell · spellLevel · newPassive · passiveLevel · evolve · fuse · legendary (tier-4 result; none in v1) · relic · special.
+- `id`: spell id (the RESULT for evolve/fuse), passive id, relic id, or special id (`heal`, `catalyst`, `shards`).
+- `elements`: spell elements (fusions 2); `[]` for passive/relic/special.
+- `fromLevel → toLevel`: spellLevel n → n+1; newSpell 0 → 1; evolve = consumed spell's level → 1; fuse 0 → 1;
+  passives n → n+1; relic 0 → 1; special 0 → 0.
+- `rarity` 0 common · 1 rare (spell reaching max level = mastery, passive reaching Lv3) · 2 epic (evolve/fuse) ·
+  3 legendary; relics use their data rarity. Drive card frame colour from it.
+- `consumes`: evolve `[fromId]`; fuse/legendary `[aId, bId]`.
+- `synergy` (spell cards only; information, never a recommendation): `env`, `favoured`, `unfavoured`, `partners`.
+
+### 8.3 `OfferCard.lines` format
+Each line is `key` or `key|k=v;k2=v2`. Values: numbers (`.` decimal, ≤ 3 decimals, may be negative) or ids. No free
+text. UI: look up `key` in i18n and substitute `{k}`. Order: level/effect lines → stat lines → card-kind lines.
+| key | params | Meaning |
+|---|---|---|
+| `spell.<id>.lv<n>` | — | level text for the NEW level (n = 1..5 base, 1..3 evolved/fused; follows SPELL_DATABASE "Rule change") |
+| `passive.<id>.lv<n>` | — | passive level text |
+| `relic.<id>.effect` | — | relic description |
+| `stat.cooldown` | `from`,`to` or `to` | base cooldown (s, before mods); `from` only for spellLevel/evolve |
+| `stat.damage` | `from`,`to` or `to` | base damage per hit (before mods) |
+| `card.evolve.from` | `id` | evolution consumes spell `id` (keeps its slot) |
+| `card.fuse.consumes` | `a`,`b` | fusion consumes `a` and `b` (frees one slot) |
+| `card.mastery` | — | this level masters the base spell (unlocks evolution/fusion) |
+| `bonus.<stat>` | `from`,`to` (passive level-up) or `to` (new passive / relic) | stat contribution. `<stat>` ∈ damage, cooldown, area, duration, projSpeed, projectiles, pierce, chains, critChance, critMul, statusPotency, statusDuration, reactionPotency, moveSpeed, maxHp, armor, regen, pickupRadius, dashCharges, dashCooldown, xpGain, shieldOnKill, lifesteal, ultCharge, offerCards, luck. Fractions are fractions (0.16 = +16 %); maxHp, projectiles, pierce, chains, dashCharges, offerCards, regen, shieldOnKill are flat. |
+| `bonus.elemDamage` | `element`,`to` | element-specific damage bonus (fraction) |
+| `bonus.maxHpMul` | `to` | persistent max-HP multiplier (glassCannon 0.7) |
+| `rule.<flag>` | — | gains a rule: burnSpreadsOnDeath, burnDuration, fastFreeze, longChill, longShock, dashNova, eliteCatalystUp, echoCast, fusionBoost, evolveBoost, wideReactions, levelVacuum |
+| `card.grant.rerolls` / `card.grant.banishes` / `card.grant.catalysts` | `amount` | one-shot resource on pickup |
+| `card.curse.maxHp` | `percent` | cursed-altar cost: −percent % max HP (persistent) |
+| `card.curse.instability` | `amount` | cursed-altar cost: +amount instability |
+| `card.special.heal` | `percent` | filler: heal percent % max HP |
+| `card.special.catalyst` | `amount` | filler: +amount Catalyst |
+| `card.special.shards` | `amount` | filler: +amount shards |
+
+### 8.4 Synergy keys
+- `env` (weather hint, i18n key): rain → `env.rain.boostsWet` (water), `env.rain.conducts` (lightning),
+  `env.rain.flashFreeze` (ice), `env.rain.dampensBurn` (fire); gale → `env.gale.boostsWind`, `env.gale.spreadsFire`;
+  coldSnap → `env.coldSnap.boostsChill`; heatWave → `env.heatWave.boostsBurn`; fog → `env.fog.boostsDark`;
+  lowGravity → `env.lowGravity.boostsPull` (gravity), `env.lowGravity.longAirborne` (wind); manaStorm →
+  `env.manaStorm.boostsLightning`; crystalResonance → `env.crystalResonance.boostsLight`; dimensionalRift →
+  `env.dimensionalRift.boostsDark`, `env.dimensionalRift.boostsGravity`. Otherwise, if a card element is the resonant
+  one: `env.resonance|element=<e>` (same line format).
+- `favoured` / `unfavoured`: enemy type ids of this run's ecology weak / resistant to any card element.
+- `partners`: evolve → `[fromId]`; fuse → `[a, b]`; base spell cards → owned base spells it has a fusion recipe with
+  (draw a link icon).
+
+---
+
+## 9. Additive API fields (sim v1)
+
+Added to `src/sim/api.ts` on top of the original contract (the sim always provides them; they are optional in the
+EnemyStore type only so mock stores stay valid):
+| Field | Type | Semantics |
+|---|---|---|
+| `EnemyStore.ally` | `Uint8Array?` | 1 = fights for the player (enemies and spells target accordingly; never damaged by player spells). Reserved — no source sets it in v1. |
+| `EnemyStore.grounded` | `Float32Array?` | 0/1: a floating enemy forced down (pulled + 1 s, frozen, slammed) — render at ground height. Always 0 for ground enemies. |
+| `EnemyStore.stagger` | `Float32Array?` | 0..1 stagger/stun intensity (`staggerTime/0.15`, clamped): stagger, shock micro-stun, barrier-break stun. |
+| `EnemyStore.shieldMax` | `Float32Array?` | max shield seen for this enemy → bar = `shield / shieldMax`. |
+| `PlayerState.chilled` | `number` | player slowed by a frostCore contact: 0.15 (the slow fraction) while active, else 0. |
+| `SimApi.elementPool` | `readonly ElementId[]` | this run's 7-element pool (세계의 마력), fixed at run start → briefing card / build screen. |
+| `SimApi.collapseIn` | `number` | seconds until Collapse (`1200 − time`; negative once running) → collapse/boss HUD timer. |
+| `SimApi.useCatalyst()` | `() => boolean` | spend one Catalyst to open the evolve/fuse choice (crucible-style offer); false if nothing eligible / no catalyst / offer open. |
+
+---
+
+## 10. Discrepancies found (fragment vs code — the code is documented above)
+
+1. **W3 §3 status events**: `slow` is listed but `applyStatus('slow')` never emits a status event (also `stun` never emits).
+2. **W3 §1 chainLightning**: chain kinds list only `chainLightning`; the Lv5 Sky Bolt also emits a `chain` kind `skyBolt`, and the Lv4 echo emits a vertical `chainLightning` chain (power 0.7). `chainEcho` is an invisible power-0 entity.
+3. **W3 §1 umbralField / hellfire**: `umbralField` phase 2 + data[0] collapse flash, and `hellfireMeteor` phase 1, are set on the step the entity is removed → never observable; use bursts `umbralCollapse` / `hellfireImpact`.
+4. **W3 §1 emSingularity**: undocumented phase 4 (0.35 s fade after discharge / magnetar end).
+5. **W3 §0 "phase stays 0 unless stated"**: miasmaCloud/Mini, umbralField, hellfirePit, fireWall, stormCloud, absoluteZeroNova, coldAura, infernoTornado, stormDeluge, emSingularity spawn with phase 1.
+6. **W3 §2 puddles**: the `puddle` FxEntity exists only for dynamic (spell) puddles; static world puddles have none. Consumed static objects (crystal 20 s, steamed puddle 20 s, spore pod 30 s, burnt brush) have no state channel; `crystalShatter` creates invisible dynamic rubble.
+7. **W3 §5**: `env rubbleSpawn` is listed but `spawnRubble` is never called (never emitted).
+8. **W3 §3 statues**: no public channel distinguishes Ice Statues from ordinary Frozen; thermalShock marks and hellfire Heat are also not exposed.
+9. **W2 §2**: telegraphs and their follow-ups (`enemyBolt`, `enemyBeam`, …) have `elements = []`; "element dark/lightning" reaches only `playerHit.element`.
+10. **W2 §6**: `flags & EF.Shielded` (bulwark front) and `EF.Falling` are internal — EnemyStore exposes no flags.
+11. **W2 boss**: the boss `riftSummon` burst uses `y: 0` instead of ground height (boss.ts `summonPack`).
+12. **W2 API request vs code**: `PlayerState.chilled` is 0.15 while chilled (slow fraction), not 1.
+13. **W1 `playerHeal`**: the `purgingFlare` reaction heals the player directly without a `playerHeal` event.
+14. **Fragments omit** `announce.weatherShiftWarning` / `announce.weatherShift` (environment.ts).
+15. **W4 rule list** omits `burnDuration`, `longChill`, `longShock` (present in relic data).
+16. **emSingularity Magnetar** deletes ANY hostile fx within 3 m (incl. telegraphs → boss strikes cancelled, and a nearby `sealField`, which pois.ts then re-creates with a new id).
+17. **i18n (`ko.ts`)**: reaction keys use old ids (electrocute, toxicBlast, purgeBurst, slam, thermalShock) — missing toxicDetonation, conductiveSurge, purgingFlare, gravitySlam, overload, crystalConduct, thermalCrack, crushingSpire, windChill, corrosiveSpread, blight, magnetize, barrierBreak; missing status.grounded/crush/tenacity; missing announce.sealInsight/wardRemoved/tabletLore/victory; `announce.bossPhase` text uses `{n}` but the sim sends `{phase}`.

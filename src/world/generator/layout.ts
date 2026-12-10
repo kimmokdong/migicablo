@@ -119,7 +119,7 @@ function templateSites(rng: Rng, p: PatternParams, o: Outline & { axis: number }
     for (let pass = 0; pass < 4 && isl.length < want - 1; pass++) {
       const k = 1 - pass * 0.12, cur: Site[] = [];
       for (let t = 0; t < 3000 && cur.length < want; t++) {
-        const R = (cur.length < 3 ? rng.range(30, 38) : rng.range(24, 33)) * k;
+        const R = (cur.length < 3 ? rng.range(33, 41) : rng.range(26, 35)) * k;
         const x = rng.range(-BOUND, BOUND), z = rng.range(-BOUND, BOUND);
         if (o.value(x, z) < R * 0.3) continue;
         // islands keep a bridgeable gap: not closer than `gap`, and within bridge reach of one (first tries: two) islands
@@ -149,7 +149,7 @@ function templateSites(rng: Rng, p: PatternParams, o: Outline & { axis: number }
         sites.push({ x, z, r, island: i, tags: [] }); added++;
       }
       if (sites.length === first) sites.push({ x: I.x, z: I.z, r: I.r * 0.6, island: i, tags: [] });
-      blobs.push({ x: I.x, z: I.z, r: I.r * rng.range(0.86, 0.96), site: first });
+      blobs.push({ x: I.x, z: I.z, r: I.r * rng.range(0.9, 1.0), site: first });
     });
   } else {
     // openRuins / crystalDense: core near the centroid, start 70–105 m away, Poisson fill
@@ -309,7 +309,7 @@ export function buildLayout(rng: Rng, p: PatternParams, noiseSeed: number): Plan
   const isSecret = (i: number) => nodes[i].role === 'secret';
   const gapOf = (a: number, b: number) => len(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z) - nodes[a].radius - nodes[b].radius;
   const throughOther = (a: number, b: number) => {
-    for (let k = 0; k < N; k++) if (k !== a && k !== b && segDist(nodes[k].x, nodes[k].z, nodes[a].x, nodes[a].z, nodes[b].x, nodes[b].z) < nodes[k].radius + 2.5) return true;
+    for (let k = 0; k < N; k++) if (k !== a && k !== b && segDist(nodes[k].x, nodes[k].z, nodes[a].x, nodes[a].z, nodes[b].x, nodes[b].z) < nodes[k].radius + 9) return true;
     return false;
   };
   const edges: Array<[number, number]> = [], widths = new Map<string, number>(), loops = new Set<string>();
@@ -461,10 +461,14 @@ export function buildLayout(rng: Rng, p: PatternParams, noiseSeed: number): Plan
     n.elevation = n.role === 'start' ? 0 : islandBase[n.island] + off;
   }
   const inter = (a: number, b: number) => nodes[a].island !== nodes[b].island;
-  const dmax = (a: number, b: number) => inter(a, b) ? 1.0 : clamp((gapOf(a, b) - 4) / 2.3, 0.6, 6);
+  const dmax = (a: number, b: number) => inter(a, b) ? 1.0 : clamp((gapOf(a, b) - 4) / 2.3, 0.25, 6);
+  // also constrain touching same-island pairs that are not linked (their floors would meet in a crease)
+  const pairs: Array<[number, number]> = edges.map(([a, b]) => [a, b]);
+  for (let a = 0; a < N; a++) for (let b = a + 1; b < N; b++)
+    if (!inter(a, b) && gapOf(a, b) < 7 && !edges.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) pairs.push([a, b]);
   for (let it = 0; it < 40; it++) {
     let worst = 0;
-    for (const [a, b] of edges) {
+    for (const [a, b] of pairs) {
       const d = nodes[b].elevation - nodes[a].elevation, m = dmax(a, b), ex = Math.abs(d) - m;
       if (ex <= 1e-4) continue;
       worst = Math.max(worst, ex);

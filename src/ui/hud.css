@@ -95,7 +95,7 @@
 .hud-env svg { width: 1.05rem; height: 1.05rem; }
 
 /* Boss bar */
-.hud-boss { position: absolute; left: 0; right: 0; margin: 0 auto; top: 6.6rem; width: 42rem; display: none; flex-direction: column; align-items: center; gap: 0.25rem; }
+.hud-boss { position: absolute; left: 0; right: 0; margin: 0 auto; top: 7.5rem; width: 42rem; display: none; flex-direction: column; align-items: center; gap: 0.25rem; }
 .hud-boss.on { display: flex; animation: ui-drop 600ms var(--ease-out) both; }
 .hud-boss .bname { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-l); letter-spacing: 0.24em; color: #ffd9e2; text-shadow: 0 0 0.8rem rgba(255,47,109,0.6), 0 1px 0 #000; }
 .hud-boss .bbar { position: relative; width: 100%; height: 0.9rem; background: rgba(0,0,0,0.75); box-shadow: inset 0 0 0 1px rgba(255,120,150,0.6), 0 0 0 1px #000;
@@ -213,7 +213,7 @@
 .hud-xp .cap.l { left: 0; } .hud-xp .cap.r { left: 100%; }
 
 /* ── Centre overlays (banners, prompt, toasts, vignette) ─────────────────────────── */
-.hud-banner { position: absolute; left: 50%; top: 19%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.2rem; width: 44rem; text-align: center; }
+.hud-banner { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.2rem; width: 44rem; text-align: center; }
 .hud-banner .bn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.6rem 4rem 0.7rem; animation: hud-banner 3.2s var(--ease-out) both; }
 .hud-banner .bn::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(6,4,10,0.72) 0%, rgba(6,4,10,0.4) 55%, transparent 100%); }
 .hud-banner .bt { font-family: var(--font-display); font-weight: 700; font-size: 2rem; letter-spacing: 0.18em; }

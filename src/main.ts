@@ -15,7 +15,8 @@ if (params.get('tm')) engine.setToneMapping(params.get('tm') as 'aces' | 'agx' |
 
 const w = window as any;
 w.__ready = false;
-w.__perf = () => engine.perf();
+const cpu = { update: 0, render: 0 };
+w.__perf = () => ({ ...engine.perf(), cpuUpdateMs: +cpu.update.toFixed(2), cpuRenderMs: +cpu.render.toFixed(2), ...(w.__perfExtra?.() ?? {}) });
 
 async function boot(): Promise<void> {
   const sceneName = params.get('scene') || 'art';
@@ -41,6 +42,11 @@ async function boot(): Promise<void> {
       scene = await createAudioLab(params);
       break;
     }
+    case 'world': {
+      const { createWorldPreview } = await import('./scenes/worldPreview');
+      scene = await createWorldPreview(engine, params);
+      break;
+    }
     case 'art':
     default: {
       const { createArtScene } = await import('./scenes/art');
@@ -53,9 +59,13 @@ async function boot(): Promise<void> {
   let frames = 0;
   const frame = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const t0 = performance.now();
     scene.update(dt);
+    const t1 = performance.now();
     engine.decayFlash(dt);
     engine.render(dt);
+    const t2 = performance.now();
+    cpu.update += (t1 - t0 - cpu.update) * 0.05; cpu.render += (t2 - t1 - cpu.render) * 0.05;
     if (++frames === 3) w.__ready = true;
     requestAnimationFrame(frame);
   };

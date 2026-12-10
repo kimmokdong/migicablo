@@ -52,13 +52,13 @@ export class PickupRenderer {
     const quad = new THREE.PlaneGeometry(1, 1); quad.rotateX(-Math.PI / 2);
     quad.setAttribute('iData', this.iData); quad.setAttribute('iCol', this.iCol);
     const glowMat = new THREE.ShaderMaterial({
-      uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, premultipliedAlpha: true,
       vertexShader: /* glsl */ `
         attribute vec4 iData; attribute vec4 iCol; varying vec2 vUv; varying vec3 vCol;
-        void main() { vUv = uv - 0.5; vCol = iCol.rgb; vec3 w = iData.xyz + position * iData.w * 7.0 + vec3(0.0, 0.05, 0.0); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
+        void main() { vUv = uv - 0.5; vCol = iCol.rgb; vec3 w = iData.xyz + position * iData.w * 6.0 + vec3(0.0, 0.05, 0.0); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
       fragmentShader: /* glsl */ `
         precision highp float; varying vec2 vUv; varying vec3 vCol;
-        void main() { float d = length(vUv) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.2); gl_FragColor = vec4(vCol * a * 0.22, 1.0); }`,
+        void main() { float d = length(vUv) * 2.0; float a = pow(max(0.0, 1.0 - d), 2.2); gl_FragColor = vec4(vCol * a * 0.16, 0.0); }`,
     });
     this.glow = new THREE.InstancedMesh(quad, glowMat, capacity); this.glow.frustumCulled = false; this.glow.count = 0; this.glow.renderOrder = 5;
     this.group.add(this.glow, this.mesh);

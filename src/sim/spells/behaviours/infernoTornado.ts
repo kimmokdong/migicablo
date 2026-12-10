@@ -12,7 +12,7 @@ import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { fxCanHit } from '../../fx';
 import { EnemyState } from '../../api';
-import { hitEnemy } from '../../combat';
+import { hitEnemy, type HitSpec } from '../../combat';
 import { applyPull, statusColumns } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
 import { windDrift, worldReaction } from '../../environment';
@@ -39,6 +39,9 @@ export const infernoTornado: SpellBehaviour = {
 };
 
 const DP = { x: 0, z: 0 };
+const CORE: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
+const TRAIL: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
+const BOLT: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 
 function feed(ctx: SimCtx, f: FxRt, i: number): void {
   const e = statusColumns(ctx.enemies);
@@ -136,7 +139,7 @@ registerSpellFx('infernoTornado', (ctx, f) => {
     }
   }
   const mul = (1 + 0.05 * f.n[4]) * (f.n[5] > 0 ? 1.3 : 1);
-  const s = fxSpec(f, f.dmg * mul);
+  const s = Object.assign(CORE, fxSpec(f, f.dmg * mul));
   s.status = 'burn'; s.statusPower = 4; s.statusDur = 3;
   s.status2 = 'airborne'; s.status2Power = 1; s.status2Dur = p?.air ?? 0.5;
   const nc = queryCircle(ctx, f.x, f.z, f.radius, Q);
@@ -157,7 +160,7 @@ registerSpellFx('tornadoTrail', (ctx, f) => {
   f.tickT -= ctx.dt;
   if (f.tickT > 0) return;
   f.tickT += 0.5;
-  const s = fxSpec(f, f.dmg * (f.data[0] > 0 ? 2 : 1));
+  const s = Object.assign(TRAIL, fxSpec(f, f.dmg * (f.data[0] > 0 ? 2 : 1)));
   s.groundOnly = true; s.noCrit = true;
   s.status = 'burn'; s.statusPower = p?.trailBurn ?? 8; s.statusDur = 3;
   const n = queryCircle(ctx, f.x, f.z, f.radius, Q);
@@ -168,7 +171,7 @@ registerSpellFx('tornadoTrail', (ctx, f) => {
 registerSpellFx('emberBolt', (ctx, f) => {
   f.x += f.dx * 20 * ctx.dt; f.z += f.dz * 20 * ctx.dt;
   f.power = envelope(f.age, f.life, 0, 0.1);
-  const s = fxSpec(f);
+  const s = Object.assign(BOLT, fxSpec(f));
   s.elements = FIRE; s.split = undefined;
   s.status = 'burn'; s.statusPower = 4; s.statusDur = 3;
   const e = ctx.enemies;
