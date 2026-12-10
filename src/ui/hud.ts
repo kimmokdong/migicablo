@@ -23,7 +23,7 @@ const USED_STATES = new Set(['used', 'opened', 'done', 'consumed', 'empty', 'act
 
 export interface HudOptions { characterId: string; unlockedSlots?: number; }
 
-interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; sig: string; cls: LiveClass; key: LiveText; cost: LiveText; }
+interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; sig: string; cls: LiveClass; key: LiveText; cost: LiveText; fail: HTMLElement; }
 
 export class Hud {
   readonly el: HTMLElement;
@@ -188,9 +188,10 @@ export class Hud {
       const pips = h('div', 'pips');
       const keyEl = h('div', 'skey shadowed'), costEl = h('div', 'scost shadowed');
       wrap.append(keyEl, costEl, h('i', 'sauto'));
-      root.append(wrap, lvEl, pips);
+      const failEl = h('div', 'sfail shadowed');   // why the last press did nothing (castFail)
+      root.append(wrap, lvEl, pips, failEl);
       slots.append(root);
-      this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', sig: '#', cls: new LiveClass(root), key: new LiveText(keyEl), cost: new LiveText(costEl) });
+      this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', sig: '#', cls: new LiveClass(root), key: new LiveText(keyEl), cost: new LiveText(costEl), fail: failEl });
     }
     this.passives = h('div', 'hud-passives');
     bl.append(slots, this.passives);
@@ -473,7 +474,13 @@ export class Hud {
     switch (e.t) {
       case 'levelUp': pulseClass(this.xp, 'lvup'); break;
       case 'playerHit': pulseClass(this.hurt, 'on'); pulseClass(this.hpBar, 'hit'); break;
-      case 'castFail' as any: pulseClass(this.manaBar, 'hit'); { const sl = this.slots[(e as any).slot]; if (sl) pulseClass(sl.root, 'deny'); } break;
+      case 'castFail': {
+        const reason: string = (e as { reason?: string }).reason ?? 'mana';
+        if (reason === 'mana') pulseClass(this.manaBar, 'hit');
+        const sl = this.slots[e.slot];
+        if (sl) { pulseClass(sl.root, 'deny'); sl.fail.textContent = t(`castFail.${reason}`); pulseClass(sl.fail, 'on'); }
+        break;
+      }
       case 'announce': {
         const danger = e.key.startsWith('announce.collapse');
         const minor = e.key === 'announce.ultimateReady' || e.key === 'announce.relic' || e.key === 'announce.ultimate' || e.key === 'announce.crucibleEmpty';

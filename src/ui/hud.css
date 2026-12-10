@@ -274,6 +274,10 @@
 .slot.auto .edge { box-shadow: 0 0 0 1px #5fd08a; }
 .slot.nomana .sicon { filter: grayscale(0.85) brightness(0.6); }
 .slot.nomana .scost { color: #ff8a8a; }
+.slot .sfail { position: absolute; left: 50%; bottom: 100%; margin-bottom: 1.5rem; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+  font-size: var(--fs-s); font-weight: 700; color: #ffb0a0; opacity: 0; }
+.slot .sfail.on { animation: slot-fail 900ms ease-out; }
+@keyframes slot-fail { 0% { opacity: 0; transform: translate(-50%, 0.4rem); } 12% { opacity: 1; transform: translate(-50%, 0); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -0.3rem); } }
 .slot.deny .sd-wrap { animation: slot-deny 240ms ease-out; }
 @keyframes slot-deny { 0% { transform: translateX(0); } 25% { transform: translateX(-3px); } 60% { transform: translateX(3px); } 100% { transform: translateX(0); } }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
