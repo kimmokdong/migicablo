@@ -127,7 +127,9 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           rad += vec3(1.8, 0.5, 0.25) * step(0.5, vFx.w) * fr * (0.9 + 0.3 * sin(uTime * 2.3));
           // hit flash
           // rim-weighted so an enemy that is hit continuously (DoT, beams) keeps its shape instead of turning into a white blob
-          rad += vec3(1.5, 1.4, 1.7) * vFx.x * vFx.x * (0.3 + fr * 1.4);
+          // hit flash: mostly on the rim and below the bloom threshold — under continuous damage (DoT zones, rapid casts)
+          // the flash never decays, and a stronger one turned whole packs and the boss into white blobs
+          rad += vec3(1.0, 0.95, 1.15) * vFx.x * vFx.x * (0.1 + fr * 0.75);
           // death dissolve edge burns in the colour of the killing element
           if (aaDis > 0.001) { float edge = smoothstep(aaDis * 1.15 + 0.1, aaDis * 1.15 - 0.06, aaDn); rad += vITint.rgb * edge * 7.0; }
           totalEmissiveRadiance = rad;
