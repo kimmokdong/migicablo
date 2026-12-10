@@ -19,9 +19,11 @@ playtest should answer:
 4. Density and pace on 순례 (difficulty 0): too quiet, right, or still a horde?
 5. Readability: telegraphs, damage numbers, shadows, the player under effects.
 
-## In progress (does not depend on the playtest)
-- Sim: boss winnable on difficulty 0 (bot dodges telegraphs; boss numbers for difficulty 0), `castFail` reasons
-  `noTarget` / `invalid` (HUD wording already in), bulwark wind-up telegraph.
+## Done since the hand-off (2026-12-11 03:10)
+- Boss winnable on difficulty 0 (bot: 3 wins / 6 seeds), bots dodge telegraphs, bulwark shield bash telegraph,
+  `castFail` reasons `noTarget` / `invalid` shown over the slot. Release build refreshed.
+- Boss notes for later: untelegraphed body contact, phase-3 double patterns vs one dash charge, sweep beam only
+  answerable by dashing through, ringOrb beams stacking with boss patterns.
 
 ## After the playtest (order to be confirmed with the feedback)
 1. Widen the manual design from 4 prototype spells to every base spell, then evolutions and the first fusions
@@ -37,5 +39,4 @@ playtest should answer:
 ## Known gaps (not bugs)
 - Gamepad: mapped (RT / RB / LT / LB / X = slots, right stick aims) but never tested on a real pad; no rebinding for it.
 - No touch controls; portrait layouts overlap.
-- chainLightning with no target and ground spells aimed at the void: being fixed in the sim (see "In progress").
 - Esc does nothing while a level-up card screen is open.
