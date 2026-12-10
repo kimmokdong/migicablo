@@ -3,7 +3,7 @@
 import './offer.css';
 import type { Offer, OfferCard, PlayerState } from '../sim/api';
 import type { ElementId } from '../data/elements';
-import { SPELLS } from '../data/spells/index';
+import { SPELLS, CAST_PROFILES } from '../data/spells/index';
 import { PASSIVES } from '../data/passives';
 import { h, frag, elUi, clear } from './dom';
 import { t, formatLine, splitStatLine, spellName, passiveName, relicName, anyName, elementName, has } from '../i18n/index';
@@ -132,9 +132,9 @@ export class OfferView {
       this.actions.append(b);
       return b;
     };
-    this.btnReroll = mkBtn('R', t('offer.reroll'), p?.rerolls ?? 0, null, () => this.reroll(), offer.canReroll && (p?.rerolls ?? 0) > 0);
-    this.btnBanish = mkBtn('B', t('offer.banish'), p?.banishes ?? 0, null, () => this.toggleBanish(), offer.canBanish && (p?.banishes ?? 0) > 0 && offer.cards.length > 1);
-    this.btnSkip = mkBtn('S', t('offer.skip'), null, t('offer.skipHint'), () => this.skip(), offer.canSkip);
+    this.btnReroll = mkBtn('Z', t('offer.reroll'), p?.rerolls ?? 0, null, () => this.reroll(), offer.canReroll && (p?.rerolls ?? 0) > 0);
+    this.btnBanish = mkBtn('X', t('offer.banish'), p?.banishes ?? 0, null, () => this.toggleBanish(), offer.canBanish && (p?.banishes ?? 0) > 0 && offer.cards.length > 1);
+    this.btnSkip = mkBtn('C', t('offer.skip'), null, t('offer.skipHint'), () => this.skip(), offer.canSkip);
     // autofocus the first card (keyboard / gamepad)
     this.cardEls[0]?.setAttribute('data-autofocus', '');
   }
@@ -175,6 +175,18 @@ export class OfferView {
       chips.append(chip);
     }
     card.append(chips);
+    // how the spell is cast (manual casting): type · mana · cooldown at the level this card gives
+    if (SPELL_KINDS.has(c.kind)) {
+      const prof = CAST_PROFILES[c.id], def = SPELLS[c.id];
+      if (prof && def) {
+        const li = Math.max(0, Math.min(def.levels.length - 1, (c.toLevel || 1) - 1));
+        const mana = prof.mana[Math.min(li, prof.mana.length - 1)] ?? 0, cd = def.levels[li]?.cd ?? 0;
+        card.append(h('div', 'c-cast', null,
+          h('span', 'c-cast-type', { text: t(`cast.${prof.castType}`) }),
+          h('span', mana > 0 ? 'c-cast-mana' : 'c-cast-free', { text: mana > 0 ? t('cast.mana', { n: Math.round(mana) }) : t('cast.free') }),
+          cd > 0 && cd <= 0.6 ? h('span', 'c-cast-cd', { text: t('cast.rapid') }) : null));
+      }
+    }
 
     // level row
     const lvRow = h('div', 'c-lv');
@@ -312,9 +324,10 @@ export class OfferView {
     if (e.repeat || this.locked) return true;
     const k = e.key.toLowerCase();
     if (/^[1-4]$/.test(k)) { const c = this.offer.cards[+k - 1]; if (c) this.activate(c.key); return true; }
-    if (k === 'r' || e.code === 'KeyR') { this.reroll(); return true; }
-    if (k === 'b' || e.code === 'KeyB') { this.toggleBanish(); return true; }
-    if (k === 's' || e.code === 'KeyS') { this.skip(); return true; }
+    // Z / X / C: none of them is a default combat key (R = spell slot 5 and S = move back used to pick these by accident)
+    if (e.code === 'KeyZ') { this.reroll(); return true; }
+    if (e.code === 'KeyX') { this.toggleBanish(); return true; }
+    if (e.code === 'KeyC') { this.skip(); return true; }
     if (k === 'escape' && this.banishMode) { this.toggleBanish(); return true; }
     return false;
   }

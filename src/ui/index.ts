@@ -311,8 +311,8 @@ export class GameUI {
     if (menuOpen) {
       if (edge(0)) (document.activeElement as HTMLElement | null)?.click();
       if (edge(1)) fire('Escape');
-      if (edge(2) && this.offer.isOpen) fire('r', 'KeyR');
-      if (edge(3) && this.offer.isOpen) fire('b', 'KeyB');
+      if (edge(2) && this.offer.isOpen) fire('z', 'KeyZ');
+      if (edge(3) && this.offer.isOpen) fire('x', 'KeyX');
       if (edge(12)) fire('ArrowUp'); if (edge(13)) fire('ArrowDown'); if (edge(14)) fire('ArrowLeft'); if (edge(15)) fire('ArrowRight');
       const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
       this.pad.axisT -= dt;

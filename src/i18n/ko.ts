@@ -313,6 +313,7 @@ export const KO: Record<string, string> = {
   'spell.emberBolt.lv1': '작은 폭발을 일으키는 불씨 탄을 연사합니다', 'spell.emberBolt.lv2': '피해 · 연소 시간 증가', 'spell.emberBolt.lv3': '폭발 반경 증가',
   'spell.emberBolt.lv4': '불씨 탄 2개', 'spell.emberBolt.lv5': '더 빠르게 연사',
   'stat.mana': '마나 소모', 'cast.aimed': '조준 발사', 'cast.target': '자동 조준', 'cast.ground': '지점 지정', 'cast.cone': '부채꼴', 'cast.beam': '광선', 'cast.self': '자신 중심',
+  'cast.mana': '마나 {n}', 'cast.free': '마나 없음', 'cast.rapid': '연사',
   'spell.fireball.lv1': '조준한 곳으로 날아가 폭발하는 화염구를 던집니다',
   'spell.fireball.lv2': '피해와 폭발 반경 증가',
   'spell.fireball.lv3': '연소 중인 적이 죽으면 불길이 번집니다',
