@@ -209,6 +209,11 @@ export const KO: Record<string, string> = {
   'reaction.electrocute': '감전 확산!', 'reaction.flashFreeze': '순간 빙결!', 'reaction.steamBurst': '증기 폭발!',
   'reaction.toxicBlast': '독폭발!', 'reaction.shatter': '파쇄!', 'reaction.purgeBurst': '정화 폭발!', 'reaction.slam': '낙하 강타!',
   'reaction.wildfire': '불길 확산!', 'reaction.thermalShock': '열충격 폭발!',
+  // sim v1 reaction ids (docs/FX_CONTRACT.md §5.3)
+  'reaction.toxicDetonation': '독 폭발!', 'reaction.conductiveSurge': '전도 방전!', 'reaction.purgingFlare': '정화의 섬광!',
+  'reaction.gravitySlam': '낙하 강타!', 'reaction.overload': '과부하!', 'reaction.crystalConduct': '수정 전도!',
+  'reaction.thermalCrack': '열균열!', 'reaction.crushingSpire': '꿰뚫는 송곳!', 'reaction.windChill': '냉풍!',
+  'reaction.corrosiveSpread': '부식 확산!', 'reaction.blight': '역병!', 'reaction.magnetize': '자화!', 'reaction.barrierBreak': '보호막 파쇄!',
   'status.burn': '연소', 'status.wet': '습윤', 'status.chill': '냉기', 'status.freeze': '빙결', 'status.shock': '감전',
   'status.poison': '중독', 'status.curse': '저주', 'status.stagger': '경직', 'status.airborne': '공중', 'status.pull': '흡인', 'status.purge': '정화',
 

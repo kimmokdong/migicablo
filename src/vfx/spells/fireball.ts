@@ -192,9 +192,13 @@ export class FireballExplosion extends OneShotVisual {
 export function registerFireball(sys: VfxSystem): void {
   sys.register('fireball', () => new FireballVisual());
   sys.registerOneShot('fireballExplosion', () => new FireballExplosion());
-  sys.on('burst', 'fireball', (s, ev) => {
-    const v = s.oneShot<FireballExplosion>('fireballExplosion'); if (!v) return;
-    v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next();
-    v.start();
-  });
+  // sim v1 burst kinds (docs/FX_CONTRACT.md §7): fireballExplosion / fireballGreat / kindling, plus the legacy 'fireball'
+  for (const kind of ['fireball', 'fireballExplosion', 'fireballGreat', 'kindling', 'hellfireImpact', 'hellfireCombust']) {
+    sys.on('burst', kind, (s, ev) => {
+      const v = s.oneShot<FireballExplosion>('fireballExplosion'); if (!v) return;
+      v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next();
+      v.start();
+    });
+  }
+
 }

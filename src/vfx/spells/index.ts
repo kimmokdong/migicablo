@@ -7,8 +7,10 @@ import { registerFrostLances } from './frostLances';
 import { registerGravityWell } from './gravityWell';
 import { registerGeneric } from './generic';
 import { registerStoneSpires } from './stoneSpires';
+import { registerFallbacks } from './fallback';
 
 export function registerAllVfx(sys: VfxSystem): void {
+  registerFallbacks(sys);   // first: bespoke modules below override the '*' handlers they care about
   registerGeneric(sys);
   registerFireball(sys);
   registerChainLightning(sys);

@@ -90,6 +90,9 @@ export class VfxSystem {
    *  Lookup order: `${t}:${kind}` → `${t}:*`. For hit/kill events the key is `${t}:${element}`. */
   on<T extends EventType>(t: T, kind: string, fn: EventHandler<Extract<SimEvent, { t: T }>>): void { this.handlers.set(`${t}:${kind}`, fn); }
   hasEntity(kind: string): boolean { return this.factories.has(kind); }
+  /** Visual used for FxEntity kinds without a registered factory (see spells/fallback.ts). */
+  setFallback(factory: () => EntityVisual): void { this.fallback = factory; }
+  private fallback: (() => EntityVisual) | null = null;
   listKinds(): string[] { return [...this.factories.keys()]; }
 
   /** Acquire a one-shot visual; set its public fields, then call start(). */
@@ -190,7 +193,7 @@ export class VfxSystem {
     const pool = this.entityPools.get(kind);
     const v = pool?.pop();
     if (v) return v;
-    const f = this.factories.get(kind);
+    const f = this.factories.get(kind) ?? this.fallback;
     if (!f) { this.warn(kind); return null; }
     const nv = f(); nv.sys = this; return nv;
   }

@@ -20,6 +20,8 @@ const REASON_ICON: Record<Offer['reason'], () => string> = {
 };
 const SPELL_KINDS = new Set(['newSpell', 'spellLevel', 'evolve', 'fuse', 'legendary']);
 
+const LOCKOUT_MS = 750;
+
 export class OfferView {
   readonly el: HTMLElement;
   private head: HTMLElement;
@@ -34,6 +36,9 @@ export class OfferView {
   private player: PlayerState | null = null;
   private firstShowOfId = -1;
   private openedAt = 0;
+  /** Input lock-out after the screen opens. With manual casting the player is clicking and pressing Q/E/R/S when the
+   *  level-up interrupts the fight, so every way of choosing (keys, card click, reroll / banish / skip buttons) waits. */
+  private get locked(): boolean { return performance.now() - this.openedAt < LOCKOUT_MS; }
 
   constructor(private hooks: UiHooks, private sound: (cue: string) => void) {
     this.el = h('div', 'offer');
@@ -122,7 +127,7 @@ export class OfferView {
       if (count !== null) b.append(h('span', 'btn-count num', { text: `×${count}` }));
       if (sub) b.append(h('span', 'sub', { text: sub }));
       b.disabled = !enabled;
-      b.addEventListener('click', () => on());
+      b.addEventListener('click', () => { if (!this.locked) on(); });
       b.addEventListener('mouseenter', () => this.sound('hover'));
       this.actions.append(b);
       return b;
@@ -267,7 +272,7 @@ export class OfferView {
 
   // ── actions ──────────────────────────────────────────────────────────────────────
   private activate(key: string): void {
-    if (!this.offer || this.resolving) return;
+    if (!this.offer || this.resolving || this.locked) return;
     if (this.banishMode) {
       this.banishMode = false; this.el.classList.remove('banishing');
       this.sound('banish');
@@ -304,7 +309,7 @@ export class OfferView {
   onKey(e: KeyboardEvent): boolean {
     if (!this.offer) return false;
     // swallow held movement keys / auto-repeat right after the screen opens (no accidental picks)
-    if (e.repeat || performance.now() - this.openedAt < 450) return true;
+    if (e.repeat || this.locked) return true;
     const k = e.key.toLowerCase();
     if (/^[1-4]$/.test(k)) { const c = this.offer.cards[+k - 1]; if (c) this.activate(c.key); return true; }
     if (k === 'r' || e.code === 'KeyR') { this.reroll(); return true; }

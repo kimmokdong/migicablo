@@ -87,4 +87,7 @@ export class FrostLanceVisual extends EntityVisual {
 
 export function registerFrostLances(sys: VfxSystem): void {
   sys.register('frostLances', () => new FrostLanceVisual());
+  // sim v1 names: 'frostLance' = one lance, 'glacierSpear' = the Lv5 spear (same look, the sim gives it a larger radius)
+  sys.register('frostLance', () => new FrostLanceVisual());
+  sys.register('glacierSpear', () => new FrostLanceVisual());
 }
