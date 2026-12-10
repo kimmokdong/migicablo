@@ -1,6 +1,6 @@
 # NEXT TASKS
 
-Last update: 2026-12-11 02:50. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
+Last update: 2026-12-11 03:20. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
 
 > **User decisions that gate the plan**
 > - 2026-12-11 — control redesign (box at the top of `docs/GAME_DESIGN.md`): manual casting on LMB / RMB / Q / E / R, mana,
@@ -35,6 +35,12 @@ playtest should answer:
 6. Audio audition with the user (levels measured only: peak 0.25, RMS 0.035, no clipping).
 7. Meta and content: codex, unlocks, tutorial hints for manual casting, quality presets measured, remaining docs
    (BALANCE_REPORT, ENEMY_DATABASE, ASSET_PIPELINE, SPELL_DATABASE cast columns), 17 required captures, rubric self-score.
+
+## Seen in captures, not fixed yet (art pass after the spell redesign)
+- Late game with five Lv5 spells: gravity-well circles, generic zone rings and level-up pillars overlap into a bright
+  wash around the player (`captures/white_before.png`, `captures/boss_gen.png`). Needs a per-spell brightness budget.
+- Eclipse time-of-day is very dark red at the gameplay camera (`captures/white_after.png`).
+- Camera pulls in during the boss fight (`zoomBoost = 6` means farther, check the sign / feel with the user).
 
 ## Known gaps (not bugs)
 - Gamepad: mapped (RT / RB / LT / LB / X = slots, right stick aims) but never tested on a real pad; no rebinding for it.
