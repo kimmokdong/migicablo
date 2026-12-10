@@ -92,6 +92,9 @@ export class Engine {
     this.scene.add(this.sky.mesh);
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035;
+    // Shadows let ~20% of the sun through: at dusk / in rain a fully black shadow hid enemies and telegraphs standing in it
+    // (readability first; the look stays contrasty because the hemisphere fill is low).
+    this.sun.shadow.intensity = 0.8;
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.distortRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.tod = this.sky.preset;
