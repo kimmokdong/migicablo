@@ -1,0 +1,96 @@
+{
+  "file": "char_player.glb",
+  "tris": 23302,
+  "height": 1.8,
+  "bones": [
+    "root",
+    "hips",
+    "robe_back_1",
+    "robe_back_2",
+    "robe_back_3",
+    "robe_front_1",
+    "robe_front_2",
+    "robe_front_3",
+    "robe_left_1",
+    "robe_left_2",
+    "robe_left_3",
+    "robe_right_1",
+    "robe_right_2",
+    "robe_right_3",
+    "spine",
+    "chest",
+    "cape_1",
+    "cape_2",
+    "cape_3",
+    "cape_4",
+    "neck",
+    "head",
+    "shoulder.L",
+    "upperarm.L",
+    "forearm.L",
+    "hand.L",
+    "shoulder.R",
+    "upperarm.R",
+    "forearm.R",
+    "hand.R",
+    "staff"
+  ],
+  "animations": [
+    {
+      "name": "Cast",
+      "duration": 0.5,
+      "loop": false
+    },
+    {
+      "name": "CastBig",
+      "duration": 1.2,
+      "loop": false
+    },
+    {
+      "name": "Dash",
+      "duration": 0.3667,
+      "loop": false
+    },
+    {
+      "name": "Death",
+      "duration": 1.6,
+      "loop": false
+    },
+    {
+      "name": "Hit",
+      "duration": 0.3,
+      "loop": false
+    },
+    {
+      "name": "Idle",
+      "duration": 2,
+      "loop": true
+    },
+    {
+      "name": "Move",
+      "duration": 1,
+      "loop": true
+    },
+    {
+      "name": "Victory",
+      "duration": 2.5,
+      "loop": false
+    }
+  ],
+  "sockets": [
+    "SOCKET_head",
+    "SOCKET_staff_tip",
+    "SOCKET_core"
+  ],
+  "materials": [
+    "M_ClothBlue",
+    "M_ClothDark",
+    "M_Gold",
+    "M_Leather",
+    "M_CrystalCore",
+    "M_Rune",
+    "M_Wood"
+  ],
+  "front": "+Z",
+  "hoverHeight": 0.15
+}

@@ -1,0 +1,940 @@
+{
+ "file": "env_arch.glb",
+ "generator": "tools/blender/build_arch.py",
+ "notes": "Blender -Y (front) = glTF +Z. Collider x/z offsets are in glTF space. Bridges: deck top at y=0, structure hangs below.",
+ "modules": [
+  {
+   "name": "Pillar_A",
+   "category": "pillar",
+   "size": [
+    2.16,
+    9.43,
+    2.17
+   ],
+   "tris": 3342,
+   "collider": {
+    "t": "circle",
+    "r": 0.86,
+    "h": 9.4
+   },
+   "blocksCamera": true,
+   "tags": [
+    "tall",
+    "fluted"
+   ]
+  },
+  {
+   "name": "Pillar_B",
+   "category": "pillar",
+   "size": [
+    2.17,
+    9.44,
+    2.15
+   ],
+   "tris": 3744,
+   "collider": {
+    "t": "circle",
+    "r": 0.86,
+    "h": 9.4
+   },
+   "blocksCamera": true,
+   "tags": [
+    "tall",
+    "fluted"
+   ]
+  },
+  {
+   "name": "Pillar_C",
+   "category": "pillar",
+   "size": [
+    2.56,
+    7.53,
+    4.03
+   ],
+   "tris": 2990,
+   "collider": {
+    "t": "circle",
+    "r": 0.86,
+    "h": 7.9
+   },
+   "blocksCamera": true,
+   "tags": [
+    "tall",
+    "fluted"
+   ]
+  },
+  {
+   "name": "PillarBroken_A",
+   "category": "pillar_broken",
+   "size": [
+    2.74,
+    1.71,
+    4.04
+   ],
+   "tris": 2014,
+   "collider": {
+    "t": "circle",
+    "r": 0.91,
+    "h": 1.5
+   },
+   "blocksCamera": false,
+   "tags": [
+    "ruin"
+   ]
+  },
+  {
+   "name": "PillarBroken_B",
+   "category": "pillar_broken",
+   "size": [
+    2.64,
+    3.35,
+    3.5
+   ],
+   "tris": 2470,
+   "collider": {
+    "t": "circle",
+    "r": 0.91,
+    "h": 3.1
+   },
+   "blocksCamera": false,
+   "tags": [
+    "ruin"
+   ]
+  },
+  {
+   "name": "PillarBroken_C",
+   "category": "pillar_broken",
+   "size": [
+    3.06,
+    5.39,
+    3.26
+   ],
+   "tris": 2872,
+   "collider": {
+    "t": "circle",
+    "r": 0.91,
+    "h": 5.0
+   },
+   "blocksCamera": true,
+   "tags": [
+    "ruin"
+   ]
+  },
+  {
+   "name": "PillarFallen_A",
+   "category": "pillar_fallen",
+   "size": [
+    6.69,
+    1.05,
+    3.8
+   ],
+   "tris": 3038,
+   "collider": {
+    "t": "box",
+    "hx": 3.6,
+    "hz": 0.8,
+    "h": 1.1
+   },
+   "blocksCamera": false,
+   "tags": [
+    "ruin",
+    "low"
+   ]
+  },
+  {
+   "name": "PillarFallen_B",
+   "category": "pillar_fallen",
+   "size": [
+    5.78,
+    1.89,
+    3.87
+   ],
+   "tris": 3908,
+   "collider": {
+    "t": "box",
+    "hx": 3.4,
+    "hz": 1.0,
+    "h": 1.3
+   },
+   "blocksCamera": false,
+   "tags": [
+    "ruin",
+    "low"
+   ]
+  },
+  {
+   "name": "Arch_A",
+   "category": "arch",
+   "size": [
+    9.63,
+    9.39,
+    2.13
+   ],
+   "tris": 5862,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 1.02,
+     "hz": 1.05,
+     "h": 9.3,
+     "x": -3.77,
+     "z": -0.0
+    },
+    {
+     "t": "box",
+     "hx": 1.02,
+     "hz": 1.05,
+     "h": 9.3,
+     "x": 3.77,
+     "z": -0.0
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "tall",
+    "gate"
+   ],
+   "extras": {
+    "clearSpan": 6.0,
+    "clearHeight": 8.1
+   }
+  },
+  {
+   "name": "Arch_B",
+   "category": "arch",
+   "size": [
+    11.2,
+    8.52,
+    4.87
+   ],
+   "tris": 6406,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 1.02,
+     "hz": 1.05,
+     "h": 9.3,
+     "x": -3.77,
+     "z": -0.0
+    },
+    {
+     "t": "box",
+     "hx": 1.02,
+     "hz": 1.05,
+     "h": 2.9,
+     "x": 3.77,
+     "z": -0.0
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "tall",
+    "gate"
+   ],
+   "extras": {
+    "clearSpan": 6.0,
+    "clearHeight": 8.1
+   }
+  },
+  {
+   "name": "Colonnade_A",
+   "category": "colonnade",
+   "size": [
+    12.6,
+    10.36,
+    2.21
+   ],
+   "tris": 11196,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "circle",
+     "r": 0.8,
+     "h": 10.3,
+     "x": -4.4,
+     "z": -0.0
+    },
+    {
+     "t": "circle",
+     "r": 0.8,
+     "h": 10.3
+    },
+    {
+     "t": "circle",
+     "r": 0.8,
+     "h": 10.3,
+     "x": 4.4,
+     "z": -0.0
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "tall"
+   ]
+  },
+  {
+   "name": "Colonnade_B",
+   "category": "colonnade",
+   "size": [
+    13.16,
+    10.35,
+    5.49
+   ],
+   "tris": 9478,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "circle",
+     "r": 0.8,
+     "h": 10.3,
+     "x": -4.4,
+     "z": -0.0
+    },
+    {
+     "t": "circle",
+     "r": 0.8,
+     "h": 10.3
+    },
+    {
+     "t": "circle",
+     "r": 0.8,
+     "h": 3.0,
+     "x": 4.4,
+     "z": -0.0
+    },
+    {
+     "t": "box",
+     "hx": 2.4,
+     "hz": 0.8,
+     "h": 1.6,
+     "x": 3.6,
+     "z": 1.0
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "tall"
+   ]
+  },
+  {
+   "name": "Wall_A",
+   "category": "wall",
+   "size": [
+    8.0,
+    2.29,
+    4.01
+   ],
+   "tris": 2722,
+   "collider": {
+    "t": "box",
+    "hx": 4.0,
+    "hz": 0.7,
+    "h": 2.3
+   },
+   "blocksCamera": false,
+   "tags": [
+    "wall"
+   ]
+  },
+  {
+   "name": "Wall_B",
+   "category": "wall",
+   "size": [
+    8.02,
+    4.14,
+    4.21
+   ],
+   "tris": 5394,
+   "collider": {
+    "t": "box",
+    "hx": 4.0,
+    "hz": 0.7,
+    "h": 4.1
+   },
+   "blocksCamera": true,
+   "tags": [
+    "wall",
+    "tall"
+   ]
+  },
+  {
+   "name": "Wall_C",
+   "category": "wall",
+   "size": [
+    8.02,
+    5.54,
+    2.83
+   ],
+   "tris": 5294,
+   "collider": {
+    "t": "box",
+    "hx": 4.0,
+    "hz": 0.7,
+    "h": 6.2
+   },
+   "blocksCamera": true,
+   "tags": [
+    "wall",
+    "tall"
+   ]
+  },
+  {
+   "name": "WallCorner_A",
+   "category": "wall_corner",
+   "size": [
+    6.9,
+    4.21,
+    7.37
+   ],
+   "tris": 4344,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 2.8,
+     "hz": 0.7,
+     "h": 3.8,
+     "x": 0.65,
+     "z": 1.32
+    },
+    {
+     "t": "box",
+     "hx": 0.7,
+     "hz": 2.2,
+     "h": 3.8,
+     "x": -1.55,
+     "z": -1.48
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "wall",
+    "corner"
+   ]
+  },
+  {
+   "name": "Stairs_A",
+   "category": "stairs",
+   "size": [
+    5.64,
+    2.65,
+    4.82
+   ],
+   "tris": 3578,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "stairs",
+    "walkable"
+   ],
+   "extras": {
+    "walkable": true,
+    "rise": 2.0,
+    "run": 4.0,
+    "bottomEdge": "front(+Z)",
+    "footprint": {
+     "t": "box",
+     "hx": 2.7,
+     "hz": 2.3,
+     "h": 2.5
+    }
+   }
+  },
+  {
+   "name": "StairsWide_A",
+   "category": "stairs",
+   "size": [
+    9.42,
+    2.01,
+    4.04
+   ],
+   "tris": 4267,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "stairs",
+    "walkable",
+    "wide"
+   ],
+   "extras": {
+    "walkable": true,
+    "rise": 2.0,
+    "run": 4.0,
+    "bottomEdge": "front(+Z)",
+    "footprint": {
+     "t": "box",
+     "hx": 4.7,
+     "hz": 2.0,
+     "h": 2.0
+    }
+   }
+  },
+  {
+   "name": "Plinth_A",
+   "category": "plinth",
+   "size": [
+    2.61,
+    2.01,
+    2.6
+   ],
+   "tris": 1030,
+   "collider": {
+    "t": "box",
+    "hx": 1.3,
+    "hz": 1.3,
+    "h": 2.0
+   },
+   "blocksCamera": false,
+   "tags": [
+    "prop",
+    "pedestal"
+   ],
+   "extras": {
+    "sockets": [
+     "SOCKET_statue_0"
+    ]
+   }
+  },
+  {
+   "name": "Plinth_B",
+   "category": "plinth",
+   "size": [
+    3.57,
+    2.03,
+    3.47
+   ],
+   "tris": 2314,
+   "collider": {
+    "t": "box",
+    "hx": 1.3,
+    "hz": 1.3,
+    "h": 2.0
+   },
+   "blocksCamera": false,
+   "tags": [
+    "prop",
+    "pedestal"
+   ],
+   "extras": {
+    "sockets": [
+     "SOCKET_statue_0"
+    ]
+   }
+  },
+  {
+   "name": "Obelisk_A",
+   "category": "obelisk",
+   "size": [
+    2.01,
+    5.97,
+    2.02
+   ],
+   "tris": 1614,
+   "collider": {
+    "t": "box",
+    "hx": 1.0,
+    "hz": 1.0,
+    "h": 6.0
+   },
+   "blocksCamera": true,
+   "tags": [
+    "tall",
+    "rune"
+   ]
+  },
+  {
+   "name": "Obelisk_B",
+   "category": "obelisk",
+   "size": [
+    4.53,
+    3.91,
+    3.21
+   ],
+   "tris": 2666,
+   "collider": {
+    "t": "box",
+    "hx": 1.0,
+    "hz": 1.0,
+    "h": 3.9
+   },
+   "blocksCamera": false,
+   "tags": [
+    "rune"
+   ]
+  },
+  {
+   "name": "Brazier_A",
+   "category": "brazier",
+   "size": [
+    1.48,
+    1.69,
+    1.48
+   ],
+   "tris": 2604,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "prop",
+    "light"
+   ],
+   "extras": {
+    "sockets": [
+     "SOCKET_fire_0"
+    ]
+   }
+  },
+  {
+   "name": "Banner_A",
+   "category": "banner",
+   "size": [
+    2.09,
+    8.11,
+    1.01
+   ],
+   "tris": 1972,
+   "collider": {
+    "t": "circle",
+    "r": 0.5,
+    "h": 7.4
+   },
+   "blocksCamera": false,
+   "tags": [
+    "banner",
+    "animated_cloth"
+   ],
+   "extras": {
+    "cloth": "Banner_A_Cloth"
+   }
+  },
+  {
+   "name": "Banner_B",
+   "category": "banner",
+   "size": [
+    1.68,
+    6.41,
+    1.24
+   ],
+   "tris": 2312,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "banner",
+    "animated_cloth",
+    "wall_mount"
+   ],
+   "extras": {
+    "cloth": "Banner_B_Cloth"
+   }
+  },
+  {
+   "name": "Banner_C",
+   "category": "banner",
+   "size": [
+    1.79,
+    6.52,
+    1.01
+   ],
+   "tris": 2054,
+   "collider": {
+    "t": "circle",
+    "r": 0.5,
+    "h": 5.8
+   },
+   "blocksCamera": false,
+   "tags": [
+    "banner",
+    "animated_cloth"
+   ],
+   "extras": {
+    "cloth": "Banner_C_Cloth"
+   }
+  },
+  {
+   "name": "Bridge_A",
+   "category": "bridge",
+   "size": [
+    5.63,
+    7.32,
+    8.05
+   ],
+   "tris": 6836,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 0.35,
+     "hz": 4.0,
+     "h": 1.0,
+     "x": -2.25,
+     "z": -0.0
+    },
+    {
+     "t": "box",
+     "hx": 0.35,
+     "hz": 4.0,
+     "h": 1.0,
+     "x": 2.25,
+     "z": -0.0
+    }
+   ],
+   "blocksCamera": false,
+   "tags": [
+    "bridge",
+    "walkable"
+   ],
+   "extras": {
+    "deckTop": 0.0,
+    "connects": [
+     "-Z",
+     "+Z"
+    ]
+   }
+  },
+  {
+   "name": "Bridge_B",
+   "category": "bridge",
+   "size": [
+    5.62,
+    7.32,
+    7.14
+   ],
+   "tris": 5638,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 0.35,
+     "hz": 4.0,
+     "h": 1.0,
+     "x": -2.25,
+     "z": -0.0
+    },
+    {
+     "t": "box",
+     "hx": 0.35,
+     "hz": 4.0,
+     "h": 1.0,
+     "x": 2.25,
+     "z": -0.0
+    }
+   ],
+   "blocksCamera": false,
+   "tags": [
+    "bridge",
+    "walkable",
+    "ruin"
+   ],
+   "extras": {
+    "deckTop": 0.0,
+    "connects": [
+     "-Z"
+    ],
+    "brokenEnd": "+Z"
+   }
+  },
+  {
+   "name": "BridgeEnd_A",
+   "category": "bridge",
+   "size": [
+    5.94,
+    5.33,
+    4.56
+   ],
+   "tris": 4704,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 0.45,
+     "hz": 2.0,
+     "h": 1.4,
+     "x": -2.25,
+     "z": -0.0
+    },
+    {
+     "t": "box",
+     "hx": 0.45,
+     "hz": 2.0,
+     "h": 1.4,
+     "x": 2.25,
+     "z": -0.0
+    }
+   ],
+   "blocksCamera": false,
+   "tags": [
+    "bridge",
+    "walkable",
+    "abutment"
+   ],
+   "extras": {
+    "deckTop": 0.0,
+    "connects": [
+     "+Z"
+    ],
+    "landSide": "-Z"
+   }
+  },
+  {
+   "name": "TempleFront_A",
+   "category": "temple",
+   "size": [
+    19.99,
+    15.07,
+    10.44
+   ],
+   "tris": 28916,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 10.0,
+     "hz": 4.5,
+     "h": 1.35,
+     "x": 0.0,
+     "z": -0.1
+    },
+    {
+     "t": "circle",
+     "r": 0.91,
+     "h": 13.5,
+     "x": -8.1,
+     "z": 2.75
+    },
+    {
+     "t": "circle",
+     "r": 0.91,
+     "h": 13.5,
+     "x": -4.86,
+     "z": 2.75
+    },
+    {
+     "t": "circle",
+     "r": 0.91,
+     "h": 13.5,
+     "x": -1.62,
+     "z": 2.75
+    },
+    {
+     "t": "circle",
+     "r": 0.91,
+     "h": 13.5,
+     "x": 1.62,
+     "z": 2.75
+    },
+    {
+     "t": "circle",
+     "r": 0.91,
+     "h": 13.5,
+     "x": 4.86,
+     "z": 2.75
+    },
+    {
+     "t": "circle",
+     "r": 0.91,
+     "h": 13.5,
+     "x": 8.1,
+     "z": 2.75
+    },
+    {
+     "t": "box",
+     "hx": 7.4,
+     "hz": 0.65,
+     "h": 9.7,
+     "x": 0.0,
+     "z": -0.3
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "hero",
+    "landmark",
+    "tall"
+   ],
+   "extras": {
+    "sockets": [
+     "SOCKET_door_0"
+    ],
+    "platformTop": 1.35,
+    "note": "platform walkable at platformTop"
+   }
+  },
+  {
+   "name": "TempleRuin_A",
+   "category": "temple",
+   "size": [
+    16.01,
+    9.93,
+    14.84
+   ],
+   "tris": 19954,
+   "collider": null,
+   "colliders": [
+    {
+     "t": "box",
+     "hx": 8.0,
+     "hz": 6.0,
+     "h": 1.04
+    }
+   ],
+   "blocksCamera": true,
+   "tags": [
+    "landmark",
+    "ruin",
+    "tall"
+   ],
+   "extras": {
+    "platformTop": 1.04
+   }
+  },
+  {
+   "name": "FloorSlab_A",
+   "category": "floor_debris",
+   "size": [
+    1.98,
+    0.55,
+    2.36
+   ],
+   "tris": 1628,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "decal_like",
+    "low"
+   ]
+  },
+  {
+   "name": "FloorSlab_B",
+   "category": "floor_debris",
+   "size": [
+    2.53,
+    0.47,
+    2.46
+   ],
+   "tris": 1598,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "decal_like",
+    "low"
+   ]
+  },
+  {
+   "name": "FloorSlab_C",
+   "category": "floor_debris",
+   "size": [
+    2.63,
+    0.42,
+    3.1
+   ],
+   "tris": 1842,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "decal_like",
+    "low"
+   ]
+  }
+ ]
+}

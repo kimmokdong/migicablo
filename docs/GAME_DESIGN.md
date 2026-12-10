@@ -1,0 +1,208 @@
+# ARCANE ASCENSION — Game Design Document
+
+> Korean title: **아케인 어센션: 부서진 세계의 메아리** · Working world name: **황혼의 부유 유적 (The Shattered Sanctuary)**
+> Status: living document. Director-level decisions live here; per-system detail lives in
+> `SPELL_DATABASE.md`, `ENEMY_DATABASE.md`, `ENVIRONMENT_SYSTEM.md`, `ELEMENTAL_INTERACTIONS.md`, `WORLD_GENERATION.md`.
+> All player-facing text is Korean (i18n keys, English later). This doc is written in English because it is the
+> shared context for implementation agents; Korean in-game names are quoted verbatim.
+
+## 1. Pillars (every decision is judged against these)
+
+1. **A beautiful, finished 3D fantasy world** — one world, all art budget in it.
+2. **Overwhelming spell VFX** — the top art investment; growth must be visible, not just numeric.
+3. **Discovery through growth and fusion** — mastering, evolving and fusing spells creates new mechanics.
+4. **Adapting to a different world every run** — terrain × environment × monsters × fusion shape the best build.
+5. **Power fantasy** — fragile at minute 0, world-shaking at minute 20, still readable.
+
+Identity constraints (never break): single world (no map select) · the world re-forms every run · fusion = new mechanic ·
+environment and monsters must change spell choices · it must be fun to replay, not just pretty.
+
+## 2. One-paragraph pitch
+
+You are the last elementalist. Each run drops you into a freshly re-formed floating ruin at the edge of a broken sky.
+Spells cast themselves; you move, dodge, explore and choose. Kill → XP → pick 1 of 3 cards. Master a spell (Lv5) and
+either **evolve** it into a pure, deeper form or **fuse** it with another mastered spell into a brand-new spell that
+frees a slot. Read this run's weather, resonance, terrain and monster ecology, activate the Seal Devices scattered
+across the islands, open the Core and put down the Calamity that is tearing the world apart.
+
+## 3. Run structure (target 20–25 min win, hard cap pressure after 20:00)
+
+| Phase | Time | What happens |
+|---|---|---|
+| Arrival | 0:00 | Run briefing card (environment, resonance, dominant monsters, terrain pattern, hinted calamity). One starting spell. Safe start plaza. |
+| Early | 0–5 min | Weak swarm, first 2–3 new spells, first chest/altar within ~40 m of start, first Seal visible on minimap. |
+| Mid | 5–13 min | New enemy roles, first elites (~4:00), first mastery at ~6–8 min, first evolution/fusion ~8–10 min, 1–2 Seals activated. |
+| Late | 13–20 min | Dense hordes, 2–3 evolved/fused spells, mid-run environment shift (telegraphed 30 s ahead), Core opens at 3 Seals. |
+| Calamity | when player enters the open Core | Multi-phase boss (3–4 min). Victory → world-restoration cinematic → results. |
+| Collapse | 20:00+ if boss not started | "세계 붕괴": escalating Collapse Wraith waves + shrinking safe light; forces the boss or death. Never a silent timer — HUD warns at 18:00. |
+
+### Seal Devices (봉인 장치)
+- 5 per world, **3 required** to open the Core (중심 마력 기관). Placed by worldgen on distinct landmarks, at least 2 on different
+  terrain types; always reachable.
+- Activation = stand inside the seal ring (r≈9 m) for a 25 s channel while a themed elite wave attacks. Leaving the ring
+  pauses (does not reset) the channel. This is a deliberate "you cannot kite forever" combat test.
+- Reward: **Relic choice (1 of 3)** + one **Insight** about the Calamity (element, a weakness, one attack pattern) +
+  full XP vacuum.
+- Cost: **Instability +1** (global enemy HP/damage +10%, spawn budget +8%, unlocks the next mutation tier).
+- Optional Seals 4 and 5: each strips one **Ward** from the Calamity (removes a boss modifier) and offers a
+  higher-rarity relic — but adds Instability. Rushing 3 seals is fast but leaves a harder boss; clearing 5 costs time
+  against the Collapse clock. Neither is always right.
+
+### Exploration objects (all placed by seeded worldgen, all optional)
+| Object | Korean | Effect |
+|---|---|---|
+| Chest | 고대 보관함 | Relic or passive upgrade. Guarded chests (elite pack) roll higher rarity. |
+| Elemental Altar | 원소 제단 | Shows 1 element (seeded). Offers a guaranteed card of that element (new spell or +1 level). One use. |
+| Fusion Crucible | 융합의 도가니 | Lets the player choose **any** currently valid fusion/evolution deliberately (instead of waiting for a card). 1–2 per world, far from start, guarded. |
+| Cursed Altar | 저주받은 제단 | Trade: −20% max HP or +1 Instability for a legendary-tier pick. |
+| Mana Spring | 마력 샘 | Heal 35% once; marks minimap. |
+| Echo Tablet | 메아리 석판 | Lore fragment (codex), reveals part of the minimap or one hidden run trait, small XP burst. |
+| Resonance Crystal | 공명 수정 | Destructible; drops XP and empowers the run's resonant element for 20 s. |
+
+Design rules: standing still cannot win (seals, chests and crucibles are spread out; spawn budget rises with time;
+Collapse clock). Fastest-seal is not always best (optional seals, crucibles, altars). Infinite safe farming is
+impossible (Collapse).
+
+## 4. Player
+
+- Default character **재의 순례자 (Ember Pilgrim)**: hooded robed construct-mage, glowing core in chest, floating focus
+  (staff + orbiting sigil). Unlockable characters share the rig but differ in silhouette pieces, palette, starting
+  spell, passive trait and ultimate (see §10).
+- Stats (base): HP 100 · move 6.5 m/s · dash 7 m, 0.25 s i-frames, 3.5 s cooldown · pickup radius 3 m · armor 0.
+- Controls: WASD move · Space dash · auto-cast spells · **R / right-click-release** ultimate (charged by kills) ·
+  E interact (hold on seals is automatic by standing) · Mouse wheel zoom · Q/E or hold RMB-drag rotate camera · Esc pause ·
+  Tab build/codex overlay.
+- Aim model: spells auto-target (nearest / densest cluster / random-in-range depending on the spell). Directional
+  spells use the *movement-independent* target direction so that kiting works. The player's only "aim" skill is positioning.
+- Ultimate (default): **원소 폭주 (Elemental Overload)** — 8 s: cast rate ×2, spell size +30%, opening shock nova,
+  brief slow-mo + camera pull-back on activation.
+
+## 5. Spell system (the heart)
+
+### 5.1 Structure
+- **10 elements**: 화염 Fire · 물 Water · 얼음 Ice · 번개 Lightning · 독 Poison · 바람 Wind · 대지 Earth · 빛 Light · 암흑 Dark · 중력 Gravity.
+- **5 spell slots**, **5 passive slots**.
+- **Per-run element pool (세계의 마력)**: each world offers only **7 of the 10 elements** (seeded; always contains the
+  character's starting element and the run's resonant element). The briefing card shows the pool. This makes fusion
+  recipes plannable inside a run and makes runs differ (lesson from reference research). Unlocks can later add an 8th.
+- Base spell: **Lv1–Lv5**. Every level changes *behaviour* (count, shape, a new rule) — never a bare +damage level.
+  Lv5 = **마스터 (Mastered)**, with a distinct visual upgrade.
+- From a mastered spell two growth branches compete:
+  - **진화 (Evolution, deep path)**: stays single-element, stays in its slot. Tier II (e.g. 화염구 → 지옥불) has 3 more
+    levels; at II‑3 and ≥2 Seals activated it can ascend to **Tier III Apex** (e.g. 초신성). Pure element = maximum
+    benefit from the run's resonance/environment, but full exposure to resistances.
+  - **융합 (Fusion, wide path)**: two mastered base spells of different elements merge into one **new spell with a new
+    mechanic** (45 pairs). It occupies one slot → **frees a slot** for a new base spell. Deals split-element damage
+    (each half checks its own weakness/resistance), applies both statuses. Fused spells have 3 upgrade levels.
+  - **전설 융합 (Legendary Fusion)**: a small authored set (target 6–8). A fused spell at max level + one specific third
+    mastered spell (or a Tier II evolution) → a run-defining legendary. No open-ended recursion.
+- Evolution vs fusion must stay a real choice: evolution = higher single-slot ceiling + resonance scaling; fusion =
+  breadth, slot economy, dual coverage, combo statuses. Balance target: an all-evolution build and an all-fusion build
+  finish within ±15% clear rate on neutral worlds; the world decides which is ahead.
+
+### 5.2 Base spells (roles must be distinct in play)
+| Element | Base spell | Auto-cast behaviour | Role | Status |
+|---|---|---|---|---|
+| Fire | 화염구 Fireball | Arcing homing orb → explosion, leaves embers | Burst AoE + DoT | 연소 Burn (DoT, spreads at high level) |
+| Water | 해일 Tidal Wave | Crescent wave sweeping outward, leaves puddles | Wide push + setup | 습윤 Wet (enables reactions) |
+| Ice | 서리 창 Frost Lances | Fan of piercing lances | Line control | 냉기 Chill → 빙결 Freeze, shatter |
+| Lightning | 연쇄 번개 Chain Lightning | Instant strike that jumps target to target | Instant, anti-elite, long chains | 감전 Shock (micro-stun, conducts) |
+| Poison | 독안개 Miasma | Lobbed vial → lingering drifting cloud | Area denial DoT | 중독 Poison stacks, contagion on death |
+| Wind | 바람 칼날 Gale Blades | Boomerang blades orbiting out and back; later a roaming cyclone | Knockback, crowd displacement | 밀어내기 Knockback / 공중 Airborne |
+| Earth | 대지 송곳 Stone Spires | Line of erupting spires; later leaves pillars | Heavy hit, stagger, barricade | 경직 Stagger; ground-based |
+| Light | 프리즘 광선 Prism Ray | Sweeping piercing beam, long range | Pierce, anti-shield, range | 정화 Purge (strips shields/buffs) |
+| Dark | 저주의 장 Umbral Field | Curse zone at dense cluster; drains | Debuff + sustain | 저주 Curse (+damage taken), lifesteal |
+| Gravity | 중력장 Gravity Well | Thrown singularity: pulls, then implodes | Grouping, setup | 흡인 Pull / 압축 Crush |
+
+Full per-level tables, evolutions, all 45 fusions and legendaries: `SPELL_DATABASE.md`.
+
+### 5.3 Level-up offer rules (steerable, not deterministic)
+- 3 cards (4 with a specific relic). Card types: new spell · spell level · new passive · passive level · evolution ·
+  fusion · rare special.
+- Weighting: owned-and-not-maxed items get ×2.5 weight; elements that fuse with a mastered spell get ×1.5; the run's
+  resonant element gets ×1.3; never 3 cards of the same element unless the pool forces it.
+- **Mastery guarantee**: when an evolution or fusion is available, at least one card of the next level-up is an
+  evolution/fusion card; afterwards normal odds (35% per eligible option) resume, with a pity counter (guaranteed
+  again after 3 level-ups without one).
+- **융합 촉매 (Catalyst)** — fusion/evolution must never depend on luck alone (reference lesson: runs ending just as the
+  build completes feel bad). Besides cards and Crucibles, the player banks Catalysts: **each Seal grants 1**, elites drop
+  one with a pity timer (≈ 1 per 4 min). A Catalyst can be spent any time from the build screen (Tab) to open the full
+  evolve/fuse choice (same screen as a Crucible). Crucibles are free and additionally allow choosing among *all* valid
+  results.
+- Slots full → no "new spell" cards (except via banish-free "replace" at a Crucible).
+- Per run: **다시 뽑기 Reroll ×2, 제외 Banish ×2, 건너뛰기 Skip (heals 5%)**; relics/characters can add more.
+- Cards show: icon, name, element, Lv → Lv, what changes, attack-pattern glyph, fusion/evolution partners owned,
+  environment synergy line, favoured/unfavoured enemy tag for this run. Information only — never a "recommended" badge.
+
+### 5.4 Passives (5 slots, Lv1–3 each)
+Stat-shaping and rule-shaping passives (cast speed, area, duration, projectile count, pickup radius, status potency,
+reaction potency, dash charges, shield on kill…). Passives never gate fusion (keeps fusion readable); some relics do
+interact with fusion.
+
+## 6. Statuses and reactions (summary — details in `ELEMENTAL_INTERACTIONS.md`)
+
+- Statuses on enemies: Burn, Wet, Chill/Freeze, Shock, Poison, Curse, Stagger, Airborne, Rooted-by-pull.
+- **Enemy reactions** (status × hit): Wet+Lightning → 감전 확산 (chain ×2, hits all Wet nearby) · Wet+Ice → instant Freeze ·
+  Burn+Water → 증기 폭발 (steam burst, removes Burn) · Poison+Fire → 독폭발 (detonates stacks) · Freeze+Earth/heavy →
+  파쇄 (shatter, bonus + shards) · Curse+Light → 정화 폭발 · Airborne+Gravity → slam · Burn+Wind → fire spreads downwind.
+- **World reactions** (environment object × element): puddle+lightning, puddle+ice, puddle+fire, poison cloud+fire,
+  poison cloud+wind, fire+strong wind, crystal+light, crystal+lightning, rubble+gravity, ground+earth, heat vent+ice,
+  mana device+dark. Implemented with tagged environment objects
+  (wet, conductive, flammable, reflective, corrosive, heat, destructible, pullable, mana-active).
+- Safety rules: per-reaction internal cooldown per target (0.6–1.5 s), max targets per reaction, reaction depth ≤ 2
+  (a reaction may trigger one further reaction, never a third), priority table for simultaneous statuses, every
+  reaction has a distinct VFX + sound + a short floating label the first few times ("감전 확산!").
+
+## 7. Enemies (summary — details in `ENEMY_DATABASE.md`)
+
+Five non-humanoid families, each readable by silhouette:
+- **수정 군체 Crystal Swarm** (material: crystal) — Shardling (chaser), Dartling (fast charger), Geode (armoured), Splitter.
+- **마력 정령 Mana Wisps** (ethereal, floating) — Wisp (chaser), Hexwisp (ranged), Bloomwisp (support aura).
+- **고대 수호자 Ancient Guardians** (stone/metal) — Sentinel (heavy elite), Bulwark (shield bearer), Warden (mini-boss at seals).
+- **차원 침식체 Rift Erosions** (void) — Blinker (teleport), Devourer (leaves void zones), Broodrift (summoner).
+- **마법 구조체 Arcane Constructs** (metal/crystal, floating) — Ring Orb (beam turret), Prism Core (barrier support).
+
+Behaviour roles: chaser, charger, ranged, defender, splitter, summoner, support, zone-control, elite.
+Matchups: element weakness/resist ±25% (data-driven, no full immunity on normal enemies) **and** behavioural matchups
+(floating enemies take 50% from ground-only hits like spires unless Airborne/Pulled down; shields are stripped by
+Light/Purge; splitters punish burst, reward DoT zones; chargers are countered by slow/knockback).
+**Per-run ecology** (seeded): 2 dominant families + 1 minor, an elemental affinity pair for mutations
+(e.g. 화염 핵, 냉기 핵, 전도성 외피, 부식성 외피, 분열, 보호막, 고속, 중량, 원소 폭발, 강화 오라), with exclusion rules. The ecology is fixed by
+the seed and never reacts to the player's picks.
+
+## 8. World and environment (summary — `WORLD_GENERATION.md`, `ENVIRONMENT_SYSTEM.md`)
+
+- One world, re-formed per seed from Blender-authored modules by a graph-first hybrid generator. Structural patterns
+  (blendable): central plaza · split islands with bridges · canyon/corridors · open ruin plain · crystal-dense.
+- Per run the seed fixes: outline, island count/links, elevation, plaza:corridor ratio, obstacles, landmarks, start,
+  chests/altars/seals/crucibles, hazard zones, interactables, spawn zones, Core location.
+- Environment roll per run: **1 time of day** (황혼, 새벽, 한낮, 푸른 밤, 별밤, 일식, 마력 폭풍 하늘) + **1 weather/condition**
+  (맑음, 폭우, 강풍, 한파, 열풍, 짙은 안개, 저중력, 마력 폭풍, 수정 공명, 차원 불안정) + **1 elemental resonance** (changes a rule of that
+  element, not just damage). One telegraphed mid-run shift (e.g. storm after Seal 2, eclipse before the Calamity).
+- Environment must matter but never zero a build: modifiers are capped at about ±30% effectiveness and prefer rule
+  changes (spread, chain count, duration, drift direction) over flat multipliers.
+
+## 9. Calamities (final bosses — `ENEMY_DATABASE.md`)
+
+Authored as giant arcane machines/phenomena, not creatures: **부서진 세계의 수호자** (ring-and-fragment guardian),
+**폭주하는 인공 태양**, **차원 붕괴**, **원소 폭주 기관**. Per run: calamity type, element aspect, 2 of N attack patterns, summoned
+family, arena reaction and up to 2 Wards (removed by optional seals). Rules: multi-phase, every attack telegraphed,
+no build hard-counter, statuses have diminishing returns on bosses, Insights from Seals reveal traits beforehand.
+
+## 10. Meta-progression (horizontal)
+
+- Currency: **기억의 파편 (Memory Shards)** from runs (seals, calamity, first-time discoveries).
+- Unlocks: characters (target 5), starting spells, relics, mutation tiers, weather/condition pool, legendary fusions,
+  calamities, challenge modifiers, difficulty tiers (순례 / 시련 / 붕괴), cosmetics. No permanent stat inflation beyond
+  a tiny capped comfort tree (e.g. +1 reroll).
+- **마법 도감 / 몬스터 도감** (Spell/Monster codex): silhouettes until discovered; fusions show "? + ?" hints once one
+  ingredient is mastered.
+- Seed features: random world, retry last world, enter seed, copy seed, daily-style share.
+- Results screen: spells used, evolution/fusion timeline, damage per spell, status/reaction counts, kills by family,
+  relics, time, exploration %, calamity, seed.
+- Save: localStorage (versioned, migratable, resettable).
+
+## 11. Quality bar
+
+See the rubric in the project brief (target ≥ 90/100 self-assessed, art ≥ 18/20, VFX ≥ 18/20). Evidence-based only:
+real screenshots, real frame timings, real test output. Anything unverified is labelled as such in `QA_REPORT.md`.

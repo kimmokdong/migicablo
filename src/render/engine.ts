@@ -1,0 +1,215 @@
+import * as THREE from 'three';
+import {
+  EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, Effect, BlendFunction,
+} from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
+import { GU, QUALITY, type Quality, type QualitySettings } from './globals';
+import { Sky, type TodPreset } from './sky';
+import type { TimeOfDay } from '../world/types';
+
+/** Pre-tonemap exposure. */
+class ExposureEffect extends Effect {
+  constructor() {
+    super('ExposureEffect', /* glsl */ `uniform float uExposure; void mainImage(const in vec4 i, const in vec2 uv, out vec4 o) { o = vec4(i.rgb * uExposure, i.a); }`,
+      { blendFunction: BlendFunction.SET, uniforms: new Map([['uExposure', new THREE.Uniform(1)]]) });
+  }
+  set exposure(v: number) { this.uniforms.get('uExposure')!.value = v; }
+}
+
+/** Post-tonemap grade: contrast, saturation, tint, vignette, damage/flash overlays. */
+class GradeEffect extends Effect {
+  constructor() {
+    super('GradeEffect', /* glsl */ `
+      uniform float uSaturation, uContrast, uVignette, uFlash, uHurt, uDesat; uniform vec3 uTint, uFlashColor;
+      void mainImage(const in vec4 i, const in vec2 uv, out vec4 o) {
+        vec3 c = i.rgb * uTint;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(l), c, uSaturation * (1.0 - uDesat));
+        c = (c - 0.5) * uContrast + 0.5;
+        vec2 q = uv - 0.5; float v = dot(q, q);
+        c *= 1.0 - uVignette * smoothstep(0.12, 0.75, v);
+        c = mix(c, vec3(0.75, 0.04, 0.06), uHurt * smoothstep(0.1, 0.6, v));
+        c += uFlashColor * uFlash;
+        o = vec4(max(c, 0.0), i.a);
+      }`, {
+      blendFunction: BlendFunction.SET,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['uSaturation', new THREE.Uniform(1)], ['uContrast', new THREE.Uniform(1)], ['uVignette', new THREE.Uniform(0.42)],
+        ['uTint', new THREE.Uniform(new THREE.Color(1, 1, 1))], ['uFlash', new THREE.Uniform(0)], ['uFlashColor', new THREE.Uniform(new THREE.Color(1, 1, 1))],
+        ['uHurt', new THREE.Uniform(0)], ['uDesat', new THREE.Uniform(0)],
+      ]),
+    });
+  }
+  u(name: string): THREE.Uniform { return this.uniforms.get(name)!; }
+}
+
+/** Screen-space UV distortion driven by a low-res buffer that VFX draw into (RG = signed offset). */
+class DistortionEffect extends Effect {
+  constructor(tex: THREE.Texture) {
+    super('DistortionEffect', /* glsl */ `
+      uniform sampler2D tDistort; uniform float uStrength;
+      void mainUv(inout vec2 uv) { vec2 d = texture2D(tDistort, uv).rg; uv = clamp(uv + d * uStrength, 0.001, 0.999); }
+      void mainImage(const in vec4 i, const in vec2 uv, out vec4 o) { o = i; }`,
+      { blendFunction: BlendFunction.SET, uniforms: new Map<string, THREE.Uniform>([['tDistort', new THREE.Uniform(tex)], ['uStrength', new THREE.Uniform(1)]]) });
+  }
+}
+
+export class Engine {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  /** VFX add meshes here that write signed RG screen-space offsets (additive). Rendered with the main camera. */
+  readonly distortScene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.5, 2400);
+  readonly sky: Sky;
+  readonly sun = new THREE.DirectionalLight(0xffffff, 3);
+  readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  /** Point the shadow frustum follows (usually the player). */
+  readonly focus = new THREE.Vector3();
+  quality: Quality = 'high';
+  q: QualitySettings = QUALITY.high;
+  tod: TodPreset;
+  readonly grade = new GradeEffect();
+  private composer!: EffectComposer;
+  private exposure = new ExposureEffect();
+  private bloom!: BloomEffect;
+  private distortRT: THREE.WebGLRenderTarget;
+  private distortFx!: DistortionEffect;
+  private ao: N8AOPostPass | null = null;
+  private tone!: ToneMappingEffect;
+  private toneMode: ToneMappingMode = ToneMappingMode.ACES_FILMIC;
+  private width = 1; private height = 1;
+  private clearCol = new THREE.Color(0, 0, 0);
+  time = 0;
+
+  constructor(readonly canvas: HTMLCanvasElement, quality: Quality = 'high') {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.info.autoReset = false;
+    this.sky = new Sky(this.renderer);
+    this.scene.add(this.sky.mesh);
+    this.sun.castShadow = true;
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035;
+    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.distortRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.tod = this.sky.preset;
+    this.setQuality(quality);
+    this.setTimeOfDay('dusk');
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  setQuality(quality: Quality): void {
+    this.quality = quality; this.q = QUALITY[quality];
+    const q = this.q;
+    this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); (this.sun.shadow as any).map = null; }
+    const r = q.shadowRange, cam = this.sun.shadow.camera;
+    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 1; cam.far = 260; cam.updateProjectionMatrix();
+    this.buildComposer();
+    this.resize();
+  }
+
+  private buildComposer(): void {
+    const q = this.q;
+    if (this.composer) this.composer.dispose();
+    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    this.ao = null;
+    if (q.ao) {
+      const ao = new N8AOPostPass(this.scene, this.camera, 1, 1);
+      ao.configuration.aoRadius = 2.2; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 3.2;
+      ao.configuration.color = new THREE.Color(0.06, 0.03, 0.1);
+      ao.configuration.halfRes = q.aoHalfRes; ao.configuration.depthAwareUpsampling = true;
+      ao.configuration.gammaCorrection = false;
+      ao.setQualityMode(this.quality === 'ultra' ? 'High' : 'Medium');
+      composer.addPass(ao); this.ao = ao;
+    }
+    this.distortFx = new DistortionEffect(this.distortRT.texture);
+    if (q.distortion) composer.addPass(new EffectPass(this.camera, this.distortFx));
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.85, radius: 0.72, levels: q.bloomLevels });
+    const tone = (this.tone = new ToneMappingEffect({ mode: this.toneMode }));
+    composer.addPass(new EffectPass(this.camera, this.bloom, this.exposure, tone, this.grade));
+    if (q.smaa) composer.addPass(new EffectPass(this.camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
+    this.composer = composer;
+    this.applyGrade();
+  }
+
+  setToneMapping(mode: 'aces' | 'agx' | 'neutral'): void {
+    this.toneMode = mode === 'agx' ? ToneMappingMode.AGX : mode === 'neutral' ? ToneMappingMode.NEUTRAL : ToneMappingMode.ACES_FILMIC;
+    if (this.tone) this.tone.mode = this.toneMode;
+  }
+
+  setTimeOfDay(tod: TimeOfDay): void {
+    const p = (this.tod = this.sky.apply(tod, this.scene));
+    this.sun.color.set(p.sunColor); this.sun.intensity = p.sunIntensity;
+    this.hemi.color.set(p.hemiSky); this.hemi.groundColor.set(p.hemiGround); this.hemi.intensity = p.hemiIntensity;
+    this.applyGrade();
+  }
+  private applyGrade(): void {
+    const p = this.tod; if (!p) return;
+    this.exposure.exposure = p.exposure;
+    this.grade.u('uSaturation').value = p.saturation; this.grade.u('uContrast').value = p.contrast;
+    (this.grade.u('uTint').value as THREE.Color).set(p.tint);
+  }
+
+  resize(): void {
+    const w = Math.max(1, this.canvas.clientWidth || innerWidth), h = Math.max(1, this.canvas.clientHeight || innerHeight);
+    const scale = this.q.resScale * Math.min(devicePixelRatio || 1, this.quality === 'ultra' ? 2 : 1.25);
+    this.width = w; this.height = h;
+    this.renderer.setPixelRatio(scale);
+    this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.distortRT.setSize(Math.max(2, Math.floor(w * scale * 0.5)), Math.max(2, Math.floor(h * scale * 0.5)));
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+  }
+
+  private _l = new THREE.Vector3(); private _m = new THREE.Matrix4(); private _mi = new THREE.Matrix4();
+  private updateSun(): void {
+    // keep the shadow frustum centred on the focus point, snapped to shadow texels to avoid shimmering
+    const dir = this.sky.sunDir, range = this.q.shadowRange, texel = (range * 2) / this.q.shadowSize;
+    this._m.lookAt(dir, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
+    this._mi.copy(this._m).invert();
+    this._l.copy(this.focus).applyMatrix4(this._mi);
+    this._l.x = Math.round(this._l.x / texel) * texel; this._l.y = Math.round(this._l.y / texel) * texel;
+    this._l.applyMatrix4(this._m);
+    this.sun.target.position.copy(this._l);
+    this.sun.position.copy(this._l).addScaledVector(dir, 120);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  render(dt: number): void {
+    this.time += dt;
+    GU.uTime.value = this.time;
+    GU.uWind.value.w = this.time;
+    this.updateSun();
+    this.sky.update(this.camera);
+    this.renderer.info.reset();
+    if (this.q.distortion) {
+      const has = this.distortScene.children.length > 0;
+      this.renderer.setRenderTarget(this.distortRT);
+      this.renderer.setClearColor(this.clearCol, 0);
+      this.renderer.clear(true, false, false);
+      if (has) this.renderer.render(this.distortScene, this.camera);
+      this.renderer.setRenderTarget(null);
+    }
+    this.composer.render(dt);
+  }
+
+  /** Brief additive screen flash (HDR-safe, after tone mapping). */
+  flash(color: THREE.ColorRepresentation, amount: number): void {
+    (this.grade.u('uFlashColor').value as THREE.Color).set(color);
+    this.grade.u('uFlash').value = Math.max(this.grade.u('uFlash').value, amount);
+  }
+  decayFlash(dt: number): void {
+    const f = this.grade.u('uFlash'); f.value = Math.max(0, f.value - dt * 3.5);
+    const h = this.grade.u('uHurt'); h.value = Math.max(0, h.value - dt * 1.6);
+  }
+
+  perf(): { calls: number; tris: number; geometries: number; textures: number; programs: number } {
+    const i = this.renderer.info;
+    return { calls: i.render.calls, tris: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length ?? 0 };
+  }
+}

@@ -1,0 +1,116 @@
+// Internal simulation context — the ONE mutable state object passed to every system function.
+// The public SimApi (api.ts) is a read-only facade over this. Systems are plain functions `updateX(ctx)`.
+// Ownership of the runtime sub-states is per module (see the import list); this file only wires them together.
+
+import type { RunConfig, PlayerState, RunStats, SpellSlotView, PassiveView, RelicView } from './api';
+import type { ElementId } from '../data/elements';
+import type { WorldData } from '../world/types';
+import type { Rng } from '../core/rng';
+import type { SpellDef, ModValues } from '../data/defs';
+import type { EnemyRt } from './enemyStore';
+import type { EventQueue } from './events';
+import type { FxPool } from './fx';
+import type { PickupRt } from './pickups';
+import type { SpatialGrid } from './spatial';
+import type { FlowField } from './flowfield';
+import type { DirectorRt } from './director';
+import type { PoiRt } from './pois';
+import type { BossRt } from './boss';
+import type { EnvRt } from './environment';
+import type { OfferRt } from './offers';
+import type { SpellRt } from './spells/index';
+
+export interface Vec2 { x: number; z: number }
+
+/** Named RNG streams (TECHNICAL_DESIGN §3). Never share a stream between subsystems. */
+export interface SimRngs {
+  spawn: Rng; ai: Rng; combat: Rng; offers: Rng; loot: Rng; boss: Rng; env: Rng; ecology: Rng; poi: Rng;
+}
+
+/** Aggregated modifiers. Rebuilt by mods.ts `recomputeMods` whenever passives/relics/character change.
+ *  Transient effects (ultimate, resonance boost, environment) are NOT baked in here; systems apply them at use. */
+export interface Mods extends ModValues {
+  elemDamage: Float32Array;            // per ElementDef.index, additive bonus (×(1 + damage + elemDamage[e]))
+  rules: Set<string>;                  // rule-changer flags from relics/passives/characters (see relics.ts header)
+}
+
+/** One equipped spell. Owned by spells/*, read by offers/sim views. */
+export interface SpellSlotRt {
+  id: string;
+  def: SpellDef;
+  level: number;                       // 1..def.maxLevel
+  mastered: boolean;                   // base spell at Lv5 (tier 0) — eligible for evolve/fuse
+  cooldown: number;                    // seconds remaining
+  cooldownMax: number;                 // last computed cooldown (after mods)
+  damageDealt: number;
+  castCount: number;
+  acquiredAt: number;                  // sim time
+  /** behaviour-private persistent state (e.g. orbit angle, alternating pulse phase) */
+  state: Float64Array;                 // length 8
+}
+
+/** Player runtime = public PlayerState + internals. */
+export interface PlayerRt extends PlayerState {
+  baseMaxHp: number; baseMoveSpeed: number;
+  moveSpeed: number;                   // current max speed (after mods)
+  pickupRadius: number;
+  armor: number;
+  dashCharges: number; dashChargesMax: number;
+  dashT: number; dashDirX: number; dashDirZ: number;
+  contactInvT: number;                 // brief invulnerability after taking a hit
+  pendingLevelUps: number;             // consumed by offers.ts
+  regenAcc: number;
+  lastSafeX: number; lastSafeZ: number;
+  damageTaken: number;
+  standingStillT: number;
+  spellViews: SpellSlotView[]; passiveViews: PassiveView[]; relicViews: RelicView[];
+}
+
+export interface Progress {
+  instability: number;
+  sealsActivated: number; sealsRequired: number;
+  coreOpen: boolean; bossActive: boolean; bossDefeated: boolean;
+  collapse: boolean;                   // Collapse (세계 붕괴) escalation running (20:00+)
+  runOver: boolean; victory: boolean;
+  wardsRemoved: number;
+  resonanceBoostT: number;             // resonance crystal empower timer (s)
+  eliteCatalystPity: number;           // seconds since last catalyst drop
+}
+
+/** Cross-module hooks registered once at sim creation (order of registration = call order; deterministic). */
+export interface Hooks {
+  onKill: Array<(ctx: SimCtx, enemyIdx: number, element: ElementId | null) => void>;
+  onPlayerHit: Array<(ctx: SimCtx, amount: number) => void>;
+  onDash: Array<(ctx: SimCtx) => void>;
+  onLevelUp: Array<(ctx: SimCtx, level: number) => void>;
+}
+
+export interface SimCtx {
+  cfg: RunConfig;
+  world: WorldData;
+  rng: SimRngs;
+  tick: number;
+  time: number;                        // seconds; = tick * SIM_DT (+ dev setTime offset)
+  dt: number;                          // always SIM_DT
+  events: EventQueue;
+  player: PlayerRt;
+  enemies: EnemyRt;
+  pickups: PickupRt;
+  fx: FxPool;
+  grid: SpatialGrid;
+  flow: FlowField;
+  spells: SpellRt;
+  mods: Mods;
+  director: DirectorRt;
+  pois: PoiRt;
+  boss: BossRt;
+  env: EnvRt;
+  offers: OfferRt;
+  progress: Progress;
+  stats: RunStats;
+  hooks: Hooks;
+  dev: { invincible: boolean; noSpawn: boolean };
+  /** Shared scratch buffers for spatial queries (never hold across calls; nested users take scratch2). */
+  scratch: Int32Array; scratch2: Int32Array; scratch3: Int32Array;
+  tmp: Vec2; tmp2: Vec2;
+}

@@ -1,0 +1,135 @@
+{
+  "generator": "tools/textures/gen.mjs",
+  "sets": {
+    "cloth": {
+      "tileMeters": 0.5,
+      "heightRangeM": [
+        -0.00009119979222305119,
+        0.0004494889872148633
+      ],
+      "files": [
+        "cloth_albedo.png",
+        "cloth_normal.png",
+        "cloth_orm.png",
+        "cloth_height.png"
+      ]
+    },
+    "cobble": {
+      "tileMeters": 3,
+      "heightRangeM": [
+        0.00024373445194214582,
+        0.04844832420349121
+      ],
+      "files": [
+        "cobble_albedo.png",
+        "cobble_normal.png",
+        "cobble_orm.png",
+        "cobble_height.png"
+      ]
+    },
+    "crystal": {
+      "tileMeters": 1,
+      "heightRangeM": [
+        -0.009203818626701832,
+        0.009908247739076614
+      ],
+      "files": [
+        "crystal_albedo.png",
+        "crystal_normal.png",
+        "crystal_orm.png",
+        "crystal_height.png"
+      ]
+    },
+    "dirt": {
+      "tileMeters": 3,
+      "heightRangeM": [
+        -0.006792004220187664,
+        0.009376171976327896
+      ],
+      "files": [
+        "dirt_albedo.png",
+        "dirt_normal.png",
+        "dirt_orm.png",
+        "dirt_height.png"
+      ]
+    },
+    "flagstone": {
+      "tileMeters": 4,
+      "heightRangeM": [
+        0.000036413792258827016,
+        0.036744508892297745
+      ],
+      "files": [
+        "flagstone_albedo.png",
+        "flagstone_normal.png",
+        "flagstone_orm.png",
+        "flagstone_height.png"
+      ]
+    },
+    "gold": {
+      "tileMeters": 1,
+      "heightRangeM": [
+        -0.0008188314386643469,
+        0.0017706641228869557
+      ],
+      "files": [
+        "gold_albedo.png",
+        "gold_normal.png",
+        "gold_orm.png",
+        "gold_height.png"
+      ]
+    },
+    "grass": {
+      "tileMeters": 3,
+      "heightRangeM": [
+        -0.0004179022798780352,
+        0.03302235156297684
+      ],
+      "files": [
+        "grass_albedo.png",
+        "grass_normal.png",
+        "grass_orm.png",
+        "grass_height.png"
+      ]
+    },
+    "masonry": {
+      "tileMeters": 3,
+      "heightRangeM": [
+        0.004622577223926783,
+        0.025858955457806587
+      ],
+      "files": [
+        "masonry_albedo.png",
+        "masonry_normal.png",
+        "masonry_orm.png",
+        "masonry_height.png"
+      ]
+    },
+    "rock": {
+      "tileMeters": 5,
+      "heightRangeM": [
+        -0.18034806847572327,
+        0.2274862378835678
+      ],
+      "files": [
+        "rock_albedo.png",
+        "rock_normal.png",
+        "rock_orm.png",
+        "rock_height.png"
+      ]
+    },
+    "stone": {
+      "tileMeters": 3,
+      "heightRangeM": [
+        -0.014354046434164047,
+        0.006328328978270292
+      ],
+      "files": [
+        "stone_albedo.png",
+        "stone_normal.png",
+        "stone_orm.png",
+        "stone_height.png"
+      ]
+    }
+  }
+}

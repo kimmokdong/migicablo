@@ -1,0 +1,630 @@
+{
+ "file": "env_nature.glb",
+ "modules": [
+  {
+   "name": "Boulder_A",
+   "category": "rock",
+   "size": [
+    3.49,
+    1.47,
+    1.72
+   ],
+   "tris": 1662,
+   "collider": {
+    "t": "circle",
+    "r": 1.47,
+    "h": 1.4
+   },
+   "blocksCamera": false,
+   "tags": [
+    "boulder"
+   ]
+  },
+  {
+   "name": "Boulder_B",
+   "category": "rock",
+   "size": [
+    1.05,
+    0.73,
+    1.15
+   ],
+   "tris": 1140,
+   "collider": {
+    "t": "circle",
+    "r": 0.48,
+    "h": 0.69
+   },
+   "blocksCamera": false,
+   "tags": [
+    "boulder"
+   ]
+  },
+  {
+   "name": "Boulder_C",
+   "category": "rock",
+   "size": [
+    2.05,
+    1.38,
+    1.47
+   ],
+   "tris": 1478,
+   "collider": {
+    "t": "circle",
+    "r": 0.86,
+    "h": 1.29
+   },
+   "blocksCamera": false,
+   "tags": [
+    "boulder"
+   ]
+  },
+  {
+   "name": "Boulder_D",
+   "category": "rock",
+   "size": [
+    0.61,
+    0.47,
+    0.65
+   ],
+   "tris": 596,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "boulder"
+   ]
+  },
+  {
+   "name": "CliffChunk_A",
+   "category": "cliff",
+   "size": [
+    6.39,
+    4.3,
+    3.7
+   ],
+   "tris": 2884,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "edge",
+    "hanging"
+   ]
+  },
+  {
+   "name": "CliffChunk_B",
+   "category": "cliff",
+   "size": [
+    4.61,
+    2.9,
+    3.19
+   ],
+   "tris": 1768,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "edge",
+    "hanging"
+   ]
+  },
+  {
+   "name": "CliffChunk_C",
+   "category": "cliff",
+   "size": [
+    7.88,
+    5.53,
+    5.29
+   ],
+   "tris": 3138,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "edge",
+    "hanging"
+   ]
+  },
+  {
+   "name": "CliffChunk_D",
+   "category": "cliff",
+   "size": [
+    5.7,
+    2.88,
+    4.31
+   ],
+   "tris": 2280,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "edge",
+    "hanging"
+   ]
+  },
+  {
+   "name": "CliffChunk_E",
+   "category": "cliff",
+   "size": [
+    7.19,
+    4.74,
+    3.06
+   ],
+   "tris": 3722,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "edge",
+    "hanging"
+   ]
+  },
+  {
+   "name": "Crystal_S_A",
+   "category": "crystal",
+   "size": [
+    0.58,
+    0.57,
+    0.36
+   ],
+   "tris": 742,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive",
+    "small"
+   ]
+  },
+  {
+   "name": "Crystal_S_B",
+   "category": "crystal",
+   "size": [
+    0.73,
+    0.81,
+    0.67
+   ],
+   "tris": 918,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive",
+    "small"
+   ]
+  },
+  {
+   "name": "Crystal_S_C",
+   "category": "crystal",
+   "size": [
+    0.9,
+    0.92,
+    0.56
+   ],
+   "tris": 646,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive",
+    "small"
+   ]
+  },
+  {
+   "name": "Crystal_M_A",
+   "category": "crystal",
+   "size": [
+    1.62,
+    1.6,
+    1.45
+   ],
+   "tris": 1164,
+   "collider": {
+    "t": "circle",
+    "r": 0.68,
+    "h": 1.55
+   },
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive"
+   ]
+  },
+  {
+   "name": "Crystal_M_B",
+   "category": "crystal",
+   "size": [
+    2.13,
+    2.2,
+    1.72
+   ],
+   "tris": 1008,
+   "collider": {
+    "t": "circle",
+    "r": 0.89,
+    "h": 2.13
+   },
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive"
+   ]
+  },
+  {
+   "name": "Crystal_M_C",
+   "category": "crystal",
+   "size": [
+    2.22,
+    2.6,
+    2.51
+   ],
+   "tris": 1312,
+   "collider": {
+    "t": "circle",
+    "r": 1.05,
+    "h": 2.51
+   },
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive"
+   ]
+  },
+  {
+   "name": "Crystal_L_A",
+   "category": "crystal",
+   "size": [
+    4.52,
+    4.4,
+    3.38
+   ],
+   "tris": 1454,
+   "collider": {
+    "t": "circle",
+    "r": 1.9,
+    "h": 4.26
+   },
+   "blocksCamera": true,
+   "tags": [
+    "crystal",
+    "emissive",
+    "tall"
+   ]
+  },
+  {
+   "name": "Crystal_L_B",
+   "category": "crystal",
+   "size": [
+    4.59,
+    6.17,
+    5.13
+   ],
+   "tris": 1624,
+   "collider": {
+    "t": "circle",
+    "r": 2.16,
+    "h": 5.97
+   },
+   "blocksCamera": true,
+   "tags": [
+    "crystal",
+    "emissive",
+    "tall"
+   ]
+  },
+  {
+   "name": "CrystalFloat_A",
+   "category": "crystal",
+   "size": [
+    3.33,
+    2.93,
+    3.24
+   ],
+   "tris": 580,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive",
+    "floating"
+   ]
+  },
+  {
+   "name": "CrystalFloat_B",
+   "category": "crystal",
+   "size": [
+    1.5,
+    1.83,
+    1.9
+   ],
+   "tris": 460,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "crystal",
+    "emissive",
+    "floating"
+   ]
+  },
+  {
+   "name": "FloatRock_A",
+   "category": "floatRock",
+   "size": [
+    0.64,
+    0.59,
+    0.37
+   ],
+   "tris": 566,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "floating",
+    "debris"
+   ]
+  },
+  {
+   "name": "FloatRock_B",
+   "category": "floatRock",
+   "size": [
+    1.29,
+    1.06,
+    0.88
+   ],
+   "tris": 504,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "floating",
+    "debris"
+   ]
+  },
+  {
+   "name": "FloatRock_C",
+   "category": "floatRock",
+   "size": [
+    1.78,
+    1.28,
+    1.48
+   ],
+   "tris": 834,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "floating",
+    "debris"
+   ]
+  },
+  {
+   "name": "FloatRock_D",
+   "category": "floatRock",
+   "size": [
+    1.45,
+    1.22,
+    1.12
+   ],
+   "tris": 388,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "floating",
+    "debris"
+   ]
+  },
+  {
+   "name": "FloatRock_E",
+   "category": "floatRock",
+   "size": [
+    3.0,
+    3.17,
+    1.98
+   ],
+   "tris": 1042,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "floating",
+    "debris"
+   ]
+  },
+  {
+   "name": "Rubble_A",
+   "category": "rubble",
+   "size": [
+    2.95,
+    1.38,
+    2.64
+   ],
+   "tris": 1282,
+   "collider": {
+    "t": "box",
+    "hx": 1.33,
+    "hz": 1.19,
+    "h": 1.33
+   },
+   "blocksCamera": false,
+   "tags": [
+    "rubble"
+   ]
+  },
+  {
+   "name": "Rubble_B",
+   "category": "rubble",
+   "size": [
+    1.94,
+    1.34,
+    1.87
+   ],
+   "tris": 1092,
+   "collider": {
+    "t": "box",
+    "hx": 0.87,
+    "hz": 0.84,
+    "h": 1.29
+   },
+   "blocksCamera": false,
+   "tags": [
+    "rubble"
+   ]
+  },
+  {
+   "name": "Rubble_C",
+   "category": "rubble",
+   "size": [
+    3.41,
+    1.68,
+    3.08
+   ],
+   "tris": 1810,
+   "collider": {
+    "t": "box",
+    "hx": 1.53,
+    "hz": 1.38,
+    "h": 1.63
+   },
+   "blocksCamera": false,
+   "tags": [
+    "rubble"
+   ]
+  },
+  {
+   "name": "IslandUnder_A",
+   "category": "islandUnder",
+   "size": [
+    34.26,
+    30.19,
+    36.87
+   ],
+   "tris": 8076,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "hanging",
+    "scaleNonUniform"
+   ]
+  },
+  {
+   "name": "IslandUnder_B",
+   "category": "islandUnder",
+   "size": [
+    36.58,
+    25.48,
+    39.11
+   ],
+   "tris": 9662,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "hanging",
+    "scaleNonUniform"
+   ]
+  },
+  {
+   "name": "IslandUnder_C",
+   "category": "islandUnder",
+   "size": [
+    40.3,
+    34.71,
+    34.94
+   ],
+   "tris": 6906,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "hanging",
+    "scaleNonUniform"
+   ]
+  },
+  {
+   "name": "DistantIsle_A",
+   "category": "distantIsle",
+   "size": [
+    126.93,
+    133.7,
+    92.93
+   ],
+   "tris": 1264,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "background",
+    "lod"
+   ]
+  },
+  {
+   "name": "DistantIsle_B",
+   "category": "distantIsle",
+   "size": [
+    97.15,
+    102.22,
+    65.22
+   ],
+   "tris": 1342,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "background",
+    "lod"
+   ]
+  },
+  {
+   "name": "DistantIsle_C",
+   "category": "distantIsle",
+   "size": [
+    149.06,
+    160.49,
+    112.71
+   ],
+   "tris": 1318,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "background",
+    "lod"
+   ]
+  },
+  {
+   "name": "Vine_A",
+   "category": "vine",
+   "size": [
+    1.88,
+    2.67,
+    0.57
+   ],
+   "tris": 758,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "foliage",
+    "hanging",
+    "doubleSided"
+   ]
+  },
+  {
+   "name": "Vine_B",
+   "category": "vine",
+   "size": [
+    2.66,
+    4.16,
+    0.57
+   ],
+   "tris": 1646,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "foliage",
+    "hanging",
+    "doubleSided"
+   ]
+  },
+  {
+   "name": "Roots_A",
+   "category": "vine",
+   "size": [
+    2.44,
+    3.92,
+    1.09
+   ],
+   "tris": 812,
+   "collider": null,
+   "blocksCamera": false,
+   "tags": [
+    "hanging",
+    "roots"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,630 @@
+// [W4] Offer generation (GAME_DESIGN §5.3) + resolution: level-up, chest, altar, seal, crucible, cursed altar,
+// catalyst use. Every random decision here uses ONLY ctx.rng.offers (the element pool uses its own seed-derived Rng),
+// so other systems never perturb offers and vice versa.
+//
+// Structure (testable without the whole sim):
+//   buildElementPool(seed, charElement, resonance)  pure — per-run 7-element pool (세계의 마력)
+//   generateCards(input, rng)                         pure — weighted draw incl. element variety, mastery odds, filler
+//   beginMasteryLevel / noteMasteryShown / endMasteryLevel   pure — mastery guarantee + pity bookkeeping
+//   levelUpCandidates(ctx) / masteryCandidates(ctx)  ctx → weighted cards (weights per §5.3)
+// Card `lines` format: see tools/sim/fx_fragments/W4.md ("key" or "key|k=v;k2=v2", values are numbers or ids).
+import { Rng } from '../core/rng';
+import type { ModPatch, PassiveDef, RelicDef, SpellDef } from '../data/defs';
+import { ELEMENT_IDS, ELEMENTS, pairKey, type ElementId } from '../data/elements';
+import { ENEMY_TYPES } from '../data/enemies';
+import { MAX_PASSIVE_SLOTS, PASSIVES } from '../data/passives';
+import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
+import { BASE_SPELL_BY_ELEMENT, FUSIONS, SPELLS } from '../data/spells';
+import type { Weather } from '../world/types';
+import type { Offer, OfferCard, PassiveView, RelicView } from './api';
+import type { SimCtx } from './ctx';
+import { hitEnemy } from './combat';
+import { grantPassive, grantRelic, recomputeMods, runCharacter, STAT_KEYS } from './mods';
+import { vacuumXp } from './pickups';
+import { addShield, healPlayer } from './player';
+import { queryCircle } from './spatial';
+import {
+  eligibleEvolutions, eligibleFusions, evolveSpell, fuseSpells, grantSpell, levelUpSpell, MAX_SPELL_SLOTS,
+} from './spells';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tuning (all offer numbers live here)
+export const OFFER_TUNING = {
+  poolSize: 7,
+  baseCards: 3,
+  maxSameElement: 2,            // never 3 cards sharing an element unless nothing else is available
+  weightOwned: 2.5,             // owned-and-not-maxed spell / passive
+  weightFusePartner: 1.5,       // element that fuses with a mastered spell (and is not itself mastered)
+  weightResonance: 1.3,         // run's resonant element
+  masteryChance: 0.35,          // per eligible evolve/fuse option per level-up after the first guarantee
+  masteryPity: 3,               // level-ups without a mastery card before it is guaranteed again
+  startRerolls: 2, startBanishes: 2,
+  skipHeal: 0.05,               // fraction of maxHp
+  specialHeal: 0.30,            // filler card: heal fraction
+  specialCatalysts: 1,
+  specialShards: 15,
+  passiveChestChance: 0.25,     // unguarded chest: chance to be a passive-upgrade chest instead of a relic choice
+  relicChoices: 3,
+  altarMaxCards: 3,
+  relicRarityWeights: [55, 32, 11, 2] as readonly number[],  // common, rare, epic, legendary (before boost/luck)
+  curseMaxHpMultiplier: 0.8,    // cursed altar cost A: −20% max HP (persistent)
+  curseInstability: 1,          // cursed altar cost B: +1 instability
+  dashNova: { radius: 3, damage: 12, knock: 5 },
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Runtime state
+type CurseCost = 'maxHp' | 'instability';
+interface OfferRequest {
+  reason: Offer['reason'];
+  element?: ElementId;
+  poi?: number;
+  curseCost?: CurseCost;
+  passiveChest?: boolean;
+}
+
+export interface MasteryTracker {
+  seen: Set<string>;            // mastery card keys offered since they became eligible
+  misses: number;               // consecutive level-ups with eligible options but no mastery card shown
+  hadEligible: boolean;         // current level-up had ≥ 1 eligible option
+  shown: boolean;               // current level-up showed ≥ 1 mastery card (incl. rerolls/banish redraws)
+}
+
+export interface OfferRt {
+  pending: Offer | null;
+  pool: ElementId[];            // per-run element pool (세계의 마력), element-index order
+  passives: PassiveView[];      // owned passives (authoritative; mods.ts mirrors into player.passiveViews)
+  relics: RelicView[];          // owned relics (authoritative)
+  maxHpMultiplier: number;      // persistent curse multiplier (cursed altar maxHp cost)
+  banished: Set<string>;        // banished card ids (spell / passive / relic / special ids)
+  queue: OfferRequest[];        // non-level-up offers waiting (FIFO, served before pending level-ups)
+  active: OfferRequest | null;  // request behind `pending`
+  nextId: number;
+  mastery: MasteryTracker;
+}
+
+const MASTERY_KINDS: ReadonlySet<OfferCard['kind']> = new Set(['evolve', 'fuse', 'legendary']);
+
+export function createMasteryTracker(): MasteryTracker {
+  return { seen: new Set(), misses: 0, hadEligible: false, shown: false };
+}
+
+/** Pure: per-run 7-element pool. Always contains the character element and the resonant element; the rest are drawn
+ *  from Rng(`${seed}/pool`). Returned in element-index order. */
+export function buildElementPool(seed: string, characterElement: ElementId, resonance: ElementId): ElementId[] {
+  const pool: ElementId[] = [characterElement];
+  if (resonance !== characterElement) pool.push(resonance);
+  const rest = ELEMENT_IDS.filter(e => !pool.includes(e));
+  new Rng(`${seed}/pool`).shuffle(rest);
+  for (const e of rest) {
+    if (pool.length >= OFFER_TUNING.poolSize) break;
+    pool.push(e);
+  }
+  return pool.sort((a, b) => ELEMENTS[a].index - ELEMENTS[b].index);
+}
+
+export function createOffers(ctx: SimCtx): OfferRt {
+  const pool = buildElementPool(ctx.cfg.seed, runCharacter(ctx).element, ctx.world.environment.resonance);
+  // Per-run reroll/banish budget (relics add more at grant). Only set if the player already exists.
+  if (ctx.player) {
+    ctx.player.rerolls = OFFER_TUNING.startRerolls;
+    ctx.player.banishes = OFFER_TUNING.startBanishes;
+  }
+  return {
+    pending: null, pool, passives: [], relics: [], maxHpMultiplier: 1, banished: new Set(), queue: [], active: null,
+    nextId: 1, mastery: createMasteryTracker(),
+  };
+}
+
+/** The run's element pool (W1 announces it at run start; UI briefing card shows it). */
+export function elementPool(ctx: SimCtx): readonly ElementId[] { return ctx.offers.pool; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mastery guarantee / pity (pure)
+
+/** Call at the start of each level-up offer with the keys of all currently eligible mastery cards. Returns the keys of
+ *  which at least one MUST be offered (unseen options, or every option when the pity counter is due), else null. */
+export function beginMasteryLevel(t: MasteryTracker, eligibleKeys: readonly string[]): readonly string[] | null {
+  for (const key of [...t.seen]) if (!eligibleKeys.includes(key)) t.seen.delete(key);
+  t.hadEligible = eligibleKeys.length > 0;
+  t.shown = false;
+  if (!t.hadEligible) return null;
+  const unseen = eligibleKeys.filter(key => !t.seen.has(key));
+  if (unseen.length > 0) return unseen;
+  return t.misses >= OFFER_TUNING.masteryPity ? eligibleKeys : null;
+}
+export function noteMasteryShown(t: MasteryTracker, cards: readonly OfferCard[]): void {
+  for (const card of cards) {
+    if (!MASTERY_KINDS.has(card.kind)) continue;
+    t.seen.add(card.key);
+    t.shown = true;
+  }
+}
+export function endMasteryLevel(t: MasteryTracker): void {
+  t.misses = t.hadEligible && !t.shown ? t.misses + 1 : 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Pure card draw
+
+export interface WeightedCard { card: OfferCard; weight: number }
+export interface OfferGenInput {
+  count: number;
+  candidates: WeightedCard[];   // regular cards (spells, passives, relics)
+  mastery?: WeightedCard[];     // evolve/fuse options: each appears with masteryChance
+  guaranteed?: WeightedCard[];  // one of these is drawn first (mastery guarantee / pity)
+  filler?: WeightedCard[];      // special cards, only when candidates run out
+  keep?: readonly OfferCard[];  // cards already in the offer (banish redraw)
+  rarityBoost?: number;         // relic draws: + rarity tiers (guarded chest, seals 4/5)
+  luck?: number;                // relic draws: shifts rarity weights toward rare (×(1+luck)^tier)
+}
+
+/** Draw `count` distinct cards (by key). Keeps ≤ maxSameElement cards per element whenever an alternative exists. */
+export function generateCards(input: OfferGenInput, rng: Rng): OfferCard[] {
+  const cards = [...(input.keep ?? [])];
+  const keys = new Set(cards.map(card => card.key));
+  const counts = new Map<ElementId, number>();
+  const addCounts = (card: OfferCard) => {
+    for (const element of card.elements) counts.set(element, (counts.get(element) ?? 0) + 1);
+  };
+  cards.forEach(addCounts);
+  const fits = ({ card }: WeightedCard) => card.elements.every(e => (counts.get(e) ?? 0) < OFFER_TUNING.maxSameElement);
+  const available = (group: readonly WeightedCard[]) => group.filter(({ card, weight }) => weight > 0 && !keys.has(card.key));
+  const take = (group: readonly WeightedCard[], strictVariety = false): boolean => {
+    let options = available(group);
+    const varied = options.filter(fits);
+    if (varied.length > 0 || strictVariety) options = varied;
+    if (options.length === 0) return false;
+    if (input.rarityBoost !== undefined && options.every(o => o.card.kind === 'relic')) {
+      const luck = input.luck ?? 0;
+      const weights = OFFER_TUNING.relicRarityWeights;
+      const tier = rng.weighted([0, 1, 2, 3], t => weights[t] * Math.pow(1 + luck, t));
+      const rolled = Math.min(3, tier + input.rarityBoost);
+      // Nearest available rarity to the roll (ties → higher rarity).
+      let best = options[0].card.rarity;
+      for (const { card } of options) {
+        const d = Math.abs(card.rarity - rolled), bd = Math.abs(best - rolled);
+        if (d < bd || (d === bd && card.rarity > best)) best = card.rarity;
+      }
+      options = options.filter(({ card }) => card.rarity === best);
+    }
+    const { card } = rng.weighted(options, option => option.weight);
+    cards.push(card);
+    keys.add(card.key);
+    addCounts(card);
+    return true;
+  };
+
+  if (cards.length < input.count && input.guaranteed) take(input.guaranteed);
+  // Independent 35% roll per remaining eligible mastery option.
+  const rolled = available(input.mastery ?? []).filter(() => rng.chance(OFFER_TUNING.masteryChance));
+  while (cards.length < input.count) {
+    if (take(rolled, true)) continue;                          // rolled mastery cards that keep element variety
+    const regularVaried = available(input.candidates).some(fits);
+    if (!regularVaried && take(rolled)) continue;             // forced: only same-element options remain
+    if (take(input.candidates)) continue;
+    if (take(input.filler ?? [])) continue;
+    break;
+  }
+  return cards;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Card builders
+
+const WEATHER_HINTS: Partial<Record<Weather, Partial<Record<ElementId, string>>>> = {
+  rain: { water: 'env.rain.boostsWet', lightning: 'env.rain.conducts', ice: 'env.rain.flashFreeze', fire: 'env.rain.dampensBurn' },
+  gale: { wind: 'env.gale.boostsWind', fire: 'env.gale.spreadsFire' },
+  coldSnap: { ice: 'env.coldSnap.boostsChill' },
+  heatWave: { fire: 'env.heatWave.boostsBurn' },
+  fog: { dark: 'env.fog.boostsDark' },
+  lowGravity: { gravity: 'env.lowGravity.boostsPull', wind: 'env.lowGravity.longAirborne' },
+  manaStorm: { lightning: 'env.manaStorm.boostsLightning' },
+  crystalResonance: { light: 'env.crystalResonance.boostsLight' },
+  dimensionalRift: { dark: 'env.dimensionalRift.boostsDark', gravity: 'env.dimensionalRift.boostsGravity' },
+};
+
+const num = (n: number) => Math.round(n * 1000) / 1000;
+const weighted = (card: OfferCard, weight = 1): WeightedCard => ({ card, weight });
+
+function spellSynergy(ctx: SimCtx, def: SpellDef, consumes?: string[]): OfferCard['synergy'] {
+  const environment = ctx.world.environment;
+  let env: string | undefined;
+  for (const element of def.elements) env ??= WEATHER_HINTS[environment.weather]?.[element];
+  if (!env && def.elements.includes(environment.resonance)) env = `env.resonance|element=${environment.resonance}`;
+  const { dominant, minor } = ctx.world.ecology;
+  const favoured: string[] = [];
+  const unfavoured: string[] = [];
+  for (const enemy of ENEMY_TYPES) {
+    if (enemy.noSpawn) continue;
+    const present = dominant.includes(enemy.family) || minor.includes(enemy.family)
+      || dominant.includes(enemy.id) || minor.includes(enemy.id);
+    if (!present) continue;
+    if (def.elements.some(e => (enemy.elementMul[e] ?? 1) > 1)) favoured.push(enemy.id);
+    if (def.elements.some(e => (enemy.elementMul[e] ?? 1) < 1)) unfavoured.push(enemy.id);
+  }
+  let partners: string[];
+  if (consumes) partners = consumes;
+  else if (def.tier === 0) {
+    partners = ctx.spells.slots
+      .filter(s => s.id !== def.id && s.def.tier === 0 && FUSIONS[pairKey(def.elements[0], s.def.elements[0])] !== undefined)
+      .map(s => s.id);
+  } else partners = [];
+  return { env, favoured, unfavoured, partners };
+}
+
+/** Spell card. fromLevel = current level (0 = not owned; the consumed spell's level for evolve). */
+function spellCard(ctx: SimCtx, def: SpellDef, kind: OfferCard['kind'], fromLevel: number, consumes?: string[]): OfferCard {
+  const toLevel = kind === 'spellLevel' ? fromLevel + 1 : 1;
+  const lines = [...(def.levelLines[toLevel - 1] ?? [`${def.i18n}.lv${toLevel}`])];
+  const prevDef = kind === 'evolve' && consumes ? SPELLS[consumes[0]] : kind === 'spellLevel' ? def : undefined;
+  const prev = prevDef?.levels[fromLevel - 1];
+  const next = def.levels[toLevel - 1];
+  if (next) {
+    if (prev) {
+      lines.push(`stat.cooldown|from=${num(prev.cd)};to=${num(next.cd)}`, `stat.damage|from=${num(prev.dmg)};to=${num(next.dmg)}`);
+    } else {
+      lines.push(`stat.cooldown|to=${num(next.cd)}`, `stat.damage|to=${num(next.dmg)}`);
+    }
+  }
+  if (kind === 'evolve' && consumes) lines.push(`card.evolve.from|id=${consumes[0]}`);
+  if ((kind === 'fuse' || kind === 'legendary') && consumes) lines.push(`card.fuse.consumes|a=${consumes[0]};b=${consumes[1]}`);
+  if (kind === 'spellLevel' && toLevel === def.maxLevel && def.tier === 0) lines.push('card.mastery');
+  const rarity: OfferCard['rarity'] = kind === 'legendary' ? 3 : kind === 'evolve' || kind === 'fuse' ? 2
+    : kind === 'spellLevel' && toLevel === def.maxLevel ? 1 : 0;
+  return {
+    key: `${kind}:${def.id}`, kind, id: def.id, elements: def.elements, fromLevel, toLevel, rarity,
+    consumes, lines, synergy: spellSynergy(ctx, def, consumes),
+  };
+}
+
+/** `bonus.<stat>|from=a;to=b` lines for every scalar stat in `next` (relative to `prev`), plus rules/elemDamage. */
+function patchLines(lines: string[], next: ModPatch, prev?: ModPatch): void {
+  for (const key of STAT_KEYS) {
+    const to = next[key];
+    if (to === undefined) continue;
+    const from = prev?.[key] ?? 0;
+    if (to !== from) lines.push(prev ? `bonus.${key}|from=${num(from)};to=${num(to)}` : `bonus.${key}|to=${num(to)}`);
+  }
+  if (next.elemDamage) {
+    for (const element of ELEMENT_IDS) {
+      const to = next.elemDamage[element];
+      if (to !== undefined && to !== (prev?.elemDamage?.[element] ?? 0)) lines.push(`bonus.elemDamage|element=${element};to=${num(to)}`);
+    }
+  }
+  for (const rule of next.rules ?? []) if (!prev?.rules?.includes(rule)) lines.push(`rule.${rule}`);
+}
+
+function passiveCard(def: PassiveDef, fromLevel: number): OfferCard {
+  const kind = fromLevel > 0 ? 'passiveLevel' : 'newPassive';
+  const toLevel = fromLevel + 1;
+  const lines = [...(def.levelLines[toLevel - 1] ?? [`${def.i18n}.lv${toLevel}`])];
+  patchLines(lines, def.levels[toLevel - 1], fromLevel > 0 ? def.levels[fromLevel - 1] : undefined);
+  return {
+    key: `${kind}:${def.id}`, kind, id: def.id, elements: [], fromLevel, toLevel,
+    rarity: toLevel === def.maxLevel ? 1 : 0, lines,
+  };
+}
+
+function relicCard(def: RelicDef, curse?: CurseCost): OfferCard {
+  const lines = [...def.lines];
+  patchLines(lines, def.patch);
+  const hpMul = RELIC_MAX_HP_MULTIPLIERS[def.id];
+  if (hpMul !== undefined) lines.push(`bonus.maxHpMul|to=${num(hpMul)}`);
+  const grant = RELIC_GRANTS[def.id];
+  if (grant?.rerolls) lines.push(`card.grant.rerolls|amount=${grant.rerolls}`);
+  if (grant?.banishes) lines.push(`card.grant.banishes|amount=${grant.banishes}`);
+  if (grant?.catalysts) lines.push(`card.grant.catalysts|amount=${grant.catalysts}`);
+  if (curse === 'maxHp') lines.push(`card.curse.maxHp|percent=${num((1 - OFFER_TUNING.curseMaxHpMultiplier) * 100)}`);
+  if (curse === 'instability') lines.push(`card.curse.instability|amount=${OFFER_TUNING.curseInstability}`);
+  return { key: `relic:${def.id}`, kind: 'relic', id: def.id, elements: [], fromLevel: 0, toLevel: 1, rarity: def.rarity, lines };
+}
+
+const FILLER: WeightedCard[] = [
+  { id: 'heal', line: `card.special.heal|percent=${num(OFFER_TUNING.specialHeal * 100)}` },
+  { id: 'catalyst', line: `card.special.catalyst|amount=${OFFER_TUNING.specialCatalysts}` },
+  { id: 'shards', line: `card.special.shards|amount=${OFFER_TUNING.specialShards}` },
+].map(({ id, line }) => weighted({
+  key: `special:${id}`, kind: 'special', id, elements: [], fromLevel: 0, toLevel: 0, rarity: 0, lines: [line],
+}));
+
+// ---------------------------------------------------------------------------------------------------------------
+// Candidates
+
+function spellCandidates(ctx: SimCtx): WeightedCard[] {
+  const { slots } = ctx.spells;
+  const resonance = ctx.world.environment.resonance;
+  const masteredElements: ElementId[] = [];
+  for (const s of slots) if (s.mastered && s.def.tier === 0) masteredElements.push(s.def.elements[0]);
+  const isFusePartner = (e: ElementId) => !masteredElements.includes(e)
+    && masteredElements.some(m => m !== e && FUSIONS[pairKey(e, m)] !== undefined);
+  const affinity = (def: SpellDef) => (def.elements.includes(resonance) ? OFFER_TUNING.weightResonance : 1)
+    * (def.tier === 0 && isFusePartner(def.elements[0]) ? OFFER_TUNING.weightFusePartner : 1);
+
+  const cards: WeightedCard[] = [];
+  for (const slot of slots) {
+    if (slot.level < slot.def.maxLevel) {
+      cards.push(weighted(spellCard(ctx, slot.def, 'spellLevel', slot.level), OFFER_TUNING.weightOwned * affinity(slot.def)));
+    }
+  }
+  if (slots.length < MAX_SPELL_SLOTS) {               // slots full → no new spell cards (fusion frees a slot)
+    for (const element of ctx.offers.pool) {
+      const id = BASE_SPELL_BY_ELEMENT[element];
+      if (!id || !SPELLS[id]) continue;
+      // Not offered while a single-element spell of this element (base or its evolution) is owned.
+      if (slots.some(s => s.id === id || (s.def.elements.length === 1 && s.def.elements[0] === element))) continue;
+      cards.push(weighted(spellCard(ctx, SPELLS[id], 'newSpell', 0), affinity(SPELLS[id])));
+    }
+  }
+  return cards;
+}
+
+function passiveCandidates(ctx: SimCtx): WeightedCard[] {
+  const owned = ctx.offers.passives;
+  const cards: WeightedCard[] = [];
+  for (const id in PASSIVES) {
+    const def = PASSIVES[id];
+    const have = owned.find(p => p.id === id);
+    if (have) {
+      if (have.level < def.maxLevel) cards.push(weighted(passiveCard(def, have.level), OFFER_TUNING.weightOwned));
+    } else if (owned.length < MAX_PASSIVE_SLOTS) {
+      cards.push(weighted(passiveCard(def, 0)));
+    }
+  }
+  return cards;
+}
+
+/** Evolve / fuse / legendary cards for every option W3 reports as eligible. */
+export function masteryCandidates(ctx: SimCtx): WeightedCard[] {
+  const cards: WeightedCard[] = [];
+  for (const { from, to } of eligibleEvolutions(ctx)) {
+    const slot = ctx.spells.slots.find(s => s.id === from);
+    if (slot && SPELLS[to]) cards.push(weighted(spellCard(ctx, SPELLS[to], 'evolve', slot.level, [from])));
+  }
+  for (const { a, b, result } of eligibleFusions(ctx)) {
+    const def = SPELLS[result];
+    if (def) cards.push(weighted(spellCard(ctx, def, def.tier === 4 ? 'legendary' : 'fuse', 0, [a, b])));
+  }
+  return allowed(ctx, cards);
+}
+
+/** Removes banished cards and cards with an element outside the run pool (weight 0 in §5.3 terms). */
+function allowed(ctx: SimCtx, cards: WeightedCard[]): WeightedCard[] {
+  const { banished, pool } = ctx.offers;
+  return cards.filter(({ card }) => !banished.has(card.id) && card.elements.every(e => pool.includes(e)));
+}
+
+/** Regular level-up candidates (spells + passives), weighted per §5.3, already filtered by pool/banish. */
+export function levelUpCandidates(ctx: SimCtx): WeightedCard[] {
+  return allowed(ctx, [...spellCandidates(ctx), ...passiveCandidates(ctx)]);
+}
+
+function relicCandidates(ctx: SimCtx, request: OfferRequest): WeightedCard[] {
+  const source = request.reason;
+  if (source !== 'seal' && source !== 'chest' && source !== 'cursedAltar') return [];
+  const owned = (id: string) => ctx.offers.relics.some(r => r.id === id);
+  const out: WeightedCard[] = [];
+  for (const id in RELICS) {
+    const def = RELICS[id];
+    if (owned(id) || !(def.source ?? ['chest', 'seal']).includes(source)) continue;
+    out.push(weighted(relicCard(def, request.curseCost)));
+  }
+  // Cursed altar fallback once every cursed relic is owned: any remaining legendary relic.
+  if (source === 'cursedAltar' && out.length === 0) {
+    for (const id in RELICS) if (!owned(id) && RELICS[id].rarity === 3) out.push(weighted(relicCard(RELICS[id], request.curseCost)));
+  }
+  return allowed(ctx, out);
+}
+
+function isGuarded(ctx: SimCtx, request: OfferRequest): boolean {
+  return request.poi !== undefined && ctx.world.pois.some(p => p.id === request.poi && p.kind === 'guardedChest');
+}
+
+/** Build the card list for a request. `guaranteedKeys` only for the first draw of a level-up offer. */
+function cardsFor(ctx: SimCtx, request: OfferRequest, guaranteedKeys: readonly string[] | null, keep: OfferCard[] = []): OfferCard[] {
+  const rng = ctx.rng.offers;
+  const filler = allowed(ctx, FILLER);
+  const draw = (input: Omit<OfferGenInput, 'keep'>) => generateCards({ ...input, keep }, rng);
+  switch (request.reason) {
+    case 'levelUp': {
+      const mastery = masteryCandidates(ctx);
+      const guaranteed = guaranteedKeys ? mastery.filter(({ card }) => guaranteedKeys.includes(card.key)) : undefined;
+      return draw({
+        count: OFFER_TUNING.baseCards + Math.max(0, Math.floor(ctx.mods.offerCards)),
+        candidates: levelUpCandidates(ctx), mastery, guaranteed, filler,
+      });
+    }
+    case 'crucible':
+      return masteryCandidates(ctx).map(({ card }) => card);
+    case 'altar': {
+      const requested = request.element;
+      const element = requested && ctx.offers.pool.includes(requested) ? requested : ctx.world.environment.resonance;
+      const spells = allowed(ctx, spellCandidates(ctx)).filter(({ card }) => card.elements.includes(element));
+      if (spells.length > 0) return draw({ count: Math.min(OFFER_TUNING.altarMaxCards, Math.max(spells.length, keep.length + 1)), candidates: spells });
+      const mastery = masteryCandidates(ctx).filter(({ card }) => card.elements.includes(element));
+      if (mastery.length > 0 && keep.length === 0) return mastery.map(({ card }) => card);
+      return draw({ count: keep.length + 1, candidates: allowed(ctx, passiveCandidates(ctx)), filler });
+    }
+    case 'cursedAltar':
+      return draw({ count: OFFER_TUNING.relicChoices, candidates: relicCandidates(ctx, request), filler });
+    case 'chest':
+    case 'seal': {
+      const upgrades = allowed(ctx, passiveCandidates(ctx)).filter(({ card }) => card.kind === 'passiveLevel');
+      if (request.passiveChest && upgrades.length > 0) return draw({ count: 1, candidates: upgrades });
+      const relics = relicCandidates(ctx, request);
+      const rarityBoost = request.reason === 'chest' ? (isGuarded(ctx, request) ? 1 : 0)
+        : Math.max(0, ctx.progress.sealsActivated - 3);              // seals 4/5 → +1/+2 rarity
+      if (relics.length > 0) return draw({ count: OFFER_TUNING.relicChoices, candidates: relics, rarityBoost, luck: ctx.mods.luck });
+      return draw({ count: keep.length + 1, candidates: upgrades, filler });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Offer lifecycle
+
+function openOffer(ctx: SimCtx, request: OfferRequest): boolean {
+  const { offers, player } = ctx;
+  if (request.reason === 'cursedAltar') request.curseCost = ctx.rng.offers.chance(0.5) ? 'maxHp' : 'instability';
+  if (request.reason === 'chest' && !isGuarded(ctx, request)) request.passiveChest = ctx.rng.offers.chance(OFFER_TUNING.passiveChestChance);
+  let guaranteedKeys: readonly string[] | null = null;
+  if (request.reason === 'levelUp') {
+    guaranteedKeys = beginMasteryLevel(offers.mastery, masteryCandidates(ctx).map(({ card }) => card.key));
+  }
+  const cards = cardsFor(ctx, request, guaranteedKeys);
+  if (cards.length === 0) {
+    if (request.reason === 'crucible') ctx.events.push({ t: 'announce', key: 'announce.crucibleEmpty' });
+    return false;
+  }
+  const redraw = request.reason !== 'crucible';
+  offers.active = request;
+  offers.pending = {
+    id: offers.nextId++, reason: request.reason, cards,
+    canReroll: redraw && player.rerolls > 0, canBanish: redraw && player.banishes > 0, canSkip: true,
+  };
+  if (request.reason === 'levelUp') noteMasteryShown(offers.mastery, cards);
+  return true;
+}
+
+function finishOffer(ctx: SimCtx): void {
+  const { offers } = ctx;
+  if (offers.active?.reason === 'levelUp') endMasteryLevel(offers.mastery);
+  offers.pending = null;
+  offers.active = null;
+}
+
+/** Called every step: turns queued reasons (first) and pendingLevelUps into a pending offer (one at a time). */
+export function updateOffers(ctx: SimCtx): void {
+  if (ctx.offers.pending || ctx.progress.runOver) return;
+  let next: OfferRequest | undefined;
+  while ((next = ctx.offers.queue.shift()) !== undefined) if (openOffer(ctx, next)) return;
+  while (ctx.player.pendingLevelUps > 0) {
+    ctx.player.pendingLevelUps--;
+    if (openOffer(ctx, { reason: 'levelUp' })) return;
+  }
+}
+
+export function queueOffer(ctx: SimCtx, reason: Offer['reason'], opts?: { element?: ElementId; poi?: number }): void {
+  if (reason === 'levelUp') ctx.player.pendingLevelUps++;
+  else ctx.offers.queue.push({ reason, element: opts?.element, poi: opts?.poi });
+}
+
+export function chooseOffer(ctx: SimCtx, cardKey: string): void {
+  const { pending, active } = ctx.offers;
+  const card = pending?.cards.find(c => c.key === cardKey);
+  if (!card || !active) return;
+  let applied = false;
+  switch (card.kind) {
+    case 'newSpell': applied = grantSpell(ctx, card.id, 1); break;
+    case 'spellLevel': applied = levelUpSpell(ctx, card.id); break;
+    case 'newPassive':
+    case 'passiveLevel': applied = grantPassive(ctx, card.id); break;
+    case 'evolve': applied = card.consumes !== undefined && evolveSpell(ctx, card.consumes[0], card.id); break;
+    case 'fuse':
+    case 'legendary':
+      applied = card.consumes !== undefined && fuseSpells(ctx, card.consumes[0], card.consumes[1], card.id);
+      break;
+    case 'relic': {
+      applied = grantRelic(ctx, card.id);   // emits announce.relic
+      if (applied && active.curseCost === 'maxHp') {
+        ctx.offers.maxHpMultiplier *= OFFER_TUNING.curseMaxHpMultiplier;
+        recomputeMods(ctx);
+        ctx.events.push({ t: 'announce', key: 'announce.curse', params: { cost: 'maxHp', percent: num((1 - OFFER_TUNING.curseMaxHpMultiplier) * 100) } });
+      } else if (applied && active.curseCost === 'instability') {
+        ctx.progress.instability += OFFER_TUNING.curseInstability;
+        ctx.events.push({ t: 'announce', key: 'announce.curse', params: { cost: 'instability', amount: OFFER_TUNING.curseInstability } });
+      }
+      break;
+    }
+    case 'special': {
+      if (card.id === 'heal') healPlayer(ctx, ctx.player.maxHp * OFFER_TUNING.specialHeal);
+      else if (card.id === 'catalyst') ctx.player.catalysts += OFFER_TUNING.specialCatalysts;
+      else if (card.id === 'shards') ctx.player.shards += OFFER_TUNING.specialShards;
+      applied = true;
+      break;
+    }
+  }
+  // A failed application (should not happen) keeps the offer open; the player can still pick another card or skip.
+  if (applied) finishOffer(ctx);
+}
+
+export function rerollOffer(ctx: SimCtx): void {
+  const { pending, active } = ctx.offers;
+  if (!pending?.canReroll || !active || ctx.player.rerolls <= 0) return;
+  const cards = cardsFor(ctx, active, null);
+  if (cards.length === 0) return;
+  pending.cards = cards;
+  ctx.player.rerolls--;
+  pending.canReroll = ctx.player.rerolls > 0;
+  if (active.reason === 'levelUp') noteMasteryShown(ctx.offers.mastery, cards);
+}
+
+/** Banish: the card's id never appears again this run; only that card is redrawn (if a replacement exists). */
+export function banishOffer(ctx: SimCtx, cardKey: string): void {
+  const { pending, active, banished } = ctx.offers;
+  if (!pending?.canBanish || !active || ctx.player.banishes <= 0) return;
+  const index = pending.cards.findIndex(c => c.key === cardKey);
+  if (index < 0) return;
+  const keep = pending.cards.filter((_, i) => i !== index);
+  const id = pending.cards[index].id;
+  const wasBanished = banished.has(id);
+  banished.add(id);
+  const replacement = cardsFor(ctx, active, null, keep).find(c => !keep.some(k => k.key === c.key));
+  if (replacement) pending.cards[index] = replacement;
+  else if (keep.length > 0) pending.cards.splice(index, 1);   // nothing left to draw: the card just disappears
+  else {                                                      // never empty an offer: refuse
+    if (!wasBanished) banished.delete(id);
+    return;
+  }
+  ctx.player.banishes--;
+  pending.canBanish = ctx.player.banishes > 0;
+  if (replacement && active.reason === 'levelUp') noteMasteryShown(ctx.offers.mastery, [replacement]);
+}
+
+export function skipOffer(ctx: SimCtx): void {
+  if (!ctx.offers.pending?.canSkip) return;
+  healPlayer(ctx, ctx.player.maxHp * OFFER_TUNING.skipHeal);
+  finishOffer(ctx);
+}
+
+/** Spend one Catalyst: opens a crucible-style offer with every valid evolution/fusion. False if nothing eligible,
+ *  no catalyst, an offer is already open, or the run is over. (API REQUEST: SimApi.useCatalyst(): boolean) */
+export function useCatalyst(ctx: SimCtx): boolean {
+  if (ctx.offers.pending || ctx.progress.runOver || ctx.player.catalysts <= 0) return false;
+  if (masteryCandidates(ctx).length === 0) return false;
+  if (!openOffer(ctx, { reason: 'crucible' })) return false;
+  ctx.player.catalysts--;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Hooks: rules/stats that W4 consumes itself (see relics.ts header).
+
+const novaHits = new Int32Array(512);
+
+function onKillShield(ctx: SimCtx): void {
+  if (ctx.mods.shieldOnKill > 0) addShield(ctx, ctx.mods.shieldOnKill);
+}
+
+function onDashNova(ctx: SimCtx): void {
+  if (!ctx.mods.rules.has('dashNova')) return;
+  const { x, y, z } = ctx.player;
+  const { radius, damage, knock } = OFFER_TUNING.dashNova;
+  ctx.events.push({ t: 'burst', kind: 'dashNova', x, y, z, radius, elements: ['fire'], power: 1 });
+  const n = queryCircle(ctx, x, z, radius, ctx.scratch);
+  const count = Math.min(n, novaHits.length);
+  novaHits.set(ctx.scratch.subarray(0, count));
+  for (let k = 0; k < count; k++) {
+    hitEnemy(ctx, novaHits[k], { amount: damage, elements: ['fire'], spellId: '', slot: -1, knock, originX: x, originZ: z });
+  }
+}
+
+function onLevelVacuum(ctx: SimCtx): void {
+  if (ctx.mods.rules.has('levelVacuum')) vacuumXp(ctx);
+}
+
+export function installOfferHooks(ctx: SimCtx): void {
+  ctx.hooks.onKill.push(onKillShield);
+  ctx.hooks.onDash.push(onDashNova);
+  ctx.hooks.onLevelUp.push(onLevelVacuum);
+}

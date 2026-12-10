@@ -1,0 +1,267 @@
+// [W1] Player: movement (acceleration), world collision with sliding, dash (charges, i-frames), damage intake
+// (armor, shield, brief invulnerability), regen, XP/level, ultimate charge & 원소 폭주 activation.
+import type { SimCtx, PlayerRt, Vec2 } from './ctx';
+import type { InputState } from './api';
+import type { ElementId } from '../data/elements';
+import type { CharacterDef } from '../data/defs';
+import { BALANCE, xpNext } from '../data/balance';
+import { Walk, walkAt } from '../world/types';
+import { groundY, moveCircle, resolveCircle } from './worldQuery';
+import { nearestEnemy } from './spatial';
+import { ultimateNova } from './spells/index';
+
+/** W1-private player fields (not part of the PlayerRt contract). */
+interface PlayerW1 extends PlayerRt {
+  faceX: number; faceZ: number;          // last non-zero move direction
+  dashSpeed: number;
+  ultReadyAnnounced: boolean;
+  runEndSent: boolean;
+}
+const P = (p: PlayerRt) => p as PlayerW1;
+
+const tmpA: Vec2 = { x: 0, z: 0 };
+
+export function createPlayer(ctx: SimCtx, ch: CharacterDef): PlayerRt {
+  const start = ctx.world.pois.find(p => p.kind === 'start');
+  let x = start ? start.x : 0, z = start ? start.z : 0;
+  if (walkAt(ctx.world, x, z) !== Walk.Open) {
+    // fall back to the nearest open cell centre (spiral search)
+    const found = nearestOpen(ctx, x, z);
+    x = found.x; z = found.z;
+  }
+  const hp = ch.baseHp > 0 ? ch.baseHp : BALANCE.playerHp;
+  const speed = ch.moveSpeed > 0 ? ch.moveSpeed : BALANCE.playerSpeed;
+  const p: PlayerW1 = {
+    x, y: groundY(ctx, x, z), z, vx: 0, vz: 0, yaw: 0,
+    hp, maxHp: hp, shield: 0,
+    level: 1, xp: 0, xpNext: xpNext(1),
+    dashCooldown: 0, dashCooldownMax: BALANCE.dashCooldown, dashing: 0,
+    ultCharge: 0, ultActive: 0,
+    invuln: 0, alive: true,
+    castPulse: 0,
+    aimX: 0, aimZ: 1,
+    spells: [], passives: [], relics: [],
+    rerolls: 0, banishes: 0, catalysts: 0, shards: 0,
+    baseMaxHp: hp, baseMoveSpeed: speed, moveSpeed: speed,
+    pickupRadius: BALANCE.pickupRadius, armor: BALANCE.playerArmor,
+    dashCharges: 1, dashChargesMax: 1,
+    dashT: 0, dashDirX: 0, dashDirZ: 1,
+    contactInvT: 0, pendingLevelUps: 0, regenAcc: 0,
+    lastSafeX: x, lastSafeZ: z, damageTaken: 0, standingStillT: 0,
+    spellViews: [], passiveViews: [], relicViews: [],
+    faceX: 0, faceZ: 1, dashSpeed: BALANCE.dashDistance / BALANCE.dashDuration,
+    ultReadyAnnounced: false, runEndSent: false,
+  };
+  p.spells = p.spellViews; p.passives = p.passiveViews; p.relics = p.relicViews;
+  return p;
+}
+
+function nearestOpen(ctx: SimCtx, x: number, z: number): Vec2 {
+  for (let r = 1; r < 64; r++) {
+    for (let k = 0; k < 8 * r; k++) {
+      const a = (k / (8 * r)) * Math.PI * 2;
+      const px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+      if (walkAt(ctx.world, px, pz) === Walk.Open) {
+        const w = ctx.world, half = (w.cells * w.cell) / 2;
+        return { x: (Math.floor((px + half) / w.cell) + 0.5) * w.cell - half, z: (Math.floor((pz + half) / w.cell) + 0.5) * w.cell - half };
+      }
+    }
+  }
+  return { x, z };
+}
+
+export function updatePlayer(ctx: SimCtx, input: InputState): void {
+  const p = P(ctx.player), m = ctx.mods, dt = ctx.dt;
+  if (!p.alive) { p.vx = 0; p.vz = 0; p.dashing = 0; return; }
+
+  // ---- derived stats (W4's recomputeMods also sets these; keep them consistent every step)
+  const targetMax = Math.max(1, p.baseMaxHp + m.maxHp);
+  if (Math.abs(targetMax - p.maxHp) > 1e-6) {
+    const ratio = p.maxHp > 0 ? p.hp / p.maxHp : 1;
+    p.maxHp = targetMax; p.hp = Math.min(targetMax, Math.max(0, ratio * targetMax));
+  }
+  p.moveSpeed = p.baseMoveSpeed * (1 + m.moveSpeed);
+  p.pickupRadius = BALANCE.pickupRadius * (1 + m.pickupRadius);
+  p.armor = Math.min(BALANCE.maxArmor, BALANCE.playerArmor + m.armor);
+  p.dashChargesMax = Math.max(1, 1 + Math.floor(m.dashCharges));
+  if (p.dashCharges > p.dashChargesMax) p.dashCharges = p.dashChargesMax;
+  p.dashCooldownMax = BALANCE.dashCooldown * (1 - Math.min(BALANCE.dashCooldownCap, Math.max(0, m.dashCooldown)));
+
+  // ---- timers
+  if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
+  if (p.contactInvT > 0) p.contactInvT = Math.max(0, p.contactInvT - dt);
+  if (p.castPulse > 0) p.castPulse = Math.max(0, p.castPulse - dt / BALANCE.castPulseDuration);
+  if (p.ultActive > 0) p.ultActive = Math.max(0, p.ultActive - dt);
+
+  // ---- regen
+  if (m.regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + m.regen * dt);
+
+  // ---- dash recharge
+  if (p.dashCharges < p.dashChargesMax) {
+    if (p.dashCooldown <= 0) p.dashCooldown = p.dashCooldownMax;
+    p.dashCooldown -= dt;
+    if (p.dashCooldown <= 0) {
+      p.dashCharges++;
+      p.dashCooldown = p.dashCharges < p.dashChargesMax ? p.dashCooldownMax : 0;
+    }
+  } else p.dashCooldown = 0;
+
+  const ix = input.moveX, iz = input.moveZ;
+  const ilen = Math.hypot(ix, iz);
+  if (ilen > 1e-4) { p.faceX = ix / ilen; p.faceZ = iz / ilen; }
+
+  // ---- dash start
+  if (input.dash && p.dashT <= 0 && p.dashCharges >= 1) {
+    let dx: number, dz: number;
+    if (ilen > 1e-4) { dx = ix / ilen; dz = iz / ilen; }
+    else { dx = Math.sin(p.yaw); dz = Math.cos(p.yaw); }
+    p.dashDirX = dx; p.dashDirZ = dz;
+    p.dashT = BALANCE.dashDuration;
+    p.dashSpeed = BALANCE.dashDistance / BALANCE.dashDuration;
+    p.dashCharges--;
+    if (p.dashCooldown <= 0) p.dashCooldown = p.dashCooldownMax;
+    p.invuln = Math.max(p.invuln, BALANCE.dashInvuln);
+    ctx.events.push({ t: 'dash', x: p.x, z: p.z, dx, dz });
+    const hs = ctx.hooks.onDash;
+    for (let k = 0; k < hs.length; k++) hs[k](ctx);
+  }
+
+  const r = BALANCE.playerRadius;
+  const ox = p.x, oz = p.z;
+  if (p.dashT > 0) {
+    // ---- dashing: fixed velocity, stops at walls / void edges
+    const step = Math.min(p.dashT, dt);
+    p.dashT -= dt;
+    const blocked = moveCircle(ctx, p.x, p.z, p.dashDirX * p.dashSpeed * step, p.dashDirZ * p.dashSpeed * step, r, false, false, false, tmpA);
+    p.x = tmpA.x; p.z = tmpA.z;
+    p.vx = (p.x - ox) / dt; p.vz = (p.z - oz) / dt;
+    if (blocked && Math.hypot(p.x - ox, p.z - oz) < p.dashSpeed * step * 0.3) p.dashT = 0;
+    if (p.dashT <= 0) {
+      p.dashT = 0;
+      // exit with normal run speed in the dash direction
+      p.vx = p.dashDirX * p.moveSpeed * Math.min(1, ilen); p.vz = p.dashDirZ * p.moveSpeed * Math.min(1, ilen);
+    }
+    p.dashing = p.dashT / BALANCE.dashDuration;
+  } else {
+    // ---- acceleration-based run
+    const max = p.moveSpeed;
+    const wx = ix * max, wz = iz * max;
+    const ddx = wx - p.vx, ddz = wz - p.vz;
+    const dl = Math.hypot(ddx, ddz);
+    const maxDv = (ilen > 1e-4 ? BALANCE.acceleration : BALANCE.deceleration) * dt;
+    if (dl <= maxDv) { p.vx = wx; p.vz = wz; }
+    else { p.vx += (ddx / dl) * maxDv; p.vz += (ddz / dl) * maxDv; }
+    if (p.vx !== 0 || p.vz !== 0) {
+      const blocked = moveCircle(ctx, p.x, p.z, p.vx * dt, p.vz * dt, r, false, false, false, tmpA);
+      p.x = tmpA.x; p.z = tmpA.z;
+      if (blocked) { p.vx = (p.x - ox) / dt; p.vz = (p.z - oz) / dt; }
+    }
+    p.dashing = 0;
+  }
+
+  // ---- safety: never stand in Void/Blocked (e.g. after a dev teleport)
+  if (walkAt(ctx.world, p.x, p.z) === Walk.Open) { p.lastSafeX = p.x; p.lastSafeZ = p.z; }
+  else {
+    resolveCircle(ctx, p.x, p.z, r, false, false, tmpA);
+    if (walkAt(ctx.world, tmpA.x, tmpA.z) === Walk.Open) { p.x = tmpA.x; p.z = tmpA.z; }
+    else { p.x = p.lastSafeX; p.z = p.lastSafeZ; p.vx = 0; p.vz = 0; }
+  }
+  p.y = groundY(ctx, p.x, p.z);
+
+  const speed = Math.hypot(p.vx, p.vz);
+  if (speed < 0.1 && p.dashT <= 0) p.standingStillT += dt; else p.standingStillT = 0;
+
+  // ---- auto-aim: nearest enemy within aimRange (grid reflects the previous step), else last move direction
+  const ni = nearestEnemy(ctx, p.x, p.z, BALANCE.aimRange);
+  if (ni >= 0) {
+    const ax = ctx.enemies.x[ni] - p.x, az = ctx.enemies.z[ni] - p.z, al = Math.hypot(ax, az);
+    if (al > 1e-4) { p.aimX = ax / al; p.aimZ = az / al; } else { p.aimX = p.faceX; p.aimZ = p.faceZ; }
+  } else { p.aimX = p.faceX; p.aimZ = p.faceZ; }
+
+  // ---- facing
+  if (p.dashT > 0) p.yaw = Math.atan2(p.dashDirX, p.dashDirZ);
+  else if (speed > 0.5) p.yaw = Math.atan2(p.vx, p.vz);
+  else p.yaw = Math.atan2(p.aimX, p.aimZ);
+
+  // ---- ultimate (원소 폭주)
+  if (p.ultCharge >= 1 && !p.ultReadyAnnounced) {
+    p.ultReadyAnnounced = true;
+    ctx.events.push({ t: 'announce', key: 'announce.ultimateReady' });
+  }
+  if (input.ultimate && p.ultCharge >= 1 && p.ultActive <= 0) {
+    p.ultActive = BALANCE.ultimateDuration;
+    p.ultCharge = 0;
+    p.ultReadyAnnounced = false;
+    ctx.events.push({ t: 'ultimate', x: p.x, z: p.z });
+    ctx.events.push({ t: 'announce', key: 'announce.ultimate' });
+    ultimateNova(ctx);
+  }
+}
+
+/** Apply damage to the player. Returns true if damage was taken (false: dash i-frames / invuln / dev invincible). */
+export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | undefined, srcX: number, srcZ: number, kind: 'contact' | 'projectile' | 'zone' | 'boss'): boolean {
+  const p = P(ctx.player);
+  if (!p.alive || !(amount > 0)) return false;
+  if (ctx.dev.invincible || p.invuln > 0 || p.dashT > 0) return false;
+  const armor = Math.min(BALANCE.maxArmor, Math.max(0, BALANCE.playerArmor + ctx.mods.armor));
+  const dmg = amount * (1 - armor);
+  const absorbed = Math.min(p.shield, dmg);
+  p.shield -= absorbed;
+  p.hp -= dmg - absorbed;
+  p.damageTaken += dmg;
+  p.invuln = Math.max(p.invuln, BALANCE.hitInvuln);
+  p.contactInvT = BALANCE.hitInvuln;
+  ctx.events.push(element ? { t: 'playerHit', amount: dmg, x: srcX, z: srcZ, element } : { t: 'playerHit', amount: dmg, x: srcX, z: srcZ });
+  const hs = ctx.hooks.onPlayerHit;
+  for (let k = 0; k < hs.length; k++) hs[k](ctx, dmg);
+  if (p.hp <= 0) {
+    p.hp = 0;
+    p.alive = false;
+    p.vx = 0; p.vz = 0; p.dashT = 0; p.dashing = 0;
+    ctx.progress.runOver = true;
+    ctx.progress.victory = false;
+    if (!p.runEndSent) { p.runEndSent = true; ctx.events.push({ t: 'runEnd', victory: false }); }
+  }
+  void kind;
+  return true;
+}
+
+export function healPlayer(ctx: SimCtx, amount: number): void {
+  const p = ctx.player;
+  if (!p.alive || !(amount > 0)) return;
+  const add = Math.min(amount, p.maxHp - p.hp);
+  if (add <= 0) return;
+  p.hp += add;
+  ctx.events.push({ t: 'playerHeal', amount: add });
+}
+
+export function addShield(ctx: SimCtx, amount: number): void {
+  const p = ctx.player;
+  if (!p.alive || !(amount > 0)) return;
+  p.shield = Math.min(p.maxHp * BALANCE.maxShieldFraction, p.shield + amount);
+}
+
+/** Add XP (after xpGain mods); increments player.pendingLevelUps as thresholds pass. */
+export function addXp(ctx: SimCtx, amount: number): void {
+  const p = ctx.player;
+  if (!p.alive || !(amount > 0)) return;
+  p.xp += amount * (1 + ctx.mods.xpGain);
+  let guard = 0;
+  while (p.xp >= p.xpNext && guard++ < 100) {
+    p.xp -= p.xpNext;
+    p.level++;
+    p.xpNext = xpNext(p.level);
+    p.pendingLevelUps++;
+    ctx.stats.level = p.level;
+    ctx.events.push({ t: 'levelUp', level: p.level });
+    const hs = ctx.hooks.onLevelUp;
+    for (let k = 0; k < hs.length; k++) hs[k](ctx, p.level);
+  }
+}
+
+/** Add ultimate charge (0..1 scale, before ultCharge mods). No gain while the ultimate is active. */
+export function addUltCharge(ctx: SimCtx, amount: number): void {
+  const p = ctx.player;
+  if (!p.alive || !(amount > 0) || p.ultActive > 0) return;
+  p.ultCharge = Math.min(1, p.ultCharge + amount * (1 + ctx.mods.ultCharge));
+}

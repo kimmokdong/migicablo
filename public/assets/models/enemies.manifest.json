@@ -1,0 +1,1517 @@
+{
+ "file": "enemies.glb",
+ "axisSpace": "blender (glTF = [x, z, -y])",
+ "motionSpec": {
+  "bob": " offset = axis*amp*sin(ph), ph = 2*pi*(speed*t+phase)",
+  "spin": " rotate about axis by 2*pi*(speed*t+phase)",
+  "swing": " rotate about axis by amp*sin(ph)",
+  "scuttle": " speed*=moveFactor; rotate about axis by amp*sin(ph); lift +up by 0.5*amp*pivot.z*max(0,cos(ph))",
+  "pulse": " uniform scale 1+amp*sin(ph)",
+  "orbit": " rotate position and orientation about root up axis by 2*pi*speed*t; offset up by amp*sin(ph)",
+  "wobble": " tilt about the two axes perpendicular to axis by amp*sin(ph) and amp*sin(1.37*ph+1.7)",
+  "attack": " a in 0..1..0; swing = rotate about attack.axis by amp*a; lunge = translate along attack.axis by amp*a; flare = lunge + scale 1+0.25*a"
+ },
+ "enemies": [
+  {
+   "id": "shardling",
+   "tris": 1164,
+   "radius": 0.614,
+   "height": 1.024,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "shardling_body",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.025,
+     "speed": 4.0,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.22
+     },
+     "pivot": [
+      0.0,
+      0.05,
+      0.42
+     ],
+     "tris": 348
+    },
+    {
+     "name": "shardling_head",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.6,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -0.5
+     },
+     "pivot": [
+      0.0,
+      -0.25,
+      0.45
+     ],
+     "tris": 256
+    },
+    {
+     "name": "shardling_legBL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.45,
+     "speed": 2.0,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.2,
+      0.26,
+      0.36
+     ],
+     "tris": 86
+    },
+    {
+     "name": "shardling_legBR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.45,
+     "speed": 2.0,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.2,
+      0.26,
+      0.36
+     ],
+     "tris": 86
+    },
+    {
+     "name": "shardling_legFL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.45,
+     "speed": 2.0,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.2,
+      -0.2,
+      0.36
+     ],
+     "tris": 86
+    },
+    {
+     "name": "shardling_legFR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.45,
+     "speed": 2.0,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.2,
+      -0.2,
+      0.36
+     ],
+     "tris": 98
+    },
+    {
+     "name": "shardling_spikes",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.07,
+     "speed": 1.4,
+     "phase": 0.2,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": 0.25
+     },
+     "pivot": [
+      0.0,
+      0.04,
+      0.6
+     ],
+     "tris": 204
+    }
+   ]
+  },
+  {
+   "id": "dartling",
+   "tris": 520,
+   "radius": 0.835,
+   "height": 0.502,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "dartling_body",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.02,
+     "speed": 6.0,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.4
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      0.32
+     ],
+     "tris": 278
+    },
+    {
+     "name": "dartling_finL",
+     "motion": "swing",
+     "axis": [
+      -0.0,
+      -1.0,
+      -0.0
+     ],
+     "amp": 0.12,
+     "speed": 1.6,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.0,
+       -0.0,
+       -1.0
+      ],
+      "amp": 0.4
+     },
+     "pivot": [
+      -0.16,
+      -0.12,
+      0.36
+     ],
+     "tris": 44
+    },
+    {
+     "name": "dartling_finR",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "amp": 0.12,
+     "speed": 1.6,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.0,
+       0.0,
+       1.0
+      ],
+      "amp": 0.4
+     },
+     "pivot": [
+      0.16,
+      -0.12,
+      0.36
+     ],
+     "tris": 44
+    },
+    {
+     "name": "dartling_legBL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.55,
+     "speed": 3.4,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.12,
+      0.14,
+      0.26
+     ],
+     "tris": 22
+    },
+    {
+     "name": "dartling_legBR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.55,
+     "speed": 3.4,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.12,
+      0.14,
+      0.26
+     ],
+     "tris": 22
+    },
+    {
+     "name": "dartling_legFL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.55,
+     "speed": 3.4,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.13,
+      -0.22,
+      0.26
+     ],
+     "tris": 22
+    },
+    {
+     "name": "dartling_legFR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.55,
+     "speed": 3.4,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.13,
+      -0.22,
+      0.26
+     ],
+     "tris": 22
+    },
+    {
+     "name": "dartling_tail",
+     "motion": "swing",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.22,
+     "speed": 1.8,
+     "phase": 0.25,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.36,
+      0.32
+     ],
+     "tris": 66
+    }
+   ]
+  },
+  {
+   "id": "geode",
+   "tris": 1884,
+   "radius": 0.938,
+   "height": 1.58,
+   "hover": 0.0,
+   "bottom": 0.004,
+   "parts": [
+    {
+     "name": "geode_core",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.04,
+     "speed": 0.8,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.08
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      0.84
+     ],
+     "tris": 468
+    },
+    {
+     "name": "geode_legBL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.25,
+     "speed": 1.1,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.44,
+      0.38,
+      0.34
+     ],
+     "tris": 84
+    },
+    {
+     "name": "geode_legBR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.25,
+     "speed": 1.1,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.44,
+      0.38,
+      0.34
+     ],
+     "tris": 76
+    },
+    {
+     "name": "geode_legFL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.25,
+     "speed": 1.1,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.44,
+      -0.38,
+      0.34
+     ],
+     "tris": 60
+    },
+    {
+     "name": "geode_legFR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.25,
+     "speed": 1.1,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.44,
+      -0.38,
+      0.34
+     ],
+     "tris": 72
+    },
+    {
+     "name": "geode_plateBL",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.035,
+     "speed": 0.45,
+     "phase": 0.5,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.6691,
+       -0.7431,
+       0.0
+      ],
+      "amp": 0.5
+     },
+     "pivot": [
+      -0.3344,
+      0.3011,
+      0.32
+     ],
+     "tris": 272
+    },
+    {
+     "name": "geode_plateBR",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.035,
+     "speed": 0.45,
+     "phase": 0.75,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       -0.6691,
+       0.7431,
+       0.0
+      ],
+      "amp": 0.5
+     },
+     "pivot": [
+      0.3344,
+      0.3011,
+      0.32
+     ],
+     "tris": 292
+    },
+    {
+     "name": "geode_plateFL",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.035,
+     "speed": 0.45,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.4695,
+       -0.8829,
+       0.0
+      ],
+      "amp": 0.5
+     },
+     "pivot": [
+      -0.3973,
+      -0.2113,
+      0.32
+     ],
+     "tris": 276
+    },
+    {
+     "name": "geode_plateFR",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.035,
+     "speed": 0.45,
+     "phase": 0.25,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       0.4695,
+       0.8829,
+       -0.0
+      ],
+      "amp": 0.5
+     },
+     "pivot": [
+      0.3973,
+      -0.2113,
+      0.32
+     ],
+     "tris": 284
+    }
+   ]
+  },
+  {
+   "id": "wisp",
+   "tris": 522,
+   "radius": 0.533,
+   "height": 1.965,
+   "hover": 1.2,
+   "bottom": 0.544,
+   "parts": [
+    {
+     "name": "wisp_core",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.07,
+     "speed": 0.6,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      1.2
+     ],
+     "tris": 228
+    },
+    {
+     "name": "wisp_mote0",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.08,
+     "speed": 0.7,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.2,
+      0.32,
+      0.78
+     ],
+     "tris": 20
+    },
+    {
+     "name": "wisp_mote1",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.08,
+     "speed": 0.9,
+     "phase": 0.4,
+     "attack": null,
+     "pivot": [
+      -0.24,
+      0.22,
+      0.6
+     ],
+     "tris": 20
+    },
+    {
+     "name": "wisp_petal0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.16,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.4226,
+       -0.9063,
+       0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      0.0718,
+      -0.1541,
+      1.2
+     ],
+     "tris": 32
+    },
+    {
+     "name": "wisp_petal1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.065,
+     "speed": 0.16,
+     "phase": 0.21,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.8829,
+       0.4695,
+       0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      0.1501,
+      0.0798,
+      1.18
+     ],
+     "tris": 32
+    },
+    {
+     "name": "wisp_petal2",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.08,
+     "speed": 0.16,
+     "phase": 0.42,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.309,
+       0.9511,
+       0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      -0.0525,
+      0.1617,
+      1.16
+     ],
+     "tris": 32
+    },
+    {
+     "name": "wisp_petal3",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.095,
+     "speed": 0.16,
+     "phase": 0.63,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.9659,
+       -0.2588,
+       0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      -0.1642,
+      -0.044,
+      1.14
+     ],
+     "tris": 32
+    },
+    {
+     "name": "wisp_petal4",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.11,
+     "speed": 0.16,
+     "phase": 0.84,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.5,
+       -0.866,
+       0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      -0.085,
+      -0.1472,
+      1.12
+     ],
+     "tris": 32
+    },
+    {
+     "name": "wisp_tail",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.16,
+     "speed": 0.9,
+     "phase": 0.3,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.05,
+      1.04
+     ],
+     "tris": 94
+    }
+   ]
+  },
+  {
+   "id": "ringOrb",
+   "tris": 2368,
+   "radius": 0.727,
+   "height": 2.122,
+   "hover": 1.5,
+   "bottom": 0.653,
+   "parts": [
+    {
+     "name": "ringOrb_lens",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.08,
+     "speed": 1.2,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.06
+     },
+     "pivot": [
+      0.0,
+      -0.38,
+      1.5
+     ],
+     "tris": 80
+    },
+    {
+     "name": "ringOrb_orb",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 0.5,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       0.0,
+       1.0,
+       0.0
+      ],
+      "amp": 0.12
+     },
+     "pivot": [
+      0.0,
+      0.0,
+      1.5
+     ],
+     "tris": 1216
+    },
+    {
+     "name": "ringOrb_ringA",
+     "motion": "spin",
+     "axis": [
+      -0.1836,
+      -0.4695,
+      0.8637
+     ],
+     "amp": 0.0,
+     "speed": 0.28,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.5
+     ],
+     "tris": 556
+    },
+    {
+     "name": "ringOrb_ringB",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.0,
+     "speed": -0.4,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.0,
+      1.5
+     ],
+     "tris": 516
+    }
+   ]
+  },
+  {
+   "id": "sentinel",
+   "tris": 8250,
+   "radius": 2.827,
+   "height": 5.471,
+   "hover": 0.0,
+   "bottom": -0.022,
+   "parts": [
+    {
+     "name": "sentinel_armL",
+     "motion": "swing",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.14,
+     "speed": 0.4,
+     "phase": 0.5,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -2.4
+     },
+     "pivot": [
+      -1.62,
+      0.05,
+      3.84
+     ],
+     "tris": 1064
+    },
+    {
+     "name": "sentinel_armR",
+     "motion": "swing",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.14,
+     "speed": 0.4,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -2.4
+     },
+     "pivot": [
+      1.62,
+      0.05,
+      3.84
+     ],
+     "tris": 1176
+    },
+    {
+     "name": "sentinel_coreRing",
+     "motion": "spin",
+     "axis": [
+      0.0,
+      -0.9928,
+      -0.1197
+     ],
+     "amp": 0.0,
+     "speed": 0.22,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       -0.9928,
+       -0.1197
+      ],
+      "amp": 0.15
+     },
+     "pivot": [
+      0.0,
+      -0.5951,
+      3.4286
+     ],
+     "tris": 720
+    },
+    {
+     "name": "sentinel_debris0",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.1,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      1.6712,
+      -1.9917,
+      2.2
+     ],
+     "tris": 56
+    },
+    {
+     "name": "sentinel_debris1",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.1,
+     "phase": 0.3333,
+     "attack": null,
+     "pivot": [
+      0.6212,
+      2.3182,
+      3.6
+     ],
+     "tris": 64
+    },
+    {
+     "name": "sentinel_debris2",
+     "motion": "orbit",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 0.1,
+     "phase": 0.6667,
+     "attack": null,
+     "pivot": [
+      -2.608,
+      -0.6988,
+      4.6
+     ],
+     "tris": 64
+    },
+    {
+     "name": "sentinel_head",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.04,
+     "speed": 0.35,
+     "phase": 0.0,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": 0.3
+     },
+     "pivot": [
+      0.0,
+      -0.27,
+      4.3
+     ],
+     "tris": 198
+    },
+    {
+     "name": "sentinel_legL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.4,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.62,
+      0.05,
+      2.02
+     ],
+     "tris": 792
+    },
+    {
+     "name": "sentinel_legR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.2,
+     "speed": 0.4,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.62,
+      0.05,
+      2.02
+     ],
+     "tris": 914
+    },
+    {
+     "name": "sentinel_pelvis",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.03,
+     "speed": 0.8,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.05,
+      2.24
+     ],
+     "tris": 196
+    },
+    {
+     "name": "sentinel_shoulderL",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.4,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -1.55,
+      0.05,
+      4.32
+     ],
+     "tris": 914
+    },
+    {
+     "name": "sentinel_shoulderR",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.05,
+     "speed": 0.4,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      1.55,
+      0.05,
+      4.32
+     ],
+     "tris": 856
+    },
+    {
+     "name": "sentinel_torso",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.04,
+     "speed": 0.8,
+     "phase": 0.1,
+     "attack": {
+      "motion": "swing",
+      "axis": [
+       1.0,
+       0.0,
+       0.0
+      ],
+      "amp": -0.12
+     },
+     "pivot": [
+      0.0,
+      0.08,
+      3.46
+     ],
+     "tris": 1236
+    }
+   ]
+  },
+  {
+   "id": "splitter",
+   "tris": 1202,
+   "radius": 0.808,
+   "height": 1.26,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "splitter_heart",
+     "motion": "pulse",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.1,
+     "speed": 1.4,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.0,
+      0.02,
+      0.5
+     ],
+     "tris": 86
+    },
+    {
+     "name": "splitter_legBL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.4,
+     "speed": 1.5,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.3,
+      0.36,
+      0.3
+     ],
+     "tris": 28
+    },
+    {
+     "name": "splitter_legBR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.4,
+     "speed": 1.5,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.3,
+      0.36,
+      0.3
+     ],
+     "tris": 28
+    },
+    {
+     "name": "splitter_legFL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.4,
+     "speed": 1.5,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.3,
+      -0.28,
+      0.3
+     ],
+     "tris": 28
+    },
+    {
+     "name": "splitter_legFR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.4,
+     "speed": 1.5,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.3,
+      -0.28,
+      0.3
+     ],
+     "tris": 28
+    },
+    {
+     "name": "splitter_lobeA",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 1.1,
+     "phase": 0.0,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.0,
+       -1.0,
+       0.0
+      ],
+      "amp": 0.14
+     },
+     "pivot": [
+      0.0,
+      -0.31,
+      0.48
+     ],
+     "tris": 388
+    },
+    {
+     "name": "splitter_lobeB",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 1.1,
+     "phase": 0.33,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       -0.866,
+       0.5,
+       0.0
+      ],
+      "amp": 0.14
+     },
+     "pivot": [
+      -0.2858,
+      0.185,
+      0.48
+     ],
+     "tris": 282
+    },
+    {
+     "name": "splitter_lobeC",
+     "motion": "wobble",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.06,
+     "speed": 1.1,
+     "phase": 0.66,
+     "attack": {
+      "motion": "flare",
+      "axis": [
+       0.866,
+       0.5,
+       0.0
+      ],
+      "amp": 0.14
+     },
+     "pivot": [
+      0.2858,
+      0.185,
+      0.48
+     ],
+     "tris": 334
+    }
+   ]
+  },
+  {
+   "id": "splitterling",
+   "tris": 298,
+   "radius": 0.229,
+   "height": 0.531,
+   "hover": 0.0,
+   "bottom": 0.0,
+   "parts": [
+    {
+     "name": "splitterling_body",
+     "motion": "bob",
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "amp": 0.015,
+     "speed": 6.0,
+     "phase": 0.0,
+     "attack": {
+      "motion": "lunge",
+      "axis": [
+       -0.0,
+       -1.0,
+       -0.0
+      ],
+      "amp": 0.15
+     },
+     "pivot": [
+      0.0,
+      0.02,
+      0.2
+     ],
+     "tris": 210
+    },
+    {
+     "name": "splitterling_legBL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.5,
+     "speed": 4.0,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      -0.08,
+      0.1,
+      0.17
+     ],
+     "tris": 22
+    },
+    {
+     "name": "splitterling_legBR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.5,
+     "speed": 4.0,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      0.08,
+      0.1,
+      0.17
+     ],
+     "tris": 22
+    },
+    {
+     "name": "splitterling_legFL",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.5,
+     "speed": 4.0,
+     "phase": 0.0,
+     "attack": null,
+     "pivot": [
+      -0.08,
+      -0.07,
+      0.17
+     ],
+     "tris": 22
+    },
+    {
+     "name": "splitterling_legFR",
+     "motion": "scuttle",
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "amp": 0.5,
+     "speed": 4.0,
+     "phase": 0.5,
+     "attack": null,
+     "pivot": [
+      0.08,
+      -0.07,
+      0.17
+     ],
+     "tris": 22
+    }
+   ]
+  }
+ ]
+}

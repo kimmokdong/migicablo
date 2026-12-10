@@ -1,0 +1,259 @@
+import * as THREE from 'three';
+import type { Assets } from './assets';
+import { GU, FOG_GLSL, NOISE_GLSL } from './globals';
+import { tex } from './materials';
+import type { EnemyStore } from '../sim/api';
+import { ELEMENT_IDS, ELEMENTS } from '../data/elements';
+
+// Enemies are rigid multi-part models merged into ONE geometry per type and animated in the vertex shader
+// (see public/assets/models/enemies.manifest.json → motionSpec). One draw call (+1 shadow) per enemy type.
+
+const MAX_PARTS = 16;
+const MOTION: Record<string, number> = { none: 0, bob: 1, spin: 2, swing: 3, scuttle: 4, pulse: 5, orbit: 6, wobble: 7 };
+const ATTACK: Record<string, number> = { none: 0, swing: 1, lunge: 2, flare: 3 };
+
+interface Surf { tint: [number, number, number]; rough: number; metal: number; mode: number; emis: [number, number, number]; }
+// mode: 0 none, 1 full emissive, 2 crystal (fresnel + inner glow), 3 void
+const SURF: Record<string, Surf> = {
+  M_Crystal:     { tint: [0.36, 0.17, 0.80], rough: 0.22, metal: 0, mode: 2, emis: [0.40, 0.16, 0.95] },
+  M_CrystalCore: { tint: [1.0, 0.85, 0.7], rough: 0.3, metal: 0, mode: 1, emis: [5.5, 2.4, 0.9] },
+  M_Rune:        { tint: [0.3, 0.2, 0.15], rough: 0.5, metal: 0, mode: 1, emis: [3.6, 1.7, 0.6] },
+  M_StoneDark:   { tint: [0.15, 0.14, 0.19], rough: 0.86, metal: 0, mode: 0, emis: [0, 0, 0] },
+  M_Stone:       { tint: [0.27, 0.25, 0.30], rough: 0.85, metal: 0, mode: 0, emis: [0, 0, 0] },
+  M_Rock:        { tint: [0.28, 0.25, 0.30], rough: 0.92, metal: 0, mode: 0, emis: [0, 0, 0] },
+  M_Gold:        { tint: [1.0, 0.74, 0.40], rough: 0.38, metal: 1, mode: 0, emis: [0, 0, 0] },
+  M_Metal:       { tint: [0.34, 0.35, 0.42], rough: 0.48, metal: 1, mode: 0, emis: [0, 0, 0] },
+  M_Ethereal:    { tint: [0.65, 0.85, 1.0], rough: 0.3, metal: 0, mode: 1, emis: [0.3, 0.75, 1.25] },
+  M_Void:        { tint: [0.03, 0.02, 0.05], rough: 0.45, metal: 0, mode: 3, emis: [1.3, 0.45, 2.2] },
+};
+
+const ANIM_PARS = /* glsl */ `
+attribute float aPart; attribute vec4 iAnim; attribute vec4 iFx; attribute vec4 iStatus; attribute vec4 iStatus2; attribute vec4 iTint;
+uniform vec3 uPivot[${MAX_PARTS}]; uniform vec3 uAxis[${MAX_PARTS}]; uniform vec4 uMotion[${MAX_PARTS}]; uniform vec3 uAtkAxis[${MAX_PARTS}]; uniform vec2 uAtk[${MAX_PARTS}];
+vec3 aaRot(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
+void aaAnimate(inout vec3 p, inout vec3 n) {
+  int i = int(aPart + 0.5);
+  vec3 piv = uPivot[i], ax = uAxis[i]; vec4 m = uMotion[i];
+  float t = iAnim.x + iAnim.w * 7.0; float ph = 6.2831853 * (m.z * t + m.w);
+  int mt = int(m.x + 0.5);
+  vec3 q = p - piv;
+  if (mt == 1) { q += ax * m.y * sin(ph); }
+  else if (mt == 2) { q = aaRot(q, ax, ph); n = aaRot(n, ax, ph); }
+  else if (mt == 3) { float a = m.y * sin(ph); q = aaRot(q, ax, a); n = aaRot(n, ax, a); }
+  else if (mt == 4) { float mv = clamp(iAnim.y, 0.15, 1.5); float a = m.y * sin(ph) * mv; q = aaRot(q, ax, a); n = aaRot(n, ax, a); q.y += 0.5 * m.y * piv.y * max(0.0, cos(ph)) * mv; }
+  else if (mt == 5) { q *= 1.0 + m.y * sin(ph); }
+  else if (mt == 6) { float a = 6.2831853 * m.z * t; vec3 up = vec3(0.0, 1.0, 0.0); q = aaRot(q + piv, up, a) - piv; n = aaRot(n, up, a); q.y += m.y * sin(ph); }
+  else if (mt == 7) { vec3 t1 = normalize(cross(ax, vec3(0.31, 0.87, 0.38))); vec3 t2 = cross(ax, t1); float a1 = m.y * sin(ph), a2 = m.y * sin(1.37 * ph + 1.7);
+    q = aaRot(aaRot(q, t1, a1), t2, a2); n = aaRot(aaRot(n, t1, a1), t2, a2); }
+  // attack overlay (iAnim.z: 0 → 1 wind-up/strike → 0)
+  int at = int(uAtk[i].x + 0.5);
+  if (at > 0) {
+    float a = sin(clamp(iAnim.z, 0.0, 1.0) * 3.14159265); float amp = uAtk[i].y; vec3 aax = uAtkAxis[i];
+    if (at == 1) { q = aaRot(q, aax, amp * a); n = aaRot(n, aax, amp * a); }
+    else { q += aax * amp * a; if (at == 3) q *= 1.0 + 0.25 * a; }
+  }
+  p = q + piv;
+  // spawn rise (iStatus2.w: 1 → 0) and airborne lift
+  p.y -= iStatus2.w * 1.6; p.y += iStatus2.z * 1.4;
+  // hit squash
+  p *= 1.0 + iFx.x * 0.06;
+}
+`;
+
+function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
+  const uniforms: Record<string, THREE.IUniform> = {
+    ...u, tDetail: { value: tex('stone_albedo.png', true, [128, 128, 128]) }, uTime: GU.uTime, uEmissiveBoost: GU.uEmissiveBoost,
+    uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
+  };
+  m.customProgramCacheKey = () => 'aaEnemy';
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${ANIM_PARS}
+        attribute vec3 aTint; attribute vec4 aSurf; attribute vec3 aEmis;
+        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
+        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed;`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nvec3 aaP = position; aaAnimate(aaP, objectNormal);`)
+      .replace('#include <begin_vertex>', `vec3 transformed = aaP;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vObj = position; vObjN = normal; vTint = aTint; vSurf = aSurf; vEmis = aEmis; vFx = iFx; vStatus = iStatus; vStatus2 = iStatus2; vITint = iTint; vSeed = iAnim.w;
+        vAAWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vAAWorldNrm = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
+        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed;
+        uniform sampler2D tDetail; uniform float uTime, uEmissiveBoost;
+        ${NOISE_GLSL}\n${FOG_GLSL}`)
+      .replace('#include <map_fragment>', `
+        float aaDis = vFx.y;
+        float aaDn = aaNoise3(vObj * 3.2 + vSeed * 17.0) * 0.7 + aaNoise3(vObj * 9.0) * 0.3;
+        if (aaDis > 0.001 && aaDn < aaDis * 1.15 - 0.08) discard;
+        vec3 aaON = normalize(vObjN); vec3 aaBW = pow(abs(aaON), vec3(4.0)); aaBW /= (aaBW.x + aaBW.y + aaBW.z);
+        vec3 aaOP = vObj * 0.55;
+        float aaDet = (texture2D(tDetail, aaOP.zy).r * aaBW.x + texture2D(tDetail, aaOP.xz).r * aaBW.y + texture2D(tDetail, aaOP.xy).r * aaBW.z);
+        bool aaCry = vSurf.z > 1.5 && vSurf.z < 2.5;
+        vec3 aaCol = vTint * (aaCry ? 1.0 : mix(0.55, 1.5, aaDet));
+        // elemental mutation tint recolours crystals/cores
+        if (vSurf.z > 0.5) aaCol = mix(aaCol, vITint.rgb * (0.4 + 0.6 * dot(aaCol, vec3(0.333))), vITint.a);
+        // statuses
+        float aaFrozen = vFx.z;
+        aaCol = mix(aaCol, vec3(0.62, 0.84, 1.0), max(aaFrozen * 0.75, vStatus2.y * 0.35));
+        aaCol = mix(aaCol, vec3(0.34, 0.62, 0.12), vStatus.z * 0.45);
+        aaCol = mix(aaCol, vec3(0.16, 0.05, 0.26), vStatus.w * 0.5);
+        aaCol *= mix(1.0, 0.65, vStatus2.x);
+        diffuseColor.rgb *= aaCol;`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.12, max(vFx.z, vStatus2.x * 0.8)), 0.04, 1.0);`)
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y * (1.0 - vFx.z);`)
+      .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
+      .replace('#include <emissivemap_fragment>', `
+        {
+          vec3 wn = normalize(vAAWorldNrm); vec3 V = normalize(cameraPosition - vAAWorldPos);
+          float fr = pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 2.4);
+          vec3 em = vEmis; if (vSurf.z > 0.5) em = mix(em, vITint.rgb * dot(em, vec3(0.4)), vITint.a);
+          float e = 0.0;
+          if (vSurf.z > 2.5) { e = fr * 2.0 + smoothstep(0.6, 0.8, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.4, 0.0))) * 1.3; }
+          else if (vSurf.z > 1.5) { vec3 rd = refract(-V, wn, 0.72); float inner = aaNoise3(vObj * 3.4 + rd * 1.3); e = 0.18 + inner * inner * inner * 3.0 + fr * 1.4; }
+          else if (vSurf.z > 0.5) { e = 1.0 + 0.25 * sin(uTime * 3.1 + vSeed * 40.0) + fr; }
+          vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7);
+          // readable cool rim on every enemy
+          rad += vec3(0.20, 0.16, 0.42) * fr * 0.55;
+          // burn: flickering orange rim; shock: white-violet flicker; frozen: icy rim; elite: crimson-gold aura rim
+          float fl = aaNoise3(vObj * 4.0 + vec3(0.0, -uTime * 3.0, 0.0));
+          rad += vec3(2.6, 0.9, 0.2) * vStatus.x * (fr * 1.2 + smoothstep(0.55, 0.8, fl) * 0.9);
+          rad += vec3(1.6, 1.4, 3.2) * vStatus.y * step(0.55, fract(uTime * 17.0 + vSeed * 9.0)) * (0.3 + fr);
+          rad += vec3(0.5, 0.9, 1.6) * vFx.z * fr * 1.6;
+          rad += vec3(0.35, 1.2, 0.2) * vStatus.z * fr * 0.8;
+          rad += vec3(1.8, 0.5, 0.25) * step(0.5, vFx.w) * fr * (0.9 + 0.3 * sin(uTime * 2.3));
+          // hit flash
+          rad += vec3(2.4, 2.2, 2.6) * vFx.x * vFx.x;
+          // death dissolve edge burns in the colour of the killing element
+          if (aaDis > 0.001) { float edge = smoothstep(aaDis * 1.15 + 0.1, aaDis * 1.15 - 0.06, aaDn); rad += vITint.rgb * edge * 7.0; }
+          totalEmissiveRadiance = rad;
+        }`)
+      .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);');
+  };
+  return m;
+}
+
+function depthMaterial(u: Record<string, THREE.IUniform>): THREE.MeshDepthMaterial {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.customProgramCacheKey = () => 'aaEnemyDepth';
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${ANIM_PARS}`)
+      .replace('#include <begin_vertex>', `vec3 aaP = position; vec3 aaN = vec3(0.0, 1.0, 0.0); aaAnimate(aaP, aaN); vec3 transformed = aaP; if (iFx.y > 0.5) transformed *= 0.0;`);
+  };
+  return m;
+}
+
+interface TypeRender {
+  id: string; baseRadius: number; mesh: THREE.InstancedMesh; capacity: number; count: number;
+  iAnim: THREE.InstancedBufferAttribute; iFx: THREE.InstancedBufferAttribute; iStatus: THREE.InstancedBufferAttribute; iStatus2: THREE.InstancedBufferAttribute; iTint: THREE.InstancedBufferAttribute;
+  hover: number;
+}
+
+export interface EnemyVisualInfo { id: string; radius: number; height: number; hover: number; }
+
+export class EnemyRenderer {
+  readonly group = new THREE.Group();
+  readonly info = new Map<string, EnemyVisualInfo>();
+  private types: (TypeRender | null)[] = [];
+  private deathColors = ELEMENT_IDS.map((e) => new THREE.Color(ELEMENTS[e].core));
+  /** mutation bit → tint colour (rgb) + amount; set by the game from data */
+  mutationTint: (mutation: number) => [number, number, number, number] | null = () => null;
+
+  /** @param typeIds enemy type index → model id (same order as the sim's ENEMY_TYPES) */
+  constructor(assets: Assets, typeIds: string[], capacityPerType = 640) {
+    const gltf = assets.gltf.get('enemies'); const manifest = assets.manifests.get('enemies');
+    if (!gltf || !manifest) { console.warn('[enemies] pack not loaded'); return; }
+    gltf.scene.updateMatrixWorld(true);
+    const defs = new Map<string, any>(); for (const e of manifest.enemies) defs.set(e.id, e);
+    typeIds.forEach((id, typeIndex) => {
+      const def = defs.get(id); const root = gltf.scene.getObjectByName(id);
+      if (!def || !root) { this.types[typeIndex] = null; return; }
+      this.info.set(id, { id, radius: def.radius, height: def.height, hover: def.hover });
+      const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+      const pos: number[] = [], nor: number[] = [], part: number[] = [], tint: number[] = [], surf: number[] = [], emis: number[] = [], idx: number[] = [];
+      const uPivot: THREE.Vector3[] = [], uAxis: THREE.Vector3[] = [], uMotion: THREE.Vector4[] = [], uAtkAxis: THREE.Vector3[] = [], uAtk: THREE.Vector2[] = [];
+      for (let k = 0; k < MAX_PARTS; k++) { uPivot.push(new THREE.Vector3()); uAxis.push(new THREE.Vector3(0, 1, 0)); uMotion.push(new THREE.Vector4()); uAtkAxis.push(new THREE.Vector3(0, 1, 0)); uAtk.push(new THREE.Vector2()); }
+      const b2t = (a: number[]) => new THREE.Vector3(a[0], a[2], -a[1]);   // Blender axis → three
+      const v = new THREE.Vector3(), nrmM = new THREE.Matrix3(), m4 = new THREE.Matrix4();
+      def.parts.slice(0, MAX_PARTS).forEach((pd: any, pi: number) => {
+        const node = root.children.find((c) => c.name === pd.name) ?? root.children.find((c) => c.name.replace(/[^A-Za-z0-9_]/g, '') === String(pd.name).replace(/[^A-Za-z0-9_]/g, ''));
+        if (!node) { console.warn('[enemies] part missing', id, pd.name); return; }
+        uPivot[pi].setFromMatrixPosition(m4.multiplyMatrices(inv, node.matrixWorld));
+        uAxis[pi].copy(b2t(pd.axis ?? [0, 0, 1])).normalize();
+        uMotion[pi].set(MOTION[pd.motion] ?? 0, pd.amp ?? 0, pd.speed ?? 1, pd.phase ?? 0);
+        if (pd.attack) { uAtkAxis[pi].copy(b2t(pd.attack.axis ?? [0, 0, 1])).normalize(); uAtk[pi].set(ATTACK[pd.attack.motion] ?? 0, pd.attack.amp ?? 0); }
+        node.traverse((o) => {
+          const mesh = o as THREE.Mesh; if (!mesh.isMesh) return;
+          const g = mesh.geometry; const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+          const sf = SURF[mat?.name ?? ''] ?? SURF.M_StoneDark;
+          m4.multiplyMatrices(inv, mesh.matrixWorld); nrmM.getNormalMatrix(m4);
+          const p = g.getAttribute('position'), n = g.getAttribute('normal'), c = g.getAttribute('aaColor') ?? g.getAttribute('color');
+          const base = pos.length / 3;
+          for (let i = 0; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).applyMatrix4(m4); pos.push(v.x, v.y, v.z);
+            v.fromBufferAttribute(n, i).applyMatrix3(nrmM).normalize(); nor.push(v.x, v.y, v.z);
+            part.push(pi); tint.push(...sf.tint); emis.push(...sf.emis);
+            const ao = c ? Math.pow(Math.max(0, c.getX(i)), 1 / 2.2) : 1;
+            surf.push(sf.rough, sf.metal, sf.mode, 0.35 + 0.65 * ao);
+          }
+          const ix = g.getIndex();
+          if (ix) for (let i = 0; i < ix.count; i++) idx.push(base + ix.getX(i)); else for (let i = 0; i < p.count; i++) idx.push(base + i);
+        });
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 3));
+      geo.setAttribute('aSurf', new THREE.Float32BufferAttribute(surf, 4)); geo.setAttribute('aEmis', new THREE.Float32BufferAttribute(emis, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
+      geo.setIndex(idx);
+      const cap = id === 'sentinel' ? 64 : capacityPerType;
+      const mk = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
+      const tr: TypeRender = { id, capacity: cap, count: 0, iAnim: mk(4), iFx: mk(4), iStatus: mk(4), iStatus2: mk(4), iTint: mk(4), hover: def.hover, baseRadius: def.radius || 1, mesh: null as unknown as THREE.InstancedMesh };
+      geo.setAttribute('iAnim', tr.iAnim); geo.setAttribute('iFx', tr.iFx); geo.setAttribute('iStatus', tr.iStatus); geo.setAttribute('iStatus2', tr.iStatus2); geo.setAttribute('iTint', tr.iTint);
+      const u = { uPivot: { value: uPivot }, uAxis: { value: uAxis }, uMotion: { value: uMotion }, uAtkAxis: { value: uAtkAxis }, uAtk: { value: uAtk } };
+      const material = enemyMaterial(u, id);
+      // uniforms differ per type → each type needs its own program-independent uniform set; three shares the program (same cache key) and uploads per-material values
+      const mesh = new THREE.InstancedMesh(geo, material, cap);
+      mesh.customDepthMaterial = depthMaterial(u);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.name = 'enemy:' + id;
+      tr.mesh = mesh; this.types[typeIndex] = tr; this.group.add(mesh);
+    });
+  }
+
+  /** Copy the sim's SoA state into instance buffers. Call once per rendered frame. */
+  sync(e: EnemyStore): void {
+    for (const t of this.types) if (t) t.count = 0;
+    for (let i = 0; i < e.count; i++) {
+      const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
+      const k = t.count++;
+      const im = t.mesh.instanceMatrix.array as Float32Array; const o = k * 16;
+      const yaw = e.yaw[i], s = e.radius[i] > 0 ? e.radius[i] / t.baseRadius : e.scale[i], c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s;
+      im[o] = c; im[o + 1] = 0; im[o + 2] = -sn; im[o + 3] = 0;
+      im[o + 4] = 0; im[o + 5] = s; im[o + 6] = 0; im[o + 7] = 0;
+      im[o + 8] = sn; im[o + 9] = 0; im[o + 10] = c; im[o + 11] = 0;
+      im[o + 12] = e.x[i]; im[o + 13] = e.y[i]; im[o + 14] = e.z[i]; im[o + 15] = 1;
+      const a = k * 4;
+      const speed = Math.hypot(e.vx[i], e.vz[i]);
+      const st = e.state[i], stT = e.stateTime[i];
+      const dying = st === 2, spawning = st === 0;
+      (t.iAnim.array as Float32Array).set([e.anim[i], Math.min(1.5, speed / 2.5 + 0.1), e.attack[i], ((e.id[i] * 0.6180339887) % 1)], a);
+      (t.iFx.array as Float32Array).set([e.hitFlash[i], dying ? Math.min(1, stT / 0.7) : 0, e.frozen[i], e.elite[i]], a);
+      (t.iStatus.array as Float32Array).set([e.burn[i], e.shock[i], e.poison[i], e.curse[i]], a);
+      (t.iStatus2.array as Float32Array).set([e.wet[i], e.chill[i], e.airborne[i], spawning ? Math.max(0, 1 - stT / 0.5) : 0], a);
+      const ti = t.iTint.array as Float32Array;
+      if (dying) { const dc = this.deathColors[e.deathElement[i] % 10]; ti[a] = dc.r; ti[a + 1] = dc.g; ti[a + 2] = dc.b; ti[a + 3] = 0; }
+      else { const mt = e.mutation[i] ? this.mutationTint(e.mutation[i]) : null; if (mt) { ti[a] = mt[0]; ti[a + 1] = mt[1]; ti[a + 2] = mt[2]; ti[a + 3] = mt[3]; } else { ti[a] = 1; ti[a + 1] = 1; ti[a + 2] = 1; ti[a + 3] = 0; } }
+    }
+    for (const t of this.types) {
+      if (!t) continue;
+      t.mesh.count = t.count;
+      if (t.count) { t.mesh.instanceMatrix.needsUpdate = true; t.iAnim.needsUpdate = true; t.iFx.needsUpdate = true; t.iStatus.needsUpdate = true; t.iStatus2.needsUpdate = true; t.iTint.needsUpdate = true; }
+    }
+  }
+}

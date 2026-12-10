@@ -1,0 +1,349 @@
+// GPU particle layer: stateless instanced quads. The CPU writes a particle ONCE when it spawns (ring buffer); position,
+// size, rotation, colour and fade are evaluated analytically in the vertex shader from the spawn parameters and the
+// shared clock VU.uVfxTime. One draw call per pool (additive / premultiplied-alpha). Zero allocation per emit.
+import * as THREE from 'three';
+import { VU } from './textures';
+import { VFX_COMMON } from './glsl';
+import { VRng, rr, type Range } from './rng';
+import type { Budget } from './budget';
+
+export const enum Orient { Billboard = 0, Stretch = 1, Ground = 2, Upright = 3 }
+const STRIDE = 40;
+
+/** Declarative particle recipe. Define once at module level and reuse (no allocation per burst). */
+export interface PSpec {
+  blend?: 'add' | 'alpha';             // pool; 'alpha' = premultiplied (smoke, debris, dark wisps). default 'add'
+  priority?: 0 | 1 | 2 | 3;            // budget class: 0 never thinned … 3 first to go. default 2
+  life: Range;                         // seconds
+  size: Range;                         // world metres (quad edge)
+  sizeEnd?: Range;                     // end size as a multiplier of the start size (default 1)
+  sizePow?: number;                    // size curve exponent over life (default 1 = linear)
+  speed?: Range;                       // m/s along the emission direction of the shape
+  vel?: readonly [number, number, number];   // constant extra velocity
+  velJitter?: number;                  // random extra velocity (sphere, m/s)
+  gravity?: number;                    // m/s² downward (negative = buoyant)
+  accel?: readonly [number, number, number];
+  drag?: number;                       // linear drag 1/s
+  sprite: number | readonly number[];  // SPR cell or a group to pick from
+  orient?: Orient; stretch?: number;   // Stretch: extra length per (m/s), in seconds
+  rot?: Range; spin?: Range;           // radians, rad/s (rot default random)
+  ramp: number;                        // RAMP row
+  ramp0?: Range; ramp1?: Range;        // ramp coordinate at birth / death (default 0.95 → 0.35)
+  rampTex?: number;                    // 0..1: how much sprite luminance darkens the ramp (hot core, darker rim). default 0.5
+  intensity: Range;                    // HDR multiplier (see docs/VFX_GUIDE.md)
+  tint?: readonly [number, number, number];
+  alpha?: Range; additive?: number;    // alpha pool only: 0 = normal over, 1 = fully additive
+  fadeIn?: number; fadeOut?: number;   // life fractions: fade in until fadeIn, fade out from fadeOut → 1
+  turb?: Range; turbFreq?: number;     // smooth wander amplitude (m) and frequency (Hz-ish)
+  ground?: boolean;                    // clamp to and fade at ground height (Emitter.groundY)
+  delay?: Range;                       // spawn delay (s)
+}
+
+/** Mutable emission context reused by an effect: origin, inherited velocity, scale multipliers, ground height. */
+export class Emitter {
+  x = 0; y = 0; z = 0;
+  vx = 0; vy = 0; vz = 0;              // inherited velocity
+  groundY = -1e4;
+  size = 1; speed = 1; intensity = 1; alpha = 1; life = 1;
+  ramp = -1;                           // override spec ramp row when >= 0
+  at(x: number, y: number, z: number): this { this.x = x; this.y = y; this.z = z; return this; }
+  reset(): this { this.vx = this.vy = this.vz = 0; this.size = this.speed = this.intensity = this.alpha = this.life = 1; this.ramp = -1; this.groundY = -1e4; return this; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+const VERT = /* glsl */ `
+${VFX_COMMON}
+attribute vec4 a0, a1, a2, a3, a4, a5, a6, a7, a8, a9;
+varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec3 vC;
+
+vec3 simPos(float t) {
+  vec3 p;
+  float flags = a8.x;
+  if (mod(floor(flags / 8.0), 2.0) > 0.5) {
+    // orbit: centre a0.xz moving with a1.xz, height a0.y + a1.y t + ½ a2.y t², radius r0 + vr t, angular speed conserving r·ω
+    float r0 = a7.x, vr = a7.w;
+    float r = max(r0 + vr * t, 0.04);
+    float th = abs(vr) > 1e-3 ? a7.y + a7.z * r0 / vr * log(r / max(r0, 0.04)) : a7.y + a7.z * t;
+    p = vec3(a0.x + a1.x * t + cos(th) * r, a0.y + a1.y * t + 0.5 * a2.y * t * t, a0.z + a1.z * t + sin(th) * r);
+  } else {
+    float k = a2.w;
+    if (k > 1e-4) { vec3 gk = a2.xyz / k; p = a0.xyz + gk * t + (a1.xyz - gk) * (1.0 - exp(-k * t)) / k; }
+    else p = a0.xyz + a1.xyz * t + 0.5 * a2.xyz * t * t;
+  }
+  if (a6.x > 0.0) {
+    vec3 q = vec3(a6.z * 61.7, a6.z * 17.3 + t * a6.y, a6.z * 33.1 + t * a6.y * 0.7);
+    vec3 n = vec3(aaNoise3(q), aaNoise3(q + vec3(19.1, 7.3, 3.7)), aaNoise3(q + vec3(5.3, 31.7, 13.1))) - 0.5;
+    p += n * 2.0 * a6.x * min(t * 3.0, 1.0);
+  }
+  return p;
+}
+
+void main() {
+  float age = uVfxTime - a0.w, life = a1.w;
+  if (age < 0.0 || age >= life) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  float t01 = age / life;
+  float flags = a8.x;
+  float orient = mod(flags, 4.0);
+  bool grounded = mod(floor(flags / 4.0), 2.0) > 0.5;
+  vec2 c = position.xy;
+  float sz = mix(a3.x, a3.y, pow(t01, a9.w));
+  vec3 p = simPos(age);
+  float below = 0.0;
+  if (grounded) { below = a6.w - p.y; p.y = max(p.y, a6.w + 0.04); }
+  float ang = a3.z + a3.w * age;
+  vec4 mv; float wy = p.y;
+  if (orient < 0.5) {
+    vec2 rc = rot2(ang) * c * sz;
+    vec3 w = p + camRightWS() * rc.x + camUpWS() * rc.y; wy = w.y;
+    mv = viewMatrix * vec4(w, 1.0);
+  } else if (orient < 1.5) {
+    vec3 p2 = simPos(max(age - 0.035, 0.0));
+    if (grounded) p2.y = max(p2.y, a6.w + 0.04);
+    vec4 v0 = viewMatrix * vec4(p, 1.0), v1 = viewMatrix * vec4(p2, 1.0);
+    vec2 d = v0.xy - v1.xy; float l = length(d);
+    vec2 ax = l > 1e-5 ? d / l : vec2(1.0, 0.0);
+    float L = sz * (1.0 + a5.w * l / 0.035);
+    mv = v0; mv.xy += ax * c.x * L + vec2(-ax.y, ax.x) * c.y * sz;
+  } else if (orient < 2.5) {
+    vec2 rc = rot2(ang) * c * sz;
+    mv = viewMatrix * vec4(p + vec3(rc.x, 0.0, rc.y), 1.0);
+  } else {
+    vec3 vd = normalize(cameraPosition - p);
+    vec3 rgt = normalize(cross(vec3(0.0, 1.0, 0.0), vd));
+    vec2 rc = rot2(ang * 0.15) * c * sz;
+    wy = p.y + rc.y;
+    mv = viewMatrix * vec4(p + rgt * rc.x + vec3(0.0, rc.y, 0.0), 1.0);
+  }
+  gl_Position = projectionMatrix * mv;
+  float s = a5.x; float col = mod(s, 8.0), row = floor(s / 8.0);
+  vec2 cu = (c + 0.5) * 0.985 + 0.0075;
+  vUv = vec2((col + cu.x) / 8.0, 1.0 - (row + 1.0 - cu.y) / 8.0);
+  float fade = smoothstep(0.0, max(a5.y, 1e-4), t01) * (1.0 - smoothstep(a5.z, 1.0, t01));
+  if (grounded) fade *= 1.0 - smoothstep(0.0, 0.5, below);
+  vA = vec4(a4.x, mix(a4.y, a4.z, t01), a8.w, a4.w);
+  vB = vec4(a9.xyz, a8.y * fade);
+  // per-fragment ground softening for big sprites (only when grounded)
+  vC = vec3(a8.z, grounded ? (wy - a6.w) / (0.3 * sz + 0.02) : 10.0, 0.0);
+}
+`;
+
+const FRAG = /* glsl */ `
+${VFX_COMMON}
+varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec3 vC;
+void main() {
+  vec4 tx = texture2D(tParticles, vUv);
+  float m = tx.a;
+  float a = m * vB.a * clamp(vC.y, 0.0, 1.0);
+  if (a < 0.002) discard;
+  float u = vA.y * mix(1.0, 0.35 + 0.65 * tx.r, vA.z);
+  vec3 col = ramp(vA.x, u) * vA.w * vB.rgb;
+#ifdef ADDITIVE
+  gl_FragColor = vec4(col * a, 0.0);
+#else
+  gl_FragColor = vec4(col * a, a * (1.0 - vC.x));
+#endif
+}
+`;
+
+export class ParticlePool {
+  readonly capacity: number;
+  readonly data: Float32Array;
+  readonly mesh: THREE.Mesh;
+  private buf: THREE.InstancedInterleavedBuffer;
+  private head = 0;
+  private dMin = Infinity; private dMax = -1; private wrapped = false;
+  spawnedThisFrame = 0;
+
+  constructor(capacity: number, readonly additive: boolean) {
+    this.capacity = capacity;
+    this.data = new Float32Array(capacity * STRIDE);
+    for (let i = 0; i < capacity; i++) { this.data[i * STRIDE + 3] = -1e9; this.data[i * STRIDE + 7] = 0; }
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1).setUsage(THREE.DynamicDrawUsage);
+    for (let k = 0; k < 10; k++) g.setAttribute('a' + k, new THREE.InterleavedBufferAttribute(this.buf, 4, k * 4));
+    g.instanceCount = capacity;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { ...VU }, vertexShader: VERT, fragmentShader: FRAG,
+      defines: additive ? { ADDITIVE: '' } : {},
+      transparent: true, depthWrite: false, depthTest: true, toneMapped: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    });
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = additive ? 30 : 20;
+    this.mesh.name = additive ? 'vfx.particles.add' : 'vfx.particles.alpha';
+  }
+
+  /** Reserve the next slot and return its float offset (caller fills STRIDE floats). */
+  alloc(): number {
+    const i = this.head; this.head = (this.head + 1) % this.capacity;
+    if (this.head === 0) this.wrapped = true;
+    if (i < this.dMin) this.dMin = i; if (i > this.dMax) this.dMax = i;
+    this.spawnedThisFrame++;
+    return i * STRIDE;
+  }
+  /** Fraction (0..1) of a sample of slots that are still alive — pool pressure for the budget manager. */
+  pressure(now: number): number {
+    let alive = 0; const n = 64, step = Math.max(1, Math.floor(this.capacity / n));
+    for (let k = 0; k < n; k++) { const o = ((k * step) % this.capacity) * STRIDE; if (now - this.data[o + 3] < this.data[o + 7]) alive++; }
+    return alive / n;
+  }
+  liveCount(now: number): number {
+    let alive = 0; const d = this.data;
+    for (let o = 0; o < d.length; o += STRIDE) if (now - d[o + 3] < d[o + 7]) alive++;
+    return alive;
+  }
+  clear(): void {
+    for (let i = 0; i < this.capacity; i++) { this.data[i * STRIDE + 3] = -1e9; this.data[i * STRIDE + 7] = 0; }
+    this.dMin = 0; this.dMax = this.capacity - 1; this.head = 0;
+  }
+  flush(): void {
+    this.spawnedThisFrame = 0;
+    if (this.dMax < 0) return;
+    this.buf.clearUpdateRanges();
+    this.buf.addUpdateRange(this.dMin * STRIDE, (this.dMax - this.dMin + 1) * STRIDE);
+    this.buf.needsUpdate = true;
+    this.dMin = Infinity; this.dMax = -1; this.wrapped = false;
+  }
+}
+
+const TAU = Math.PI * 2;
+
+/** Particle layer: two pools + emission helpers (sphere / cone / ring / disc / line / orbit). */
+export class Particles {
+  readonly add: ParticlePool;
+  readonly alpha: ParticlePool;
+  readonly rng = new VRng(12345);
+  time = 0;
+  /** global density multiplier (engine.q.vfx) */
+  density = 1;
+
+  constructor(addCap: number, alphaCap: number, private budget: Budget) {
+    this.add = new ParticlePool(addCap, true);
+    this.alpha = new ParticlePool(alphaCap, false);
+  }
+
+  /** Scaled count for n requested particles of a given priority (quality × budget, stochastic rounding). */
+  count(n: number, priority = 2): number {
+    const k = priority === 0 ? 1 : this.density * this.budget.particleScale(priority);
+    return this.rng.round(n * k);
+  }
+
+  /** Low-level: write one particle. Position/velocity in world space; everything else from spec + emitter. */
+  spawn(s: PSpec, em: Emitter, px: number, py: number, pz: number, vx: number, vy: number, vz: number, orbit?: OrbitArgs): void {
+    const R = this.rng;
+    const pool = s.blend === 'alpha' ? this.alpha : this.add;
+    const o = pool.alloc(), d = pool.data;
+    const life = rr(R, s.life) * em.life;
+    const size = rr(R, s.size) * em.size;
+    const v = s.vel, ac = s.accel, j = s.velJitter ?? 0;
+    d[o] = px; d[o + 1] = py; d[o + 2] = pz; d[o + 3] = this.time + (s.delay !== undefined ? rr(R, s.delay) : 0);
+    d[o + 4] = vx + em.vx + (v ? v[0] : 0) + (j ? R.sym(j) : 0);
+    d[o + 5] = vy + em.vy + (v ? v[1] : 0) + (j ? R.sym(j) : 0);
+    d[o + 6] = vz + em.vz + (v ? v[2] : 0) + (j ? R.sym(j) : 0);
+    d[o + 7] = life;
+    d[o + 8] = ac ? ac[0] : 0; d[o + 9] = (ac ? ac[1] : 0) - (s.gravity ?? 0); d[o + 10] = ac ? ac[2] : 0; d[o + 11] = s.drag ?? 0;
+    d[o + 12] = size; d[o + 13] = size * (s.sizeEnd !== undefined ? rr(R, s.sizeEnd) : 1);
+    d[o + 14] = s.rot !== undefined ? rr(R, s.rot) : R.next() * TAU; d[o + 15] = s.spin !== undefined ? rr(R, s.spin) * (R.next() < 0.5 ? -1 : 1) : 0;
+    d[o + 16] = em.ramp >= 0 ? em.ramp : s.ramp;
+    d[o + 17] = s.ramp0 !== undefined ? rr(R, s.ramp0) : 0.95; d[o + 18] = s.ramp1 !== undefined ? rr(R, s.ramp1) : 0.35;
+    d[o + 19] = rr(R, s.intensity) * em.intensity;
+    const sp = s.sprite; d[o + 20] = typeof sp === 'number' ? sp : sp[Math.floor(R.next() * sp.length)];
+    d[o + 21] = s.fadeIn ?? 0.08; d[o + 22] = s.fadeOut ?? 0.55; d[o + 23] = s.stretch ?? 0;
+    d[o + 24] = s.turb !== undefined ? rr(R, s.turb) : 0; d[o + 25] = s.turbFreq ?? 1; d[o + 26] = R.next() * 100; d[o + 27] = em.groundY;
+    let flags = (s.orient ?? 0) + (s.ground ? 4 : 0);
+    if (orbit) {
+      flags += 8;
+      d[o + 28] = orbit.r0; d[o + 29] = orbit.theta; d[o + 30] = orbit.omega; d[o + 31] = orbit.vr;
+    } else { d[o + 28] = d[o + 29] = d[o + 30] = d[o + 31] = 0; }
+    d[o + 32] = flags; d[o + 33] = (s.alpha !== undefined ? rr(R, s.alpha) : 1) * em.alpha; d[o + 34] = s.additive ?? 0; d[o + 35] = s.rampTex ?? 0.5;
+    const t = s.tint; d[o + 36] = t ? t[0] : 1; d[o + 37] = t ? t[1] : 1; d[o + 38] = t ? t[2] : 1; d[o + 39] = s.sizePow ?? 1;
+  }
+
+  // ---- shapes ---------------------------------------------------------------------------------------------------
+  /** n particles at the emitter origin flying in random directions. */
+  point(s: PSpec, n: number, em: Emitter): void { this.sphere(s, n, em, 0); }
+
+  /** On/in a sphere of `radius`, velocity radially outward × speed (upBias adds to vy as a fraction of speed). */
+  sphere(s: PSpec, n: number, em: Emitter, radius: number, upBias = 0): void {
+    const R = this.rng; n = this.count(n, s.priority);
+    for (let i = 0; i < n; i++) {
+      const u = R.next() * 2 - 1, th = R.next() * TAU, q = Math.sqrt(1 - u * u);
+      const dx = q * Math.cos(th), dy = u, dz = q * Math.sin(th);
+      const rad = radius * Math.cbrt(R.next()), sp = (s.speed !== undefined ? rr(R, s.speed) : 0) * em.speed;
+      this.spawn(s, em, em.x + dx * rad, em.y + dy * rad, em.z + dz * rad, dx * sp, dy * sp + upBias * sp, dz * sp);
+    }
+  }
+
+  /** Cone around direction (dx,dy,dz) (need not be normalised) with half-angle `angle`; optional source disc radius. */
+  cone(s: PSpec, n: number, em: Emitter, dx: number, dy: number, dz: number, angle: number, radius = 0): void {
+    const R = this.rng; n = this.count(n, s.priority);
+    const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+    // orthonormal basis
+    let ux = 0, uy = 1, uz = 0; if (Math.abs(dy) > 0.9) { ux = 1; uy = 0; }
+    let bx = dy * uz - dz * uy, by = dz * ux - dx * uz, bz = dx * uy - dy * ux; const bl = Math.hypot(bx, by, bz); bx /= bl; by /= bl; bz /= bl;
+    const cx = dy * bz - dz * by, cy = dz * bx - dx * bz, cz = dx * by - dy * bx;
+    const cosA = Math.cos(angle);
+    for (let i = 0; i < n; i++) {
+      const ct = 1 - R.next() * (1 - cosA), st = Math.sqrt(1 - ct * ct), ph = R.next() * TAU;
+      const a = st * Math.cos(ph), b = st * Math.sin(ph);
+      const vx = dx * ct + bx * a + cx * b, vy = dy * ct + by * a + cy * b, vz = dz * ct + bz * a + cz * b;
+      const sp = (s.speed !== undefined ? rr(R, s.speed) : 0) * em.speed, rad = radius * Math.sqrt(R.next());
+      this.spawn(s, em, em.x + (bx * Math.cos(ph) + cx * Math.sin(ph)) * rad, em.y + (by * Math.cos(ph) + cy * Math.sin(ph)) * rad,
+        em.z + (bz * Math.cos(ph) + cz * Math.sin(ph)) * rad, vx * sp, vy * sp, vz * sp);
+    }
+  }
+
+  /** Horizontal ring of `radius` (± jitter). Velocity = (outward·radialK + tangent·tangentK + up·upK) × speed. */
+  ring(s: PSpec, n: number, em: Emitter, radius: number, radialK = 1, upK = 0, tangentK = 0, jitter = 0): void {
+    const R = this.rng; n = this.count(n, s.priority);
+    for (let i = 0; i < n; i++) {
+      const th = R.next() * TAU, c = Math.cos(th), sn = Math.sin(th), r = radius + R.sym(jitter);
+      const sp = (s.speed !== undefined ? rr(R, s.speed) : 0) * em.speed;
+      this.spawn(s, em, em.x + c * r, em.y, em.z + sn * r, (c * radialK - sn * tangentK) * sp, upK * sp, (sn * radialK + c * tangentK) * sp);
+    }
+  }
+
+  /** Uniform in a horizontal disc; velocity = up × speed (+ outward × radialK × speed). */
+  disc(s: PSpec, n: number, em: Emitter, radius: number, radialK = 0): void {
+    const R = this.rng; n = this.count(n, s.priority);
+    for (let i = 0; i < n; i++) {
+      const th = R.next() * TAU, r = radius * Math.sqrt(R.next()), c = Math.cos(th), sn = Math.sin(th);
+      const sp = (s.speed !== undefined ? rr(R, s.speed) : 0) * em.speed;
+      this.spawn(s, em, em.x + c * r, em.y, em.z + sn * r, c * radialK * sp, sp, sn * radialK * sp);
+    }
+  }
+
+  /** Along the segment emitter-origin → (x1,y1,z1), random direction × speed. */
+  line(s: PSpec, n: number, em: Emitter, x1: number, y1: number, z1: number): void {
+    const R = this.rng; n = this.count(n, s.priority);
+    for (let i = 0; i < n; i++) {
+      const t = R.next(), u = R.next() * 2 - 1, th = R.next() * TAU, q = Math.sqrt(1 - u * u);
+      const sp = (s.speed !== undefined ? rr(R, s.speed) : 0) * em.speed;
+      this.spawn(s, em, em.x + (x1 - em.x) * t, em.y + (y1 - em.y) * t, em.z + (z1 - em.z) * t, q * Math.cos(th) * sp, u * sp, q * Math.sin(th) * sp);
+    }
+  }
+
+  /** Orbit around a vertical axis at the emitter: radius r0∈[rMin,rMax], angular speed ω (rad/s at r0, conserves r·ω),
+   *  radial speed vr (negative = spiral in), rising speed vy; heights in [hMin,hMax] above em.y. Centre drifts with em.v. */
+  orbit(s: PSpec, n: number, em: Emitter, rMin: number, rMax: number, omega: Range, vr: Range, vy: Range, hMin = 0, hMax = 0): void {
+    const R = this.rng; n = this.count(n, s.priority);
+    const O = this.orbitArgs;
+    for (let i = 0; i < n; i++) {
+      O.r0 = R.range(rMin, rMax); O.theta = R.next() * TAU; O.omega = rr(R, omega); O.vr = rr(R, vr);
+      this.spawn(s, em, em.x, em.y + R.range(hMin, hMax), em.z, 0, rr(R, vy), 0, O);
+    }
+  }
+  private orbitArgs: OrbitArgs = { r0: 0, theta: 0, omega: 0, vr: 0 };
+
+  update(time: number): void { this.time = time; }
+  flush(): void { this.add.flush(); this.alpha.flush(); }
+  clear(): void { this.add.clear(); this.alpha.clear(); }
+  pressure(): number { return Math.max(this.add.pressure(this.time), this.alpha.pressure(this.time)); }
+}
+
+export interface OrbitArgs { r0: number; theta: number; omega: number; vr: number; }

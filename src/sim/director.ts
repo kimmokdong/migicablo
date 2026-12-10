@@ -1,0 +1,300 @@
+// [W2] Spawn credits, roster weights, scripted packs and stat construction.
+import type { Rng } from '../core/rng';
+import { BALANCE } from '../data/balance';
+import { MutationFlag, type EnemyFamily } from '../data/defs';
+import { CALAMITY, DIRECTOR as D } from '../data/director';
+import { ENEMY_INDEX, ENEMY_TYPES, MUTATION_PARAMS, rollMutation } from '../data/enemies';
+import { Walk, walkAt } from '../world/types';
+import { EnemyState } from './api';
+import type { SimCtx, Vec2 } from './ctx';
+import { allocEnemy, EF, type EnemyRt } from './enemyStore';
+import { groundY, isWalkable, randomWalkableNear } from './worldQuery';
+
+export type SpawnOptions = { mutation?: number; elite?: number; flags?: number };
+export interface DirectorRt {
+  budget: number;
+  nextWave: number;
+  nextElite: number;
+  wardenIndex: number;
+  lastSealWardenAt: number;            // sim time a seal wave last spawned a warden (−∞ none) → skips a scheduled warden
+  warned: boolean;
+  nextWraithWave: number;
+  wraithWave: number;
+  catalystMisses: number;              // elites killed since the last catalyst drop
+  playerChillT: number;                // frostCore contact chill on the player (s) — read via enemyAI.playerSlowMul
+}
+
+/** Extra W2-private SoA columns. They are attached to the enemy store BEFORE the first allocation (createDirector),
+ *  so enemyStore's per-index array cache picks them up and alloc/swap-remove keep them in sync. */
+export interface EnemyColumns {
+  baseDamage: Float32Array;            // dmgMul before the empowering aura
+  lastHp: Float32Array; lastShield: Float32Array;   // previous-step values (hit detection for the shielded mutation)
+  shieldQuiet: Float32Array;           // seconds since last hit
+  shieldAmount: Float32Array;          // shielded mutation full shield value
+  trailCd: Float32Array;               // fireCore / corrosiveHull trail timer
+  splitDone: Uint8Array;               // splitting mutation already triggered
+  auraUntil: Float32Array;             // sim time until which an empowering aura buffs this enemy
+  summonCount: Uint8Array;             // broodrift: alive children
+  summonParentId: Uint32Array; summonParentHint: Int32Array;
+  safeX: Float32Array; safeZ: Float32Array;          // last walkable ground position (fell-off XP drop point)
+}
+export type EnemyW2 = EnemyRt & EnemyColumns;
+
+export function enemyColumns(store: EnemyRt): EnemyW2 {
+  if ('baseDamage' in store) return store as EnemyW2;
+  const floats = () => new Float32Array(store.capacity);
+  const columns: EnemyColumns = {
+    baseDamage: floats(), lastHp: floats(), lastShield: floats(), shieldQuiet: floats(), shieldAmount: floats(),
+    trailCd: floats(), splitDone: new Uint8Array(store.capacity), auraUntil: floats(),
+    summonCount: new Uint8Array(store.capacity), summonParentId: new Uint32Array(store.capacity),
+    summonParentHint: new Int32Array(store.capacity), safeX: floats(), safeZ: floats(),
+  };
+  return Object.assign(store, columns);
+}
+
+export function createDirector(ctx: SimCtx): DirectorRt {
+  enemyColumns(ctx.enemies);
+  return {
+    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst, wardenIndex: 0,
+    lastSealWardenAt: -1e9, warned: false, nextWraithWave: D.collapseAt, wraithWave: 0, catalystMisses: 0, playerChillT: 0,
+  };
+}
+
+function curve(values: readonly number[], minute: number): number {
+  const i = Math.min(values.length - 1, Math.floor(minute));
+  return values[i] + ((values[i + 1] ?? values[i]) - values[i]) * (minute - i);
+}
+
+function validCell(ctx: SimCtx, type: number, x: number, z: number): boolean {
+  const floating = ENEMY_TYPES[type].floating;
+  const walk = walkAt(ctx.world, x, z);
+  return (walk === Walk.Open || (floating && walk !== Walk.Void)) && isWalkable(ctx, x, z, floating);
+}
+
+export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocked = 0): number {
+  const time = Math.max(ctx.time, minUnlocked);
+  const { dominant, minor } = ctx.world.ecology;
+  const useFallback = dominant.length === 0 && minor.length === 0;
+  const main = useFallback ? D.fallbackDominant : dominant;
+  const side = useFallback ? D.fallbackMinor : minor;
+
+  // Normalise inside each family so adding a new role does not dilute the ecology weights.
+  let selected = -1;
+  let total = 0;
+  for (const def of ENEMY_TYPES) {
+    if (def.noSpawn || def.unlockTime > time) continue;
+    const weight = family === undefined
+      ? (main.includes(def.family) ? D.dominantWeight : side.includes(def.family) ? D.minorWeight : 0)
+      : Number(def.family === family);
+    if (!weight) continue;
+
+    let familyTotal = 0;
+    for (const other of ENEMY_TYPES) {
+      if (!other.noSpawn && other.family === def.family && other.unlockTime <= time) familyTotal += other.spawnWeight;
+    }
+    const adjusted = weight * def.spawnWeight / familyTotal;
+    total += adjusted;
+    if (selected < 0 || rng.next() * total < adjusted) selected = def.index;
+  }
+  return selected;
+}
+
+function spawnHeading(ctx: SimCtx): number {
+  const p = ctx.player;
+  const rng = ctx.rng.spawn;
+  return p.vx * p.vx + p.vz * p.vz >= D.minMotion ** 2 && rng.chance(D.forwardChance)
+    ? Math.atan2(p.vx, p.vz) + rng.range(-D.forwardHalfArc, D.forwardHalfArc)
+    : rng.range(-Math.PI, Math.PI);
+}
+
+function ringPosition(ctx: SimCtx, type: number, out: Vec2, arc?: number): boolean {
+  const rng = ctx.rng.spawn;
+  const p = ctx.player;
+  for (let attempt = 0; attempt < D.attempts; attempt++) {
+    const yaw = arc === undefined ? spawnHeading(ctx) : arc + rng.range(-D.waveHalfArc, D.waveHalfArc);
+    const radius = rng.range(D.rMin, D.rMax);
+    const x = p.x + Math.sin(yaw) * radius;
+    const z = p.z + Math.cos(yaw) * radius;
+    if (!validCell(ctx, type, x, z)) continue;
+    out.x = x;
+    out.z = z;
+    return true;
+  }
+  return false;
+}
+
+function ringSpawn(ctx: SimCtx, type: number, opts?: SpawnOptions, arc?: number): number {
+  if (!ringPosition(ctx, type, ctx.tmp, arc)) return -1;
+  return spawnEnemyOfType(ctx, type, ctx.tmp.x, ctx.tmp.z, opts);
+}
+
+export function spawnEnemyNear(
+  ctx: SimCtx, rng: Rng, type: number, x: number, z: number, min: number, max: number, opts?: SpawnOptions,
+): number {
+  const def = ENEMY_TYPES[type];
+  if (!def || !randomWalkableNear(ctx, rng, x, z, min, max, def.floating, ctx.tmp)) return -1;
+  if (!validCell(ctx, type, ctx.tmp.x, ctx.tmp.z)) return -1;
+  return spawnEnemyOfType(ctx, type, ctx.tmp.x, ctx.tmp.z, opts);
+}
+
+function normalType(ctx: SimCtx, family?: string): number {
+  const rng = ctx.rng.spawn;
+  const type = pickEnemyType(ctx, rng, family);
+  if (type >= 0) return type;
+  return family === 'wisp' ? ENEMY_INDEX.wisp : ENEMY_INDEX.shardling;
+}
+
+function spawnRegular(ctx: SimCtx, type: number, arc?: number): number {
+  const instability = ctx.progress.instability;
+  if (!ctx.rng.spawn.chance(D.mutationChance + instability * D.mutationChancePerInstability)) {
+    return ringSpawn(ctx, type, undefined, arc);
+  }
+  const mutation = rollMutation(ctx.rng.spawn, ctx.world.ecology.mutations, 1 + instability, 1);
+  return ringSpawn(ctx, type, { mutation }, arc);
+}
+
+export function updateDirector(ctx: SimCtx): void {
+  const s = ctx.director;
+  const p = ctx.progress;
+  p.eliteCatalystPity += ctx.dt;
+  if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn || p.runOver) return;
+  if (!s.warned && ctx.time >= D.collapseWarningAt && !p.bossActive && !p.bossDefeated) {
+    s.warned = true;
+    ctx.events.push({ t: 'announce', key: 'announce.collapseWarning' });
+  }
+  if (!p.collapse && ctx.time >= D.collapseAt && !p.bossActive && !p.bossDefeated) {
+    p.collapse = true;
+    s.nextWraithWave = ctx.time;
+    ctx.events.push({ t: 'announce', key: 'announce.collapseStart' });
+  }
+
+  const e = enemyColumns(ctx.enemies);
+  let alive = 0;
+  for (let i = 0; i < e.count; i++) {
+    if (e.state[i] === EnemyState.Dying) continue;
+    alive++;
+    if (e.elite[i] || (e.flags[i] & (EF.Falling | EF.Seal))) continue;
+    const dx = e.x[i] - ctx.player.x;
+    const dz = e.z[i] - ctx.player.z;
+    if (dx * dx + dz * dz <= D.recycleDistance ** 2 || !ringPosition(ctx, e.type[i], ctx.tmp)) continue;
+    const x = ctx.tmp.x;
+    const z = ctx.tmp.z;
+    e.x[i] = e.safeX[i] = x;
+    e.z[i] = e.safeZ[i] = z;
+    e.y[i] = groundY(ctx, x, z) + e.hoverY[i];
+    e.vx[i] = e.vz[i] = e.wantVx[i] = e.wantVz[i] = e.kx[i] = e.kz[i] = 0;
+    e.aiState[i] = e.aiT[i] = e.attack[i] = 0;
+    e.state[i] = EnemyState.Spawning;
+    e.stateTime[i] = 0;
+  }
+  const cap = Math.min(D.cap, BALANCE.maxAliveEnemies);
+  const room = cap - 1; // A scripted Calamity can always enter at the core.
+  const minute = ctx.time / D.minute;
+  const bossFamily = p.bossActive ? ctx.world.calamity.summons || D.bossSummonFallback : undefined;
+
+  if (p.collapse && !p.bossActive && ctx.time + 1e-8 >= s.nextWraithWave) {
+    s.nextWraithWave = ctx.time + D.collapseWaveInterval;
+    const size = Math.min(D.collapseWaveMax, D.collapseWaveStartSize + s.wraithWave++ * D.collapseWaveGrowth);
+    const arc = spawnHeading(ctx);
+    for (let j = 0; j < size && alive < room; j++) {
+      if (ringSpawn(ctx, ENEMY_INDEX.collapseWraith, { flags: EF.NoXp }, arc) >= 0) alive++;
+    }
+  }
+
+  if (!p.bossActive && ctx.time >= s.nextElite && alive < room) {
+    const mutation = rollMutation(ctx.rng.spawn, ctx.world.ecology.mutations, 1 + p.instability, p.instability >= D.eliteSecondMutationAt ? 2 : 1);
+    if (ringSpawn(ctx, normalType(ctx), { elite: 1, mutation }) >= 0) {
+      s.nextElite = ctx.time + ctx.rng.spawn.range(D.eliteIntervalMin, D.eliteIntervalMax);
+      alive++;
+    }
+  }
+
+  if (s.wardenIndex < D.wardenAt.length && !p.bossActive && ctx.time >= D.wardenAt[s.wardenIndex] && alive < room) {
+    if (ctx.time - s.lastSealWardenAt < D.wardenSealSkipWindow) s.wardenIndex++;   // a seal already brought one
+    else if (ringSpawn(ctx, ENEMY_INDEX.warden, { elite: 2 }) >= 0) {
+      s.wardenIndex++;
+      alive++;
+    }
+  }
+
+  const rate = p.bossActive ? D.bossBudget : p.collapse ? D.collapseBudget + s.wraithWave * D.collapseBudgetGrowth : 1;
+  s.budget = Math.min(D.creditCap, s.budget + curve(D.creditsPerSecond, minute) * rate *
+    (1 + p.instability * D.instabilityBudget) * D.difficulties[ctx.cfg.difficulty].budget * ctx.dt);
+  const target = Math.min(room - (p.bossActive ? 0 : D.collapseSlots), Math.ceil(curve(D.alive, minute) * (p.bossActive ? D.bossBudget : 1)));
+  if (ctx.time >= s.nextWave) {
+    s.nextWave = ctx.time + D.waveInterval;
+    if (alive < target) {
+      const arc = spawnHeading(ctx);
+      const family = bossFamily ?? ENEMY_TYPES[normalType(ctx)].family;
+      const size = Math.min(D.waveMaxSize, Math.floor(D.waveStartSize + minute * D.waveSizePerMinute));
+      for (let j = 0; j < size && alive < target && s.budget >= 1; j++) {
+        if (spawnRegular(ctx, normalType(ctx, family), arc) >= 0) {
+          alive++;
+          s.budget--;
+        }
+      }
+    }
+  }
+
+  for (let j = 0; j < D.spawnBatch && alive < target && s.budget >= 1; j++) {
+    if (spawnRegular(ctx, normalType(ctx, bossFamily)) < 0) break;
+    alive++;
+    s.budget--;
+  }
+}
+
+/** Spawn one enemy of ENEMY_TYPES[typeIdx] at (x,z) with full stat scaling. Returns index or -1. */
+export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: number, opts?: SpawnOptions): number {
+  const def = ENEMY_TYPES[typeIdx];
+  if (!def || !Number.isFinite(x) || !Number.isFinite(z)) return -1;
+  const e = enemyColumns(ctx.enemies);
+  const elite = opts?.elite ?? 0;
+  const boss = elite === 3 || (opts?.flags !== undefined && (opts.flags & EF.Boss) !== 0);
+  const cap = Math.min(D.cap, BALANCE.maxAliveEnemies) - Number(!boss && !ctx.progress.bossActive);
+  if (e.count >= cap) {
+    let alive = 0;
+    for (let j = 0; j < e.count; j++) {
+      if (e.state[j] !== EnemyState.Dying && ++alive >= cap) return -1;
+    }
+  }
+  const i = allocEnemy(e);
+  if (i < 0) return -1;
+  const mutation = opts?.mutation ?? 0;
+  const diff = D.difficulties[ctx.cfg.difficulty];
+  const minute = (boss ? Math.max(CALAMITY.hpScaleTime, ctx.time) : ctx.time) / D.minute;
+  const instability = 1 + ctx.progress.instability * D.instabilityStats;
+  const speedTime = 1 + D.speedPerMinute * minute;
+  const hpTime = 1 + D.hpPerMinute * minute + D.hpPerMinuteSquared * minute * minute;
+  const swift = (mutation & MutationFlag.swift) !== 0;
+  const heavy = (mutation & MutationFlag.heavy) !== 0;
+  const mp = MUTATION_PARAMS;
+  const eliteHp = elite === 1 ? D.eliteHp : 1;
+  const scale = (elite === 1 ? D.eliteScale : 1) * (heavy ? mp.heavy.scale : 1);
+
+  e.type[i] = typeIdx;
+  e.mutation[i] = mutation;
+  e.elite[i] = elite;
+  e.flags[i] = (opts?.flags ?? 0) | (def.floating ? EF.Floating : 0) |
+    (def.family === 'collapse' ? EF.NoXp : 0) | (boss ? EF.Boss : 0) | (def.params.frontalShield ? EF.Shielded : 0);
+  e.x[i] = e.safeX[i] = x;
+  e.z[i] = e.safeZ[i] = z;
+  e.hoverY[i] = def.hoverHeight;
+  e.y[i] = groundY(ctx, x, z) + def.hoverHeight;
+  e.yaw[i] = Math.atan2(ctx.player.x - x, ctx.player.z - z);
+  e.scale[i] = def.scale * scale;
+  e.radius[i] = def.radius * scale;
+  e.hp[i] = def.hp * diff.hp * instability * hpTime * eliteHp * (swift ? mp.swift.hp : 1) * (heavy ? mp.heavy.hp : 1);
+  e.maxHp[i] = e.lastHp[i] = e.hp[i];
+  e.shield[i] = (mutation & MutationFlag.shielded) !== 0 ? e.maxHp[i] * mp.shielded.shield : 0;
+  e.shieldAmount[i] = e.lastShield[i] = e.shield[i];
+  e.speed[i] = def.speed * speedTime * (swift ? mp.swift.speed : 1) * (heavy ? mp.heavy.speed : 1);
+  e.contactDmg[i] = def.contactDamage;
+  e.dmgMul[i] = diff.damage * instability * (1 + D.damagePerMinute * minute) * (elite === 1 ? D.eliteDamage : 1);
+  e.baseDamage[i] = e.dmgMul[i];
+  e.armor[i] = def.armor;
+  e.mass[i] = def.mass * (heavy ? mp.heavy.mass : 1);
+  e.xp[i] = (e.flags[i] & EF.NoXp) !== 0 ? 0 : def.xp * (elite === 1 ? D.eliteHp : 1);
+  e.aiCd[i] = def.params.cooldown ? def.params.cooldown * 0.25 + (e.id[i] % 19) / 20 : 0;
+  e.trailCd[i] = (e.id[i] % 19) / 20;
+  return i;
+}

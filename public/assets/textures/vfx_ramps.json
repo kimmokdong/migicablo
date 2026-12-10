@@ -1,0 +1,86 @@
+{
+ "file": "vfx_ramps.png",
+ "rowHeightPx": 4,
+ "rows": [
+  {
+   "name": "fire",
+   "row": 0,
+   "v": 0.96875
+  },
+  {
+   "name": "water",
+   "row": 1,
+   "v": 0.90625
+  },
+  {
+   "name": "ice",
+   "row": 2,
+   "v": 0.84375
+  },
+  {
+   "name": "lightning",
+   "row": 3,
+   "v": 0.78125
+  },
+  {
+   "name": "poison",
+   "row": 4,
+   "v": 0.71875
+  },
+  {
+   "name": "wind",
+   "row": 5,
+   "v": 0.65625
+  },
+  {
+   "name": "earth",
+   "row": 6,
+   "v": 0.59375
+  },
+  {
+   "name": "light",
+   "row": 7,
+   "v": 0.53125
+  },
+  {
+   "name": "dark",
+   "row": 8,
+   "v": 0.46875
+  },
+  {
+   "name": "gravity",
+   "row": 9,
+   "v": 0.40625
+  },
+  {
+   "name": "fusion_hellfire",
+   "row": 10,
+   "v": 0.34375
+  },
+  {
+   "name": "fusion_stormfrost",
+   "row": 11,
+   "v": 0.28125
+  },
+  {
+   "name": "fusion_magma",
+   "row": 12,
+   "v": 0.21875
+  },
+  {
+   "name": "fusion_void",
+   "row": 13,
+   "v": 0.15625
+  },
+  {
+   "name": "fusion_venom_tide",
+   "row": 14,
+   "v": 0.09375
+  },
+  {
+   "name": "neutral",
+   "row": 15,
+   "v": 0.03125
+  }
+ ]
+}
