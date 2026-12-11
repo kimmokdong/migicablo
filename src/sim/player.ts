@@ -210,7 +210,7 @@ export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | u
   if (!p.alive || !(amount > 0)) return false;
   if (ctx.dev.invincible || p.invuln > 0 || p.dashT > 0) return false;
   const armor = Math.min(BALANCE.maxArmor, Math.max(0, BALANCE.playerArmor + ctx.mods.armor));
-  const dmg = amount * (1 - armor);
+  const dmg = amount * (1 - armor) * ((p.wardUntil ?? 0) > ctx.time ? 0.8 : 1);   // M5c Sanctuary: −20 %
   const absorbed = Math.min(p.shield, dmg);
   p.shield -= absorbed;
   p.hp -= dmg - absorbed;

@@ -237,6 +237,25 @@ const BASE: Record<string, ProfileRow> = {
   thunderRavens: { input: 'tap', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [22, 23, 24] },                    // mid, 가끔 (cd 7)
   fungalColony: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [20, 21, 22], anchor: 'fungalColony' },  // mid: slow ramp
   sinkhole: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 4, mana: [28, 29, 30], anchor: 'sinkhole' },  // high: removal
+  // ---- milestone M5c (2026-12-11): Tier B (reasons in each behaviour file header)
+  frozenTide: { input: 'sustained', aim: 'direction', shape: 'cone', range: 9, aoe: 0, mana: [22, 23, 24], anchor: 'iceSheet' },          // mid: control surface
+  waterspout: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 3, mana: [22, 23, 24], anchor: 'waterspout' },      // mid: lift and slam
+  mudGolem: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 0, mana: [30, 32, 34], anchor: 'mudGolem' },         // high: 12 s tank summon
+  rainbowLens: { input: 'channel', aim: 'direction', shape: 'cone', range: 16, aoe: 0, mana: [16, 17, 18] },                     // per second (mid)
+  tidalLock: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 7, mana: [22, 23, 24], anchor: 'tidalLock' },       // mid: displacement
+  rimeSkimmer: { input: 'tap', aim: 'direction', shape: 'line', range: 10, aoe: 0, mana: [14, 15, 16] },                        // mid, 자주 (cd 3)
+  cometOrbit: { input: 'sustained', aim: 'none', shape: 'self', range: 14, aoe: 0, mana: [24, 25, 26], anchor: 'iceComet' },        // mid: no-aim uptime
+  toxicCurrent: { input: 'tap', aim: 'direction', shape: 'line', range: 12, aoe: 0, mana: [10, 11, 12] },                       // low, 자주 (cd 1.6)
+  telluricSurge: { input: 'tap', aim: 'direction', shape: 'line', range: 16, aoe: 0, mana: [14, 15, 16] },                      // mid, 자주 (cd 2.6)
+  toxicRadiance: { input: 'sustained', aim: 'none', shape: 'self', range: 7, aoe: 0, mana: [22, 23, 24], anchor: 'toxicRadiance' },  // mid: no-aim uptime
+  plagueThralls: { input: 'tap', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [16, 17, 18] },                        // mid, 자주 (cd 4)
+  toxicCondensate: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [20, 21, 22], anchor: 'condenser' },  // mid: redistributor
+  duneWake: { input: 'sustained', aim: 'none', shape: 'self', range: 4, aoe: 0, mana: [20, 21, 22], anchor: 'duneWake' },          // mid: kiting uptime
+  mirage: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 2.5, mana: [22, 23, 24], anchor: 'mirageDecoy' },      // mid: decoys
+  wailingGale: { input: 'tap', aim: 'direction', shape: 'cone', range: 10, aoe: 0, mana: [14, 15, 16] },                        // mid, 자주 (cd 3)
+  vacuumCorridor: { input: 'tap', aim: 'direction', shape: 'beam', range: 18, aoe: 0, mana: [20, 21, 22] },                     // mid, 자주 (cd 4.5)
+  sanctuaryMonolith: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [28, 29, 30], anchor: 'sanctuaryMonolith' }, // high: heal + ward
+  graveGrasp: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 8, mana: [22, 23, 24], anchor: 'graveGrasp' },     // mid: snare + execute
 };
 /** Spells whose authored level rows are already manual-casting numbers (no auto → manual cooldown conversion). */
 export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge',
@@ -244,9 +263,11 @@ export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierL
   'infernoTornado', 'emSingularity', 'thermalShock',
   'whiteout', 'plagueFlood', 'magmaEruption', 'crystalGlacier', 'artificialSun', 'eventHorizon', 'venomHurricane', 'eclipse',
   'plasmaOrb', 'steamGeyser', 'meteorFall', 'solarFocus', 'blackFlame', 'blazingBile', 'abyssGate', 'crystalConductor',
-  'stasisHex', 'auroraVeil', 'thunderDiscs', 'flashRail', 'thunderRavens', 'fungalColony', 'sinkhole']);
+  'stasisHex', 'auroraVeil', 'thunderDiscs', 'flashRail', 'thunderRavens', 'fungalColony', 'sinkhole',
+  'frozenTide', 'waterspout', 'mudGolem', 'rainbowLens', 'tidalLock', 'rimeSkimmer', 'cometOrbit', 'toxicCurrent', 'telluricSurge',
+  'toxicRadiance', 'plagueThralls', 'toxicCondensate', 'duneWake', 'mirage', 'wailingGale', 'vacuumCorridor', 'sanctuaryMonolith', 'graveGrasp']);
 /** Spells whose level `radius` is the hit radius at the aim point (reticle). */
-const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil', 'thermalShock', 'meteorFall', 'stasisHex', 'sinkhole']);
+const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil', 'thermalShock', 'meteorFall', 'stasisHex', 'sinkhole', 'waterspout', 'tidalLock']);
 
 /** Fused spells not redesigned yet: classified into the cell their CURRENT behaviour already has.
  *  Mana / cooldown stay on the generic formula (genericProfile / genericCooldown). */

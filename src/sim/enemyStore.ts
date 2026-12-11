@@ -27,6 +27,7 @@ export interface EnemyRt extends EnemyStore {
   // additive public fields (optional in api.ts for mock stores; always present here)
   ally: Uint8Array; grounded: Float32Array; stagger: Float32Array; shieldMax: Float32Array; spore: Float32Array; blind: Float32Array;
   blackFlame: Float32Array; stasis: Float32Array; sunk: Float32Array;
+  fear: Float32Array; root: Float32Array; corrode: Float32Array; irradiate: Float32Array; dazzle: Float32Array; hex: Float32Array;
   // ---- core internals
   flags: Uint16Array;
   speed: Float32Array;                 // current base move speed (m/s) after elite/mutation/instability
@@ -72,6 +73,7 @@ export function createEnemyStore(capacity = ENEMY_CAPACITY): EnemyRt {
     burn: f(), wet: f(), chill: f(), frozen: f(), shock: f(), poison: f(), curse: f(), airborne: f(),
     elite: new Uint8Array(capacity), deathElement: new Uint8Array(capacity),
     ally: new Uint8Array(capacity), grounded: f(), stagger: f(), shieldMax: f(), spore: f(), blind: f(), blackFlame: f(), stasis: f(), sunk: f(),
+    fear: f(), root: f(), corrode: f(), irradiate: f(), dazzle: f(), hex: f(),
     flags: new Uint16Array(capacity), speed: f(), contactDmg: f(), armor: f(), mass: f(), xp: f(), dmgMul: f(), takenMul: f(), hoverY: f(),
     aiState: new Uint8Array(capacity), aiT: f(), aiCd: f(), aiX: f(), aiZ: f(), aiA: f(), aiB: f(), wantVx: f(), wantVz: f(),
     burnT: f(), burnDps: f(), wetT: f(), chillAmt: f(), chillT: f(), frozenT: f(), shockT: f(),

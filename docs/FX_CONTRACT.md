@@ -1439,6 +1439,99 @@ Stasis) and `HitSpec.ionChain`; combat: hits on an enemy in Stasis are stored in
 on an ionized enemy chains once (chain `ionChain`); statuses: Black Flame DoT hook (`BF_HOOK`), Stasis / Sunk zero the
 movement multiplier; `REACTION_EXCLUSIONS.steamGeyser = ['steamBurst']`, `REACTION_EXCLUSIONS.blazingBile =
 ['toxicDetonation']`; the forced-fusion harness accepts 0-mana (rapid) fusions.
+
+#### 9.2.6 M5c — Tier B batch C: the last eighteen fusions (2026-12-11)
+
+Same conventions as §9.2.5. **Allies** (new, `src/sim/allies.ts`): an ally is a player-spell fx, never an enemy-store
+entry (it is never a kill, never drops XP, never counts for objectives, never blocks the player). Enemies within its taunt
+radius may switch their target to it (`aggro`); its HP lives in `n[12]`. Draw allies friendly (player-tinted outline);
+their `data[0]` (or `data[1]` for thralls) is an HP fraction 0..1 for a small bar.
+
+| id | 이름 | cell | mana | kinds | events |
+|---|---|---|---|---|---|
+| frozenTide | 결빙 해류 | sustained × direction | mid 22→24 | frozenWave, *iceSheet* | tideCollision, sheetCrack |
+| waterspout | 물기둥 회오리 | sustained × point | mid 22→24 | *waterspout* | spoutSlam, spoutBounce |
+| mudGolem | 진흙 골렘 | sustained × point | high 30→34 | *mudGolem* (ally), mudling (ally), mudPrint, mudPit | golemRise, golemSlam, golemCollapse |
+| rainbowLens | 무지개 렌즈 | channel × direction | mid 16→18 /s | rainbowLens | dazzle |
+| tidalLock | 조석 고정 | sustained × point | mid 22→24 | *tidalLock* | tidalCrest, tidalCollision, tidalLock |
+| rimeSkimmer | 서리독 활강체 | tap × direction (자주) | mid 14→16 | rimeSkimmer, rimeTrail, crystallize | skimPass, crystalBurst |
+| cometOrbit | 얼음 혜성 | sustained × none | mid 24→26 | *iceComet*, cometTail | cometPulse |
+| toxicCurrent | 독전류 | tap × direction (자주) | low 10→12 | — | chain toxicCurrent, toxicSeed, toxicNova |
+| telluricSurge | 지전류 | tap × direction (자주) | mid 14→16 | telluricHead, telluricCrack | telluricFork, telluricRelay, telluricSpire |
+| toxicRadiance | 독광 맥동 | sustained × none | mid 22→24 | *toxicRadiance* | radianceLight, radiancePoison, radianceMeltdown, radianceMini |
+| plagueThralls | 역병 노예 | tap × point (자주) | mid 16→18 | plagueThrall (ally) | hexMark, thrallRise, thrallBurst |
+| toxicCondensate | 맹독 응축핵 | sustained × point | mid 20→22 | *condenser*, condensateCore, condensateWell | condenseExtract, condensateBurst |
+| duneWake | 모래 물결 | sustained × none | mid 20→22 | *duneWake*, dune, sandstorm | duneGust |
+| mirage | 신기루 | sustained × point | mid 22→24 | *mirageDecoy* (ally) | mirageGust, mirageFlash, mirageSwap |
+| wailingGale | 통곡의 바람 | tap × direction (자주) | mid 14→16 | wailingGale | wail, panicCollision, status fear |
+| vacuumCorridor | 진공 회랑 | tap × direction (자주) | mid 20→22 | vacuumCorridor, vacuumWake | sonicBoom |
+| sanctuaryMonolith | 성역의 석비 | sustained × point | high 28→30 | *sanctuaryMonolith* | monolithSlam, monolithTopple, chain monolithBeam |
+| graveGrasp | 무덤의 손아귀 | sustained × point | mid 22→24 | *graveGrasp*, graveHand | handRise, dragUnder, graveExecute |
+
+Layouts:
+- **frozenWave**: x,z = origin, dx,dz, radius = current front distance, length = half angle (rad), 0.8 s. **iceSheet**
+  (*anchor*) [G]: same sector, radius = reach (9 / 11), length = half angle. Bursts **tideCollision** (r0.8),
+  **sheetCrack** (x,z origin, dx,dz, radius = reach, F3 end).
+- **waterspout** (*anchor*, 1 / 2 at F3): x,z, radius (3, rain 4), phase 1 → 2 collapsing (0.3 s); data[0] = held count,
+  data[1] = 1 toxic (it swallowed a poison cloud: tint it green). Held enemies are Airborne (lift them inside the
+  column). Bursts **spoutSlam** (r4), **spoutBounce** (r4, F3).
+- **mudGolem** (*anchor*, ally): x,z, radius 1.2 (× growth), dx,dz facing, phase 1; data[0] = hp fraction, data[1] =
+  growths, data[2] = slam flash 1 → 0. **mudling** (ally, F3): same layout, radius 0.7. **mudPrint** [G] r1.2 (≤ 12).
+  **mudPit** [G] r4, 5 s. Bursts **golemRise** (cast), **golemSlam** (cone: x,z, dx,dz, radius 4), **golemCollapse** (r4).
+- **rainbowLens**: x,z = lens (y offset 1.2), dx,dz = fan centre after the wipe, length = reach, radius = half spread
+  (rad), phase 1 / 2; data[0] = ray count, data[1] = wipe offset (rad), data[2] = secondary ray count, data[3 + 4k ..
+  6 + 4k] = secondary ray k x0,z0,x1,z1 (≤ 4, F3 off puddles). Draw ray k at angle −spread + 2·spread·k/(n−1) + wipe,
+  rainbow-coloured. Dazzled enemies are public (`enemies.dazzle`); burst **dazzle** (r0.8).
+- **tidalLock** (*anchor*): x,z, radius (7 / 8), phase 0 Flow (inward current) / 1 Ebb (outward); data[0] = phase
+  progress 0..1, data[1] = turns. Bursts **tidalCrest** (ring r3 at each turn), **tidalCollision** (r0.8), **tidalLock**
+  (r = field, F3 end; Rooted enemies are public `enemies.root`).
+- **rimeSkimmer**: ground projectile (y offset 0.3), dx,dz, radius 0.5; data[0] = passes left, data[1] = 1 mini (F3).
+  **rimeTrail** [G] (≤ 40): capsule from x,z along dx,dz, length, radius 0.5. **crystallize**: follows `targetId` 1 s,
+  then bursts. Bursts **skimPass** (r0.6), **crystalBurst** (r2).
+- **iceComet** (*anchor*, 1 / 2): x,z (y offset 1.5), radius 1.4, dx,dz = velocity direction; data[0] = orbit phase 0..1
+  (0 = perihelion), data[1] = distance from the player, data[2] = major-axis angle. **cometTail** (≤ 20): x,z r1, 2 s
+  (star night 3). Burst **cometPulse** (r4 at aphelion).
+- **toxicCurrent**: no fx. Chain **toxicCurrent** (one per bolt: player → every jumped enemy), bursts **toxicSeed**
+  (r0.8, unpoisoned first target), **toxicNova** (r2.5, F3). Corroded enemies are public (`enemies.corrode`).
+- **telluricHead**: ground projectile (y offset 0.1), dx,dz, radius 1.5; data[0] = cast id, data[1] = metres travelled.
+  **telluricCrack** [G] (≤ 40): capsule from x,z along dx,dz, length, radius 0.5, 2 s. Bursts **telluricFork** (r0.8),
+  **telluricRelay** (r3, F2 at a construct), **telluricSpire** (r1.5, F3).
+- **toxicRadiance** (*anchor*): x,z = player, radius = pulse r (7 / 8.5, noon +1); data[0] = pulses, data[1] = flash
+  1 → 0, data[2] = last pulse type (0 light, 1 poison, 2 meltdown). Irradiated enemies are public (`enemies.irradiate`).
+  Bursts **radianceLight** / **radiancePoison** (r = pulse r), **radianceMeltdown** (r10, F3), **radianceMini** (r2.5).
+- **plagueThrall** (ally, ≤ 8 / 12): x,z (ground), dx,dz facing, radius 0.6; data[0] = the dead enemy's type index
+  (reuse that enemy's mesh with a sickly ally tint), data[1] = hp fraction. Hexed enemies are public (`enemies.hex`).
+  Bursts **hexMark** (r0.8 over a hexed enemy), **thrallRise** (r1), **thrallBurst** (r3).
+- **condenser** (*anchor*): x,z, radius 6, length = cloud draw radius (10, gale 14); data[0] = stored stacks (from
+  absorbed clouds before the extraction). **condensateCore** (1 / 3 at F2): flies n-slot start → x,z over 0.8 s, y offset
+  = arc (`n[15]`); radius = burst r (5 / 3); data[0] = stacks carried (scale the glow). **condensateWell** (F3): x,z r4,
+  4 s. Bursts **condenseExtract** (r6), **condensateBurst** (r5 / r3, power ∝ stacks).
+- **duneWake** (*anchor*): x,z = player, radius 0 (logic); data[0] = gust flash 1 → 0. **dune** [G] (≤ 20 trail + 8 ring):
+  x,z, radius 1.3, 5 s; data[0] = 1 ring dune, data[1] = 1 mud (no gusts, darker), data[2] = 1 bolt absorbed (F2).
+  **sandstorm** (F3): follows the player, r6, 3 s. Burst **duneGust** (x,z dune, dx,dz, radius 4–6: a 40° sector).
+- **mirageDecoy** (*anchor*, ally, ≤ 4): x,z (ground), dx,dz facing, radius 0.5 — draw a translucent, shimmering copy of
+  the player; data[0] = hp fraction, data[1] = flash 1 → 0. Bursts **mirageGust** (sector 60°, dx,dz, radius 6),
+  **mirageFlash** (r4 / 5), **mirageSwap** (r1, at both ends of a swap, F3).
+- **wailingGale**: x,z = player, dx,dz = cone direction, radius = reach (10 / 12, gale +4), length = half angle (rad),
+  phase 1 front / 3 back wail (F3); data[0] = flash 1 → 0. Terrified enemies are public (`enemies.fear`; `status` event
+  `fear`); they run away from the player. Bursts **wail** (cone: dx,dz, radius, power = half angle / π),
+  **panicCollision** (r0.8).
+- **vacuumCorridor** (1 / 2 at F2): x,z = origin, dx,dz, length (18), radius 4 (pull half width), phase 0 pulling (1.2 s)
+  → 1 boom; data[0] = boom front distance (m). **vacuumWake** [G] (F3): same line, radius 1, 3 s. Burst **sonicBoom**
+  (r2 at the line end, dx,dz).
+- **sanctuaryMonolith** (*anchor*): x,z = monolith (enemy-only obstacle r1; height `length` 4), radius = Sanctuary r
+  (6 / 7), phase 1 standing → 2 toppling (0.4 s; dx,dz = fall direction). Chain **monolithBeam** (monolith top →
+  enemy). Bursts **monolithSlam** (r4, F2 placement), **monolithTopple** (x,z, dx,dz, radius 10, F3).
+- **graveGrasp** (*anchor*): x,z = cursor, radius 8 (logic only). **graveHand** (≤ 24): x,z, radius 1.2, phase 0 rising
+  (0.4 s) → 1 holding (2 s) → 2 dragging (0.3 s); data[0] = 1 for a grave-spawned hand (F3). Rooted enemies are public
+  (`enemies.root`). Bursts **handRise** (r1.2), **dragUnder** (r1.2), **graveExecute** (r1 at an executed enemy).
+
+Other M5c sim changes: public enemy columns `fear`, `root`, `corrode`, `irradiate`, `dazzle`, `hex` (0..1, optional in
+`EnemyStore`); enemy AI: Terrified enemies flee (walkable-checked, bosses immune), Dazzled enemies attack at half rate,
+enemies on a slick sheet keep 80 % of their velocity, enemies may target an ally; combat: Corroded removes resistances,
+Terrified takes +15 % from Wind; statuses: Rooted zeroes movement, Irradiated amplifies poison ticks (F2);
+`player.wardUntil` (Sanctuary, −20 % damage taken); the forced-fusion harness walks the player for duneWake
+(`HARNESS_HINTS`).
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

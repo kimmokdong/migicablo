@@ -155,9 +155,17 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const mut = e.mutation[i];
   let lightHit = false;
   let phase = 1;
+  const corT = (e as unknown as { corrodeT?: Float32Array }).corrodeT;
+  const corroded = !!corT && corT[i] > 0;
+  const fearT = (e as unknown as { fearT?: Float32Array }).fearT;
+  const feared = !!fearT && fearT[i] > 0;
   for (let p = 0; p < np; p++) {
     const el = els[p];
     PART_MUL[p] = elementMultiplier(type, mut, el);
+    // M5c toxicCurrent Corroded: resistances become neutral, weaknesses +10 %
+    if (corroded) PART_MUL[p] = PART_MUL[p] < 1 ? 1 : PART_MUL[p] > 1 ? PART_MUL[p] + 0.1 : 1;
+    // M5c wailingGale: Terrified enemies take +15 % from Wind
+    if (el === 'wind' && feared) PART_MUL[p] *= 1.15;
     PART_BONUS[p] = mods ? mods.elemDamage[ELEMENTS[el].index] : 0;
     PART_SPLIT[p] = spec.split && spec.split.length === np ? spec.split[p] : 1 / np;
     if (el === 'light') lightHit = true;

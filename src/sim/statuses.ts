@@ -33,6 +33,10 @@ export interface StatusColumns {
   // sinkhole Sunk · flashRail Ionized · thunderRavens mark + hit count in the current 2 s window (ravenW = window start time)
   bfT: Float32Array; bfTier: Float32Array; volatileT: Float32Array; stasisT: Float32Array; stasisDmg: Float32Array;
   sunkT: Float32Array; ionT: Float32Array; ravenT: Float32Array; ravenN: Float32Array; ravenW: Float32Array; bfRadT: Float32Array;
+  // M5c (seconds left): Fear (+ re-fear immunity), Root, Corroded, Irradiated (+ its poison-tick bonus), Dazzled, slick
+  // ice (frozenTide), Hexed (plagueThralls); aggro = fx id of the ally this enemy targets (0 = the player) + re-roll timer
+  fearT: Float32Array; fearIcd: Float32Array; rootT: Float32Array; corrodeT: Float32Array; irradT: Float32Array; irradAmp: Float32Array;
+  dazzleT: Float32Array; slickT: Float32Array; hexT: Float32Array; aggroId: Float32Array; aggroT: Float32Array;
   rIcd: Float32Array[];        // per-reaction ICD columns (index = REACTIONS index)
 }
 type ERt = EnemyRt & StatusColumns;
@@ -46,6 +50,7 @@ export function statusColumns(store: EnemyRt): ERt {
     heat: f(), pitHeat: f(), freezeImmT: f(), stunIcd: f(), airIcd: f(), staggerIcd: f(), groundedT: f(), crushT: f(),
     markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(), slowT: f(), slowAmt: f(), sporeT: f(), blindT: f(),
     bfT: f(), bfTier: f(), volatileT: f(), stasisT: f(), stasisDmg: f(), sunkT: f(), ionT: f(), ravenT: f(), ravenN: f(), ravenW: f(), bfRadT: f(),
+    fearT: f(), fearIcd: f(), rootT: f(), corrodeT: f(), irradT: f(), irradAmp: f(), dazzleT: f(), slickT: f(), hexT: f(), aggroId: f(), aggroT: f(),
   };
   const rIcd: Float32Array[] = [];
   for (let r = 0; r < REACTION_COUNT; r++) { const a = f(); rIcd.push(a); cols['rIcd' + r] = a; }  // named → swap-removed
@@ -351,6 +356,7 @@ export function updateStatuses(ctx: SimCtx): void {
   const grounded = (e as EnemyRt).grounded!, stagger = (e as EnemyRt).stagger!, shieldMax = (e as EnemyRt).shieldMax!;
   const spore = (e as EnemyRt).spore, blind = (e as EnemyRt).blind;
   const blackFlame = (e as EnemyRt).blackFlame, stasis = (e as EnemyRt).stasis, sunk = (e as EnemyRt).sunk;
+  const { fear, root, corrode, irradiate, dazzle, hex } = e as EnemyRt;
   for (let i = 0; i < e.count; i++) {
     const st = e.state[i];
     if (st !== EnemyState.Alive) {
@@ -376,6 +382,14 @@ export function updateStatuses(ctx: SimCtx): void {
     if (e.volatileT[i] > 0) e.volatileT[i] = Math.max(0, e.volatileT[i] - dt);
     if (e.stasisT[i] > 0) e.stasisT[i] = Math.max(0, e.stasisT[i] - dt);
     if (e.sunkT[i] > 0) { e.sunkT[i] -= dt; if (e.sunkT[i] <= 0) { e.sunkT[i] = 0; e.flags[i] &= ~EF.Sunk; } }
+    if (e.fearT[i] > 0) e.fearT[i] = Math.max(0, e.fearT[i] - dt);
+    if (e.fearIcd[i] > 0) e.fearIcd[i] = Math.max(0, e.fearIcd[i] - dt);
+    if (e.rootT[i] > 0) e.rootT[i] = Math.max(0, e.rootT[i] - dt);
+    if (e.corrodeT[i] > 0) e.corrodeT[i] = Math.max(0, e.corrodeT[i] - dt);
+    if (e.irradT[i] > 0) { e.irradT[i] -= dt; if (e.irradT[i] <= 0) { e.irradT[i] = 0; e.irradAmp[i] = 0; } }
+    if (e.dazzleT[i] > 0) e.dazzleT[i] = Math.max(0, e.dazzleT[i] - dt);
+    if (e.slickT[i] > 0) e.slickT[i] = Math.max(0, e.slickT[i] - dt);
+    if (e.hexT[i] > 0) e.hexT[i] = Math.max(0, e.hexT[i] - dt);
     if (e.ionT[i] > 0) e.ionT[i] = Math.max(0, e.ionT[i] - dt);
     if (e.ravenT[i] > 0) { e.ravenT[i] -= dt; if (e.ravenT[i] <= 0) { e.ravenT[i] = 0; e.ravenN[i] = 0; } }
     if (e.staggerT[i] > 0) { e.staggerT[i] -= dt; if (e.staggerT[i] < 0) e.staggerT[i] = 0; }
@@ -402,6 +416,7 @@ export function updateStatuses(ctx: SimCtx): void {
       if (e.state[i] === EnemyState.Alive && e.poisonN[i] > 0) {
         DOT.amount = e.poisonN[i] * e.poisonDps[i] * COMBAT.dotInterval * (e.blightT[i] > 0 ? 1.5 : 1) *
           (isBoss(e, i) ? STATUS.poison.bossDot : 1);
+        if (e.irradT[i] > 0 && e.irradAmp[i] > 0) DOT.amount *= 1 + e.irradAmp[i];   // M5c toxicRadiance F2
         DOT.elements = POISON;
         DOT.spellId = statusSourceName(ctx, e.poisonSrc[i]); DOT.slot = -1;
         hitEnemy(ctx, i, DOT);
@@ -429,9 +444,11 @@ export function updateStatuses(ctx: SimCtx): void {
     blackFlame[i] = e.bfT[i] > 0 ? Math.min(1, e.bfT[i] / 0.4) * (e.bfTier[i] + 1) / 7 : 0;
     stasis[i] = e.stasisT[i] > 0 ? Math.min(1, e.stasisT[i] / 0.4) : 0;
     sunk[i] = e.sunkT[i] > 0 ? Math.min(1, e.sunkT[i] / 0.2) : 0;
+    fear[i] = Math.min(1, e.fearT[i] / 0.4); root[i] = Math.min(1, e.rootT[i] / 0.4); corrode[i] = Math.min(1, e.corrodeT[i] / 0.4);
+    irradiate[i] = Math.min(1, e.irradT[i] / 0.4); dazzle[i] = Math.min(1, e.dazzleT[i] / 0.4); hex[i] = Math.min(1, e.hexT[i] / 0.4);
     if (e.shield[i] > shieldMax[i]) shieldMax[i] = e.shield[i];
     // movement multiplier: hard control → 0, otherwise the slow bucket (environment may multiply further)
-    if (e.frozenT[i] > 0 || e.staggerT[i] > 0 || e.airT[i] > 0 || e.stasisT[i] > 0 || e.sunkT[i] > 0) e.slowMul[i] = 0;
+    if (e.frozenT[i] > 0 || e.staggerT[i] > 0 || e.airT[i] > 0 || e.stasisT[i] > 0 || e.sunkT[i] > 0 || e.rootT[i] > 0) e.slowMul[i] = 0;
     else {
       let m = 1;
       if (e.chillAmt[i] > 0) {

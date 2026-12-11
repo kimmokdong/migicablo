@@ -88,6 +88,7 @@ export interface PlayerRt extends PlayerState {
   faceAimX: number; faceAimZ: number;
   channelT: number;                    // > 0 while a channel spell is active (refreshed every step; movement slowed)
   autoSlots: number;                   // unlocked auto slot positions (casting model v2)
+  wardUntil?: number;                  // M5c sanctuaryMonolith: ctx.time until which damage taken is ×0.8 (inside the Sanctuary)
 }
 
 export interface Progress {

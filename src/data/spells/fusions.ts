@@ -233,6 +233,116 @@ export const FUSED_SPELLS = [
     ['dmg', 'eject', 'close', 'thrown'],
     [{}, { pits: 2 }, { thrown: 30 }],
   ), { fxKind: 'sinkhole', tags: ['zone', 'control'] }),
+  // ---- M5c (2026-12-11): Tier B, SPELL_DATABASE §3.3 #28–45 (cells / mana / mechanics: each behaviour file header).
+  // Sustained rows: `cd` is the cooldown AFTER the effect ends. Channel rows: `cd` unused. ALL NUMBERS ARE PLACEHOLDERS.
+  // 28 frozenTide — sustained × direction: a wave that freezes into a slick ice sheet.
+  spell('frozenTide', '결빙 해류', ['water', 'ice'], 3, 'aim', 12, ['wet', 'chill', 'freeze'], rows(
+    { cd: 2, dmg: 20, split: 0.5, reach: 9, angle: 90, life: 6, coll: 20 },
+    ['dmg', 'coll', 'crack'],
+    [{}, { reach: 11, angle: 140, edgeChill: 1 }, { crack: 50 }],
+  ), { fxKind: 'iceSheet', tags: ['zone', 'control'] }),
+  // 29 waterspout — sustained × point: lift-and-juggle column, slam scaled by the held count.
+  spell('waterspout', '물기둥 회오리', ['water', 'wind'], 3, 'aim', 12, ['airborne', 'wet'], rows(
+    { cd: 3, dmg: 12, split: 0.5, radius: 3, life: 3, slam: 40, perHeld: 10, columns: 1 },
+    ['dmg', 'slam', 'perHeld'],
+    [{}, { pull: 1 }, { columns: 2, bounce: 1 }],
+  ), { fxKind: 'waterspout', tags: ['zone', 'control'] }),
+  // 30 mudGolem — sustained × point: a taunting tank ally (sim/allies.ts).
+  spell('mudGolem', '진흙 골렘', ['water', 'earth'], 3, 'aim', 12, ['wet', 'stagger'], rows(
+    { cd: 2, dmg: 50, split: 0.4, hp: 400, hpMin: 40, life: 12 },
+    ['dmg', 'hp'],
+    [{}, { puddleGrow: 1 }, { mudlings: 1 }],
+  ), { fxKind: 'mudGolem', tags: ['summon', 'ally'] }),
+  // 31 rainbowLens — channel × direction: a wiping fan of rays, Dazzle.
+  spell('rainbowLens', '무지개 렌즈', ['water', 'light'], 3, 'aim', 12, ['wet', 'purge'], rows(
+    { cd: 0.2, dmg: 10, split: 0.4, rays: 7, reach: 16 },
+    ['dmg'],
+    [{}, { rays: 9, hop: 1 }, { refract: 1 }],
+  ), { fxKind: 'rainbowLens', tags: ['beam'] }),
+  // 32 tidalLock — sustained × point: flow / ebb field, collisions and crests.
+  spell('tidalLock', '조석 고정', ['water', 'gravity'], 3, 'aim', 12, ['wet', 'pull'], rows(
+    { cd: 2, dmg: 30, split: 0.5, radius: 7, life: 6, period: 1.5, pull: 3, push: 4, coll: 30, crest: 35 },
+    ['dmg', 'coll', 'crest'],
+    [{}, { period: 1.2, radius: 8 }, { lock: 1 }],
+  ), { fxKind: 'tidalLock', tags: ['zone', 'pull'] }),
+  // 33 rimeSkimmer — tap × direction: zig-zag ground skimmers, frost-venom trail, Crystallize.
+  spell('rimeSkimmer', '서리독 활강체', ['ice', 'poison'], 3, 'aim', 12, ['chill', 'freeze', 'poison'], rows(
+    { cd: 3, dmg: 22, split: 0.5, skimmers: 2, passes: 10, trail: 4 },
+    ['dmg'],
+    [{}, { skimmers: 3, trail: 6 }, { fork: 1 }],
+  ), { fxKind: 'rimeSkimmer', tags: ['projectile', 'dot'] }),
+  // 34 cometOrbit — sustained × none: a Kepler-orbit comet around the player.
+  spell('cometOrbit', '얼음 혜성', ['ice', 'gravity'], 3, 'self', 12, ['chill', 'freeze', 'pull'], rows(
+    { cd: 2, dmg: 40, split: 0.6, life: 10, period: 4, aph: 14, pulse: 20, comets: 1 },
+    ['dmg', 'pulse'],
+    [{}, { comets: 2 }, { perihelion: 1 }],
+  ), { fxKind: 'iceComet', tags: ['orbit', 'zone'] }),
+  // 35 toxicCurrent — tap × direction: a chain that only jumps between poisoned enemies, Corrode.
+  spell('toxicCurrent', '독전류', ['lightning', 'poison'], 3, 'aim', 12, ['shock', 'poison'], rows(
+    { cd: 1.6, dmg: 20, split: 0.5, seed: 3, cap: 20, bolts: 1 },
+    ['dmg'],
+    [{}, { bolts: 2, seed: 5 }, { nova: 1 }],
+  ), { fxKind: 'toxicCurrent', tags: ['chain'] }),
+  // 36 telluricSurge — tap × direction: a forking ground crack (ground-only).
+  spell('telluricSurge', '지전류', ['lightning', 'earth'], 3, 'aim', 12, ['shock', 'stagger'], rows(
+    { cd: 2.6, dmg: 30, split: 0.5, heads: 6, crackDps: 10 },
+    ['dmg', 'crackDps', 'relay', 'spire'],
+    [{}, { heads: 9, relay: 50 }, { spire: 50 }],
+  ), { fxKind: 'telluricHead', tags: ['chain', 'ground'] }),
+  // 37 toxicRadiance — sustained × none: alternating light / poison novas, Irradiate.
+  spell('toxicRadiance', '독광 맥동', ['poison', 'light'], 3, 'self', 12, ['poison', 'purge'], rows(
+    { cd: 2, dmg: 25, split: 0.5, radius: 7, life: 8, mini: 20, amp: 0 },
+    ['dmg', 'mini', 'melt'],
+    [{}, { radius: 8.5, amp: 0.1 }, { melt: 80 }],
+  ), { fxKind: 'toxicRadiance', tags: ['nova', 'dot'] }),
+  // 38 plagueThralls — tap × point: Hex; hexed deaths rise as allied thralls.
+  spell('plagueThralls', '역병 노예', ['poison', 'dark'], 3, 'aim', 12, ['poison', 'curse'], rows(
+    { cd: 4, dmg: 15, split: 0.6, hexN: 5, thrallLife: 8, thrallDps: 15, thralls: 8, burst: 0 },
+    ['dmg', 'thrallDps', 'burst'],
+    [{}, { hexHit: 1 }, { thralls: 12, burst: 60 }],
+  ), { fxKind: 'plagueThrall', tags: ['summon', 'ally', 'dot'] }),
+  // 39 toxicCondensate — sustained × point: inhale stacks and clouds, fire them at another pack.
+  spell('toxicCondensate', '맹독 응축핵', ['poison', 'gravity'], 3, 'aim', 12, ['poison', 'pull'], rows(
+    { cd: 4.5, dmg: 20, split: 0.6, life: 2.5, minStore: 20, coreDmg: 30 },
+    ['dmg', 'coreDmg'],
+    [{}, { splitCore: 1 }, { well: 1 }],
+  ), { fxKind: 'condenser', tags: ['zone', 'pull', 'dot'] }),
+  // 40 duneWake — sustained × none: dunes dropped by movement fire synchronized gusts.
+  spell('duneWake', '모래 물결', ['wind', 'earth'], 3, 'self', 12, ['stagger'], rows(
+    { cd: 2, dmg: 25, split: 0.5, life: 10 },
+    ['dmg', 'storm'],
+    [{}, { absorb: 1 }, { storm: 20 }],
+  ), { fxKind: 'duneWake', tags: ['zone', 'knockback'] }),
+  // 41 mirage — sustained × point: decoy allies that draw aggro and flash.
+  spell('mirage', '신기루', ['wind', 'light'], 3, 'aim', 12, ['purge'], rows(
+    { cd: 2, dmg: 15, split: 0.4, mirages: 3, life: 8, hits: 3, gust: 15, flash: 50, flashR: 4 },
+    ['dmg', 'gust', 'flash'],
+    [{}, { hits: 5, flashR: 5 }, { swap: 1 }],
+  ), { fxKind: 'mirageDecoy', tags: ['summon', 'ally'] }),
+  // 42 wailingGale — tap × direction: a fear cone, panic collisions.
+  spell('wailingGale', '통곡의 바람', ['wind', 'dark'], 3, 'aim', 12, ['curse', 'stagger'], rows(
+    { cd: 3, dmg: 20, split: 0.5, angle: 80, reach: 10, fear: 1.5, coll: 30 },
+    ['dmg', 'coll'],
+    [{}, { angle: 120, reach: 12, spread: 1 }, { back: 1 }],
+  ), { fxKind: 'wailingGale', tags: ['cone', 'control'] }),
+  // 43 vacuumCorridor — tap × direction: a line pull, then a sonic boom down the line.
+  spell('vacuumCorridor', '진공 회랑', ['wind', 'gravity'], 3, 'aim', 12, ['airborne', 'pull'], rows(
+    { cd: 4.5, dmg: 90, split: 0.5, length: 18, corridors: 1 },
+    ['dmg', 'wakeDps'],
+    [{}, { corridors: 2 }, { wakeDps: 20 }],
+  ), { fxKind: 'vacuumCorridor', tags: ['beam', 'pull', 'knockback'] }),
+  // 44 sanctuaryMonolith — sustained × point: a defensive zone construct that topples at the end.
+  spell('sanctuaryMonolith', '성역의 석비', ['earth', 'light'], 3, 'aim', 12, ['purge', 'stagger'], rows(
+    { cd: 5, dmg: 15, split: 0.4, radius: 6, life: 10, beam: 30 },
+    ['dmg', 'beam', 'slam', 'topple'],
+    [{}, { radius: 7, slam: 80 }, { topple: 160 }],
+  ), { fxKind: 'sanctuaryMonolith', tags: ['zone', 'defense'] }),
+  // 45 graveGrasp — sustained × point: snaring hands that drag the weak under.
+  spell('graveGrasp', '무덤의 손아귀', ['earth', 'dark'], 3, 'aim', 12, ['curse'], rows(
+    { cd: 2.5, dmg: 30, split: 0.5, hands: 10, root: 1.5, drag: 50, exec: 0.2 },
+    ['dmg', 'drag'],
+    [{}, { hands: 14, share: 1 }, { exec: 0.3, graves: 1 }],
+  ), { fxKind: 'graveHand', tags: ['zone', 'control'] }),
 ];
 /** Sim-derived balance factor per tier level (`pw`, multiplied into every hit/DoT this spell deals; reactions excluded).
  *  Fitted so the benchmark (tests/spells.test.ts, SPELL_DATABASE §0.4) lands on the doc's power-unit targets
@@ -275,4 +385,23 @@ export const FUSION_RECIPES: FusionDef[] = [
   { a: 'lightning', b: 'dark', result: 'thunderRavens' },
   { a: 'poison', b: 'earth', result: 'fungalColony' },
   { a: 'earth', b: 'gravity', result: 'sinkhole' },
+  // M5c (2026-12-11): Tier B
+  { a: 'water', b: 'ice', result: 'frozenTide' },
+  { a: 'water', b: 'wind', result: 'waterspout' },
+  { a: 'water', b: 'earth', result: 'mudGolem' },
+  { a: 'water', b: 'light', result: 'rainbowLens' },
+  { a: 'water', b: 'gravity', result: 'tidalLock' },
+  { a: 'ice', b: 'poison', result: 'rimeSkimmer' },
+  { a: 'ice', b: 'gravity', result: 'cometOrbit' },
+  { a: 'lightning', b: 'poison', result: 'toxicCurrent' },
+  { a: 'lightning', b: 'earth', result: 'telluricSurge' },
+  { a: 'poison', b: 'light', result: 'toxicRadiance' },
+  { a: 'poison', b: 'dark', result: 'plagueThralls' },
+  { a: 'poison', b: 'gravity', result: 'toxicCondensate' },
+  { a: 'wind', b: 'earth', result: 'duneWake' },
+  { a: 'wind', b: 'light', result: 'mirage' },
+  { a: 'wind', b: 'dark', result: 'wailingGale' },
+  { a: 'wind', b: 'gravity', result: 'vacuumCorridor' },
+  { a: 'earth', b: 'light', result: 'sanctuaryMonolith' },
+  { a: 'earth', b: 'dark', result: 'graveGrasp' },
 ];

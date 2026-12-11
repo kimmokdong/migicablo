@@ -63,6 +63,10 @@ export interface EnemyStore {
   blackFlame?: Float32Array;            // M5b: 흑염 Black Flame: (tier + 1) / 7 while burning (fades over the last 0.4 s), 0 = none
   stasis?: Float32Array;                // M5b: 0..1 held in 정지의 저주 Stasis (time frozen; same fade convention)
   sunk?: Float32Array;                  // M5b: 0..1 fallen into a 지반 함몰 pit (hidden below the ground, untargetable)
+  // M5c (all 0..1, fading over the last 0.4 s): fear = Terrified (통곡의 바람, flees the player) · root = Rooted (no
+  // movement) · corrode = Corroded (독전류, resistances neutral) · irradiate = Irradiated (독광 맥동) · dazzle = Dazzled
+  // (무지개 렌즈, half attack speed) · hex = Hexed (역병 노예, rises as a thrall when it dies)
+  fear?: Float32Array; root?: Float32Array; corrode?: Float32Array; irradiate?: Float32Array; dazzle?: Float32Array; hex?: Float32Array;
 }
 
 export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4, Catalyst = 5 }

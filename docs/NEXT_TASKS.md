@@ -86,9 +86,15 @@ owned a recipe pair. The bots now hold the evolution while a recipe partner is o
 Options (none chosen): (1) author more recipes — the main lever; (2) fuse with one Lv5 parent + a partner at Lv3+;
 (3) show "evolving closes fusion with X" on the evolve card (information only); (4) allow fusing a tier-II evolution
 (contradicts "evolved spells cannot fuse").
-M4 built: `infernoTornado` sustained × direction, `emSingularity` sustained × point, `thermalShock` tap × point (reuses
-the parked meteor pit); `EnemyStore.spore` / `.blind` exposed (0..1); contract `FX_CONTRACT.md` §9.2.3.
-Presentation still to do for M4: `hellfireMeteor` / `meteorPit` visuals, per-enemy spore / blind markers.
+M4 + M5 built: **all 45 fusions exist** in the v2 model (batches A / B / C = Tier S / A / B; contracts `FX_CONTRACT.md`
+§9.2.3–§9.2.6). Shared additions: enemy states Sunk, Stasis, Fear, Root, Corrode, Irradiate, Dazzle, Hex, Black Flame,
+Ionized; allied units (`src/sim/allies.ts`: golem, thralls, decoys — fx entities, never enemy-store entries).
+Testing: `npx tsx tools/sim/fusions.ts` (forced fuse → 2 min per fusion at F1 and F3; 90 runs, 0 failures) and
+`--cards no-evolve` bots. 17 of 45 fusions have appeared in a bot run. Placeholder numbers; several fusions are weak
+(toxicCurrent, toxicCondensate F1 need another poison source), and three `no-evolve` objective runs died at 11–12 min
+after picking weak fusions.
+Presentation still to do: bespoke VFX for 33 fusions (12 Tier S done), icons for 33, ally visuals (HP bar, friendly
+tint), enemy-state markers for the new states, hiding sunk enemies, snapping teleported enemies.
 
 ## Next milestones (in this order unless the user says otherwise)
 1. (done) Evolution lines tier 1 for all ten elements. Apex tier (III) is not designed in detail yet.

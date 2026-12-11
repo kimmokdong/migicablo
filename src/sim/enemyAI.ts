@@ -42,6 +42,7 @@ import { EF } from './enemyStore';
 import { enemyColumns, spawnEnemyOfType, type EnemyW2 } from './director';
 import { sampleFlow } from './flowfield';
 import { damagePlayer } from './player';
+import { alliesOf, allyAggro } from './allies';
 import { groundY, isWalkable, lineOfSight } from './worldQuery';
 import { Walk, walkAt } from '../world/types';
 import {
@@ -87,6 +88,20 @@ function band(ctx: SimCtx, e: EnemyW2, i: number, floating: boolean, spd: number
   setWant(e, i, -uz * side + ux * radial, ux * side + uz * radial);
 }
 
+/** M5c Fear: run away from the player; turn up to ±120° around walls / edges so a fleeing enemy never leaves walkable
+ *  ground or pins itself on a wall. */
+const FLEE_TRY = [0, 0.6, -0.6, 1.2, -1.2, 2.1, -2.1];
+function flee(ctx: SimCtx, e: EnemyW2, i: number, spd: number, pdx: number, pdz: number): void {
+  const l = Math.hypot(pdx, pdz) || 1;
+  const ax = -pdx / l, az = -pdz / l;
+  for (const a of FLEE_TRY) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const vx = ax * c + az * s, vz = -ax * s + az * c;
+    if (walkAt(ctx.world, e.x[i] + vx * 1.5, e.z[i] + vz * 1.5) === Walk.Open) { setWant(e, i, vx * spd, vz * spd); e.yaw[i] = Math.atan2(vx, vz); return; }
+  }
+  setWant(e, i, 0, 0);
+}
+
 function cancelWindup(e: EnemyW2, i: number, beh: number): void {
   e.attack[i] = 0;
   if (beh === B_CHARGE) {
@@ -109,6 +124,10 @@ export function updateEnemyAI(ctx: SimCtx): void {
   // no wind-ups, no contact damage. Bosses ignore it.
   const blindT = (ctx.enemies as unknown as { blindT?: Float32Array }).blindT;
   const stasisT = (ctx.enemies as unknown as { stasisT?: Float32Array }).stasisT;
+  // M5c: Fear (flee the player), Dazzle (half attack speed), slick ice (velocity carries), allied units (taunt)
+  const sx = ctx.enemies as unknown as { fearT: Float32Array; dazzleT: Float32Array; slickT: Float32Array };
+  const fearT = sx.fearT, dazzleT = sx.dazzleT, slickT = sx.slickT;
+  const allies = alliesOf(ctx);
 
   for (let i = 0; i < n; i++) {
     const st = e.state[i];
@@ -118,9 +137,13 @@ export function updateEnemyAI(ctx: SimCtx): void {
     if (stasisT && stasisT[i] > 0) { e.wantVx[i] = 0; e.wantVz[i] = 0; e.attack[i] = 0; continue; }
     const t = e.type[i], def = ENEMY_TYPES[t], beh = BEH[t], p = def.params;
     const floating = (e.flags[i] & EF.Floating) !== 0;
-    if (e.aiCd[i] > 0) e.aiCd[i] -= dt;
+    if (e.aiCd[i] > 0) e.aiCd[i] -= dazzleT && dazzleT[i] > 0 ? dt * 0.5 : dt;
 
-    const dx = px - e.x[i], dz = pz - e.z[i];
+    // M5c: an enemy taunted by an allied unit walks straight at it instead of the player
+    const ally = allies.length && beh !== B_BOSS ? allyAggro(ctx, i, allies) : null;
+    const fl = floating || ally !== null;
+    const pdx = px - e.x[i], pdz = pz - e.z[i], pd2 = pdx * pdx + pdz * pdz;
+    const dx = ally ? ally.x - e.x[i] : pdx, dz = ally ? ally.z - e.z[i] : pdz;
     const d2 = dx * dx + dz * dz, dist = Math.sqrt(d2);
     const inv = dist > 1e-4 ? 1 / dist : 0, ux = dx * inv, uz = dz * inv;
 
@@ -150,8 +173,16 @@ export function updateEnemyAI(ctx: SimCtx): void {
       continue;
     }
 
+    // M5c wailingGale: Terrified enemies flee the player at 70 % speed (never off walkable ground), no attacks / contact
+    if (fearT && fearT[i] > 0 && beh !== B_BOSS) {
+      flee(ctx, e, i, spd * 0.7, pdx, pdz);
+      cancelWindup(e, i, beh);
+      if (beh === B_DEFEND && p.frontalShield) e.flags[i] &= ~EF.Shielded;
+      continue;
+    }
+
     switch (beh) {
-      case B_CHASE: chase(ctx, e, i, floating, spd, ux, uz); break;
+      case B_CHASE: chase(ctx, e, i, fl, spd, ux, uz); break;
       case B_DEFEND:
         // shield bash (bulwark, params.bash): a 0.45 s telegraphCone wind-up in front, then the contact damage lands
         // only on whoever is still inside the cone. Replaces its untelegraphed passive contact damage.
@@ -160,7 +191,7 @@ export function updateEnemyAI(ctx: SimCtx): void {
           e.aiT[i] -= dt;
           if (e.aiT[i] <= 0) { e.aiState[i] = 0; e.aiCd[i] = p.bashCooldown; }
         } else {
-          chase(ctx, e, i, floating, spd, ux, uz);
+          chase(ctx, e, i, fl, spd, ux, uz);
           if (p.bash && e.aiCd[i] <= 0 && dist <= e.radius[i] + PR + p.bashReach) {
             e.aiState[i] = 1; e.aiT[i] = p.bashWarn;
             setWant(e, i, 0, 0);
@@ -188,34 +219,40 @@ export function updateEnemyAI(ctx: SimCtx): void {
           }
         }
         break;
-      case B_CHARGE: charger(ctx, e, i, floating, spd, ux, uz, dist); break;
-      case B_RANGED: ranged(ctx, e, i, floating, spd, ux, uz, dist); break;
-      case B_WARDEN: warden(ctx, e, i, floating, spd, ux, uz, dist); break;
-      case B_SUMMON: summoner(ctx, e, i, floating, spd, ux, uz, dist); break;
+      case B_CHARGE: charger(ctx, e, i, fl, spd, ux, uz, dist); break;
+      case B_RANGED: ranged(ctx, e, i, fl, spd, ux, uz, dist); break;
+      case B_WARDEN: warden(ctx, e, i, fl, spd, ux, uz, dist); break;
+      case B_SUMMON: summoner(ctx, e, i, fl, spd, ux, uz, dist); break;
       case B_HEAL:
       case B_PRISM: support(ctx, e, i, beh, floating, spd, ux, uz, dist); break;
       case B_ZONE:
-        chase(ctx, e, i, floating, spd, ux, uz);
+        chase(ctx, e, i, fl, spd, ux, uz);
         if (e.aiCd[i] <= 0) {
           e.aiCd[i] = p.cooldown;
           spawnZone(ctx, 'voidPool', e.x[i], e.z[i], p.radius, p.life, p.warning, p.damage * e.dmgMul[i], 'dark', e.id[i]);
         }
         break;
-      case B_BLINK: blinker(ctx, e, i, floating, spd, ux, uz, dist); break;
-      case B_TURRET: turret(ctx, e, i, floating, spd, ux, uz, dist); break;
+      case B_BLINK: blinker(ctx, e, i, fl, spd, ux, uz, dist); break;
+      case B_TURRET: turret(ctx, e, i, fl, spd, ux, uz, dist); break;
       case B_BOSS: break;
     }
 
     // contact damage: at most one damagePlayer call per step (player invulnerability gates the rest anyway)
     if (!contactChecked && !(beh === B_DEFEND && p.bash)) {
       const r = e.radius[i] + PR + 0.05;
-      if (d2 < r * r) {
+      if (pd2 < r * r) {
         contactChecked = true;
         if (damagePlayer(ctx, e.contactDmg[i] * e.dmgMul[i], undefined, e.x[i], e.z[i], 'contact') && (mut & MutationFlag.frostCore)) {
           dir.playerChillT = Math.max(dir.playerChillT, MP.frostCore.duration);
         }
       }
     }
+  }
+
+  // M5c frozenTide slick ice: steering keeps only 20 % (the velocity carries)
+  if (slickT) for (let i = 0; i < n; i++) {
+    if (slickT[i] <= 0 || e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss)) continue;
+    e.wantVx[i] = 0.8 * e.vx[i] + 0.2 * e.wantVx[i]; e.wantVz[i] = 0.8 * e.vz[i] + 0.2 * e.wantVz[i];
   }
 
   // empowering auras (brute-force scan, staggered; few emitters)

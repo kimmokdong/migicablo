@@ -47,6 +47,24 @@ import { flashRail } from './flashRail';
 import { thunderRavens } from './thunderRavens';
 import { fungalColony } from './fungalColony';
 import { sinkhole } from './sinkhole';
+import { frozenTide } from './frozenTide';
+import { waterspout } from './waterspout';
+import { mudGolem } from './mudGolem';
+import { rainbowLens } from './rainbowLens';
+import { tidalLock } from './tidalLock';
+import { rimeSkimmer } from './rimeSkimmer';
+import { cometOrbit } from './cometOrbit';
+import { toxicCurrent } from './toxicCurrent';
+import { telluricSurge } from './telluricSurge';
+import { toxicRadiance } from './toxicRadiance';
+import { plagueThralls } from './plagueThralls';
+import { toxicCondensate } from './toxicCondensate';
+import { duneWake } from './duneWake';
+import { mirage } from './mirage';
+import { wailingGale } from './wailingGale';
+import { vacuumCorridor } from './vacuumCorridor';
+import { sanctuaryMonolith } from './sanctuaryMonolith';
+import { graveGrasp } from './graveGrasp';
 
 const LIST: SpellBehaviour[] = [
   fireball, tidalWave, frostLances, chainLightning, miasma, galeBlades, stoneSpires, prismRay, umbralField, gravityWell,
@@ -57,6 +75,9 @@ const LIST: SpellBehaviour[] = [
   // M5b (2026-12-11): Tier A
   plasmaOrb, steamGeyser, meteorFall, solarFocus, blackFlame, blazingBile, abyssGate, crystalConductor,
   stasisHex, auroraVeil, thunderDiscs, flashRail, thunderRavens, fungalColony, sinkhole,
+  // M5c (2026-12-11): Tier B
+  frozenTide, waterspout, mudGolem, rainbowLens, tidalLock, rimeSkimmer, cometOrbit, toxicCurrent, telluricSurge,
+  toxicRadiance, plagueThralls, toxicCondensate, duneWake, mirage, wailingGale, vacuumCorridor, sanctuaryMonolith, graveGrasp,
 ];
 
 // Parked (not registered, not obtainable): ../parked/meteorPits.ts (old hellfire; its fx updaters are reused by

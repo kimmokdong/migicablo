@@ -32,6 +32,10 @@ export interface FusionRun {
 
 export interface FusionOpts { seconds?: number; idle?: number; seedTag?: string }
 
+/** M5c: per-fusion harness hints. `move`: the player walks a slow circle while casting (movement-linked spells such as
+ *  duneWake only work while the player moves); every check stays the same. */
+export const HARNESS_HINTS: Readonly<Record<string, { move?: boolean }>> = { duneWake: { move: true } };
+
 const WAVE_EVERY = 5;          // s
 const WAVE: Array<[string, number]> = [['geode', 6], ['wisp', 2]];
 
@@ -116,7 +120,10 @@ export function runForcedFusion(recipe: FusionDef, level: number, opts: FusionOp
       const tx = near >= 0 ? e.x[near] : p.x, tz = near >= 0 ? e.z[near] : p.z + 6;
       const m0 = p.mana, g0 = sim.stats.manaGained ?? 0;
       const wasActive = (view()?.active ?? 0) > 0;
-      sim.step(inp(1 << k, tx, tz));
+      const mv = HARNESS_HINTS[id]?.move ? s / 60 * 0.6 : NaN;
+      const ci = inp(1 << k, tx, tz);
+      if (!Number.isNaN(mv)) { ci.moveX = Math.sin(mv); ci.moveZ = Math.cos(mv); }
+      sim.step(ci);
       const ev = drain();
       k = sim.player.spells.findIndex(v => v.id === id);
       if (k < 0) { fail('fused spell vanished'); break; }
