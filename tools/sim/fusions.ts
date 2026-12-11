@@ -1,5 +1,5 @@
 // Fusion sheet (casting model v2, milestone M5): the forced fusion path for every registered fusion, one row per fusion
-// and level. Usage: npx tsx tools/sim/fusions.ts [--only id,id] [--minutes 3] [--levels 1,3]
+// and level. Usage: npx tsx tools/sim/fusions.ts [--only id,id] [--minutes 3] [--levels 1] (fusions are one complete form since 2026-12-12)
 // Columns: id · 이름 · cell (input × aim) · mana class and cost (per cast; per second for channels) · casts · mana spent ·
 // total damage · damage per mana · kills · peak live entities (fx of the spell + dynamic world objects) · failures.
 import { registeredFusions, runForcedFusion, type FusionRun } from './fusionHarness';
@@ -8,7 +8,7 @@ const argv = process.argv.slice(2);
 const arg = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 const only = arg('--only')?.split(',').map(s => s.trim()).filter(Boolean);
 const minutes = Number(arg('--minutes') ?? 2);
-const levels = (arg('--levels') ?? '1,3').split(',').map(Number);
+const levels = (arg('--levels') ?? '1').split(',').map(Number);
 
 const rows: FusionRun[] = [];
 for (const r of registeredFusions()) {

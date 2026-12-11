@@ -72,20 +72,22 @@ test('magmaEruption: vents erupt and lob bombs; lava pools cool into capped basa
 test('crystalGlacier: the wall grows segment by segment at the cursor, encases who stands there, then shatters', () => {
   const sim = mk('m5-glacier', 'crystalGlacier', 1);
   const p = sim.ctx.player;
-  const g = spawn(sim, p.x, p.z + 8);
+  const g = spawn(sim, p.x, p.z + SPELLS.crystalGlacier.levels[0].arcR);   // the arc stands at arcR around the player
   run(sim, inp(0), 60, () => tank(sim, g));
   let ev = run(sim, inp(2, p.x, p.z + 8), 60 * 2, () => tank(sim, g));
   const segs = sim.fx.filter(f => f.kind === 'glacierSegment');
-  assert.equal(segs.length, SPELLS.crystalGlacier.levels[0].segments);
-  assert.ok(segs.every(s => Math.abs(s.z - (p.z + 8)) < 0.3), 'perpendicular to player → cursor');
+  // the complete form (2026-12-12): an arc wall at the cursor + a shorter back wall behind the player (a corridor)
+  const n = SPELLS.crystalGlacier.levels[0].segments;
+  assert.equal(segs.length, n + Math.max(3, Math.round(n * 0.6)));
+  assert.equal(segs.filter(s => s.z > p.z + 1).length, n, 'the front (arc) wall stands toward the cursor');
   assert.ok(burst(ev, 'glacierEncase') >= 1, 'encased');
   ev = run(sim, inp(0), 60 * 5, () => tank(sim, g));
-  assert.equal(burst(ev, 'glacierShatter'), 1);
+  assert.equal(burst(ev, 'glacierShatter'), 2, 'both walls shatter');
   assert.equal(sim.fx.filter(f => f.kind === 'glacierSegment').length, 0, 'segments go with the wall');
 });
 
-test('artificialSun: planets orbit the player, rays hit the strongest, a flare every 6 s; F2 has 4 planets', () => {
-  for (const [lv, n] of [[1, 3], [2, 4]] as const) {
+test('artificialSun: planets orbit the player, rays hit the strongest, a flare every 6 s; the complete form has 4 planets', () => {
+  for (const [lv, n] of [[1, 4]] as const) {   // one complete form (2026-12-12): 4 planets
     const sim = mk(`m5-sun-${lv}`, 'artificialSun', lv);
     const p = sim.ctx.player;
     const ids = [spawn(sim, p.x + 5, p.z), spawn(sim, p.x - 4, p.z + 3, 'sentinel')];
@@ -118,7 +120,7 @@ test('venomHurricane: arms rotate around the player and poison what they cross; 
   const ids = [0, 1, 2, 3].map(q => spawn(sim, p.x + Math.sin(q * 1.6) * 6, p.z + Math.cos(q * 1.6) * 6));
   run(sim, inp(0), 60, () => ids.forEach(id => tank(sim, id)));
   run(sim, inp(2), 60 * 2, () => ids.forEach(id => tank(sim, id)));
-  assert.equal(sim.fx.filter(f => f.kind === 'venomArm').length, SPELLS.venomHurricane.levels[2].arms);
+  assert.equal(sim.fx.filter(f => f.kind === 'venomArm').length, SPELLS.venomHurricane.levels[0].arms);
   const e = statusColumns(sim.ctx.enemies);
   assert.ok(ids.filter(id => e.poisonN[idx(sim, id)] > 0).length >= 3, 'crossed enemies are poisoned');
   const ev = run(sim, inp(0), 60 * 7, () => ids.forEach(id => tank(sim, id)));

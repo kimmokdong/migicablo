@@ -10,6 +10,7 @@ import type { ElementId } from '../data/elements';
 import { MutationFlag } from '../data/defs';
 import { COMBAT, REACTION_COUNT, STATUS, type ExtStatusId } from '../data/reactions';
 import { INNATE } from '../data/enemies';
+import { OWNER, ownerIndex } from './statusOwner';
 import { RESONANCE } from '../data/environment';
 import { SIM_DT, EnemyState } from './api';
 import { EF, type EnemyRt } from './enemyStore';
@@ -67,21 +68,15 @@ export function statusColumns(store: EnemyRt): ERt {
 
 /** Intern a spell id for status attribution (1-based, 0 = none). */
 export function statusSourceIndex(ctx: SimCtx, spellId: string): number {
-  if (!spellId) return 0;
-  const names = ctx.spells.srcNames;
-  const k = names.indexOf(spellId);
-  if (k >= 0) return k + 1;
-  if (names.length >= 254) return 0;
-  names.push(spellId);
-  return names.length;
+  return ownerIndex(ctx.spells.srcNames, spellId);
 }
 export function statusSourceName(ctx: SimCtx, idx: number): string {
   return idx > 0 ? ctx.spells.srcNames[idx - 1] ?? '' : '';
 }
 
-let curSrc = 0;
-/** Set the spell source used by subsequent applyStatus calls; returns the previous value (restore it after). */
-export function setStatusSource(src: number): number { const p = curSrc; curSrc = src; return p; }
+/** Set the spell source used by subsequent applyStatus calls (attribution AND reaction ownership, statusOwner.ts);
+ *  returns the previous value (restore it after). */
+export function setStatusSource(src: number): number { const p = OWNER.cur; OWNER.cur = src; return p; }
 /** Optional overrides for the next applyStatus calls (set by spells, reset by the caller). */
 export const STATUS_OVR = { freezeDur: 0, poisonCap: 0, isIce: false };
 
@@ -102,7 +97,7 @@ function emitStatus(ctx: SimCtx, i: number, status: string): void {
   if (sc) sc[status] = (sc[status] ?? 0) + 1;
   // run record: statuses applied per spell (the current status source; stat preview / level-up screen)
   const sbs = ctx.stats?.statusesBySpell;
-  const src = curSrc > 0 ? ctx.spells.srcNames[curSrc - 1] : '';
+  const src = OWNER.cur > 0 ? ctx.spells.srcNames[OWNER.cur - 1] : '';
   if (sbs && src) { const m = sbs[src] ??= {}; m[status] = (m[status] ?? 0) + 1; }
   const sp = ctx.spells;
   if (sp.statusEvents >= 30) return;          // docs §6: status events rate-limited to 30/s
@@ -149,9 +144,61 @@ export function burnDps(e: EnemyRt, i: number): number {
 
 // ---------------------------------------------------------------------------------------------------------------
 
+// ---- reaction ownership (statusOwner.ts) -------------------------------------------------------------------------
+type OwnCols = { oBurn: Int16Array; oWet: Int16Array; oChill: Int16Array; oFreeze: Int16Array; oShock: Int16Array;
+  oPoison: Int16Array; oCurse: Int16Array; oAir: Int16Array; oPull: Int16Array };
+const UP = new Uint8Array(9);
+function upMask(e: ERt, i: number): void {
+  UP[0] = e.burnT[i] > 0 ? 1 : 0; UP[1] = e.wetT[i] > 0 ? 1 : 0; UP[2] = e.chillAmt[i] > 0 ? 1 : 0;
+  UP[3] = e.frozenT[i] > 0 ? 1 : 0; UP[4] = e.shockT[i] > 0 ? 1 : 0; UP[5] = e.poisonN[i] > 0 ? 1 : 0;
+  UP[6] = e.curseT[i] > 0 ? 1 : 0; UP[7] = e.airT[i] > 0 ? 1 : 0; UP[8] = e.pullT[i] > 0 || e.groundedT[i] > 0 ? 1 : 0;
+}
+function ownCol(e: ERt, k: number): Int16Array {
+  const o = e as unknown as OwnCols;
+  return k === 0 ? o.oBurn : k === 1 ? o.oWet : k === 2 ? o.oChill : k === 3 ? o.oFreeze : k === 4 ? o.oShock
+    : k === 5 ? o.oPoison : k === 6 ? o.oCurse : k === 7 ? o.oAir : o.oPull;
+}
+const KIND_OF: Partial<Record<ExtStatusId, number>> = { burn: 0, wet: 1, chill: 2, freeze: 3, shock: 4, poison: 5, curse: 6, airborne: 7, pull: 8, grounded: 8 };
+/** After a status write: a status that just came up is owned by OWNER.cur; one that was up and is refreshed by a
+ *  different source (`touched`) becomes shared (0). `was` = the up-mask before the write (a copy of UP). */
+function settleOwners(e: ERt, i: number, was: Uint8Array, touched: number, touched2 = -1): void {
+  upMask(e, i);
+  const cur = OWNER.cur;
+  for (let k = 0; k < 9; k++) {
+    if (!UP[k]) continue;
+    const col = ownCol(e, k);
+    if (!was[k]) col[i] = cur;
+    else if ((k === touched || k === touched2) && col[i] !== cur) col[i] = 0;
+  }
+}
+const WAS = new Uint8Array(9);
+/** A behaviour wrote a status column directly (not through applyStatus): settle the owner of `kind` as if applied. */
+export function markStatusOwner(ctx: SimCtx, i: number, kind: 'burn' | 'wet' | 'chill' | 'freeze' | 'shock' | 'poison' | 'curse' | 'airborne' | 'pull', wasUp: boolean): void {
+  const e = statusColumns(ctx.enemies);
+  const k = KIND_OF[kind]!;
+  const col = ownCol(e, k);
+  if (!wasUp) col[i] = OWNER.cur; else if (col[i] !== OWNER.cur) col[i] = 0;
+}
+/** Owner of a reaction status on enemy i: the spell's status-source index, or 0 = shared / none. */
+export function statusOwner(e: ERt, i: number, kind: 'burn' | 'wet' | 'chill' | 'freeze' | 'shock' | 'poison' | 'curse' | 'airborne' | 'pull'): number {
+  return ownCol(e, KIND_OF[kind]!)[i];
+}
+/** Make every reaction status on enemy i shared (innate re-prime, environment writes). */
+export function shareStatuses(e: ERt, i: number): void { for (let k = 0; k < 9; k++) ownCol(e, k)[i] = 0; }
+
 export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: number, duration: number, depth: number): void {
   const e = statusColumns(ctx.enemies);
   if (i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive || e.ally[i]) return;
+  const kind = KIND_OF[status];
+  if (kind === undefined) { applyStatusRaw(ctx, i, status, power, duration, depth); return; }
+  upMask(e, i); WAS.set(UP);
+  const was = WAS.slice();                      // nested applyStatus calls reuse WAS
+  applyStatusRaw(ctx, i, status, power, duration, depth);
+  if (e.state[i] === EnemyState.Alive) settleOwners(e, i, was, kind, status === 'chill' ? 3 : -1);
+}
+
+function applyStatusRaw(ctx: SimCtx, i: number, status: ExtStatusId, power: number, duration: number, depth: number): void {
+  const e = statusColumns(ctx.enemies);
   const mods = ctx.mods;
   const boss = isBoss(e, i);
   const elite = e.elite[i] > 0;
@@ -170,7 +217,7 @@ export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: 
         e.heat[i] = Math.min(cap, e.heat[i] + 1);
       }
       if (dur > e.burnT[i]) e.burnT[i] = dur;
-      if (curSrc) e.burnSrc[i] = curSrc;
+      if (OWNER.cur) e.burnSrc[i] = OWNER.cur;
       break;
     }
     case 'wet': {
@@ -237,7 +284,7 @@ export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: 
       e.poisonDps[i] = STATUS.poison.perStackDps * potency;
       const d = Math.max(dur, STATUS.poison.duration);
       if (d > e.poisonT[i]) e.poisonT[i] = d;
-      if (curSrc) e.poisonSrc[i] = curSrc;
+      if (OWNER.cur) e.poisonSrc[i] = OWNER.cur;
       break;
     }
     case 'curse': {
@@ -247,7 +294,7 @@ export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: 
       isNew = e.curseT[i] <= 0;
       e.curseAmt[i] = isNew ? amt : Math.max(e.curseAmt[i], amt);
       if (dur > e.curseT[i]) e.curseT[i] = dur;
-      if (curSrc) e.curseSrc[i] = curSrc;
+      if (OWNER.cur) e.curseSrc[i] = OWNER.cur;
       break;
     }
     case 'slow': {
@@ -314,6 +361,7 @@ export function applyPull(ctx: SimCtx, i: number, x: number, z: number, str: num
   if (e.magnetT[i] > 0) s *= 2;
   if (e.pullT[i] > 0 && e.pullStr[i] > s) return;
   e.pullX[i] = x; e.pullZ[i] = z; e.pullStr[i] = s;
+  markStatusOwner(ctx, i, 'pull', e.pullT[i] > 0 || e.groundedT[i] > 0);
   if (e.pullT[i] < dur) e.pullT[i] = dur;
   const g = dur + STATUS.pull.groundedAfter;
   if (e.groundedT[i] < g) {
@@ -398,6 +446,7 @@ export function updateStatuses(ctx: SimCtx): void {
       if (has) (e as EnemyRt).innateT[i] = 0;
       else if (((e as EnemyRt).innateT[i] += dt) >= INNATE.reprime) {
         (e as EnemyRt).innateT[i] = 0;
+        ownCol(e, inn === 1 ? 1 : inn === 2 ? 0 : 2)[i] = 0;    // innate statuses belong to no spell (shared)
         if (inn === 1) e.wetT[i] = STATUS.wet.duration;
         else if (inn === 2) { e.burnT[i] = STATUS.burn.duration; e.burnDps[i] = Math.max(e.burnDps[i], INNATE.burnDps); }
         else { e.chillAmt[i] = Math.max(e.chillAmt[i], 2); e.chillT[i] = STATUS.chill.duration; }
@@ -534,7 +583,7 @@ function nearestN(ctx: SimCtx, i: number, r: number, n: number, filter?: (k: num
 
 export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null): void {
   const e = statusColumns(ctx.enemies);
-  const prevSrc = curSrc;
+  const prevSrc = OWNER.cur;
   const depth = Math.min(COMBAT.maxDepth, KILL.depth + 1);
   // ---- Burn: fire resonance (1 neighbour, 2 boosted) / relic burnSpreadsOnDeath (3 within 3 m)
   if (e.burnT[i] > 0 && e.burnDps[i] > 0) {
@@ -542,7 +591,7 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
     let n = rf > 0 ? (rf >= 2 ? RESONANCE.fire.boostedSpread : RESONANCE.fire.deathSpread) : 0;
     if (ctx.mods?.rules.has('burnSpreadsOnDeath')) n = Math.max(n, 3);
     if (n > 0) {
-      curSrc = e.burnSrc[i];
+      OWNER.cur = e.burnSrc[i];
       const m = nearestN(ctx, i, 3, n, k => e.burnT[k] <= 0);
       for (let j = 0; j < m; j++) applyStatus(ctx, QD[j], 'burn', e.burnDps[i], STATUS.burn.duration, depth);
     }
@@ -554,7 +603,7 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
     const full = rf > 0 || e.blightT[i] > 0;
     const stacks = full ? e.poisonN[i] : Math.floor(e.poisonN[i] / 2);
     if (stacks >= 1) {
-      curSrc = e.poisonSrc[i];
+      OWNER.cur = e.poisonSrc[i];
       const m = nearestN(ctx, i, rf >= 2 ? RESONANCE.poison.boostedRange : STATUS.poison.contagionRange, STATUS.poison.contagionTargets);
       for (let j = 0; j < m; j++) applyStatus(ctx, QD[j], 'poison', stacks, STATUS.poison.duration, depth);
     }
@@ -563,7 +612,7 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
   // ---- Curse: dark resonance makes it contagious (2 nearest within 4 m)
   if (e.curseT[i] > 0) {
     if (resonanceFactor(ctx, 'dark') > 0) {
-      curSrc = e.curseSrc[i];
+      OWNER.cur = e.curseSrc[i];
       const m = nearestN(ctx, i, RESONANCE.dark.contagionRange, RESONANCE.dark.curseContagion, k => e.curseT[k] <= 0);
       for (let j = 0; j < m; j++) applyStatus(ctx, QD[j], 'curse', e.curseAmt[i], STATUS.curse.duration, depth);
     }
@@ -583,6 +632,6 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
   // ---- killing spell's own death rule
   if (KILL.spellId) runRule(ctx, i, KILL.spellId, 'kill', depth);
   for (let k = 0; k < DEATH_WATCHES.length; k++) DEATH_WATCHES[k](ctx, i, depth);
-  curSrc = prevSrc;
+  OWNER.cur = prevSrc;
   void MutationFlag;
 }

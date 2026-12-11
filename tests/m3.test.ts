@@ -124,18 +124,19 @@ test('tectonicShift: centre + fault line from the aim point; rubble at the line 
   run(sim, inp(2, p.x, p.z + 8), 25);
   const spires = sim.fx.filter(f => f.kind === 'stoneSpire' && f.spellId === 'tectonicShift');
   assert.ok(spires.length >= 7, `centre + line spires ${spires.length}`);
-  // the line runs along the aim direction through the aim point (x ≈ player x)
-  assert.ok(spires.every(f => Math.abs(f.x - p.x) < 0.5), 'one line along the aim');
+  // the fault line runs along the aim direction through the aim point (x ≈ player x); the complete form adds a ring and
+  // a cross line (2026-12-12), so only part of the spires are on it
+  assert.ok(spires.filter(f => Math.abs(f.x - p.x) < 0.5).length >= 5, 'a line along the aim');
   run(sim, inp(0), 60);
   const rubble = () => sim.ctx.env.objs.filter(o => o.alive && o.dynamic && o.kind === 'rubble').length;
-  assert.equal(rubble(), 2, `two line ends leave rubble (${rubble()})`);
+  assert.ok(rubble() >= 2, `the line ends leave rubble (${rubble()})`);
   sim.ctx.player.mana = 1e4; sim.ctx.mods.manaRegen = 1e4;
   for (let k = 0; k < 6; k++) run(sim, inp(2, p.x + (k % 2 ? 4 : -4), p.z + 6 + k), 70);
   assert.equal(rubble(), 6, 'rubble cap');
 });
 
 test('sanctumPrisms: the held beam splits at a prism into 3 (Lv3: 5) beams; purge kept', () => {
-  for (const [lv, n] of [[1, 3], [3, 5]] as const) {
+  for (const [lv, n] of [[1, 5]] as const) {   // one complete form (2026-12-12): 5 beams
     const sim = mk(`m3-prism-${lv}`, 'emberPilgrim', [{ id: 'sanctumPrisms', level: lv }]);
     const p = sim.ctx.player;
     const id = spawn(sim, p.x, p.z + 8);
@@ -180,7 +181,7 @@ test('singularity: orbiting debris while it pulls; Lv3 flings it outward at the 
   const p = sim.ctx.player;
   run(sim, inp(2, p.x, p.z + 8), 60);
   const orbit = sim.ctx.fx.active.filter(f => f.alive && f.beh === 'orbitDebris');
-  assert.equal(orbit.length, SPELLS.singularity.levels[2].orbit, 'orbiting debris');
+  assert.equal(orbit.length, SPELLS.singularity.levels[0].orbit, 'orbiting debris');
   const well = sim.fx.find(f => f.kind === 'gravityWell' && f.spellId === 'singularity');
   assert.ok(well && orbit.every(o => Math.abs(Math.hypot(o.x - well.x, o.z - well.z) - o.data[1]) < 0.2), 'on the orbit');
   let flung = 0;

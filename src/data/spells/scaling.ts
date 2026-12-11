@@ -740,6 +740,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     dmg: { damage: true },
     nova: {},
     seed: { def: 3 },
+    seedHops: { def: 2 },
   },
   toxicRadiance: {
     amp: { def: 0 },

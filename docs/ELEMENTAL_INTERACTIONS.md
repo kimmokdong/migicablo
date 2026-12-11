@@ -87,6 +87,9 @@ Fusion-only statuses:
 The user's direction: element effects must be clearly felt, and reactions strong enough that using several elements
 is far better than one (no penalty for repeating one element). Code: `src/data/reactions.ts`, `src/sim/reactions.ts`.
 
+- **Ownership (2026-12-12): a reaction needs two different sources.** A spell never detonates a status only it
+  applied; shared after a second source; environment / innate always shared (combat-v3-mana-reactions.md §2.9).
+  §2.2's exclusions: only stormDeluge, thermalShock, emSingularity, eclipse, blazingBile remain (double mechanics).
 - **Consume and re-prime.** Every reaction removes the status it used (R9 crystalConduct now breaks the Freeze, R11
   clears Grounded/Pull, R12 wildfire removes the source Burn, R14 the source Poison, R15 the Curse, R16 the Shock).
   Per-target ICD 0.5 s for all reactions (R18 0). Global caps unchanged.

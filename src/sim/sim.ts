@@ -31,6 +31,8 @@ import * as combat from './combat';
 import * as deaths from './deaths';
 import * as enemyAI from './enemyAI';
 import * as statuses from './statuses';
+import { reactionReadyOn } from './reactions';
+import { spellMakesHeavy } from '../data/spells';
 import * as statRows from './statRows';
 import './hostile';            // registers hostile fx behaviours at module load (W2)
 
@@ -174,6 +176,11 @@ export class Sim implements SimApi {
   swapSlots(a: number, b: number): void { spells.swapSlots(this.ctx, a, b); this.refreshViews(); }
   // ---- stat preview (read-only; sim/statRows.ts)
   spellStats(id: string, level?: number): SpellStats | null { return statRows.spellStats(this.ctx, id, level); }
+  reactionReady(slot: number, reaction: number, enemy: number): boolean {
+    const s = this.ctx.spells.slots[slot];
+    if (!s) return false;
+    return reactionReadyOn(this.ctx, s.id, s.def.elements, spellMakesHeavy(s.id), reaction, enemy);
+  }
   spellLevelTable(id: string): SpellLevelTable | null { return statRows.spellLevelTable(this.ctx, id); }
   previewCard(card: string | OfferCard): CardPreview | null { return statRows.previewCard(this.ctx, card); }
   playerStats(): StatRow[] { return statRows.playerStats(this.ctx); }

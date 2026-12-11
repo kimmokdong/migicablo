@@ -15,7 +15,9 @@ export function spell(
   return {
     id, nameKo, i18n: `spell.${id}`, elements, tier, kind: id, fxKind: opts.fxKind ?? id, maxLevel: levels.length,
     targeting, range, groundOnly: opts.groundOnly ?? false, statuses, levels,
-    levelLines: levels.map((_, i) => [`spell.${id}.lv${i + 1}`]),
+    // evolved / fused spells are ONE complete form (combat v3, 2026-12-12): its card / tooltip lists every line the old
+    // Lv1–3 rows had (`spell.<id>.lv1..lv3`), since the form carries all of those behaviours
+    levelLines: tier > 0 && levels.length === 1 ? [[1, 2, 3].map(l => `spell.${id}.lv${l}`)] : levels.map((_, i) => [`spell.${id}.lv${i + 1}`]),
     tags: opts.tags ?? [],
   };
 }

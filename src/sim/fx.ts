@@ -6,6 +6,7 @@
 import type { FxEntity } from './api';
 import type { ElementId } from '../data/elements';
 import type { SimCtx } from './ctx';
+import { OWNER, ownerIndex } from './statusOwner';
 
 export const FX_DATA_LEN = 24;
 export const FX_HIT_MEMORY = 48;
@@ -117,7 +118,13 @@ export function updateFx(ctx: SimCtx): void {
     if (!f.alive) continue;
     f.age += dt;
     const up = updaters.get(f.beh);
-    if (up) up(ctx, f);
+    if (up) {
+      // reaction ownership: everything a spell's fx does counts as that spell (statusOwner.ts)
+      const prev = OWNER.cur;
+      OWNER.cur = f.spellId && !f.hostile ? ownerIndex(ctx.spells.srcNames, f.spellId) : 0;
+      up(ctx, f);
+      OWNER.cur = prev;
+    }
     if (f.alive && f.age >= f.life) ctx.fx.kill(f);
   }
   ctx.fx.compact();

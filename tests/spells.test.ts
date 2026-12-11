@@ -28,7 +28,7 @@ test('every SpellDef: levels.length === maxLevel, level lines present, behaviour
   for (const id of SPELL_IDS) {
     const d = SPELLS[id];
     assert.equal(d.levels.length, d.maxLevel, `${id} levels`);
-    assert.equal(d.maxLevel, d.tier === 0 ? 5 : 3, `${id} maxLevel`);
+    assert.equal(d.maxLevel, d.tier === 0 ? 5 : 1, `${id} maxLevel`);   // evolved / fused: one complete form (2026-12-12)
     assert.equal(d.levelLines.length, d.maxLevel, `${id} levelLines`);
     for (let i = 0; i < d.maxLevel; i++) assert.equal(d.levelLines[i][0], `spell.${id}.lv${i + 1}`);
     assert.ok(BEHAVIOURS[d.kind], `${id}: behaviour '${d.kind}'`);
@@ -175,7 +175,8 @@ test('grant / level / master / evolve / fuse rules', () => {
   assert.equal(ctx.spells.slots.length, 1);
   assert.equal(ctx.spells.slots[0].id, 'infernoTornado');
   assert.equal(ctx.spells.slots[0].level, 1);
-  assert.equal(ctx.spells.slots[0].def.maxLevel, 3);
+  assert.equal(ctx.spells.slots[0].def.maxLevel, 1);
+  assert.ok(!levelUpSpell(ctx, 'infernoTornado'), 'a fusion has no levels');
   assert.ok(grantSpell(ctx, 'chainLightning', 5));
   assert.ok(evolveSpell(ctx, 'chainLightning', 'arcLash'));
   assert.equal(ctx.spells.slots[1].id, 'arcLash');
@@ -318,7 +319,8 @@ test('reaction priority: Shatter beats Thermal Crack on a frozen target hit by a
   hitEnemy(ctx, 1, { amount: 10, elements: ['fire', 'ice'], spellId: 'thermalShock', slot: -1, noCrit: true });
   assert.equal(ctx.stats.reactionCounts.thermalCrack ?? 0, 0);
   e.chillAmt[2] = 3; e.chillT[2] = 3;
-  hit(ctx, 2, 'fire', 10);
+  // (another spell: the shatter shards above chilled enemy 2 with the 'test' spell — its own Chill, ownership rule)
+  hit(ctx, 2, 'fire', 10, { spellId: 'other' });
   assert.equal(ctx.stats.reactionCounts.thermalCrack ?? 0, 1);
 });
 

@@ -146,17 +146,20 @@ export const REACTION_PRIMERS: Readonly<Record<ReactionRule['status'], readonly 
 
 /** Spell-specific reaction exclusions (docs §2.2): a spell's own mechanic replaces a generic reaction. */
 export const REACTION_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = {
+  // Combat v3 ownership rule (statusOwner.ts): a spell never detonates a status only it applied, so exclusions that
+  // only stopped a spell from reacting with ITSELF are gone (infernoTornado → wildfire, steamGeyser → steamBurst).
+  // The five left stop a DOUBLE MECHANIC that would still happen with another spell's (or the rain's) status:
+  // stormDeluge's bolts already arc across every Wet enemy — a generic Conductive Surge on top would arc twice.
   stormDeluge: ['conductiveSurge'],
+  // thermalShock's Heat phase already FRACTURES chilled / marked enemies — Thermal Crack on top would double it.
   thermalShock: ['thermalCrack'],
-  infernoTornado: ['wildfire'],
-  // M2 (2026-12-11): the core's own tethers already reel (pull + Grounded) its Shocked targets and arc on snap — the
-  // generic Magnetize (Shock + gravity hit → pull ×2, Grounded, arcs) would fire on every 0.25 s tether tick of its own
-  // gravity share and double the mechanic.
+  // emSingularity's tethers already reel (pull + Grounded) Shocked targets and arc on snap — Magnetize would fire on
+  // every 0.25 s tether tick of its gravity share on any Shocked enemy and double the mechanic.
   emSingularity: ['magnetize'],
-  // M5a: the totality Eclipse Flare is this spell's own fixed version of Purging Flare (SPELL_DATABASE §3.1 #12).
+  // eclipse's totality Eclipse Flare IS its own Purging Flare (consumes Curse) — the corona's Light ticks every 0.5 s
+  // would otherwise also fire the generic one on any Cursed enemy.
   eclipse: ['purgingFlare'],
-  // M5b: steamGeyser's own Wet + Burn never triggers Steam Burst; blazingBile's own ignitions never trigger Toxic
-  // Detonation (SPELL_DATABASE §3.2 #14 / #18) — other spells still trigger both as usual.
-  steamGeyser: ['steamBurst'],
+  // blazingBile's ignitions already detonate poison stacks (4 × stacks, consuming half) — Toxic Detonation on top
+  // would detonate the same stacks twice. Another fire spell hitting a Volatile enemy still triggers it.
   blazingBile: ['toxicDetonation'],
 };

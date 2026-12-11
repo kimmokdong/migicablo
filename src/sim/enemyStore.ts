@@ -32,6 +32,9 @@ export interface EnemyRt extends EnemyStore {
   wardDmg: Float32Array;               // combat v3: damage taken while warded (erosion)
   innateT: Float32Array;               // combat v3: re-prime timer of the innate status
   primeHit: Float32Array;              // combat v3: damage of the last player-spell hit that applied a status (REACTION_SCALE)
+  // combat v3 reaction ownership (statusOwner.ts): status-source index of the ONE spell that owns the status, 0 = shared
+  oBurn: Int16Array; oWet: Int16Array; oChill: Int16Array; oFreeze: Int16Array; oShock: Int16Array; oPoison: Int16Array;
+  oCurse: Int16Array; oAir: Int16Array; oPull: Int16Array;
   // ---- core internals
   flags: Uint16Array;
   speed: Float32Array;                 // current base move speed (m/s) after elite/mutation/instability
@@ -79,6 +82,9 @@ export function createEnemyStore(capacity = ENEMY_CAPACITY): EnemyRt {
     ally: new Uint8Array(capacity), grounded: f(), stagger: f(), shieldMax: f(), spore: f(), blind: f(), blackFlame: f(), stasis: f(), sunk: f(),
     fear: f(), root: f(), corrode: f(), irradiate: f(), dazzle: f(), hex: f(),
     ward: new Uint8Array(capacity), innate: new Uint8Array(capacity), wardDmg: f(), innateT: f(), primeHit: f(),
+    oBurn: new Int16Array(capacity), oWet: new Int16Array(capacity), oChill: new Int16Array(capacity), oFreeze: new Int16Array(capacity),
+    oShock: new Int16Array(capacity), oPoison: new Int16Array(capacity), oCurse: new Int16Array(capacity), oAir: new Int16Array(capacity),
+    oPull: new Int16Array(capacity),
     flags: new Uint16Array(capacity), speed: f(), contactDmg: f(), armor: f(), mass: f(), xp: f(), dmgMul: f(), takenMul: f(), hoverY: f(),
     aiState: new Uint8Array(capacity), aiT: f(), aiCd: f(), aiX: f(), aiZ: f(), aiA: f(), aiB: f(), wantVx: f(), wantVz: f(),
     burnT: f(), burnDps: f(), wetT: f(), chillAmt: f(), chillT: f(), frozenT: f(), shockT: f(),

@@ -3,7 +3,8 @@
 // rapid as a cheap, frequent bolt whose reach depends on the poison already on the field.
 // ALL NUMBERS ARE PLACEHOLDERS.
 // The bolt strikes the enemy with the most Poison stacks within 12 m inside 60° of the aim (else the nearest there; with nothing in the cone, anywhere within 12 m).
-// If that target is not poisoned the bolt SEEDS `seed` stacks (+ `dmg` + Shock) and stops. Otherwise it CHAINS, jumping
+// If that target is not poisoned the bolt SEEDS `seed` stacks (+ `dmg` + Shock) on it and on `seedHops` (default 2)
+// more enemies ≤ 5 m (combat v3: it makes its own field), and stops. Otherwise it CHAINS, jumping
 // only between poisoned enemies (nearest unvisited within 5 m), up to `cap` targets (mana storm +5): each jump deals
 // `dmg` + 6 per converted stack, CONVERTS 2 stacks (rain: 3), CORRODES the target for 4 s (resistances neutral,
 // weaknesses +10 %; status corrodeT) and Shocks it.
@@ -43,11 +44,30 @@ function bolt(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, first: number): voi
   const els = slot.def.elements;
   const pl = ctx.player;
   if (e.poisonN[first] <= 0) {
-    ctx.events.push({ t: 'chain', kind: 'toxicCurrent', points: [pl.x, 1.2 + gy(ctx, pl.x, pl.z), pl.z, e.x[first], e.y[first] + 1, e.z[first]], elements: els, power: 0.6 });
-    ctx.events.push({ t: 'burst', kind: 'toxicSeed', x: e.x[first], y: e.y[first] + 1, z: e.z[first], radius: 0.8, elements: els, power: 0.6 });
-    Object.assign(S, slotSpec(slot, p.dmg));
-    S.status = 'poison'; S.statusPower = p.seed ?? 3; S.statusDur = 6; S.status2 = 'shock'; S.status2Power = 1; S.status2Dur = 1.5; S.chain = true;
-    hitEnemy(ctx, first, S);
+    // SEED: the bolt poisons its target and (combat v3, 2026-12-12) hops on to `seedHops` more enemies ≤ 5 m, seeding
+    // each — so the spell makes its own field to chain through on the next cast
+    const pts: number[] = [pl.x, 1.2 + gy(ctx, pl.x, pl.z), pl.z];
+    chainReset();
+    let cur = first;
+    for (let k = 0; k <= (p.seedHops ?? 2) && cur >= 0; k++) {
+      chainMark(e.id[cur]);
+      const x = e.x[cur], z = e.z[cur];
+      pts.push(x, e.y[cur] + 1, z);
+      ctx.events.push({ t: 'burst', kind: 'toxicSeed', x, y: e.y[cur] + 1, z, radius: 0.8, elements: els, power: 0.6 });
+      Object.assign(S, slotSpec(slot, p.dmg));
+      S.status = 'poison'; S.statusPower = p.seed ?? 3; S.statusDur = 6; S.status2 = 'shock'; S.status2Power = 1; S.status2Dur = 1.5; S.chain = true; S.noCrit = k > 0;
+      hitEnemy(ctx, cur, S);
+      const m = queryCircle(ctx, x, z, 5, QN);
+      let nx = -1, bd = Infinity;
+      for (let j = 0; j < m; j++) {
+        const o = QN[j];
+        if (e.state[o] !== EnemyState.Alive || chainVisited(e.id[o])) continue;
+        const d = (e.x[o] - x) ** 2 + (e.z[o] - z) ** 2;
+        if (d < bd) { bd = d; nx = o; }
+      }
+      cur = nx;
+    }
+    ctx.events.push({ t: 'chain', kind: 'toxicCurrent', points: pts, elements: els, power: 0.6 });
     return;
   }
   const cap = (p.cap ?? 20) + (ctx.env?.weather === 'manaStorm' ? 5 : 0);

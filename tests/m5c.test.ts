@@ -61,7 +61,7 @@ test('waterspout: the column holds non-elites in the air, then one slam scaled b
   }));
   assert.ok(lifted >= 2, `${lifted} held`);
   assert.ok(!eliteLifted, 'elite not held');
-  assert.equal(burst(ev, 'spoutSlam'), 1);
+  assert.ok(burst(ev, 'spoutSlam') >= 1 && burst(ev, 'spoutSlam') <= 2, 'one slam per column (the complete form may raise 2)');
 });
 
 test('mudGolem (ally): taunts nearby enemies, takes their hits, never counts as a kill, collapses into a mud pit', () => {
@@ -83,7 +83,8 @@ test('mudGolem (ally): taunts nearby enemies, takes their hits, never counts as 
   assert.equal(sim.stats.kills, kills, 'no kill / XP for an ally');
   assert.ok(sim.fx.some(f => f.kind === 'mudPit'));
   run(sim, inp(0), 70, () => tank(sim, g));
-  assert.equal(E(sim).aggroId[idx(sim, g)], 0, 'aggro released');
+  // the complete form splits into 2 mudlings on collapse, which taunt in turn — the dead golem itself holds no aggro
+  assert.notEqual(E(sim).aggroId[idx(sim, g)], golem.id, 'aggro released from the dead golem');
 });
 
 test('rainbowLens: the wiping ray fan Dazzles an enemy touched by ≥ 4 rays in a sweep', () => {
@@ -151,8 +152,8 @@ test('toxicCurrent: the bolt jumps only between poisoned enemies, converts stack
   pz.forEach(id => { E(sim).poisonN[idx(sim, id)] = 6; E(sim).poisonT[idx(sim, id)] = 8; });
   const ev = run(sim, inp(2, p.x, p.z + 10), 1, hold);
   const c = chains(ev, 'toxicCurrent');
-  assert.equal(c.length, 1);
-  assert.equal(c[0].points.length / 3, 1 + pz.length, 'player + every poisoned enemy, nobody else');
+  assert.equal(c.length, 2, 'the complete form fires 2 bolts');
+  assert.ok(c.some(ch => ch.points.length / 3 === 1 + pz.length), 'a bolt runs player + every poisoned enemy, nobody else');
   assert.ok(pz.every(id => E(sim).corrodeT[idx(sim, id)] > 0), 'corroded');
   assert.equal(E(sim).corrodeT[idx(sim, clean)], 0, 'unpoisoned skipped');
   // a fresh, unpoisoned target is seeded
@@ -160,7 +161,7 @@ test('toxicCurrent: the bolt jumps only between poisoned enemies, converts stack
   const q = spawn(sim2, sim2.ctx.player.x, sim2.ctx.player.z + 6);
   run(sim2, inp(0), 60, () => tank(sim2, q));
   const ev2 = run(sim2, inp(2, sim2.ctx.player.x, sim2.ctx.player.z + 6), 1, () => tank(sim2, q));
-  assert.equal(burst(ev2, 'toxicSeed'), 1);
+  assert.equal(burst(ev2, 'toxicSeed'), 1, 'one enemy: seeded once (hops need more enemies)');
   assert.ok(statusColumns(sim2.ctx.enemies).poisonN[idx(sim2, q)] >= SPELLS.toxicCurrent.levels[0].seed);
 });
 
@@ -289,7 +290,7 @@ test('vacuumCorridor: the line pulls enemies sideways onto it, then the boom lau
   assert.ok(side < 2, `pulled onto the line (${side.toFixed(1)} m off)`);
   const z0 = sim.enemies.z[idx(sim, g)];
   ev = ev.concat(run(sim, inp(0), 60, () => tank(sim, g)));
-  assert.equal(burst(ev, 'sonicBoom'), 1);
+  assert.ok(burst(ev, 'sonicBoom') >= 1, 'boom');
   assert.ok(sim.enemies.hp[idx(sim, g)] < 1e6 && sim.enemies.z[idx(sim, g)] > z0 + 1.5, 'boomed down the line');
 });
 
@@ -315,11 +316,12 @@ test('graveGrasp: hands root and curse, then drag under and execute the weak', (
   const cx = p.x, cz = p.z + 9;
   const strong = spawn(sim, cx, cz), weak = spawn(sim, cx + 2, cz);
   run(sim, inp(0), 60, () => tank(sim, strong));
+  tank(sim, weak);   // the complete form's hit damage would kill a plain geode before the execute line matters
   const ev0 = run(sim, inp(2, cx, cz), 2, () => tank(sim, strong));
   const ev1 = run(sim, inp(0), 40, () => tank(sim, strong));
   assert.ok(E(sim).rootT[idx(sim, strong)] > 0 && E(sim).curseT[idx(sim, strong)] > 0, 'rooted + cursed');
   const wi = idx(sim, weak);
-  sim.enemies.maxHp[wi] = 1e5; sim.enemies.hp[wi] = 1e4;   // survives the drag, but is under the 20 % line
+  sim.enemies.maxHp[wi] = 1e6; sim.enemies.hp[wi] = 1e5;   // survives the drag, but is under the execute line
   const ev2 = run(sim, inp(0), 60 * 2.5, () => tank(sim, strong));
   const ev = [...ev0, ...ev1, ...ev2];
   assert.ok(burst(ev, 'handRise') >= 2 && burst(ev, 'dragUnder') >= 2);

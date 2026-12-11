@@ -1,5 +1,5 @@
 // Shared body of the data-driven forced-fusion test (tests/fusions.test.ts, tests/fusions2.test.ts). For EVERY
-// registered recipe (FUSIONS ∩ SPELLS) at F1 and F3: two Lv5 parents → catalyst crucible → fuse → play against waves →
+// registered recipe (FUSIONS ∩ SPELLS) — its one complete form (2026-12-12; was F1 and F3): two Lv5 parents → catalyst crucible → fuse → play against waves →
 // idle tail. The shared harness (tools/sim/fusionHarness.ts) asserts: a slot is freed, both parents consumed,
 // damage > 0, ≥ 2 casts, mana per cast (per second for channels) matches the CAST_PROFILES class, the rapid-loss rule
 // matches the parents, no NaN / exception, no leaked fx or world objects after the effect ends. Plus determinism (same
@@ -24,12 +24,11 @@ export function fusionSuite(shard: number, shards: number): void {
   }
   ALL.forEach((r, k) => {
     if (k % shards !== shard) return;
-    for (const lv of [1, 3]) {
-      test(`forced fusion ${r.result} F${lv}: frees a slot, damages, spends its mana class, leaks nothing`, () => {
-        const res = runForcedFusion(r, lv, { seconds: PLAY_S, idle: IDLE_S });
-        assert.deepEqual(res.failures, [], `${r.result} F${lv}: ${res.failures.join(' ; ')}`);
-      });
-    }
+    // one complete form since 2026-12-12 (no fusion levels)
+    test(`forced fusion ${r.result}: frees a slot, damages, spends its mana class, leaks nothing`, () => {
+      const res = runForcedFusion(r, 1, { seconds: PLAY_S, idle: IDLE_S });
+      assert.deepEqual(res.failures, [], `${r.result}: ${res.failures.join(' ; ')}`);
+    });
     test(`forced fusion ${r.result}: deterministic`, () => {
       const a = runForcedFusion(r, 1, { seconds: DET_S, idle: 1, seedTag: '-det' });
       const b = runForcedFusion(r, 1, { seconds: DET_S, idle: 1, seedTag: '-det' });

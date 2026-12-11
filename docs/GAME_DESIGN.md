@@ -213,15 +213,25 @@ impossible (Collapse).
 - Base spell: **Lv1–Lv5**. Every level changes *behaviour* (count, shape, a new rule) — never a bare +damage level.
   Lv5 = **마스터 (Mastered)**, with a distinct visual upgrade.
 - From a mastered spell two growth branches compete:
-  - **진화 (Evolution, deep path)**: stays single-element, stays in its slot. Tier II (e.g. 화염구 → 지옥불) has 3 more
-    levels; at II‑3 and ≥2 Seals activated it can ascend to **Tier III Apex** (e.g. 초신성). Pure element = maximum
-    benefit from the run's resonance/environment, but full exposure to resistances.
+  - **진화 (Evolution, deep path)**: stays single-element, stays in its slot. Tier II (e.g. 화염구 → 지옥불) is **one
+    complete form with no levels** (user decision 2026-12-12: "진화융합은 레벨없이" — it carries every behaviour the old
+    II‑1..II‑3 rows unlocked). Pure element = maximum benefit from the run's resonance/environment, but full exposure to
+    resistances. (Tier III Apex ascension is out of scope for now.)
   - **융합 (Fusion, wide path)**: two mastered base spells of different elements merge into one **new spell with a new
     mechanic** (45 pairs). It occupies one slot → **frees a slot** for a new base spell. Deals split-element damage
-    (each half checks its own weakness/resistance), applies both statuses. Fused spells have 3 upgrade levels.
+    (each half checks its own weakness/resistance), applies both statuses. Fused spells are **one complete form with no
+    levels** (2026-12-12), like evolutions.
   - **Evolved spells cannot be fused, and fused spells cannot be evolved.** Choosing a branch for a mastered spell is
     final for that run — this is what keeps evolution vs fusion a real decision.
-  - **전설 융합 (Legendary Fusion)**: a small authored set (target 6–8). A fused spell at max level + one specific third
+  - **Power spikes (combat v3, user 2026-12-12: "융합하면 뽕맛 확 올라야 … 진화도 비례해서")**: evolution = 6 picks (5
+    levels + evolve), 1 slot; fusion = 11 picks (two Lv5 parents + fuse), 1 slot and frees one; two evolutions kept = 12
+    picks, 2 slots. Targets on the combined verdict (`tools/sim/spellTable.ts`): an evolution ≈ 1.6–1.9× its Lv5 base;
+    a fusion ≈ 1.5–1.8× its two Lv5 parents held together (reactions included) — the biggest single jump of a run — and
+    ≈ 0.9–1.05× the two parents' evolutions held together ("two evolutions in one slot, one pick cheaper"). Evolving
+    stays worthwhile: 6 picks, no partner element, and two separate spells keep reacting with each other; an evolved
+    spell can no longer fuse, so "evolve now or hold Lv5 for a fusion" is a timing decision. A run that has not evolved
+    or fused by ~minute 10 falls clearly behind (mid-enemy kill time ~2–3× an on-time build), not into a wall.
+  - **전설 융합 (Legendary Fusion)**: a small authored set (target 6–8). A fused spell + one specific third
     mastered spell (or a Tier II evolution) → a run-defining legendary. No open-ended recursion.
 - Evolution vs fusion must stay a real choice: evolution = higher single-slot ceiling + resonance scaling; fusion =
   breadth, slot economy, dual coverage, combo statuses. Balance target: an all-evolution build and an all-fusion build
@@ -244,7 +254,8 @@ impossible (Collapse).
 Full per-level tables, evolutions, all 45 fusions and legendaries: `SPELL_DATABASE.md`.
 
 ### 5.3 Level-up offer rules (steerable, not deterministic)
-- 3 cards (4 with a specific relic). Card types: new spell · spell level · new passive · passive level · evolution ·
+- 3 cards (4 with a specific relic). Card types: new spell · spell level (base spells only — evolved / fused spells have
+  no levels) · new passive · passive level · evolution ·
   fusion · rare special.
 - Weighting: owned-and-not-maxed items get ×2.5 weight; elements that fuse with a mastered spell get ×1.5; the run's
   resonant element gets ×1.3; never 3 cards of the same element unless the pool forces it.
@@ -258,7 +269,8 @@ Full per-level tables, evolutions, all 45 fusions and legendaries: `SPELL_DATABA
   results.
 - Slots full → no "new spell" cards (except via banish-free "replace" at a Crucible).
 - Per run: **다시 뽑기 Reroll ×2, 제외 Banish ×2, 건너뛰기 Skip (heals 5%)**; relics/characters can add more.
-- Cards show: icon, name, element, Lv → Lv, what changes, attack-pattern glyph, fusion/evolution partners owned,
+- Cards show: icon, name, element, Lv → Lv (evolve / fuse cards: the complete form compared with what it consumes — no
+  level table), what changes, attack-pattern glyph, fusion/evolution partners owned,
   environment synergy line, favoured/unfavoured enemy tag for this run. Information only — never a "recommended" badge.
 
 ### 5.4 Passives (5 slots, Lv1–3 each)

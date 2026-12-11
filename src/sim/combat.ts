@@ -308,7 +308,8 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
 
   // ---- statuses (only if still alive and not lethal)
   if (e.state[i] === EnemyState.Alive && e.hp[i] > 0) {
-    const prev = setStatusSource(statusSourceIndex(ctx, spec.spellId));
+    // world hits (environment) own nothing: their statuses are shared (reaction ownership, statusOwner.ts)
+    const prev = setStatusSource(spec.world ? 0 : statusSourceIndex(ctx, spec.spellId));
     STATUS_OVR.isIce = has(els, 'ice');
     const noBurn = rk === R.evaporate;
     if (spec.status && !(noBurn && spec.status === 'burn')) applyHitStatus(ctx, i, spec.status, spec.statusPower, spec.statusDur, depth);

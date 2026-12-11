@@ -1773,6 +1773,39 @@ dark; only the gravity hint remains (the ko.ts key is now unused).
 an enemy back slams it into up to 2 enemies just behind it; they and it take 20 % of the hit (40 % boosted). No new
 event (ordinary `hit` events).
 
+
+### 9.7 Reaction ownership and the HUD readiness call (2026-12-12)
+
+Rule (docs/game/combat-v3-mana-reactions.md §2.9): a spell never detonates a status only it applied. **New optional
+`SimApi.reactionReady?(slot, reaction, enemy): boolean`** — `slot` = spell slot index, `reaction` = REACTIONS index
+(src/data/reactions.ts order), `enemy` = enemy store index. True when a hit from that slot's spell would fire that
+reaction on that enemy right now: element (or heavy: `spellMakesHeavy`), the status present, the ownership rule, the
+spell's exclusions and the per-target ICD (`rIcd`). It ignores only the per-step cap and hit depth. Replace the HUD's
+own status + `rIcd` reading (`readyOn` in src/ui/reactionInfo.ts) with this call so the cue never shows a reaction
+the rule blocks. No new events; ownership is not drawn (statuses look the same whoever applied them).
+
+### 9.8 Evolved and fused spells are single forms — no levels (2026-12-12)
+
+User decision "진화융합은 레벨없이": every tier ≥ 1 spell (10 evolutions, 45 fusions) is ONE complete form carrying every
+behaviour its old Lv1–3 rows unlocked. Base spells keep Lv1–5; evolution / fusion conditions are unchanged. What the UI /
+HUD sees:
+
+- `SpellDef.maxLevel` = 1 and `levels.length` = 1 for tier ≥ 1. `SpellSlotView.level` = `maxLevel` = 1 for those slots
+  (`mastered` stays false — mastery is a base-spell state). **Slot level pips:** draw none (or one "complete form" mark)
+  for `tier ≥ 1`; do not draw 1/1 pips. Base spells unchanged.
+- `SpellDef.levelLines[0]` of a tier ≥ 1 spell lists ALL of `spell.<id>.lv1`, `.lv2`, `.lv3` (the parts of the one form).
+  Show them as the form's feature lines (no "Lv2:" / "Lv3:" labels).
+- Offers: no `spellLevel` card is ever made for a tier ≥ 1 spell (it is at max level the moment it appears). An evolve
+  card has `fromLevel` = the consumed base spell's level (5) and `toLevel` = 1; its `stat.cooldown` / `stat.damage` lines
+  compare the form with the consumed spell (as before). A fuse card has `fromLevel` 0, `toLevel` 1. Neither shows a level
+  arrow — show "→ 완성형" (or the form's name) instead of "Lv → Lv".
+- `spellLevelTable(id)` returns ONE row for tier ≥ 1 (`maxLevel` 1). The evolve / fuse card should not render a level
+  table: show the form's stats from `previewCard(card).after` next to `previewCard(card).consumed` (the spells it
+  removes, at their current levels) — "what you give up → what you get".
+- `RunRecord` / codex: unchanged shape. Saves store only discovery flags and mastered ids (no spell levels), so old data
+  loads as is; a dev `grantSpell(id, 3)` of an evolved / fused spell clamps to 1.
+- i18n: the `spell.<id>.lv2 / lv3` keys stay in use (as feature lines); nothing to delete.
+
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

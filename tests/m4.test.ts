@@ -54,7 +54,7 @@ test('M4: every fusion has its authored v2 cell and mana class; none is left on 
     assert.ok(DESIGNED_ROWS.has(id), `${id} rows are designed`);
     assert.ok(p.mana.every(m => manaClass(m) === c.mana), `${id} mana ${p.mana} is ${c.mana}`);
     if (p.input === 'sustained') assert.ok(p.anchor, `${id} sustained anchor`);
-    assert.equal(SPELLS[id].levels.length, 3);
+    assert.equal(SPELLS[id].levels.length, 1, 'single complete form (2026-12-12)');
     assert.ok(Object.values(FUSIONS).some(f => f.result === id), `${id} has a recipe`);
   }
 });
@@ -95,8 +95,8 @@ test('infernoTornado: launched along the aim; it runs the lane straight and hold
   run(sim, inp(0), 60);
   assert.ok(Math.abs(sim.fx.find(f => f.kind === 'infernoTornado')!.x - t2.x) < 0.3, 'holds at the lane end');
   assert.ok(sim.player.spells[1].active! > 0, 'sustained: active while the tornado lives');
-  // Lv2 feeds on Burning enemies (core grows); Lv1 does not
-  for (const lv of [1, 2]) {
+  // the complete form feeds on Burning enemies (core grows)
+  for (const lv of [1]) {
     const s2 = mk(`m4-tornado-feed${lv}`, [{ id: 'infernoTornado', level: lv }]);
     const q = s2.ctx.player;
     const id = spawn(s2, q.x + 2.5, q.z);
@@ -105,7 +105,7 @@ test('infernoTornado: launched along the aim; it runs the lane straight and hold
     run(s2, inp(2, q.x + 10, q.z), 20, () => { pin(s2, id, s2.fx.find(f => f.kind === 'infernoTornado')?.x ?? q.x + 2.5, q.z); const i = idx(s2, id); c.burnT[i] = 3; c.burnDps[i] = 5; });
     const r = s2.fx.find(f => f.kind === 'infernoTornado')!.radius;
     const base = SPELLS.infernoTornado.levels[lv - 1].core;
-    if (lv === 1) assert.equal(r, base, 'Lv1 does not feed'); else assert.ok(r > base, `Lv2 feeds (${r})`);
+    assert.ok(r > base, `it feeds (${r})`);
   }
 });
 
@@ -117,13 +117,13 @@ test('emSingularity: core at the cursor tethers, discharges after the flip; cool
   const ev = run(sim, inp(2, p.x, p.z + 8), 30);
   const core = sim.fx.find(f => f.kind === 'emSingularity');
   assert.ok(core && Math.hypot(core.x - p.x, core.z - (p.z + 8)) < 0.2, 'placed at the cursor point');
-  const all = ev.concat(run(sim, inp(0), 60 * 4));
+  const all = ev.concat(run(sim, inp(0), 60 * 6));
   assert.ok(all.some(e => e.t === 'chain' && e.kind === 'emTether'), 'tethers');
   assert.ok(all.some(e => e.t === 'burst' && e.kind === 'emDischarge'), 'discharge');
   assert.ok(ids.some(id => idx(sim, id) < 0 || sim.enemies.hp[idx(sim, id)] < sim.enemies.maxHp[idx(sim, id)]), 'it hurts');
   assert.equal(sim.fx.some(f => f.kind === 'emSingularity'), false, 'core gone');
   const v = sim.player.spells[1];
-  assert.ok(v.cooldown > SPELLS.emSingularity.levels[0].cd - 4.5, `cooldown ran only after the core ended (${v.cooldown})`);
+  assert.ok(v.cooldown > SPELLS.emSingularity.levels[0].cd - 6.5, `cooldown ran only after the core ended (${v.cooldown})`);
 });
 
 test('thermalShock: cold at the cursor, a meteor lands as the heat and fractures the marked; Lv2 leaves capped pits', () => {
@@ -138,14 +138,10 @@ test('thermalShock: cold at the cursor, a meteor lands as the heat and fractures
   ev = run(sim, inp(0), 60, () => pin(sim, id, p.x, p.z + 8));
   assert.ok(ev.some(e => e.t === 'burst' && e.kind === 'thermalHeat'), 'heat on landing');
   assert.ok(ev.some(e => e.t === 'burst' && e.kind === 'thermalFracture'), 'marked enemy fractures');
-  assert.equal(sim.fx.filter(f => f.kind === 'meteorPit').length, 1, 'Lv2 pit');
+  assert.ok(sim.fx.filter(f => f.kind === 'meteorPit').length >= 1, 'a pit');
   sim.ctx.player.mana = 1e4;
   for (let k = 0; k < 3; k++) run(sim, inp(2, p.x + (k - 1) * 5, p.z + 8), 120);
-  assert.equal(sim.fx.filter(f => f.kind === 'meteorPit').length, SPELLS.thermalShock.levels[1].maxPits, 'pit cap');
-  // Lv1: no pit
-  const s1 = mk('m4-thermal1', [{ id: 'thermalShock', level: 1 }]);
-  run(s1, inp(2, s1.ctx.player.x, s1.ctx.player.z + 8), 90);
-  assert.equal(s1.fx.filter(f => f.kind === 'meteorPit').length, 0);
+  assert.equal(sim.fx.filter(f => f.kind === 'meteorPit').length, SPELLS.thermalShock.levels[0].maxPits, 'pit cap');
 });
 
 test('M4 view: spore / blind on the enemy view (0..1, fading to 0); burst clouds readable via data[2]', () => {

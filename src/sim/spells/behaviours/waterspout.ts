@@ -16,7 +16,7 @@ import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { EF, resolveEnemy, type EnemyRt } from '../../enemyStore';
 import type { HitSpec } from '../../combat';
-import { applyPull, statusColumns } from '../../statuses';
+import { applyPull, markStatusOwner, statusColumns } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
 import { worldReaction, windDrift } from '../../environment';
 import { Walk, walkAt } from '../../../world/types';
@@ -95,6 +95,7 @@ registerSpellFx('waterspout', (ctx, f) => {
     let known = false;
     for (let k = 0; k < f.hitN && k < f.hitIds.length; k++) if (f.hitIds[k] === e.id[i]) { known = true; break; }
     if (!known && f.hitN < f.hitIds.length) { f.hitIds[f.hitN] = e.id[i]; f.hitTimes[f.hitN] = ctx.time; f.hitN++; f.data[0]++; }
+    markStatusOwner(ctx, i, 'airborne', e.airT[i] > 0);       // reaction ownership: this spout's own lift
     e.airT[i] = Math.max(e.airT[i], 0.2);
   }
   f.tickT -= ctx.dt;

@@ -355,6 +355,10 @@ export interface SimApi {
   // ---- stat preview (2026-12-11, §9.3): read-only, never changes the sim or its RNG
   /** Stat rows of spell `id` at `level` (default: the owned level, else 1) under the current passives / relics / world. */
   spellStats?(id: string, level?: number): SpellStats | null;
+  /** Combat v3 (FX_CONTRACT §9.7): would a hit from the spell in slot `slot` fire reaction `reaction` (REACTIONS index)
+   *  on enemy index `enemy` right now? Element / heavy, status present, the ownership rule ("a reaction needs two
+   *  different spells"), spell exclusions and the per-target ICD. False for an empty slot / dead enemy. */
+  reactionReady?(slot: number, reaction: number, enemy: number): boolean;
   /** Rows for every level 1..max of spell `id` (base and effective) with each level's i18n lines. */
   spellLevelTable?(id: string): SpellLevelTable | null;
   /** Before / after of an offer card (a card of the pending offer by key, or any OfferCard object). */

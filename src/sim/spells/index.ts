@@ -6,6 +6,7 @@ import type { SpellSlotView } from '../api';
 import { Walk, walkAt } from '../../world/types';
 import type { ElementId } from '../../data/elements';
 import { pairKey } from '../../data/elements';
+import { OWNER, ownerIndex } from '../statusOwner';
 import { CAST_PROFILES, EVOLUTIONS, FUSIONS, MANA, SPELLS, spellMakesHeavy, type CastProfile } from '../../data/spells';
 import { AUTO_CAST_PASSIVE } from '../../data/passives';
 import { COMBAT, REACTION_COUNT } from '../../data/reactions';
@@ -298,7 +299,10 @@ function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number): voi
   const def = slot.def;
   beginCast(ctx, s, slot, range);
   const p = def.levels[slot.level - 1];
+  const prevOwner = OWNER.cur;
+  OWNER.cur = ownerIndex(ctx.spells.srcNames, slot.id);          // reaction ownership: the cast's own statuses
   BEHAVIOURS[def.kind].cast(ctx, slot, p, T);
+  OWNER.cur = prevOwner;
   slot.castCount++;
   const pl = ctx.player;
   pl.castPulse = 1;

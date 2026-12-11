@@ -34,6 +34,9 @@ const HURT = process.argv.includes('--hurt');
 // kills are not capped by how many enemies spawn (at normal density every build clears the field and kills per mana
 // then only measures thrift)
 const CAPACITY = process.argv.includes('--capacity');
+const LATE = Number(arg('--late', '11'));                         // late-<el>: no evolve / fuse before this minute
+const BOSS_AT = Number(arg('--boss', '0'));                       // trigger the Calamity at this minute (0 = never)
+const T1 = Number(arg('--t1', '7')), T2 = Number(arg('--t2', '13'));   // expected spike windows (minutes) for --spikes
 const INVINCIBLE = CAPACITY;
 if (CAPACITY) { const a = DIRECTOR.alive as unknown as number[]; for (let k = 0; k < a.length; k++) a[k] = Math.round(a[k] * 2.5); }
 const HURT_BY: Record<string, number> = {};
@@ -78,15 +81,20 @@ interface Row {
   policy: string; seed: string; survived: number; died: boolean; kills: number; manaSpent: number; kpm: number;
   lowMana: number; rapidFire: number; rapidHeldSteps: number; rapidCadence: number;
   dmgTotal: number; shareReaction: number; shareDot: number; topSpell: string; shareTop: number;
-  manaIn: Record<string, number>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
+  manaIn: Record<string, number>; ttkT: Array<[number, string, number]>; bossTtk: number; bossStart: number; offerLog: Array<{ t: number; lv: number; reason: string; kinds: string[] }>; picks: Array<{ t: number; reason: string; kind: string }>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
   spells: string[]; reactions: number; crowd: number; wardBreaks: number;
 }
 
 function median(a: number[]): number { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
 
-function run(policy: string, seed: string): Row {
+function run(policy0: string, seed: string): Row {
+  let policy = policy0;
   // pair-<partner>: 재의 순례자 (fire) + exactly that one partner element (put into the run's element pool if the seed
   // left it out — measurement only); otherwise mono-<el> / mixed-<el> as before
+  // fuse-<el>: like mixed, but it plays for a fusion — two spells to Lv5, never evolves, takes the fuse card first
+  // nospike-<el>: mixed, never takes an evolve / fuse card · late-<el>: mixed, refuses them before --late minutes
+  const fuseSeek = policy.startsWith('fuse-'), noSpike = policy.startsWith('nospike-'), late = policy.startsWith('late-');
+  if (fuseSeek || noSpike || late) policy = 'mixed-' + policy.slice(policy.indexOf('-') + 1);
   const [mode0, el0] = policy.split('-') as ['mono' | 'mixed' | 'pair', ElementId];
   const pairWith = mode0 === 'pair' ? el0 : null;
   const mode: 'mono' | 'mixed' = mode0 === 'pair' ? 'mixed' : mode0;
@@ -117,16 +125,21 @@ function run(policy: string, seed: string): Row {
     // mixed, like a sensible player: the starter + one primer + one detonator — no 4th spell; level-ups go into those
     if (mode === 'mixed' && c.kind === 'newSpell' && sim.player.spells.length >= 3) return -Infinity;
     if (mode === 'mixed' && (c.kind === 'spellLevel' || c.kind === 'evolve' || c.kind === 'fuse')) s += 15;
+    const spike = c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary';
+    if (spike && (noSpike || (late && sim.time < LATE * 60))) return -Infinity;
+    if (fuseSeek) { if (c.kind === 'evolve') return -Infinity; if (c.kind === 'fuse') s += 80; if (c.kind === 'spellLevel') s += 10; }
     return s;
   };
   const resolve = () => {
     for (let attempt = 0; attempt < 3 && sim.pendingOffer; attempt++) {
       const o = sim.pendingOffer;
+      if (attempt === 0) offerLog.push({ t: sim.time, lv: sim.player.level, reason: o.reason, kinds: o.cards.map(c => c.kind === 'special' ? `special:${c.id}` : c.kind) });
       let best: OfferCard | null = null, bs = -Infinity;
       for (const c of o.cards) { const s = score(c); if (s > bs) { bs = s; best = c; } }
       if ((bs < REROLL_THRESHOLD || !best) && o.canReroll && sim.player.rerolls > 0 && attempt < 2) { const r0 = sim.player.rerolls; sim.rerollOffer(); if (sim.player.rerolls < r0) continue; }
       if (!best || bs === -Infinity) { sim.skipOffer(); return; }
       if (spellCard(best)) for (const x of best.elements) allowed.add(x);
+      picks.push({ t: sim.time, reason: o.reason, kind: best.kind === 'special' ? `special:${best.id}` : best.kind });
       sim.chooseOffer(best.key);
       if (sim.pendingOffer === o) sim.skipOffer();
       return;
@@ -134,12 +147,16 @@ function run(policy: string, seed: string): Row {
     if (sim.pendingOffer) sim.skipOffer();
   };
 
+  const offerLog: Array<{ t: number; lv: number; reason: string; kinds: string[] }> = [];
+  const picks: Array<{ t: number; reason: string; kind: string }> = [];
   // per-enemy probe: first player damage time, distinct elements
   const first = new Map<number, { t: number; mask: number; cls: 'trash' | 'mid' | 'elite' }>();
   const ELI: Record<string, number> = {};
   const elBit = (x: string) => 1 << (ELI[x] ??= Object.keys(ELI).length);
   const ttk = { trash: [] as number[], mid: [] as number[], elite: [] as number[] };
   const elems = [0, 0, 0, 0];
+  const ttkT: Array<[number, string, number]> = [];
+  let bossT0 = -1, bossTtk = NaN;
   const ctx = sim.ctx;
   (ctx.hooks.onHit ??= []).push((c, i, spec, amount) => {
     if (spec.world || !(amount > 0)) return;
@@ -153,11 +170,13 @@ function run(policy: string, seed: string): Row {
     for (const x of spec.elements) r.mask |= elBit(x);
   });
   ctx.hooks.onKill.push((c, i) => {
+    if (c.enemies.elite[i] === 3 && bossT0 >= 0 && !Number.isFinite(bossTtk)) bossTtk = c.time - bossT0;
     const r = first.get(c.enemies.id[i]);
     if (!r) return;
     first.delete(c.enemies.id[i]);
     if (c.enemies.elite[i] === 3) return;
     ttk[r.cls].push(c.time - r.t);
+    ttkT.push([c.time, r.cls, c.time - r.t]);
     let n = 0; for (let m = r.mask; m; m &= m - 1) n++;
     elems[Math.min(3, n)]++;
   });
@@ -167,6 +186,7 @@ function run(policy: string, seed: string): Row {
   let low = 0, n = 0, heldReady = 0, heldFired = 0, heldSec = 0, heldCasts = 0, crowdN = 0, crowdSum = 0;
   for (let k = 0; k < steps; k++) {
     if (sim.pendingOffer) resolve();
+    if (BOSS_AT > 0 && bossT0 < 0 && sim.time >= BOSS_AT * 60) { sim.dev.triggerBoss(); bossT0 = sim.time; }
     if (sim.player.catalysts > 0 && !sim.pendingOffer && wantsCatalyst(cb, sim)) sim.useCatalyst();
     if (sim.ctx.progress.runOver || !sim.player.alive) break;
     botInput(mb, sim, input);
@@ -200,10 +220,10 @@ function run(policy: string, seed: string): Row {
   const spent = st.manaSpent ?? 0;
   let reactions = 0; for (const v of Object.values(st.reactionCounts)) reactions += v;
   return {
-    policy, seed, survived: sim.time, died: !sim.player.alive, kills: st.kills, manaSpent: spent, kpm: spent > 0 ? st.kills / spent * 100 : Infinity,
+    policy: policy0, seed, survived: sim.time, died: !sim.player.alive, kills: st.kills, manaSpent: spent, kpm: spent > 0 ? st.kills / spent * 100 : Infinity,
     lowMana: low / Math.max(1, n), rapidFire: heldReady ? heldFired / heldReady : NaN, rapidHeldSteps: heldReady, rapidCadence: heldSec ? heldCasts / heldSec : NaN,
     dmgTotal: total, shareReaction: (st.damageReaction ?? 0) / Math.max(1, total), shareDot: (st.damageDot ?? 0) / Math.max(1, total), topSpell: top, shareTop: topD / Math.max(1, total),
-    manaIn: { ...(st.manaIn ?? {}) }, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions, crowd: crowdN ? crowdSum / crowdN : NaN, wardBreaks: st.reactionCounts.wardBreak ?? 0,
+    manaIn: { ...(st.manaIn ?? {}) }, offerLog, picks, ttkT, bossTtk, bossStart: bossT0, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions, crowd: crowdN ? crowdSum / crowdN : NaN, wardBreaks: st.reactionCounts.wardBreak ?? 0,
   };
 }
 
@@ -237,4 +257,39 @@ for (const pol of POLICIES) {
 if (HURT) console.log('\ndamage taken by nearest enemy type:', Object.entries(HURT_BY).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · '));
 console.log('\nper run: policy seed | spells at the end');
 for (const r of rows) console.log(`  ${r.policy} ${r.seed} ${r.died ? `died ${f1(r.survived / 60)}m` : 'alive'} | ${r.spells.join(' ')}`);
+if (process.argv.includes('--spikes')) {
+  // pick pacing (first / second evolve-or-fuse pick), TTK of trash / mid before T1, T1–T2, after T2, boss TTK
+  console.log(`\nspikes (T1 ${T1} min, T2 ${T2} min): policy | 1st spike min (median; per seed) | 2nd spike | TTK trash <T1 / T1–T2 / >T2 | TTK mid same | boss TTK s (median; per seed) | deaths`);
+  const win = (r: Row, cls: string, a: number, b: number) => r.ttkT.filter(([t, c]) => c === cls && t >= a * 60 && t < b * 60).map(x => x[2]);
+  for (const pol of POLICIES) {
+    const rs = rows.filter(r => r.policy === pol);
+    const sp = rs.map(r => r.picks.filter(p => p.kind === 'evolve' || p.kind === 'fuse' || p.kind === 'legendary').map(p => p.t / 60));
+    const s1 = sp.map(x => x[0] ?? NaN), s2 = sp.map(x => x[1] ?? NaN);
+    const tt = (cls: string) => [[0, T1], [T1, T2], [T2, 999]].map(([a, b]) => f1(median(rs.flatMap(r => win(r, cls, a, b))))).join(' / ');
+    const bt = rs.map(r => r.bossTtk);
+    // TTK in the 90 s before / after each run's first and second spike (trash and mid pooled with their medians)
+    const around = (k: 0 | 1, cls: string) => {
+      const pre: number[] = [], post: number[] = [];
+      rs.forEach((r, j) => { const t = sp[j][k]; if (t === undefined) return; pre.push(...win(r, cls, t - 1.5, t)); post.push(...win(r, cls, t, t + 1.5)); });
+      return `${f1(median(pre))}→${f1(median(post))}`;
+    };
+    console.log(`  ${pol.padEnd(14)} ${f1(median(s1.filter(Number.isFinite)))} (${s1.map(f1).join(' ')}) | ${f1(median(s2.filter(Number.isFinite)))} (${s2.map(f1).join(' ')}) | ${tt('trash')} | ${tt('mid')} | ${f1(median(bt.filter(Number.isFinite)))} (${bt.map(v => Number.isFinite(v) ? f1(v) : '—').join(' ')}) | ${rs.filter(r => r.died).length}/${rs.length} | around spikes (90 s before→after) 1st trash ${around(0, 'trash')} mid ${around(0, 'mid')} · 2nd trash ${around(1, 'trash')} mid ${around(1, 'mid')} | deaths at ${rs.filter(r => r.died).map(r => f1(r.survived / 60)).join(' ') || '—'}`);
+  }
+}
+if (process.argv.includes('--offers')) {
+  // offer starvation: level-up offers, when the first filler card appears, and what the picks went into
+  console.log('\noffers (level-ups only): policy | level-ups | first filler min / player Lv | filler share of cards | picks: spells / passives / relic-type / filler / skipped');
+  for (const pol of POLICIES) {
+    const rs = rows.filter(r => r.policy === pol);
+    const lu = rs.map(r => r.offerLog.filter(o => o.reason === 'levelUp'));
+    const firstF = rs.map(r => r.offerLog.find(o => o.reason === 'levelUp' && o.kinds.some(k => k.startsWith('special:'))));
+    const cards = lu.flat().flatMap(o => o.kinds), fill = cards.filter(k => k.startsWith('special:')).length;
+    const kindOf = (k: string) => ['newSpell', 'spellLevel', 'evolve', 'fuse', 'legendary', 'replaceSpell'].includes(k) ? 'spell' : k.startsWith('newPassive') || k.startsWith('passiveLevel') ? 'passive' : k.startsWith('special:') ? 'filler' : 'relic';
+    const pk = { spell: 0, passive: 0, relic: 0, filler: 0 } as Record<string, number>;
+    for (const r of rs) for (const p of r.picks) if (p.reason === 'levelUp') pk[kindOf(p.kind)]++;
+    const nLU = mean(lu.map(x => x.length)), nPick = (k: string) => f1(pk[k] / rs.length);
+    const skipped = mean(rs.map((r, k) => lu[k].length - r.picks.filter(p => p.reason === 'levelUp').length));
+    console.log(`  ${pol.padEnd(14)} ${f1(nLU)} | ${firstF.map(o => o ? `${f1(o.t / 60)}m/Lv${o.lv}` : 'none').join(' ')} | ${pct(fill / Math.max(1, cards.length))} | ${nPick('spell')} / ${nPick('passive')} / ${nPick('relic')} / ${nPick('filler')} / ${f1(skipped)}`);
+  }
+}
 if (JSON_OUT) (await import('node:fs')).writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));

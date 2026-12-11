@@ -2,7 +2,8 @@
 // Cell: SUSTAINED × POINT (§0.6 index). One press opens a condenser at the cursor; the cooldown starts when the
 // condenser has fired its core (anchor 'condenser'). Mana MID: a redistributor — it pays off with other poison.
 // ALL NUMBERS ARE PLACEHOLDERS.
-// CONDENSER r6 for `life` s: pulls enemies (2 m/s, Grounded) and draws world poison clouds from r10 (gale r14) — each
+// CONDENSER r6 for `life` s: pulls enemies (2 m/s, Grounded), deals `dmg` + 1 Poison every 0.5 s inside (combat v3
+// standalone floor) and draws world poison clouds from r10 (gale r14) — each
 // absorbed cloud stores +10 stacks. At the end it EXTRACTS half of every inside enemy's stacks (4 damage per stack) and
 // stores them (rain −20 %; at least 20 stored), then LAUNCHES the compressed core (0.8 s flight) at the densest pack ≥ 8 m
 // from it (within 16 m of the player; else 10 m beyond the condenser away from the player). BURST r5: the stored stacks
@@ -83,6 +84,13 @@ registerSpellFx('condenser', (ctx, f) => {
     if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss)) continue;
     applyPull(ctx, i, f.x, f.z, 2, 0.15);
     if ((ctx.tick + i) % 15 === 0) applyStatus(ctx, i, 'grounded', 1, 0.5, f.depth);
+    // combat v3 standalone floor (2026-12-12): the condenser's own toxic pressure — `dmg` + 1 Poison stack every 0.5 s
+    // to every enemy inside — so it has stacks to extract even with no other poison on the field
+    if ((ctx.tick + i) % 30 === 0 && (f.dmg ?? 0) > 0) {
+      Object.assign(S, fxSpec(f, f.dmg));
+      S.status = 'poison'; S.statusPower = 1; S.statusDur = 6; S.noCrit = true; S.originX = f.x; S.originZ = f.z;
+      hitEnemy(ctx, i, S);
+    }
   }
   // draw world poison clouds
   for (const o of ctx.env.objs) {

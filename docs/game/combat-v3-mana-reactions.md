@@ -25,6 +25,32 @@ Status: user decisions of 2026-12-11 + draft numbers. Numbers are starting point
 6. Holding a rapid spell until mana is gone is the player's own choice — no automatic reserve for auto-cast.
 7. No penalty for repeating one element; only mixing is rewarded.
 8. Fusion conditions stay as they are (two un-evolved Lv5 base spells).
+9. **A reaction needs two different sources** (user-approved 2026-12-12; code `src/sim/statusOwner.ts`). Every reaction
+   status on an enemy (Burn, Wet, Chill, Freeze, Shock, Poison, Curse, Airborne, Pull / Grounded) remembers who put it
+   there: ONE spell (its owner) or SHARED. A hit from spell X never fires a reaction whose status on that enemy is owned
+   exclusively by X — any other spell fires it normally. If a different source applies or refreshes the status while
+   it is up, it becomes shared and anyone, X included, may detonate it. Statuses from the environment (rain, weather,
+   world reactions), from pre-primed enemies (`innate`) and from sources with no spell are always shared. Everything a
+   spell does counts as that spell: its casts, projectiles, zones, summons / allies, delayed parts, and the reactions
+   it triggers (a reaction's own hits and statuses belong to the spell whose hit triggered it). Two-status rules
+   (파쇄 on Freeze, 굴절 / 온도 균열 on Chill ≥ 2 or Freeze, 압괴 on Pull or Grounded) are blocked only when every one of
+   those statuses present on the enemy is the hitting spell's own. A crowd detonation skips crowd members whose status
+   is the trigger spell's own. Statuses stay one status each (same look, duration, effects); a fusion's own built-in
+   mechanics (e.g. 전격 폭우's arcs across its own Wet) are not reactions and are unaffected. `REACTION_EXCLUSIONS` keeps
+   only five entries where a double mechanic would remain even with another spell's status (stormDeluge, thermalShock,
+   emSingularity, eclipse, blazingBile; reasons in src/data/reactions.ts). Player wording: "반응은 서로 다른 마법 둘이
+   만나야 일어납니다" — true for spell + spell; a single spell still reacts with rain / weather / pre-primed enemies and
+   with world objects (puddles, crystals …), and 방벽 붕괴 (Light vs an enemy shield) needs no status.
+10. **Evolved and fused spells have no levels** (user 2026-12-12: "진화융합은 레벨없이"). Each is one complete form with
+   everything its old Lv1–3 rows unlocked; base spells keep Lv1–5. Investment: evolution 6 picks / 1 slot, fusion 11 /
+   1 slot (frees one), two evolutions 12 / 2 slots, two Lv5 parents 10 / 2 slots.
+11. **Evolving and fusing are big power spikes** (user 2026-12-12: "융합하면 뽕맛 확 올라야 … 어느 정도 타이밍에 융합이나
+   진화 안 되면 그 판은 좀 어려워질 수 있는 정도"). Bands on the combined verdict (`tools/sim/spellTable.ts`, "Power
+   spikes"): evolved form ≈ 1.6–1.9× its Lv5 base; fusion ≈ 1.5–1.8× both Lv5 parents held together (reactions
+   included) and ≈ 0.9–1.05× both parents' evolutions held together; fusion ÷ one evolution is reported only; each tier
+   within ≈ 0.8–1.3× of its median. Expected windows for the fire character on normal (measured with
+   `tools/sim/combatV3.ts --spikes`): first spike by T1 ≈ 6 min, second by T2 ≈ 10 min; a build that never spikes falls
+   behind after them (mid-enemy time-to-kill ≈ 2–3×) without dying on normal.
 
 ## 3. Stage A — mana and the rapid cell (draft numbers)
 

@@ -463,7 +463,12 @@ Spread), displacement, and puddles for world reactions.
 ## 2. Evolutions (진화)
 
 Rules (from `GAME_DESIGN.md` §5.1): an evolution card is offered once a base spell is Lv5. Taking it converts the spell
-in place to Tier II level 1 (II‑1); two more picks reach II‑3. At II‑3, with ≥ 2 Seals activated, an **Apex** card
+in place to its Tier II form. **Since 2026-12-12 (user decision "진화융합은 레벨없이") a Tier II spell is ONE complete
+form with no levels**: `src/data/spells/evolutions.ts` holds one row per evolution, carrying every behaviour the old
+II‑1..II‑3 rows unlocked (the per-spell "II‑2 / II‑3" notes below now describe parts of the one form), and its card /
+tooltip lists all three `spell.<id>.lv1..lv3` lines. Damage numbers were retuned so the form is ≈ 1.6–1.9× its Lv5
+base on the combined verdict (a felt power spike; `tools/sim/out/spellTable.md`, "Power spikes" 1; `EVOLVED_PW`
+plagueSpores 1.7 because its damage is Poison stacks rather than row keys). (Historical: at II‑3, with ≥ 2 Seals activated, an **Apex** card
 can appear (also via Catalyst/Crucible). ~~Every tier replaces the attack mechanic~~ **(superseded 2026-12-11 by §0.6
 rule 1: an evolution keeps its base spell's input model, aim and mana class)**; the Apex keeps the Tier II
 behaviour running underneath and adds its own signature mechanic on a separate timer. Evolved spells are pure-element:
@@ -649,8 +654,14 @@ rocks; audio: vacuum inhale → crunch.
 
 ## 3. Fusions (융합) — all 45 pairs
 
-Rules: two **mastered base spells** (Lv5) of different elements → one fused spell at F1 in one slot (the other slot is
-freed). F1 → F3 (2 more picks). Damage split per §0.2; both statuses apply. A fused spell cannot be fused again; it can
+Rules: two **mastered base spells** (Lv5) of different elements → one fused spell in one slot (the other slot is
+freed). **Since 2026-12-12 a fused spell is ONE complete form with no levels** — the row in `src/data/spells/fusions.ts`
+(`form(row, damageKeys)`) carries every behaviour the old F1..F3 rows unlocked ("F2 / F3" notes in this section and in the
+behaviour files now describe parts of the one form); the old F3 damage (FLDM 1.5 × the old fitted `pw`) was baked into
+the row and then retuned to the power-spike bands (`GAME_DESIGN.md` §5.1: ≈ 1.5–1.8× both Lv5 parents held together,
+≈ 0.9–1.05× both evolutions held together; "Power spikes" 2–4 in `tools/sim/out/spellTable.md`). Mechanic floors added
+in the same pass: toxicCurrent's seeding bolt hops to 2 more enemies (`seedHops`), toxicCondensate's condenser deals
+`dmg` + 1 Poison every 0.5 s to what it holds, flashRail's rail is 2 m wide. The "ALL NUMBERS ARE PLACEHOLDERS" notes are superseded by those measured numbers. Damage split per §0.2; both statuses apply. A fused spell cannot be fused again; it can
 only become a Legendary (§4). Evolved spells cannot be fused (keeps the branches a real choice).
 
 Design test applied to every entry: *the fused spell can be described without saying "casts both parents"*, and its

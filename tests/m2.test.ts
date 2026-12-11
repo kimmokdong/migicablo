@@ -50,7 +50,7 @@ test('every evolution stays in its base spell\'s cell (input × aim) and mana cl
     if (a.input === 'rapid') assert.ok(b.mana.every(m => m > 0 && m <= 6), `${to}: rapid evolution keeps a small cost (${b.mana})`);
     assert.equal(b.anchor, a.anchor, `${to}: same sustained anchor`);
     if (from === 'tidalWave') assert.ok(SPELLS[to].levels.every(l => l.cd >= 6), 'greatTsunami stays cooldown-limited');
-    assert.equal(SPELLS[to].maxLevel, 3);
+    assert.equal(SPELLS[to].maxLevel, 1, 'single complete form (2026-12-12)');
     assert.equal(SPELLS[to].elements[0], SPELLS[from].elements[0]);
   }
 });
@@ -98,7 +98,7 @@ test('hellfire: blast, then burning ground; Lv3 ground erupts on expiry', () => 
   const ev = run(sim, inp(2, p.x, p.z + 8), 70, () => pin(sim, eid, p.x, p.z + 8));
   assert.equal(CAST_PROFILES.hellfire.input, 'rapid', 'combat v3: the rapid-cell evolution of fireball');
   assert.ok(casts(ev, 'hellfire') >= 2, `held: a short-cooldown rapid (${casts(ev, 'hellfire')} casts in 70 steps)`);
-  assert.ok(sim.fx.filter(f => f.kind === 'hellfirePit').length <= SPELLS.hellfire.levels[2].maxPits, 'patches capped');
+  assert.ok(sim.fx.filter(f => f.kind === 'hellfirePit').length <= SPELLS.hellfire.levels[0].maxPits, 'patches capped');
   assert.ok(ev.some(e => e.t === 'burst' && e.kind === 'hellfireImpact'), 'blast');
   assert.ok(sim.fx.some(f => f.kind === 'hellfirePit'), 'burning ground');
   const ev2 = run(sim, inp(0), 60 * 4, () => pin(sim, eid, p.x, p.z + 8));

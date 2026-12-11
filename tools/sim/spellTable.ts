@@ -1,216 +1,502 @@
-// Spell balance CHECK (combat v3, 2026-12-12) — measures every spell at its first and last level, nothing is tuned here.
-//   npx tsx tools/sim/spellTable.ts [--only id,id] [--shard i/n] [--json out.json]
+// Spell VALUE harness (combat v3, 2026-12-12) — measures, never tunes.
+//   npx tsx tools/sim/spellTable.ts --shard i/n --json part_i.json        (measure; shards run in parallel)
 //   npx tsx tools/sim/spellTable.ts --merge a.json,b.json [--out tools/sim/out/spellTable.md]
-// Setup per measurement: 재의 순례자 (fire character), difficulty 1 (no free auto slot), no passives / relics, the
-// measured spell granted at the level and ONLY its slot held (the starter fireball is never pressed), aim at the pack
-// centre 7 m ahead. Dummies: `splitter` (mid tier, crystal family, no armour), pinned in place every step with HP held
-// high but max HP at its spawned value (difficulty 1, minute 0) so % max-HP effects are not inflated (they never die,
-// never split, never move); 1 · 3 · 8 dummies 1.6 m apart (hex cluster) and one elite (ward off).
-// Damage = every player `hit` event (direct, DoT, the spell's own reactions), divided by the crystal family's element
-// multiplier of the hit's element so no element is favoured by the dummy choice.
-//   unlimited: mana refilled every step, 15 s → damage per cast, mana per cast / per second, damage per mana, DPS
-//   regen-limited: 1 / 3 / 8 dummies, start at 0 mana, base regen only, 20 s → sustained DPS
-// Statused per cast = distinct dummies carrying any status right after a cast (averaged); uptime = share of
-// dummy-steps with any status (8 dummies, unlimited).
+//   npx tsx tools/sim/spellTable.ts --only fireball,miasma                  (quick look, prints the report)
+//   npx tsx tools/sim/spellTable.ts --sanity id,id,… [--minutes 6]          (harness vs full bot runs)
+//
+// Why this replaced the pinned table (now tools/sim/out/spellTable_pinned.md): dummies that never move or die made
+// pulls / fear / knockback / traps / trails worthless, let a spell loop reactions on its own statuses forever, and
+// measured every spell alone although the shipping character always holds 화염구. Here (one run = 30 s):
+//  · real enemies of the current tiers (trash + mid wave, minute 5 stats, normal difficulty) spawn 15 m away in packs
+//    and WALK at the player; the pack is refilled to S 4 / M 10 / L 20 alive; an elite case (one elite at a time);
+//  · the player kites on a fixed deterministic circle (r 9 m) — or stands still in one case; never dies (HP pool 1e6)
+//    so the damage it takes is measured; player level fixed at 10 (reaction power scales with it);
+//  · aim = the centroid of the enemies within 3 m of the nearest enemy (what a player points at);
+//  · value = enemy HP removed with overkill clipped (+ kills), per mana and per second; mana unlimited (refilled) or
+//    regen-limited (starts full, base regen); allies / summons / delayed releases count through the HP they remove;
+//  · control as its own columns: enemy-seconds disabled (freeze, stun / stagger, root, fear, airborne, stasis, sunk)
+//    and slow-weighted enemy-seconds (Σ (1 − speed multiplier)), per mana — never turned into damage;
+//  · team: the spell together with 화염구 (same level band) vs 화염구 alone, and — when fire has no reaction with the
+//    spell — with a complementary base spell instead; spells that need a precondition get it supplied by a partner;
+//  · reaction ownership is in force (a spell never detonates its own statuses), so solo numbers hold no self-reactions;
+//  · 3 seeds for the main cells, median + spread, cells with spread > 35 % are marked ≈ (unreliable).
+// The combined VERDICT is written at the top of the report.
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { createSim, type Sim } from '../../src/sim/sim';
-import { HitFlag, type InputState, type SimEvent } from '../../src/sim/api';
+import { EnemyState, HitFlag, type InputState } from '../../src/sim/api';
 import { makeArenaWorld } from '../../src/world/testWorld';
-import { SPELLS, SPELL_IDS, CAST_PROFILES, EVOLUTIONS, FUSIONS, spellMakesHeavy } from '../../src/data/spells';
+import { SPELLS, SPELL_IDS, CAST_PROFILES, EVOLUTIONS, FUSIONS, BASE_SPELL_BY_ELEMENT, spellMakesHeavy } from '../../src/data/spells';
 import { REACTIONS, REACTION_PRIMERS } from '../../src/data/reactions';
-import { ENEMY_INDEX } from '../../src/data/enemies';
-import { elementMul } from '../../src/sim/combat';
-import { statusColumns } from '../../src/sim/statuses';
 import type { ElementId } from '../../src/data/elements';
+import { createBot, botInput } from './bots';
 
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const DT = 1 / 60;
-const DUMMY = 'splitter';
-const OFF = 7, GAP = 1.6;
+const SECONDS = 30;
+const PACK = { S: 4, M: 10, L: 20, E: 1 } as const;
+type Pack = keyof typeof PACK;
+const WAVE = ['shardling', 'wisp', 'geode', 'dartling', 'shardling', 'splitter', 'wisp', 'bulwark', 'shardling', 'geode'];
+const ELITES = ['sentinel', 'geode', 'bulwark'];
+const SEEDS = ['a', 'b', 'c'];
+const PLAYER_LEVEL = 10;
+/** Spawn distance: far enough that traps / walls / trails matter, near enough that a strong build is not starved
+ *  (the pack is topped up every 0.1 s, so kills are not capped by supply; the measured average alive is reported). */
+const SPAWN_D = 10;
+/** Spells that only work on something another spell provides: measured cold AND with the provider as partner. */
+const PRECONDITION: Record<string, { partner: string; what: string }> = {
+  toxicCondensate: { partner: 'miasma', what: 'Poison stacks / clouds to inhale' },
+  toxicCurrent: { partner: 'miasma', what: 'Poisoned enemies to jump between' },
+};
 
-export interface Meas {
-  id: string; level: number; tier: number; input: string; aim: string; elements: string[];
-  casts: number; dmgPerCast: number; manaPerCast: number; manaPerSec: number; cd: number;
-  dpm: [number, number, number]; dps: [number, number, number]; dpsElite: number; dpsRegen: [number, number, number];
-  rxShare: number; statusedPerCast: number; uptime: number; primes: string[]; detonates: string[]; natural: 1 | 3 | 8; note: string;
+// ---- tiny deterministic RNG (tool side only)
+function rng(seed: string): () => number {
+  let h = 2166136261;
+  for (let k = 0; k < seed.length; k++) h = Math.imul(h ^ seed.charCodeAt(k), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 }
 
-function hex(n: number): Array<[number, number]> {
-  const pts: Array<[number, number]> = [[0, 0]];
-  for (let k = 0; pts.length < n && k < 6; k++) pts.push([Math.cos(k * Math.PI / 3) * GAP, Math.sin(k * Math.PI / 3) * GAP]);
-  if (pts.length < n) pts.push([0, GAP * 1.9]);
-  return pts.slice(0, n);
+export interface ArenaOut {
+  hp: number; kills: number; spent: number; aliveAvg: number; casts: number; dmg: number; rxDmg: number; rxMana: number;
+  disabled: number; slowed: number; taken: number; seconds: number;
 }
+interface ArenaOpts { spells: Array<{ id: string; level: number }>; hold: string[]; pack: Pack; move: 'kite' | 'still'; mana: 'unl' | 'regen'; seed: string; seconds?: number; hpMul?: number }
+/** Enemy toughness (× max HP) so the pack is not emptied faster than it arrives: with minute-5 HP a strong Lv5 / evolved
+ *  / fused spell killed the topped-up pack as fast as it walked in, so stronger spells measured the SAME (supply cap,
+ *  loophole found 2026-12-12). Env SV_HP overrides. Reported per run as aliveAvg. */
+export const HP_MUL = Number(process.env.SV_HP ?? 8);
 
-interface Run { rx: number; dmg: number; casts: number; spent: number; activeT: number; statused: number; statusedSamples: number; uptime: number }
-
-function measure(id: string, level: number, n: number, opts: { elite?: boolean; regen?: boolean; seconds: number }): Run {
-  const sim: Sim = createSim({ seed: `st-${id}-${level}-${n}`, characterId: 'emberPilgrim', difficulty: 1, world: makeArenaWorld(`st-${id}`),
-    dev: { noSpawn: true, invincible: true, startSpells: id === 'fireball' ? [] : [{ id, level }] } });
-  if (id === 'fireball') { const sl = sim.ctx.spells.slots.find(x => x.id === 'fireball'); if (sl) sl.level = level; }
+export function arena(o: ArenaOpts): ArenaOut {
+  const extra = o.spells.filter(s => s.id !== 'fireball');
+  const sim: Sim = createSim({ seed: `sv-${o.seed}`, characterId: 'emberPilgrim', difficulty: 1, world: makeArenaWorld('sv-arena'),
+    dev: { noSpawn: true, invincible: false, startSpells: extra } });
+  const fb = o.spells.find(s => s.id === 'fireball');
+  const fbSlot = sim.ctx.spells.slots.find(s => s.id === 'fireball');
+  if (fb && fbSlot) fbSlot.level = fb.level;
+  sim.dev.setTime(300);
   const p = sim.ctx.player;
-  // self-centred spells (aim none: orbits, auras, trails) get the pack close; the others 7 m ahead (inside every range)
-  const prof = CAST_PROFILES[id];
-  const off = prof.aim === 'none' ? 2.5 : Math.min(OFF, Math.max(2.5, prof.range * 0.6));
-  const cx = p.x, cz = p.z + off;
-  const pts = hex(n);
-  for (const [dx, dz] of pts) sim.dev.spawnEnemy(DUMMY, cx + dx, cz + dz);
+  p.maxHp = p.hp = 1e6;
+  const cx = p.x, cz = p.z;
+  const R = rng(`${o.seed}-${o.pack}`);
   const e = sim.ctx.enemies;
-  const pin = () => {
-    for (let i = 0; i < e.count; i++) {
-      const [dx, dz] = pts[i] ?? [0, 0];
-      e.x[i] = cx + dx; e.z[i] = cz + dz; e.vx[i] = 0; e.vz[i] = 0; e.kx[i] = 0; e.kz[i] = 0;
-      e.hp[i] = 1e7;                     // never dies; maxHp keeps its spawned value so % max-HP effects stay true
-      if (opts.elite) { e.elite[i] = 1; (e as unknown as { ward: Uint8Array }).ward[i] = 0; }
-    }
-    p.x = cx; p.z = cz - off; p.hp = p.maxHp;
-  };
-  const slot = sim.player.spells.findIndex(v => v.id === id);
-  if (slot < 0) throw new Error(`${id} not granted`);
-  const inp: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false, cast: 1 << slot, targetX: cx, targetZ: cz };
-  const idle: InputState = { ...inp, cast: 0 };
-  for (let k = 0; k < 45; k++) { pin(); sim.step(idle); while (sim.pendingOffer) sim.skipOffer(); }    // past Spawning
-  sim.drainEvents();
-  p.mana = opts.regen ? 0 : p.maxMana;
-  const spent0 = sim.stats.manaSpent ?? 0;
-  const r: Run = { rx: 0, dmg: 0, casts: 0, spent: 0, activeT: 0, statused: 0, statusedSamples: 0, uptime: 0 };
-  const st = statusColumns(e);
-  const any = (i: number) => st.burnT[i] > 0 || st.wetT[i] > 0 || st.chillAmt[i] > 0 || st.frozenT[i] > 0 || st.shockT[i] > 0 ||
-    st.poisonN[i] > 0 || st.curseT[i] > 0 || st.airT[i] > 0 || st.staggerT[i] > 0 || st.rootT[i] > 0 || st.pullT[i] > 0 || st.dazzleT[i] > 0;
-  const steps = Math.round(opts.seconds / DT);
-  let up = 0, upN = 0, pendingSample = -1;
+  let mask = 0;
+  for (const id of o.hold) { const k = sim.player.spells.findIndex(v => v.id === id); if (k < 0) throw new Error(`${id} not owned`); mask |= 1 << k; }
+  const inp: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false, cast: mask, targetX: cx, targetZ: cz + 5 };
+  const out: ArenaOut = { hp: 0, kills: 0, spent: 0, aliveAvg: 0, casts: 0, dmg: 0, rxDmg: 0, rxMana: 0, disabled: 0, slowed: 0, taken: 0, seconds: o.seconds ?? SECONDS };
+  const want = PACK[o.pack];
+  let wave = 0, theta = 0;
+  const snapId: number[] = [], snapHp: number[] = [];
+  const st = e as unknown as Record<string, Float32Array>;
+  const spent0 = sim.stats.manaSpent ?? 0, rx0 = sim.stats.manaIn?.reaction ?? 0;
+  const steps = Math.round(out.seconds / DT);
   for (let k = 0; k < steps; k++) {
-    pin();
-    if (!opts.regen) p.mana = p.maxMana;
+    // refill the pack (a group arrives together from one direction)
+    let alive = 0;
+    for (let i = 0; i < e.count; i++) if (e.state[i] === EnemyState.Alive || e.state[i] === EnemyState.Spawning) alive++;
+    if (alive < want && k % 6 === 0) {
+      const a = R() * Math.PI * 2, d = SPAWN_D;
+      const gx = p.x + Math.cos(a) * d, gz = p.z + Math.sin(a) * d;
+      for (let n = alive; n < want; n++) {
+        const jx = (R() - 0.5) * 4, jz = (R() - 0.5) * 4;
+        if (o.pack === 'E') {
+          sim.dev.spawnEnemy(ELITES[wave++ % ELITES.length], gx + jx, gz + jz, { elite: 1 });
+          (e as unknown as { ward: Uint8Array }).ward[e.count - 1] = 0;          // neutral elite (no ward)
+        } else sim.dev.spawnEnemy(WAVE[wave++ % WAVE.length], gx + jx, gz + jz);
+        const j = e.count - 1, m = o.hpMul ?? HP_MUL;
+        e.maxHp[j] *= m; e.hp[j] *= m;
+      }
+    }
+    // player: kite on a circle / stand
+    if (o.move === 'kite') {
+      theta += DT * 0.55;
+      const tx = cx + Math.cos(theta) * 9, tz = cz + Math.sin(theta) * 9;
+      const dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1;
+      inp.moveX = dx / l; inp.moveZ = dz / l;
+    }
+    // aim: the cluster around the nearest enemy
+    let ni = -1, nd = 1e9;
+    for (let i = 0; i < e.count; i++) { if (e.state[i] !== EnemyState.Alive) continue; const d = Math.hypot(e.x[i] - p.x, e.z[i] - p.z); if (d < nd) { nd = d; ni = i; } }
+    if (ni >= 0) {
+      let sx = 0, sz = 0, c = 0;
+      for (let i = 0; i < e.count; i++) if (e.state[i] === EnemyState.Alive && Math.hypot(e.x[i] - e.x[ni], e.z[i] - e.z[ni]) <= 3) { sx += e.x[i]; sz += e.z[i]; c++; }
+      inp.targetX = sx / c; inp.targetZ = sz / c;
+    }
+    // snapshot HP (overkill clipping)
+    snapId.length = 0; snapHp.length = 0;
+    for (let i = 0; i < e.count; i++) if (e.state[i] === EnemyState.Alive) { snapId.push(e.id[i]); snapHp.push(e.hp[i]); }
+    if (o.mana === 'unl') p.mana = p.maxMana;
+    p.level = PLAYER_LEVEL; p.xp = 0;
+    const hp0 = p.hp;
     sim.step(inp);
     while (sim.pendingOffer) sim.skipOffer();
-    const v = sim.player.spells[slot];
-    if (v && (v.active ?? 0) > 0) r.activeT += DT;
-    for (const ev of sim.drainEvents() as SimEvent[]) {
-      if (ev.t === 'hit') {
-        const ti = e.id.indexOf(ev.enemy);
-        const m = ti >= 0 && ev.element ? elementMul(e.type[ti], ev.element) : 1;
-        r.dmg += ev.amount / (m || 1);
-        if (ev.flags & HitFlag.Reaction) r.rx += ev.amount / (m || 1);
-      } else if (ev.t === 'cast' && ev.spellId === id) { r.casts++; pendingSample = k + 20; }
+    if (p.hp < hp0) out.taken += hp0 - p.hp;
+    for (let s = 0; s < snapId.length; s++) {
+      const i = e.id.indexOf(snapId[s]);
+      if (i >= 0 && i < e.count && e.state[i] === EnemyState.Alive) { const d = snapHp[s] - e.hp[i]; if (d > 0) out.hp += d; }
+      else { out.hp += snapHp[s]; out.kills++; }
     }
-    if (k === pendingSample) { let c = 0; for (let i = 0; i < e.count; i++) if (any(i)) c++; r.statused += c; r.statusedSamples++; }
-    for (let i = 0; i < e.count; i++) { upN++; if (any(i)) up++; }
+    for (const ev of sim.drainEvents()) {
+      if (ev.t === 'hit') { out.dmg += ev.amount; if (ev.flags & HitFlag.Reaction) out.rxDmg += ev.amount; }
+      else if (ev.t === 'cast' && o.hold.includes(ev.spellId)) out.casts++;
+    }
+    for (let i = 0; i < e.count; i++) if (e.state[i] === EnemyState.Alive) out.aliveAvg += 1 / steps;
+    for (let i = 0; i < e.count; i++) {
+      if (e.state[i] !== EnemyState.Alive) continue;
+      const dis = e.frozenT[i] > 0 || st.staggerT[i] > 0 || st.rootT[i] > 0 || st.fearT[i] > 0 || st.airT[i] > 0 || st.stasisT[i] > 0 || st.sunkT[i] > 0;
+      if (dis) out.disabled += DT; else out.slowed += Math.max(0, 1 - (st.slowMul[i] ?? 1)) * DT;
+    }
   }
-  r.spent = (sim.stats.manaSpent ?? 0) - spent0;
-  r.uptime = upN ? up / upN : 0;
-  return r;
-}
-
-function reactionsOf(id: string): { primes: string[]; detonates: string[] } {
-  const d = SPELLS[id];
-  const statuses = new Set<string>(d.statuses);
-  const primes: string[] = [], detonates: string[] = [];
-  for (const r of REACTIONS) {
-    const prim = REACTION_PRIMERS[r.status];
-    const statusOk = r.status === 'chill2OrFreeze' ? statuses.has('chill') || statuses.has('freeze')
-      : r.status === 'poison3' ? statuses.has('poison') : r.status === 'groundedPull' ? statuses.has('pull') || statuses.has('grounded')
-      : r.status === 'airborne' ? statuses.has('airborne') : statuses.has(r.status);
-    if (statusOk || (prim.some(el => d.elements.includes(el)) && statuses.size === 0 && false)) primes.push(r.id);
-    if (r.element === 'heavy' ? spellMakesHeavy(id) : d.elements.includes(r.element as ElementId)) detonates.push(r.id);
-  }
-  return { primes, detonates };
-}
-
-function measureSpell(id: string, level: number): Meas {
-  const d = SPELLS[id], prof = CAST_PROFILES[id];
-  const U = 15, R = 20;
-  const u = [1, 3, 8].map(n => measure(id, level, n, { seconds: U }));
-  const el = measure(id, level, 1, { seconds: U, elite: true });
-  const g = [1, 3, 8].map(n => measure(id, level, n, { seconds: R, regen: true }));
-  const r8 = u[2];
-  const dpm = u.map(x => (x.spent > 0 ? x.dmg / x.spent : NaN)) as [number, number, number];
-  const ratio8 = u[2].dmg / Math.max(1e-6, u[0].dmg), ratio3 = u[1].dmg / Math.max(1e-6, u[0].dmg);
-  const natural: 1 | 3 | 8 = ratio8 >= 2.5 ? 8 : ratio3 >= 1.5 ? 3 : 1;
-  let note = '';
-  if (r8.casts === 0 && r8.activeT === 0) note = 'never cast';
-  else if (r8.dmg < 1 && r8.uptime > 0.05) note = 'control only (no damage)';
-  else if (r8.dmg < 1 && r8.spent > 0) note = 'COSTS MANA, NOTHING MEASURABLE';
-  else if (r8.spent <= 0 && r8.casts > 0) note = 'NO MANA CHARGED';
-  const { primes, detonates } = reactionsOf(id);
-  return {
-    id, level, tier: d.tier, input: prof.input, aim: prof.aim, elements: d.elements,
-    casts: r8.casts, dmgPerCast: r8.casts ? r8.dmg / r8.casts : NaN, manaPerCast: r8.casts ? r8.spent / r8.casts : NaN,
-    manaPerSec: r8.spent / U, cd: d.levels[level - 1].cd,
-    dpm, dps: u.map(x => x.dmg / U) as [number, number, number], dpsElite: el.dmg / U,
-    dpsRegen: g.map(x => x.dmg / R) as [number, number, number],
-    rxShare: r8.dmg > 0 ? r8.rx / r8.dmg : 0, statusedPerCast: r8.statusedSamples ? r8.statused / r8.statusedSamples : 0, uptime: r8.uptime, primes, detonates, natural, note,
-  };
+  out.spent = (sim.stats.manaSpent ?? 0) - spent0;
+  out.rxMana = (sim.stats.manaIn?.reaction ?? 0) - rx0;
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Per spell-level measurement
+
+type Cell = { med: number; lo: number; hi: number; n: number };
+function cell(v: number[]): Cell {
+  const s = v.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!s.length) return { med: NaN, lo: NaN, hi: NaN, n: 0 };
+  return { med: s[Math.floor(s.length / 2)], lo: s[0], hi: s[s.length - 1], n: s.length };
+}
+const per = (a: number, b: number) => (b > 0 ? a / b : NaN);
+/** Main judgement mode: a realistic mana BUDGET — the pool starts full (100), base regeneration + reaction refunds,
+ *  BUDGET_S seconds — so a cheap spell and a costly one are compared by what they actually deliver per second, and two
+ *  spells held together share one pool. Unlimited-mana runs give the per-mana efficiency columns. */
+const BUDGET_S = 45;
+
+/** Value of a held set of spells (one spell, or a build of several) in the budget mode, 3 seeds, + the same next to
+ *  화염구 (marginal: (set + 화염구) − 화염구 alone, same budget). */
+export interface Val { hps: Cell; kps: Cell; ctrlPs: number; slowPs: number; teamPs: Cell; rxShare: number; rxManaPs: number; spentPs: number; takenPrevPs: number }
+const fbCache = new Map<string, ArenaOut[]>();
+function fbAlone(level: number): ArenaOut[] {
+  const k = `fb@${level}`;
+  let v = fbCache.get(k);
+  if (!v) { v = SEEDS.map(s => arena({ spells: [{ id: 'fireball', level }], hold: ['fireball'], pack: 'M', move: 'kite', mana: 'regen', seed: s, seconds: BUDGET_S })); fbCache.set(k, v); }
+  return v;
+}
+export function value(spells: Array<{ id: string; level: number }>, fbLevel: number): Val {
+  const ids = spells.map(s => s.id);
+  const runs = SEEDS.map(s => arena({ spells, hold: ids, pack: 'M', move: 'kite', mana: 'regen', seed: s, seconds: BUDGET_S }));
+  const withFb = ids.includes('fireball') ? runs
+    : SEEDS.map(s => arena({ spells: [...spells, { id: 'fireball', level: fbLevel }], hold: [...ids, 'fireball'], pack: 'M', move: 'kite', mana: 'regen', seed: s, seconds: BUDGET_S }));
+  const fb = fbAlone(fbLevel);
+  const T = BUDGET_S, n = runs.length;
+  const sum = (a: ArenaOut[], f: (r: ArenaOut) => number) => a.reduce((t, r) => t + f(r), 0);
+  return {
+    hps: cell(runs.map(r => r.hp / T)), kps: cell(runs.map(r => r.kills / T)),
+    ctrlPs: sum(runs, r => r.disabled) / (n * T), slowPs: sum(runs, r => r.slowed) / (n * T),
+    // what the set ADDS to a character holding 화염구: a set that already holds it is compared with 화염구 alone too, so a
+    // fireball pair is not credited with fireball's own damage twice (harness loophole closed 2026-12-12)
+    teamPs: cell(withFb.map((r, k) => (r.hp - fb[k].hp) / T)),
+    rxShare: per(sum(withFb, r => r.rxDmg), sum(withFb, r => r.dmg)), rxManaPs: sum(withFb, r => r.rxMana) / (n * T),
+    spentPs: sum(runs, r => r.spent) / (n * T),
+    takenPrevPs: (sum(fb, r => r.taken) - sum(withFb, r => r.taken)) / (n * T),
+  };
+}
+
+export interface Meas {
+  id: string; level: number; band: 'first' | 'mid' | 'last'; tier: number; input: string; aim: string; elements: string[];
+  cd: number; manaPerCast: number; casts: number;
+  val: Val;                                        // budget mode (the verdict)
+  val2?: { partner: string; why: string; teamPs: Cell; rxShare: number };   // with a complementary / precondition partner
+  hpm: Cell; kpm: Cell; ctrlPm: number; slowPm: number; manaPerSec: number;   // unlimited mana, M pack: efficiency
+  hpmS: number; hpmL: number; hpmStill: number; elitePs: number; elitePm: number; rxSolo: number;
+  primes: string[]; detonates: string[]; note: string;
+}
+
+function reactsWith(id: string, el: ElementId): boolean {
+  const d = SPELLS[id];
+  const base = BASE_SPELL_BY_ELEMENT[el];
+  const mine = new Set<string>(d.statuses);
+  const theirs = new Set<string>(base ? SPELLS[base].statuses : []);
+  for (const r of REACTIONS) {
+    const needs = (s: Set<string>) => r.status === 'chill2OrFreeze' ? s.has('chill') || s.has('freeze') : r.status === 'poison3' ? s.has('poison')
+      : r.status === 'groundedPull' ? s.has('pull') : s.has(r.status);
+    const trig = (els: readonly string[]) => r.element === 'heavy' ? els.includes('earth') : els.includes(r.element);
+    if (needs(mine) && trig([el])) return true;
+    if (needs(theirs) && trig(d.elements)) return true;
+  }
+  return false;
+}
+const PARTNER_ORDER: ElementId[] = ['water', 'lightning', 'ice', 'poison', 'earth', 'gravity', 'wind', 'light', 'dark'];
+
+function reactionsOf(id: string): { primes: string[]; detonates: string[] } {
+  const d = SPELLS[id];
+  const s = new Set<string>(d.statuses);
+  const primes: string[] = [], detonates: string[] = [];
+  for (const r of REACTIONS) {
+    const ok = r.status === 'chill2OrFreeze' ? s.has('chill') || s.has('freeze') : r.status === 'poison3' ? s.has('poison')
+      : r.status === 'groundedPull' ? s.has('pull') : s.has(r.status);
+    if (ok) primes.push(r.id);
+    if (r.element === 'heavy' ? spellMakesHeavy(id) : d.elements.includes(r.element as ElementId)) detonates.push(r.id);
+  }
+  void REACTION_PRIMERS;
+  return { primes, detonates };
+}
+
+function measure(id: string, level: number): Meas {
+  const d = SPELLS[id], prof = CAST_PROFILES[id];
+  const band: Meas['band'] = level >= d.maxLevel ? 'last' : level === 1 ? 'first' : 'mid';
+  const me = [{ id, level }];
+  const fbLv = band === 'first' ? 1 : SPELLS.fireball.maxLevel;
+  const val = value(me, fbLv);
+  const unl = SEEDS.map(s => arena({ spells: me, hold: [id], pack: 'M', move: 'kite', mana: 'unl', seed: s }));
+  const S = arena({ spells: me, hold: [id], pack: 'S', move: 'kite', mana: 'unl', seed: 'a' });
+  const L = arena({ spells: me, hold: [id], pack: 'L', move: 'kite', mana: 'unl', seed: 'a' });
+  const still = arena({ spells: me, hold: [id], pack: 'M', move: 'still', mana: 'unl', seed: 'a' });
+  const el = arena({ spells: me, hold: [id], pack: 'E', move: 'kite', mana: 'unl', seed: 'a' });
+  const sum = (f: (r: ArenaOut) => number) => unl.reduce((t, r) => t + f(r), 0);
+  // a second partner: the precondition provider, or a complementary element when fire has no reaction with it
+  let val2: Meas['val2'];
+  const pre = PRECONDITION[id];
+  const fireReacts = id === 'fireball' || reactsWith(id, 'fire');
+  let partner = pre?.partner, why = pre ? `precondition: ${pre.what}` : '';
+  if (!partner && !fireReacts) {
+    const el2 = PARTNER_ORDER.find(x => !d.elements.includes(x) && BASE_SPELL_BY_ELEMENT[x] && reactsWith(id, x));
+    if (el2) { partner = BASE_SPELL_BY_ELEMENT[el2]!; why = `fire has no reaction with it; ${el2} does`; }
+  }
+  if (partner && partner !== id) {
+    const pLv = band === 'first' ? 1 : SPELLS[partner].maxLevel;
+    const alone = SEEDS.map(s => arena({ spells: [{ id: partner!, level: pLv }], hold: [partner!], pack: 'M', move: 'kite', mana: 'regen', seed: s, seconds: BUDGET_S }));
+    const both = SEEDS.map(s => arena({ spells: [...me, { id: partner!, level: pLv }], hold: [id, partner!], pack: 'M', move: 'kite', mana: 'regen', seed: s, seconds: BUDGET_S }));
+    val2 = { partner, why, teamPs: cell(both.map((r, k) => (r.hp - alone[k].hp) / BUDGET_S)),
+      rxShare: per(both.reduce((t, r) => t + r.rxDmg, 0), both.reduce((t, r) => t + r.dmg, 0)) };
+  }
+  const { primes, detonates } = reactionsOf(id);
+  let note = '';
+  if (unl[0].casts === 0) note = 'never cast';
+  else if (sum(r => r.hp) < 1 && sum(r => r.disabled + r.slowed) > 1) note = 'control only';
+  else if (sum(r => r.hp) < 1 && sum(r => r.spent) > 0) note = 'COSTS MANA, NOTHING MEASURABLE';
+  else if (sum(r => r.spent) <= 0) note = 'NO MANA CHARGED';
+  const spentAll = sum(r => r.spent);
+  return {
+    id, level, band, tier: d.tier, input: prof.input, aim: prof.aim, elements: d.elements, cd: d.levels[level - 1].cd,
+    manaPerCast: per(spentAll, sum(r => r.casts)), casts: sum(r => r.casts) / unl.length,
+    val, val2,
+    hpm: cell(unl.map(r => per(r.hp, r.spent))), kpm: cell(unl.map(r => per(r.kills * 100, r.spent))),
+    ctrlPm: per(sum(r => r.disabled), spentAll), slowPm: per(sum(r => r.slowed), spentAll), manaPerSec: spentAll / (unl.length * SECONDS),
+    hpmS: per(S.hp, S.spent), hpmL: per(L.hp, L.spent), hpmStill: per(still.hp, still.spent),
+    elitePs: el.hp / SECONDS, elitePm: per(el.hp, el.spent), rxSolo: per(sum(r => r.rxDmg), sum(r => r.dmg)),
+    primes, detonates, note,
+  };
+}
+
+// ---- builds at equal investment (fusions): picks and slots of each path
+export interface BuildVal { key: string; spells: Array<{ id: string; level: number }>; val: Val }
+/** Picks of each path, from the CURRENT level structure (base max level, evolved / fused max level): evolution =
+ *  base to max + evolve + evolved levels; fusion = both bases to max + fuse (+ fused levels). With today's rows: 8 / 11 /
+ *  13 / 10 / 16; with single-form evolved / fused spells it becomes 6 / 11 / 11 / 10 / 12. */
+export function picks(fusionId: string, evoId: string | undefined, baseA: string, baseB: string) {
+  const b = (id: string) => SPELLS[id].maxLevel;
+  const evo = evoId ? b(baseA) + 1 + (b(evoId) - 1) : NaN;
+  const fus1 = b(baseA) + b(baseB) + 1, fusL = fus1 + (b(fusionId) - 1);
+  return { fus1, fusL, basePair: b(baseA) + b(baseB), evo, evoPair: NaN as number };
+}
+export function buildsForFusions(only?: string[]): BuildVal[] {
+  const out: BuildVal[] = [];
+  const evoOf = (b?: string) => EVOLUTIONS.find(x => x.from === b)?.to;
+  for (const f of Object.values(FUSIONS)) {
+    if (only && !only.includes(f.result)) continue;
+    const ba = BASE_SPELL_BY_ELEMENT[f.a]!, bb = BASE_SPELL_BY_ELEMENT[f.b]!;
+    const ea = evoOf(ba), eb = evoOf(bb);
+    const fbLv = SPELLS.fireball.maxLevel;
+    const pair = [{ id: ba, level: SPELLS[ba].maxLevel }, { id: bb, level: SPELLS[bb].maxLevel }];
+    out.push({ key: `${f.result}:basePair`, spells: pair, val: value(pair, fbLv) });
+    if (ea && eb) {
+      const ep = [{ id: ea, level: SPELLS[ea].maxLevel }, { id: eb, level: SPELLS[eb].maxLevel }];
+      out.push({ key: `${f.result}:evoPair`, spells: ep, val: value(ep, fbLv) });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Report
+
 const f0 = (v: number) => (Number.isFinite(v) ? v.toFixed(0) : '—');
 const f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
 const f2 = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—');
-const med = (a: number[]) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+const pc = (v: number) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
+const medOf = (a: number[]) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 const TIER: Record<number, string> = { 0: 'base', 1: 'evolved', 2: 'tier 2', 3: 'fused' };
-const natDpm = (m: Meas) => m.dpm[m.natural === 1 ? 0 : m.natural === 3 ? 1 : 2];
+const unreliable = (c: Cell) => c.n >= 2 && Number.isFinite(c.med) && c.med > 0 && (c.hi - c.lo) / c.med > 0.35;
+const show = (c: Cell, d = f1) => `${d(c.med)}${unreliable(c) ? ' ≈' : ''}`;
 
-function report(rows: Meas[]): string {
+export const VERDICT = {
+  wD: 0.55, wC: 0.2, wT: 0.25, capC: 3,
+  text: 'V = 0.55 × D + 0.20 × min(3, C) + 0.25 × T, measured with a realistic mana BUDGET (pool 100 at the start, base ' +
+    'regeneration + reaction refunds, 45 s, kiting, a 10-enemy pack of minute-5 trash + mid that keeps arriving), each part ÷ its ' +
+    'median over the BASE spells at Lv5 (1.0 = a median Lv5 base spell): D = enemy HP removed per second ' +
+    '(overkill clipped); C = (enemy-seconds disabled + 0.5 × slow-weighted enemy-seconds) per second; T = HP per second the spell ' +
+    'ADDS next to 화염구 Lv5 on the same budget ((spell + 화염구) − 화염구 alone: reactions, set-up and mana competition included) — ' +
+    'or, when fire has no reaction with it / it needs a precondition, the better of that and the same with its partner spell. ' +
+    'Builds of several spells (fusion parents held together) are measured the same way and normalised by the same medians.',
+};
+type Norm = { mD: number; mC: number; mT: number };
+function norms(rows: Meas[]): Norm {
+  // the reference is the BASE spells at their last level (Lv5): a fixed yardstick that does not move when evolved /
+  // fused spells are retuned (V 1.0 = a median Lv5 base spell)
+  const last = rows.filter(r => r.tier === 0 && r.band === 'last');
+  return { mD: medOf(last.map(r => r.val.hps.med)), mC: medOf(last.map(r => r.val.ctrlPs + 0.5 * r.val.slowPs)), mT: medOf(last.filter(r => r.id !== 'fireball').map(r => r.val.teamPs.med)) };
+}
+export function vOf(v: Val, n: Norm, team2?: number): { V: number; D: number; C: number; T: number } {
+  const D = (v.hps.med || 0) / n.mD, C = (v.ctrlPs + 0.5 * v.slowPs) / n.mC;
+  const T = Math.max(v.teamPs.med || 0, team2 ?? 0) / n.mT;
+  return { V: VERDICT.wD * D + VERDICT.wC * Math.min(VERDICT.capC, C) + VERDICT.wT * T, D, C, T };
+}
+export function verdicts(rows: Meas[]): Map<Meas, { V: number; D: number; C: number; T: number }> {
+  const n = norms(rows);
+  const out = new Map<Meas, { V: number; D: number; C: number; T: number }>();
+  for (const r of rows) out.set(r, vOf(r.val, n, r.val2?.teamPs.med));
+  return out;
+}
+
+export function report(rows: Meas[], builds: BuildVal[] = []): string {
+  const V = verdicts(rows), N = norms(rows);
   const L: string[] = [];
-  L.push('# Spell balance check (combat v3) — measured, not tuned', '');
-  L.push('Generated by `npx tsx tools/sim/spellTable.ts`. Fire character, difficulty 1, no passives / relics, splitter dummies (mid tier,');
-  L.push('pinned, damage ÷ the family element multiplier). dpm = damage per mana (unlimited mana, 15 s) at 1 / 3 / 8 dummies; nat =');
-  L.push('natural target count (8 if 8 dummies take ≥ 2.5× one dummy, 3 if 3 take ≥ 1.5×, else 1); dps = unlimited mana; regen dps =');
-  L.push('start at 0 mana, base regen only, 20 s. Outlier flags vs the median of the same cell × tier at the same level band:');
-  L.push('▲ > 1.8× · ▼ < 1/1.8 on dpm at the natural count. react % = share of the damage from reactions the spell causes on its');
-  L.push('own (immortal dummies keep re-priming, so a self-reacting spell loops its reaction every ICD — read those as an upper bound).', '');
-  const last = rows.filter(r => r.level === SPELLS[r.id].maxLevel);
-  for (const band of ['first', 'last'] as const) {
-    const set = band === 'last' ? last : rows.filter(r => r.level === 1);
-    L.push(`## ${band === 'first' ? 'Level 1' : 'Last level'}`, '');
+  L.push('# Spell value table (combat v3) — measured', '');
+  L.push('`npx tsx tools/sim/spellTable.ts` (method in the header of that file). Fire character, normal difficulty, minute-5');
+  L.push('enemies walking at a kiting player, reaction ownership in force (a spell never detonates its own statuses).', '');
+  L.push(`**Combined verdict.** ${VERDICT.text}`, '');
+  L.push('Columns — budget mode (the verdict): hp/s, k/s (kills), ctrl/s · slow/s, +화염구 = HP/s added next to 화염구, team2 = the same');
+  L.push('with the named partner, rx = reaction share of the damage with 화염구, mana/s spent. Efficiency (unlimited mana): hp/m');
+  L.push('(median of 3 seeds; ≈ = spread > 35 %, unreliable), S / L / still = hp/m at 4 / 20 enemies / standing player, elite hp/s ·');
+  L.push('hp/m (one elite at a time), ctrl/m. prevented = player damage taken per s with 화염구 alone − with the spell added. Flags');
+  L.push('▲ / ▼ = V > 1.8× / < 1/1.8 of the group median (cell × tier, same band).', '');
+  for (const band of (rows.some(r => r.band === 'mid') ? ['first', 'mid', 'last'] : ['first', 'last']) as Array<Meas['band']>) {
+    const set = rows.filter(r => r.band === band || (band === 'last' && SPELLS[r.id].maxLevel === 1));
+    L.push(`## ${band === 'first' ? 'Level 1' : band === 'mid' ? 'Middle levels' : 'Last level'}`, '');
     for (const input of ['rapid', 'tap', 'channel', 'sustained']) for (const t of [0, 1, 2, 3]) {
       const g = set.filter(r => r.input === input && r.tier === t);
       if (!g.length) continue;
-      const m = med(g.map(natDpm));
-      L.push(`### ${input} · ${TIER[t]} (median dpm at natural count ${f2(m)})`, '');
-      L.push('| spell | lv | el | cd | mana/cast | mana/s | dmg/cast | dpm 1/3/8 | nat | dps 1/3/8 | elite dps | regen dps 1/3/8 | react % | statused/cast | uptime | primes | detonates | flag |');
-      L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
-      for (const r of g.sort((a, b) => natDpm(b) - natDpm(a))) {
-        const v = natDpm(r);
-        const flag = [v > m * 1.8 ? '▲' : v < m / 1.8 ? '▼' : '', r.note].filter(Boolean).join(' ');
-        L.push(`| ${r.id} | ${r.level} | ${r.elements.join('+')} | ${f2(r.cd)} | ${f1(r.manaPerCast)} | ${f1(r.manaPerSec)} | ${f0(r.dmgPerCast)} | ${r.dpm.map(f2).join(' / ')} | ${r.natural} | ${r.dps.map(f0).join(' / ')} | ${f0(r.dpsElite)} | ${r.dpsRegen.map(f0).join(' / ')} | ${Math.round(r.rxShare * 100)}% | ${f1(r.statusedPerCast)} | ${Math.round(r.uptime * 100)}% | ${r.primes.join(' ')} | ${r.detonates.join(' ')} | ${flag} |`);
+      const m = medOf(g.map(r => V.get(r)!.V));
+      L.push(`### ${input} · ${TIER[t]} — median V ${f2(m)}`, '');
+      L.push('| spell | lv | el | V (D/C/T) | hp/s | k/s | ctrl/s · slow/s | +화염구 | team2 | rx | mana/s | hp/m | S / L / still | elite hp/s · hp/m | ctrl/m | prevented | flag |');
+      L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+      for (const r of g.sort((x, y) => V.get(y)!.V - V.get(x)!.V)) {
+        const v = V.get(r)!;
+        const flag = [v.V > m * 1.8 ? '▲' : v.V < m / 1.8 ? '▼' : '', r.note].filter(Boolean).join(' ');
+        const t2 = r.val2 ? `${show(r.val2.teamPs, f0)} (${r.val2.partner})` : '';
+        L.push(`| ${r.id} | ${r.level} | ${r.elements.join('+')} | ${f2(v.V)} (${f2(v.D)}/${f2(v.C)}/${f2(v.T)}) | ${show(r.val.hps, f0)} | ${show(r.val.kps, f2)} | ${f2(r.val.ctrlPs)} · ${f2(r.val.slowPs)} | ${show(r.val.teamPs, f0)} | ${t2} | ${pc(r.val.rxShare)} | ${f1(r.val.spentPs)} | ${show(r.hpm)} | ${f1(r.hpmS)} / ${f1(r.hpmL)} / ${f1(r.hpmStill)} | ${f0(r.elitePs)} · ${f1(r.elitePm)} | ${f2(r.ctrlPm)} | ${f1(r.val.takenPrevPs)} | ${flag} |`);
       }
       L.push('');
     }
   }
-  // fusions vs parents (last level, dpm at the fusion's natural count)
-  L.push('## Fusions vs parents (last level, damage per mana at the fusion\'s natural count)', '');
-  L.push('Parents = the base spell and its evolution of each of the two elements (the spells a player fuses or keeps instead).', '');
-  L.push('| fusion | dpm | parent A best (spell) | parent B best (spell) | verdict |', '|---|---|---|---|---|');
-  const byId = new Map(last.map(r => [r.id, r]));
-  const baseOf = (el: ElementId) => Object.values(SPELLS).find(d => d.tier === 0 && d.elements.length === 1 && d.elements[0] === el)?.id;
+  L.push('## Group medians of V', '', '| cell | band | base | evolved | fused | fused ÷ evolved |', '|---|---|---|---|---|---|');
+  for (const band of ['first', 'last'] as const) for (const input of ['rapid', 'tap', 'channel', 'sustained']) {
+    const g = (t: number) => medOf(rows.filter(r => r.band === band && r.input === input && r.tier === t).map(r => V.get(r)!.V));
+    L.push(`| ${input} | ${band} | ${f2(g(0))} | ${f2(g(1))} | ${f2(g(3))} | ${f2(g(3) / g(1))} |`);
+  }
+  L.push('');
+  if (builds.length) L.push(fusionInvestment(rows, builds, N, V));
+  return L.join('\n');
+}
+
+/** Power-spike targets (user 2026-12-12: "융합하면 뽕맛 확 올라야" — evolved / fused spells are single forms and big
+ *  jumps). evo: evolved ÷ its Lv5 base 1.6–1.9 · bp: fusion ÷ both Lv5 parents held together (reacting) 1.5–1.8 ·
+ *  ep: fusion ÷ both parents' evolutions held together 0.9–1.05 · fusion ÷ the better single evolution: reported only. */
+export const TARGETS = { evo: [1.6, 1.9], bp: [1.5, 1.8], ep: [0.9, 1.05], single: [0, Infinity] } as const;
+export function fusionInvestment(rows: Meas[], builds: BuildVal[], N: Norm, V: Map<Meas, { V: number }>): string {
+  const L: string[] = ['## Power spikes — evolutions and fusions (targets 1–4)', ''];
+  L.push('Picks from the current level structure (`picks()`): base Lv5 = 5 picks; evolution = 5 + 1 = 6 picks, 1 slot; fusion =');
+  L.push('5 + 5 + 1 = 11 picks, 1 slot (frees one); two evolutions kept = 12 picks, 2 slots; two Lv5 parents = 10 picks, 2 slots.');
+  L.push('Pairs share one mana budget and react with each other (own-status rule applies per spell). ✓ in band · ↑ above · ↓ below.', '');
+  const get = (id: string | undefined) => rows.find(r => r.id === id && r.level === SPELLS[r.id].maxLevel);
   const evoOf = (b?: string) => EVOLUTIONS.find(x => x.from === b)?.to;
+  const mark = (x: number, [lo, hi]: readonly number[]) => !Number.isFinite(x) ? '—' : x < lo ? `${f2(x)} ↓` : x > hi ? `${f2(x)} ↑` : `${f2(x)} ✓`;
+  L.push('### 1 · evolution ÷ its Lv5 base (1.6–1.9)', '', '| evolution | base | V evo | V base Lv5 | 4 |', '|---|---|---|---|---|');
+  for (const e of EVOLUTIONS) {
+    const a = get(e.from), b = get(e.to);
+    if (!a || !b) continue;
+    L.push(`| ${e.to} | ${e.from} | ${f2(V.get(b)!.V)} | ${f2(V.get(a)!.V)} | ${mark(V.get(b)!.V / V.get(a)!.V, TARGETS.evo)} |`);
+  }
+  L.push('', '### 2–4 · fusions (2: ÷ base pair 1.5–1.8 · 3: ÷ evo pair 0.9–1.05 · 4: ÷ better evo, reported)', '');
+  L.push('| fusion | V | base pair (10 picks) | evo pair (12) | better evo (6) | 2: ÷ base pair | 3: ÷ evo pair | 4: ÷ better evo | per pick ×10: fusion / evo pair / evo | per slot: fusion / evo pair / evo |');
+  L.push('|---|---|---|---|---|---|---|---|---|---|');
   for (const f of Object.values(FUSIONS)) {
-    const fr = byId.get(f.result); if (!fr) continue;
-    const k = fr.natural === 1 ? 0 : fr.natural === 3 ? 1 : 2;
-    const best = (el: ElementId) => {
-      const c = [baseOf(el), evoOf(baseOf(el))].filter((x): x is string => !!x).map(x => byId.get(x)).filter((x): x is Meas => !!x);
-      c.sort((a, b) => (b.dpm[k] || 0) - (a.dpm[k] || 0));
-      return c[0];
-    };
-    const A = best(f.a), B = best(f.b);
-    const fv = fr.dpm[k];
-    const weaker = [A, B].filter(p => p && Number.isFinite(p.dpm[k]) && fv < p.dpm[k]).length;
-    const verdict = !Number.isFinite(fv) ? (fr.note || 'no dpm') : weaker === 2 ? '**weaker than both parents**' : weaker === 1 ? 'weaker than one parent' : 'ok';
-    L.push(`| ${f.result} | ${f2(fv)} | ${A ? `${f2(A.dpm[k])} (${A.id})` : '—'} | ${B ? `${f2(B.dpm[k])} (${B.id})` : '—'} | ${verdict} |`);
+    const F = get(f.result);
+    if (!F) continue;
+    const ba = BASE_SPELL_BY_ELEMENT[f.a]!, bb = BASE_SPELL_BY_ELEMENT[f.b]!;
+    const ea = get(evoOf(ba)), eb = get(evoOf(bb));
+    const vE = Math.max(ea ? V.get(ea)!.V : 0, eb ? V.get(eb)!.V : 0), best = ea && eb ? (V.get(ea)!.V >= V.get(eb)!.V ? ea.id : eb.id) : ea?.id ?? eb?.id;
+    const bp = builds.find(b => b.key === `${f.result}:basePair`), ep = builds.find(b => b.key === `${f.result}:evoPair`);
+    const vBP = bp ? vOf(bp.val, N).V : NaN, vEP = ep ? vOf(ep.val, N).V : NaN;
+    const v = V.get(F)!.V;
+    const pk = picks(f.result, evoOf(ba), ba, bb), pkB = picks(f.result, evoOf(bb), bb, ba);
+    L.push(`| ${f.result} | ${f2(v)} | ${f2(vBP)} | ${f2(vEP)} | ${f2(vE)} (${best}) | ${mark(v / vBP, TARGETS.bp)} | ${mark(v / vEP, TARGETS.ep)} | ${mark(v / vE, TARGETS.single)} | ${f2(v / pk.fusL * 10)} / ${f2(vEP / (pk.evo + pkB.evo) * 10)} / ${f2(vE / Math.min(pk.evo, pkB.evo) * 10)} | ${f2(v)} / ${f2(vEP / 2)} / ${f2(vE)} |`);
   }
   L.push('');
   return L.join('\n');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Sanity check: harness ranking vs full bot runs (fire character holding 화염구 + the spell at its last level)
+
+function sanity(ids: string[], minutes: number): string {
+  const L: string[] = ['## Sanity check: harness vs full bot runs', ''];
+  L.push(`Full runs: 재의 순례자 with 화염구 Lv5 + the spell at its last level, no other picks, normal difficulty, real director, kite bot,`);
+  L.push(`${minutes} min, invincible (2 seeds). Compared: the harness budget-mode HP/s of the pair (spell + 화염구 Lv5) vs the bot`);
+  L.push('run\'s kills per minute (the bot is mana-limited like the budget mode) — and kills per 100 mana for reference.', '');
+  L.push('| spell | harness pair hp/s | bot kills / min | bot kills / 100 mana | bot spell share of damage |', '|---|---|---|---|---|');
+  const res: Array<{ id: string; h: number; b: number }> = [];
+  for (const id of ids) {
+    const lv = SPELLS[id].maxLevel;
+    const h = value(id === 'fireball' ? [{ id, level: lv }] : [{ id, level: lv }, { id: 'fireball', level: SPELLS.fireball.maxLevel }], SPELLS.fireball.maxLevel).hps.med;
+    let kills = 0, spent = 0, share = 0;
+    for (const seed of ['sa', 'sb']) {
+      const sim = createSim({ seed, characterId: 'emberPilgrim', difficulty: 1, world: makeArenaWorld(seed), dev: { invincible: true, startSpells: id === 'fireball' ? [] : [{ id, level: lv }] } });
+      const fbs = sim.ctx.spells.slots.find(s => s.id === 'fireball'); if (fbs) fbs.level = SPELLS.fireball.maxLevel;
+      const bot = createBot(sim, 'kite', seed);
+      const steps = Math.round(minutes * 60 / DT);
+      for (let k = 0; k < steps; k++) { sim.step(botInput(bot, sim)); while (sim.pendingOffer) sim.skipOffer(); sim.drainEvents(); }
+      kills += sim.stats.kills; spent += sim.stats.manaSpent ?? 0;
+      const tot = sim.player.spells.reduce((x, v) => x + v.damageDealt, 0);
+      share += (sim.player.spells.find(v => v.id === id)?.damageDealt ?? 0) / Math.max(1, tot) / 2;
+    }
+    res.push({ id, h, b: kills / (2 * minutes) });
+    L.push(`| ${id} | ${f0(h)} | ${f1(kills / (2 * minutes))} | ${f2(kills / spent * 100)} | ${pc(share)} |`);
+    console.log(`sanity ${id}: harness ${f0(h)} bot ${f1(kills / (2 * minutes))}/min ${f2(kills / spent * 100)}/100m share ${pc(share)}`);
+  }
+  const rank = (a: number[]) => { const s = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]); const r = new Array(a.length); s.forEach(([, i], k) => (r[i] = k)); return r as number[]; };
+  const rh = rank(res.map(r => r.h)), rb = rank(res.map(r => r.b)), n = res.length;
+  const rho = 1 - 6 * rh.reduce((t, v, i) => t + (v - rb[i]) ** 2, 0) / (n * (n * n - 1));
+  L.push('', `Spearman rank correlation harness vs bot: **${f2(rho)}** (1 = same order).`, '');
+  return L.join('\n');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+/** --levels first,last (default) · all · or explicit numbers "1,2" (clamped to each spell's max level) — so the harness
+ *  measures any level structure (e.g. single-form evolved / fused spells). */
+function levelsOf(id: string): number[] {
+  const max = SPELLS[id].maxLevel, want = arg('--levels', 'first,last');
+  if (want === 'all') return Array.from({ length: max }, (_, k) => k + 1);
+  const out = new Set<number>();
+  for (const t of want.split(',')) out.add(t === 'first' ? 1 : t === 'last' ? max : Math.min(max, Math.max(1, Number(t))));
+  return [...out].sort((a, b) => a - b);
+}
 const MERGE = arg('--merge', '');
-if (MERGE) {
-  const rows: Meas[] = MERGE.split(',').flatMap(f => JSON.parse(readFileSync(f, 'utf8')) as Meas[]);
+const SANITY = arg('--sanity', '');
+const MAIN = !!process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (!MAIN) { /* imported (tests / scratch): no run */ } else if (SANITY) {
+  const txt = sanity(SANITY.split(','), Number(arg('--minutes', '6')));
+  mkdirSync('tools/sim/out', { recursive: true });
+  writeFileSync(arg('--out', 'tools/sim/out/spellTable_sanity.md'), txt);
+  console.log(txt);
+} else if (process.argv.includes('--builds')) {
+  // fusion parent pairs (base Lv5 pair, evolution Lv3 pair), sharded like the spells
+  const [si, sn] = arg('--shard', '0/1').split('/').map(Number);
+  const ids = Object.values(FUSIONS).map(f => f.result).filter((_, k) => k % sn === si);
+  const b = buildsForFusions(ids);
+  writeFileSync(arg('--json', 'builds.json'), JSON.stringify(b));
+  console.log(`builds: ${b.length}`);
+} else if (MERGE) {
+  const all = MERGE.split(',').flatMap(f => JSON.parse(readFileSync(f, 'utf8')) as Array<Meas | BuildVal>);
+  const rows = all.filter((x): x is Meas => 'band' in x), builds = all.filter((x): x is BuildVal => 'key' in x);
   const out = arg('--out', 'tools/sim/out/spellTable.md');
   mkdirSync('tools/sim/out', { recursive: true });
-  writeFileSync(out, report(rows));
+  writeFileSync(out, report(rows, builds));
   console.log(`wrote ${out} (${rows.length} measurements)`);
 } else {
   const only = arg('--only', '');
@@ -219,10 +505,11 @@ if (MERGE) {
   const rows: Meas[] = [];
   for (const id of ids) {
     if (!CAST_PROFILES[id]) continue;
-    for (const lv of [...new Set([1, SPELLS[id].maxLevel])]) {
-      try { rows.push(measureSpell(id, lv)); } catch (err) { console.error(`${id} lv${lv}: ${(err as Error).message}`); }
+    for (const lv of levelsOf(id)) {
+      const t0 = Date.now();
+      try { rows.push(measure(id, lv)); } catch (err) { console.error(`${id} lv${lv}: ${(err as Error).stack}`); continue; }
       const r = rows[rows.length - 1];
-      if (r && r.id === id && r.level === lv) console.log(`${id} lv${lv}: casts ${r.casts} dmg/cast ${f0(r.dmgPerCast)} dpm ${r.dpm.map(f2).join('/')} rx ${Math.round(r.rxShare * 100)}% ${r.note}`);
+      console.log(`${id} lv${lv}: hp/s ${show(r.val.hps, f0)} +fb ${show(r.val.teamPs, f0)} ctrl/s ${f2(r.val.ctrlPs)} hp/m ${show(r.hpm)} rx ${pc(r.val.rxShare)} ${r.note} [${((Date.now() - t0) / 1000).toFixed(0)} s]`);
     }
   }
   const json = arg('--json', '');

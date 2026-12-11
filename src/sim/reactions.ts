@@ -13,7 +13,7 @@ import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS
 import { EnemyState } from './api';
 import type { EnemyRt } from './enemyStore';
 import { hitEnemy, type HitSpec } from './combat';
-import { applyStatus, statusColumns, burnDps, isBoss, type StatusColumns } from './statuses';
+import { applyStatus, statusColumns, statusOwner, statusSourceIndex, burnDps, isBoss, type StatusColumns } from './statuses';
 import { queryCircle } from './spatial';
 import { weatherMul, weatherAdd } from './environment';
 
@@ -59,6 +59,48 @@ function hasStatus(e: ERt, i: number, r: ReactionRule): boolean {
     case 'groundedPull': return e.pullT[i] > 0 || e.groundedT[i] > 0;
   }
 }
+// ---- reaction ownership (statusOwner.ts): "a reaction needs two different spells"
+/** True when EVERY status rule r reads on enemy i is owned exclusively by status source `src` (> 0) — then a hit from
+ *  that spell may not fire r there. Two-status rules (chill2OrFreeze, groundedPull) are blocked only when each of the
+ *  statuses present is the hitting spell's own. Shield (barrier break) has no owner. */
+export function ownedOnlyBy(e: ERt, i: number, r: ReactionRule, src: number): boolean {
+  if (src <= 0) return false;
+  switch (r.status) {
+    case 'freeze': return statusOwner(e, i, 'freeze') === src;
+    case 'poison': case 'poison3': return statusOwner(e, i, 'poison') === src;
+    case 'wet': return statusOwner(e, i, 'wet') === src;
+    case 'burn': return statusOwner(e, i, 'burn') === src;
+    case 'curse': return statusOwner(e, i, 'curse') === src;
+    case 'airborne': return statusOwner(e, i, 'airborne') === src;
+    case 'shock': return statusOwner(e, i, 'shock') === src;
+    case 'groundedPull': return statusOwner(e, i, 'pull') === src;
+    case 'chill2OrFreeze': {
+      const c = e.chillAmt[i] >= 2, f = e.frozenT[i] > 0;
+      return (!c || statusOwner(e, i, 'chill') === src) && (!f || statusOwner(e, i, 'freeze') === src) && (c || f);
+    }
+  }
+  return false;
+}
+/** Status source of a hit for the ownership rule: its spell, or 0 for reactions' world parts / world / enemy hits. */
+function hitSource(ctx: SimCtx, spec: HitSpec): number {
+  return spec.world || !spec.spellId ? 0 : statusSourceIndex(ctx, spec.spellId);
+}
+
+/** HUD helper (FX_CONTRACT §9.7): can a hit from `spellId` fire reaction k on enemy i right now? Element / heavy,
+ *  status present, the ownership rule, spell exclusions and the per-target ICD — everything pickReaction checks except
+ *  the per-step cap and the hit's depth. `heavy` = the hit would be heavy (spellMakesHeavy for a slot). */
+export function reactionReadyOn(ctx: SimCtx, spellId: string, elements: readonly ElementId[], heavy: boolean, k: number, i: number): boolean {
+  const e = statusColumns(ctx.enemies);
+  if (k < 0 || k >= REACTION_COUNT || i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive) return false;
+  const r = REACTIONS[k];
+  if (r.element === 'heavy' ? !heavy : !elements.includes(r.element as ElementId)) return false;
+  if (!hasStatus(e, i, r)) return false;
+  const excl = REACTION_EXCLUSIONS[spellId];
+  if (excl && excl.indexOf(r.id) >= 0) return false;
+  if (r.icd > 0 && e.rIcd[k][i] > 0) return false;
+  return !ownedOnlyBy(e, i, r, statusSourceIndex(ctx, spellId));
+}
+
 function hasElement(spec: HitSpec, el: ElementId): boolean {
   const els = spec.elements;
   for (let k = 0; k < els.length; k++) if (els[k] === el) return true;
@@ -79,6 +121,7 @@ export function pickReaction(ctx: SimCtx, i: number, spec: HitSpec, amount: numb
   if (sp.reactStep >= COMBAT.reactionsPerStep) return -1;
   const e = statusColumns(ctx.enemies);
   const excl = spec.spellId ? REACTION_EXCLUSIONS[spec.spellId] : undefined;
+  const own = hitSource(ctx, spec);                               // reaction hits count as their trigger spell
   for (let k = 0; k < REACTION_COUNT; k++) {
     const r = REACTIONS[k];
     if (spec.fromReaction === k) continue;                      // a reaction never re-triggers itself
@@ -86,6 +129,7 @@ export function pickReaction(ctx: SimCtx, i: number, spec: HitSpec, amount: numb
     if (!hasStatus(e, i, r)) continue;
     if (excl && excl.indexOf(r.id) >= 0) continue;
     if (r.icd > 0 && e.rIcd[k][i] > 0) continue;
+    if (own > 0 && ownedOnlyBy(e, i, r, own)) continue;         // never detonate the hitting spell's own status
     if (k === R.windChill && weatherAdd(ctx, 'windChillOff') > 0) { e.wetT[i] = 0; continue; }
     e.rIcd[k][i] = r.icd;
     sp.reactStep++;
@@ -132,6 +176,8 @@ function wide(ctx: SimCtx): number { return ctx.mods?.rules.has('wideReactions')
 /** Crowd buffers per output depth (a crowd collected at depth d is never overwritten by a nested reaction). */
 const QG: Int32Array[] = [new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256)];
 const CROWD_CAP = 24;
+/** Status source of the spell whose hit triggered the reaction being resolved (crowd ownership filter). */
+const CROWD_OWN = { src: 0 };
 
 /** Combat v3 crowd detonation: the other alive enemies within `radius` of (x, z) that carry rule k's status, at most
  *  CROWD_CAP (written to QG[depth], returned count). The caller consumes and detonates each. */
@@ -144,6 +190,7 @@ function crowdOf(ctx: SimCtx, e: ERt, k: number, i: number, x: number, z: number
   for (let j = 0; j < n && c < CROWD_CAP; j++) {
     const t = q[j];
     if (t === i || e.state[t] !== EnemyState.Alive || !hasStatus(e, t, r)) continue;
+    if (CROWD_OWN.src > 0 && ownedOnlyBy(e, t, r, CROWD_OWN.src)) continue;   // the trigger spell's own statuses stay
     out[c++] = t;
   }
   return c;
@@ -181,6 +228,8 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const G = QG[Math.min(4, depth)];
   const alive = () => e.state[i] === EnemyState.Alive;
   REACT_OUT.last = k;
+  const prevCrowdOwn = CROWD_OWN.src;
+  CROWD_OWN.src = hitSource(ctx, src);
   const lvl = NEST++;
   EVS[lvl] = null;
   const wardCol = (e as unknown as { ward: Uint8Array }).ward;
@@ -517,6 +566,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
     }
   }
   NEST = lvl;
+  CROWD_OWN.src = prevCrowdOwn;
   const myEv = EVS[lvl] as { count: number } | null;     // (set by emit during the switch)
   if (myEv) myEv.count = aff;                           // one event per reaction, carrying the crowd it affected
   reactionMana(ctx, src, aff);
