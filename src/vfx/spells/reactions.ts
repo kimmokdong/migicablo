@@ -225,22 +225,22 @@ export class ReactionBurst extends OneShotVisual {
     sys.lights.pulse(x, gy + 1.2, z, look.light[0], look.light[1], look.light[2], 10 + 9 * S, reach * 1.6 + 2, 0.01, 0.05, 0.3 + 0.05 * S, 2);
     // one dome of light over the whole detonated crowd: the event reads as ONE thing, sized by its reach
     // (a ground glow, not a huge billboard: big sprites show their quad edges against bright ground)
-    if (look.dome) { glow(sys, x, z, reach * 1.25, look.light, 0.85, 0.3 + 0.04 * S); em.size = Math.min(7, 2.5 + reach * 0.5); P.point(look.dome, 1, em); em.size = 1; }
+    if (look.dome) { glow(sys, x, z, reach * 1.25, look.light, 0.85, 0.3 + 0.04 * S); em.size = Math.min(3.2, 2 + reach * 0.25); P.point(look.dome, 1, em); em.size = 1; }
     switch (k) {
       case 'shatter': {
-        em.size = 3.7 * Math.sqrt(S); P.point(ICE_FLASH, 1, em); em.size = 1.6; P.point(ICE_CORE, 1, em);
+        em.size = Math.min(4.5, 3.7 * Math.sqrt(S)); P.point(ICE_FLASH, 1, em); em.size = 1.6; P.point(ICE_CORE, 1, em);
         em.size = 1; P.sphere(ICE_SHARD, 16 + 6 * S, em, 0.4, 0.35); P.sphere(ICE_MOTE, 6, em, 0.6);
         groundMark(sys, Mark.Frost, x, z, Math.min(5, R * 0.6 + S * 0.6));
         break;
       }
       case 'toxicDetonation': {
-        em.size = 4.4 * Math.sqrt(S); P.point(TOX_BLOOM, 1, em); em.size = 3.4 * Math.sqrt(S); P.point(TOX_FLASH, 1, em);
+        em.size = Math.min(4.5, 4.4 * Math.sqrt(S)); P.point(TOX_BLOOM, 1, em); em.size = Math.min(4.5, 3.4 * Math.sqrt(S)); P.point(TOX_FLASH, 1, em);
         em.size = 1; P.sphere(TOX_BLOB, 10 + 4 * S, em, 0.3, 0.5); P.sphere(TOX_SMOKE, 3 + 2 * S, em, R * 0.3, 0.2);
         groundMark(sys, Mark.Scorch, x, z, Math.min(4.5, R * 0.55 + S * 0.4));
         break;
       }
       case 'conductiveSurge': {
-        em.size = 3.4 * Math.sqrt(S); P.point(SURGE_FLASH, 1, em); em.size = 1; P.sphere(SURGE_SPARK, 10 + 3 * S, em, 0.2, 0.3);
+        em.size = Math.min(4.5, 3.4 * Math.sqrt(S)); P.point(SURGE_FLASH, 1, em); em.size = 1; P.sphere(SURGE_SPARK, 10 + 3 * S, em, 0.2, 0.3);
         const n = 3 + Math.min(4, Math.round(S));
         for (let i = 0; i < n && sys.budget.allow(2); i++) {
           const a = (i / n) * TAU + this.rng.next() * 0.8, r1 = reach * (0.55 + 0.4 * this.rng.next());
@@ -251,7 +251,7 @@ export class ReactionBurst extends OneShotVisual {
         break;
       }
       case 'flashFreeze': {
-        em.size = 4.1 * Math.sqrt(S); P.point(ICE_FLASH, 1, em);
+        em.size = Math.min(4.5, 4.1 * Math.sqrt(S)); P.point(ICE_FLASH, 1, em);
         em.at(x, gy + 0.15, z); em.size = 1; P.ring(SNOW, 14 + 4 * S, em, 0.3, 1, 0.3); P.disc(FROST_RISE, 8 + 3 * S, em, R * 0.5, 0.4);
         ring(sys, x, z, reach * 0.8, [0.7, 0.9, 1.2], 1.6, 0.22, 0.25);
         groundMark(sys, Mark.IcePuddle, x, z, Math.min(5, R * 0.75 + S * 0.5));
@@ -263,14 +263,14 @@ export class ReactionBurst extends OneShotVisual {
         break;
       }
       case 'purgingFlare': {
-        em.size = 3.7 * Math.sqrt(S); P.point(GOLD_FLASH, 1, em); em.size = 1.8; P.point(GOLD_CORE, 1, em);
+        em.size = Math.min(4.5, 3.7 * Math.sqrt(S)); P.point(GOLD_FLASH, 1, em); em.size = 1.8; P.point(GOLD_CORE, 1, em);
         em.at(x, gy + 0.2, z); em.size = 1; P.disc(GOLD_RISE, 10 + 4 * S, em, 0.6); P.disc(DARK_WISP, 3 + S, em, 0.6);
         em.size = 1 + 0.15 * S; P.line(GOLD_PILLAR, 12, em, x, gy + 9, z);
         glow(sys, x, z, R * 0.8, [1.0, 0.8, 0.3], 0.9, 0.45);
         break;
       }
       case 'gravitySlam': {
-        em.size = 3.4 * Math.sqrt(S); P.point(GRAV_FLASH, 1, em);
+        em.size = Math.min(4.5, 3.4 * Math.sqrt(S)); P.point(GRAV_FLASH, 1, em);
         em.at(x, gy + 0.2, z); em.size = 1; P.ring(DUST, 8 + 3 * S, em, 0.6, 1, 0.1); P.sphere(ROCK, 6 + 2 * S, em, 0.3, 0.6);
         ring(sys, x, z, reach * 0.75, [0.45, 0.35, 1.3], 2.2, 0.3, 0.22);
         groundMark(sys, Mark.Cracks, x, z, Math.min(5, R * 0.7 + S * 0.5));
@@ -278,7 +278,7 @@ export class ReactionBurst extends OneShotVisual {
         break;
       }
       case 'overload': {
-        em.size = 4.1 * Math.sqrt(S); P.point(OVR_FLASH, 1, em); em.size = 1;
+        em.size = Math.min(4.5, 4.1 * Math.sqrt(S)); P.point(OVR_FLASH, 1, em); em.size = 1;
         P.sphere(OVR_FIRE, 6 + 2 * S, em, 0.3, 0.3); P.sphere(OVR_SPARK, 14 + 4 * S, em, 0.2, 0.3);
         const n = 3 + Math.min(3, Math.round(S - 1));
         for (let i = 0; i < n && sys.budget.allow(2); i++) {
@@ -296,12 +296,12 @@ export class ReactionBurst extends OneShotVisual {
         break;
       }
       case 'refraction': {
-        em.size = 4.4 * Math.sqrt(S); P.point(PRISM_FLASH, 1, em); em.size = 2.2; P.point(PRISM_CORE, 1, em); em.size = 1;
+        em.size = Math.min(4.5, 4.4 * Math.sqrt(S)); P.point(PRISM_FLASH, 1, em); em.size = 2.2; P.point(PRISM_CORE, 1, em); em.size = 1;
         for (let i = 0; i < PRISM_STREAKS.length; i++) P.sphere(PRISM_STREAKS[i], 3 + Math.round(S), em, 0.2, 0.1);
         break;
       }
       case 'curseDischarge': {
-        em.size = 3.7 * Math.sqrt(S); P.point(CURSE_FLASH, 1, em); em.size = 1.6; P.point(CURSE_CORE, 1, em); em.size = 1;
+        em.size = Math.min(4.5, 3.7 * Math.sqrt(S)); P.point(CURSE_FLASH, 1, em); em.size = 1.6; P.point(CURSE_CORE, 1, em); em.size = 1;
         P.sphere(CURSE_SPARK, 10 + 3 * S, em, 0.2, 0.2); P.sphere(DARK_WISP, 3 + S, em, 0.4, 0.3);
         for (let i = 0; i < 3 && sys.budget.allow(2); i++) {
           const a = (i / 3) * TAU + this.rng.next(), r1 = 1.5 + this.rng.next() * 1.5;

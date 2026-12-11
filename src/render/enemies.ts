@@ -513,7 +513,11 @@ export class EnemyRenderer {
       s2[a + 3] = spore && !dying ? spore[i] : 0;
       // iTint packed: x = 8-bit rgb (death / mutation colour, 0..1), y = amount, z = stasis | blackFlame | hex, w = root | fear | corrode
       const ti = t.iTint.array as Float32Array;
-      if (dying) { const dc = this.deathColors[e.deathElement[i] % 10]; ti[a] = pack3(dc.r, dc.g, dc.b); ti[a + 1] = 0; ti[a + 2] = 0; ti[a + 3] = 0; }
+      if (dying) {
+        // the dissolve edge tells the status the enemy died in (frozen → ice, shocked → lightning, burning → fire,
+        // poisoned → poison, cursed → dark), else the killing element — matches the VFX death burst (vfx/spells/deaths.ts)
+        const de = e.frozen[i] > 0.02 ? 2 : e.shock[i] > 0.05 ? 3 : e.burn[i] > 0.05 ? 0 : e.poison[i] > 0.05 ? 4 : e.curse[i] > 0.05 ? 8 : e.deathElement[i] % 10;
+        const dc = this.deathColors[de]; ti[a] = pack3(dc.r, dc.g, dc.b); ti[a + 1] = 0; ti[a + 2] = 0; ti[a + 3] = 0; }
       else {
         const mt = e.mutation[i] ? this.mutationTint(e.mutation[i]) : null;
         if (mt) { ti[a] = pack3(mt[0], mt[1], mt[2]); ti[a + 1] = mt[3]; } else { ti[a] = 16777215; ti[a + 1] = 0; }
