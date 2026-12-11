@@ -48,9 +48,11 @@
   --r2: #c68cff;
   --r3: #ffb648;
   /* type */
-  --font-display: 'Noto Serif KR', 'Nanum Myeongjo', 'NanumMyeongjo', 'Batang', 'BatangChe', 'Gungsuh', 'AppleMyungjo', 'Times New Roman', serif;
-  --font-body: 'Pretendard', 'Pretendard Variable', 'Noto Sans KR', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif;
-  --font-latin-display: 'Cinzel', 'Trajan Pro', 'Cormorant SC', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif;
+  /* 'AA Serif' / 'AA Sans' = the bundled Noto subsets (src/ui/fonts.ts, OFL); the system stacks behind them are fallbacks */
+  --font-display: 'AA Serif', 'Noto Serif KR', 'Nanum Myeongjo', 'NanumMyeongjo', 'Batang', 'BatangChe', 'Gungsuh', 'AppleMyungjo', 'Times New Roman', serif;
+  --font-body: 'AA Sans', 'Pretendard', 'Pretendard Variable', 'Noto Sans KR', 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif;
+  /* no free Latin display face is bundled yet: Latin display uses the bundled serif (set wider / in caps by its users) */
+  --font-latin-display: 'AA Serif', 'Cinzel', 'Trajan Pro', 'Cormorant SC', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif;
   --fs-xs: 0.68rem;
   --fs-s: 0.8rem;
   --fs-m: 0.95rem;

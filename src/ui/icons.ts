@@ -266,9 +266,11 @@ export function legendaryIcon(elements: ElementId[], o?: IconOpts): string {
   s += S(dia(32, 32, 2.6), GOLD_HI);
   return wrap(s, o, 'spell-legend');
 }
+/** Undiscovered: a '?' that sits wholly inside the inner diamond with a clear margin (|dx| + |dy| <= 17 incl. stroke,
+ *  the outline is at 27), so the outline never runs through the glyph at any size. */
 function unknownGlyph(c: string): string {
   return `<path d="${dia(32, 32, 27)}" fill="${DK}" fill-opacity=".5"/>` + L(dia(32, 32, 27), c, 2.4, 0.7) +
-    L('M24 24 C24 17 29 14 33 14 C38 14 42 17 42 22 C42 28 33 29 33 36 V39', c, 4) + Ci(33, 47, 3, c);
+    L('M26.6 24.4 C26.6 20 29.2 17.4 32.4 17.4 C35.8 17.4 38.2 19.8 38.2 23 C38.2 27.4 32.4 28.4 32.4 33.2 V35.4', c, 3.8) + Ci(32.4, 41.6, 2.5, c);
 }
 /** Any spell id (base, evolved, fused, legendary). Falls back to element glyph composition from data. */
 // emberPilgrim's rapid starter shares the fireball glyph (TODO: its own small-ember glyph)

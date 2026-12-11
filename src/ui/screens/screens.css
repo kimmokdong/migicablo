@@ -169,7 +169,7 @@
 .brief-cal-name { font-size: var(--fs-l); color: #ffd9e2; }
 .brief-unknown { font-family: var(--font-display); font-weight: 700; color: var(--gold-hi); }
 .brief-foot { display: flex; align-items: center; justify-content: space-between; padding: 0.8rem 2.4rem 1.6rem; border-top: 1px solid rgba(212, 176, 106, 0.12); margin: 0 1.2rem; }
-.brief-partial { display: flex; align-items: center; gap: 0.6rem; color: var(--text-2); font-family: var(--font-display); font-style: italic; letter-spacing: 0.06em; }
+.brief-partial { display: flex; align-items: center; gap: 0.6rem; color: var(--text-2); font-family: var(--font-display); letter-spacing: 0.06em; }  /* no italic: the Korean serif has none (it would be a synthesised slant) */
 .brief-partial-ico { width: 1.3rem; height: 1.3rem; color: var(--gold); }
 
 /* ── Pause ─────────────────────────────────────────────────────────────────────────────── */
@@ -272,7 +272,8 @@ button.keybind:hover, button.keybind:focus-visible { background: rgba(212, 176, 
 .cx-tree { display: grid; grid-template-columns: repeat(10, 3.3rem); gap: 0 0.25rem; }
 .cx-col { display: flex; flex-direction: column; align-items: center; }
 .cx-col-head { width: 1.3rem; height: 1.3rem; color: var(--c); margin-bottom: 0.35rem; opacity: 0.85; }
-.cx-link { width: 1px; height: 0.55rem; background: linear-gradient(180deg, var(--gold-a35), rgba(212,176,106,0.08)); }
+/* connector between tiers; the margin keeps it clear of the name label above (descenders, '???' dots) */
+.cx-link { width: 1px; height: 0.45rem; margin-top: 0.22rem; background: linear-gradient(180deg, var(--gold-a35), rgba(212,176,106,0.08)); }
 .cx-cell {
   position: relative; display: flex; flex-direction: column; align-items: center; color: var(--c);
   transition: transform var(--t-fast) var(--ease-out);
@@ -284,7 +285,7 @@ button.keybind:hover, button.keybind:focus-visible { background: rgba(212, 176, 
   box-shadow: inset 0 0 0 1.5px var(--gold-mid);
 }
 .cx-cell-ico svg { width: 100%; height: 100%; }
-.cx-cell-label { font-size: 0.64rem; color: var(--text-2); white-space: nowrap; margin-top: 0.15rem; max-width: 3.4rem; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.02em; }
+.cx-cell-label { font-size: 0.64rem; line-height: 1.25; color: var(--text-2); white-space: nowrap; margin-top: 0.15rem; max-width: 3.4rem; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.02em; }
 .cx-cell.evo .cx-cell-ico { width: 2.6rem; height: 2.6rem; padding: 0.55rem; }
 .cx-cell.apex .cx-cell-ico { width: 2.6rem; height: 2.6rem; padding: 0.55rem; box-shadow: inset 0 0 0 1.5px var(--gold-hi); }
 .cx-cell.unknown { color: var(--text-4); }
@@ -292,7 +293,10 @@ button.keybind:hover, button.keybind:focus-visible { background: rgba(212, 176, 
 .cx-cell.unknown .cx-cell-ico svg { opacity: 0.35; filter: grayscale(1); }
 .cx-cell.hinted .cx-cell-ico { box-shadow: inset 0 0 0 1px var(--gold-a35); background: #120c19; }
 .cx-cell.hinted .cx-cell-ico svg { opacity: 0.6; }
-.cx-cell:hover, .cx-cell:focus-visible { transform: scale(1.1); z-index: 2; }
+/* only the diamond grows on hover / focus: scaling the whole button moved the name label off the shared baseline */
+.cx-cell:hover, .cx-cell:focus-visible { z-index: 2; }
+.cx-cell .cx-cell-ico { transition: transform var(--t-fast) var(--ease-out); }
+.cx-cell:hover .cx-cell-ico, .cx-cell:focus-visible .cx-cell-ico { transform: scale(1.1); }
 .cx-cell:hover .cx-cell-ico, .cx-cell:focus-visible .cx-cell-ico { box-shadow: inset 0 0 0 1.5px var(--gold-hi); filter: drop-shadow(0 0 0.5rem var(--c)); }
 .cx-cell.discovered .cx-cell-ico { box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 0 transparent; }
 

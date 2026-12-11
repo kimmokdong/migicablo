@@ -156,7 +156,7 @@ export class Hud {
       <circle cx="100" cy="100" r="97" fill="none" stroke="url(#hud-ring-gold)" stroke-width="2"/>
       <circle cx="100" cy="100" r="92" fill="none" stroke="#d4b06a" stroke-opacity=".45" stroke-width="1"/>
       ${Array.from({ length: 24 }, (_, i) => `<line transform="rotate(${i * 15} 100 100)" x1="100" y1="3.5" x2="100" y2="${i % 6 === 0 ? 9.5 : 6.5}" stroke="#d4b06a" stroke-opacity="${i % 6 === 0 ? 0.9 : 0.5}" stroke-width="1"/>`).join('')}
-      <path d="M100 -4l6 9h-12z" fill="#f6e3a8"/><text x="100" y="21" text-anchor="middle" font-size="9" font-weight="700" fill="#f6e3a8" font-family="serif">N</text>
+      <path d="M100 -4l6 9h-12z" fill="#f6e3a8"/><text x="100" y="21" text-anchor="middle" font-size="9" font-weight="700" fill="#f6e3a8" font-family="'AA Serif', serif">N</text>
       ${[90, 180, 270].map(a => `<path transform="rotate(${a} 100 100)" d="M100 0l3.5 3.5-3.5 3.5-3.5-3.5z" fill="#d4b06a"/>`).join('')}
     </svg>`));
     const seals = h('div', 'hud-seals shadowed');

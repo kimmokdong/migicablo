@@ -5,7 +5,8 @@ import { uiIcon } from '../icons';
 import type { ScreenCtx } from './types';
 
 let uid = 0;
-/** The game wordmark as inline SVG. textLength keeps the width stable whatever serif the system falls back to. */
+/** The game wordmark as inline SVG in the bundled serif ('AA Serif'). textLength + lengthAdjust="spacing" keeps the
+ *  width stable by tracking the capitals out (never stretching the glyphs), whatever serif ends up drawing it. */
 export function wordmark(cls = ''): HTMLElement {
   const id = `wm${++uid}`;
   const el = frag(`<svg class="wordmark ${cls}" viewBox="0 0 1000 250" xmlns="http://www.w3.org/2000/svg" aria-label="ARCANE ASCENSION">
@@ -20,12 +21,12 @@ export function wordmark(cls = ''): HTMLElement {
     <filter id="${id}s" x="-10%" y="-30%" width="120%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".85"/></filter>
   </defs>
   <g filter="url(#${id}s)">
-    <text x="500" y="86" text-anchor="middle" textLength="520" lengthAdjust="spacingAndGlyphs"
-      font-family="Cinzel, 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif"
-      font-size="70" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.2">ARCANE</text>
-    <text x="500" y="196" text-anchor="middle" textLength="900" lengthAdjust="spacingAndGlyphs"
-      font-family="Cinzel, 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif"
-      font-size="112" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.4">ASCENSION</text>
+    <text x="500" y="88" text-anchor="middle" textLength="500" lengthAdjust="spacing"
+      font-family="'AA Serif', Cinzel, 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif"
+      font-size="86" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.2">ARCANE</text>
+    <text x="500" y="205" text-anchor="middle" textLength="900" lengthAdjust="spacing"
+      font-family="'AA Serif', Cinzel, 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif"
+      font-size="118" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.4">ASCENSION</text>
   </g>
   <rect x="40" y="108" width="920" height="1.6" fill="url(#${id}l)"/>
   <g transform="translate(500 109)">

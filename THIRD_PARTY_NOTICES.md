@@ -5,11 +5,11 @@ software that is **shipped in the production bundle**, followed by build/develop
 Versions are the exact versions resolved in `package-lock.json`; licence texts below are copied verbatim from the
 `LICENSE` files inside `node_modules/<package>/` (nothing here is paraphrased or recalled from memory).
 
-## 1. Original assets (no third-party content)
+## 1. Original assets
 
 All 3D models, textures, shaders and audio in this project are **original**, produced by this project's own tooling,
-with **no third-party assets** (no downloaded models, texture packs, HDRIs, fonts, sprites, sound files or music). The
-only output of an external AI service is the set of **UI images under `public/assets/ui/`** (spell icons, frame
+with **no third-party assets** (no downloaded models, texture packs, HDRIs, sprites, sound files or music) **except the
+two bundled fonts listed in section 1.1**. The only output of an external AI service is the set of **UI images under `public/assets/ui/`** (spell icons, frame
 ornaments, panel texture), generated for this project with OpenAI image generation through the Codex CLI from prompts
 written for this project (user decision 2026-12-11; prompts and checks in `docs/game/art-spec.md`, raw files in
 `tools/ui/raw/`). No third-party artwork, logo, character or text was given as input or requested as output.
@@ -20,10 +20,27 @@ written for this project (user decision 2026-12-11; prompts and checks in `docs/
   (value noise, fBM, midpoint-displacement lightning, depth fog); no third-party shader source was copied.
 - Audio: synthesised at runtime with the Web Audio API (no audio files). Note: at the time of writing there is no
   `src/audio` module in the repository yet, so no audio ships; this statement describes the intended and permitted approach.
-- UI: plain DOM + CSS; Korean/English strings are original. No icon fonts, web fonts or CDN resources are loaded at runtime.
+- UI: plain DOM + CSS; Korean/English strings are original. No icon fonts and no CDN resources; the only fonts loaded are
+  the bundled files of section 1.1, served from the game's own `assets/fonts/` folder.
 
 The concept image `docs/reference/concept_dusk_ruins.webp` is a private design reference. It is not referenced from
 `src/`, `index.html` or `public/` and is not shipped.
+
+### 1.1 Bundled fonts (SIL Open Font License 1.1)
+
+| Font | Used for | Copyright | Licence |
+|---|---|---|---|
+| Noto Serif KR | titles, names, numbers (display) | © 2017-2023 Adobe (http://www.adobe.com/). Noto is a trademark of Google Inc. | SIL OFL 1.1 |
+| Noto Sans KR | body text | © 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. | SIL OFL 1.1 |
+
+- Shipped files: subset WOFF2 files under `public/assets/fonts/` (Modified Versions: glyph subset, weight instances,
+  WOFF2 compression), produced by `tools/ui/build_fonts.py` from the variable fonts `NotoSerifKR-VF.ttf` and
+  `NotoSansKR-VF.ttf` that ship with Windows 11. Copyright and licence statements above are copied from the fonts' own
+  name tables (name IDs 0, 7, 13).
+- The full licence text and the copyright notices ship next to the fonts: `public/assets/fonts/OFL.txt` (licence text
+  copied from https://openfontlicense.org/documents/OFL.txt on 2026-12-11).
+- The fonts are not sold by themselves, the subsets do not use the Reserved Font Name, and nothing else in the game
+  falls under the OFL (the licence does not extend to documents or software that merely use the fonts).
 
 ## 2. Packages shipped in the production bundle (`dependencies`)
 

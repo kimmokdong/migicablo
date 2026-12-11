@@ -30,7 +30,8 @@ export class DamageNumbers {
   private w2s: WorldToScreen | null = null;
   private tmp = { x: 0, y: 0, visible: false };
   private dpr = 1;
-  private fontFamily = '"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif';
+  // 'AA Num' = bundled 900 digits face (src/ui/fonts.ts); 'AA Sans' covers anything else without synthetic bold
+  private fontFamily = '"AA Num","AA Sans","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif';
   enabled = true;
   /** UI root font-size (px) so number sizes follow the ui-scale. */
   remPx = 16;

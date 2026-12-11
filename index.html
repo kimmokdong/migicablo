@@ -6,6 +6,9 @@
     <meta name="color-scheme" content="dark" />
     <title>ARCANE ASCENSION — 부서진 세계의 메아리</title>
     <link rel="icon" href="data:," />
+    <!-- bundled UI fonts (src/ui/fonts.ts registers them; the preload starts the download before the JS runs) -->
+    <link rel="preload" href="/assets/fonts/aa-sans.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/assets/fonts/aa-serif.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       html, body { margin: 0; height: 100%; background: #0b0810; overflow: hidden; }
       #app { position: fixed; inset: 0; }
