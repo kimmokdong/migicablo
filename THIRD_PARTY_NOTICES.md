@@ -9,7 +9,7 @@ Versions are the exact versions resolved in `package-lock.json`; licence texts b
 
 All 3D models, textures, shaders and audio in this project are **original**, produced by this project's own tooling,
 with **no third-party assets** (no downloaded models, texture packs, HDRIs, sprites, sound files or music) **except the
-three bundled fonts listed in section 1.1**. The only output of an external AI service is the set of **UI images under `public/assets/ui/`** (spell icons, frame
+two bundled fonts listed in section 1.1**. The only output of an external AI service is the set of **UI images under `public/assets/ui/`** (spell icons, frame
 ornaments, panel texture), generated for this project with OpenAI image generation through the Codex CLI from prompts
 written for this project (user decision 2026-12-11; prompts and checks in `docs/game/art-spec.md`, raw files in
 `tools/ui/raw/`). No third-party artwork, logo, character or text was given as input or requested as output.
@@ -32,15 +32,15 @@ The concept image `docs/reference/concept_dusk_ruins.webp` is a private design r
 |---|---|---|---|
 | Noto Serif KR | titles, names, numbers (display) | © 2017-2023 Adobe (http://www.adobe.com/). Noto is a trademark of Google Inc. | SIL OFL 1.1 |
 | Noto Sans KR | body text | © 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. | SIL OFL 1.1 |
-| Cinzel | English title and display capitals | Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel) | SIL OFL 1.1 |
 
 - Shipped files: subset WOFF2 files under `public/assets/fonts/` (Modified Versions: glyph subset, weight instances,
   WOFF2 compression), produced by `tools/ui/build_fonts.py` from the variable fonts `NotoSerifKR-VF.ttf` and
   `NotoSansKR-VF.ttf` that ship with Windows 11. Copyright and licence statements above are copied from the fonts' own
   name tables (name IDs 0, 7, 13).
-- Cinzel: source `tools/ui/fonts-src/Cinzel-wght.ttf` with its licence file `tools/ui/fonts-src/OFL-Cinzel.txt`, both
-  taken unchanged from the Google Fonts repository (`ofl/cinzel/`, downloaded 2026-12-11); shipped as the Latin subset
-  `public/assets/fonts/aa-display.woff2`. Whether Cinzel is used is one switch (`LATIN_DISPLAY` in `src/ui/fonts.ts`).
+- Not shipped: Cinzel (SIL OFL 1.1, Copyright 2020 The Cinzel Project Authors, https://github.com/NDISCOVER/Cinzel) was
+  tried for the English title and not chosen (user decision 2026-12-11). Its unchanged source and licence file stay in
+  the repository under `tools/ui/fonts-src/` (from the Google Fonts repository, `ofl/cinzel/`); no Cinzel file is in
+  `public/` or in a build.
 - The full licence text and the copyright notices ship next to the fonts: `public/assets/fonts/OFL.txt` (licence text
   copied from https://openfontlicense.org/documents/OFL.txt on 2026-12-11).
 - The fonts are not sold by themselves, the subsets do not use the Reserved Font Name, and nothing else in the game

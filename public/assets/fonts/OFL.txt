@@ -1,8 +1,5 @@
 The font files in this folder are subsets (Modified Versions) of:
 
-Cinzel (aa-display.woff2)
-Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)
-
 Noto Serif KR (aa-serif.woff2)
 Copyright (c) 2017-2023 Adobe (http://www.adobe.com/).
 
