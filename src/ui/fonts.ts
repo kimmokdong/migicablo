@@ -13,7 +13,7 @@
 
 /** ONE-LINE SWITCH for the Latin display face: 'cinzel' = bundled Cinzel ('AA Display'), 'serif' = the bundled Noto
  *  serif ('AA Serif'). Drives --font-latin-face (theme.css --font-latin-display) and the wordmark tuning (common.ts). */
-export const LATIN_DISPLAY: 'cinzel' | 'serif' = 'serif';   // user decision 2026-12-11: Noto Serif (the Cinzel face is not shipped; rebuild it with tools/ui/build_fonts.py --only display to try it)
+export const LATIN_DISPLAY = 'serif' as 'cinzel' | 'serif';   // user decision 2026-12-11: Noto Serif (the Cinzel face is not shipped; rebuild it with tools/ui/build_fonts.py --only display to try it)
 export const LATIN_FACE = LATIN_DISPLAY === 'cinzel' ? "'AA Display'" : "'AA Serif'";
 
 const BASE = import.meta.env.BASE_URL;
