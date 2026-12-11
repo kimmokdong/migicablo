@@ -1,6 +1,7 @@
-"""Build the game's bundled UI fonts: subset static WOFF2 instances of Noto Serif KR / Noto Sans KR (SIL OFL 1.1).
+"""Build the game's bundled UI fonts: subset WOFF2s of Noto Serif KR / Noto Sans KR / Cinzel (all SIL OFL 1.1).
 
-    python tools/ui/build_fonts.py [--serif PATH] [--sans PATH] [--out DIR] [--compare-static]
+    python tools/ui/build_fonts.py [--serif PATH] [--sans PATH] [--display PATH] [--out DIR] [--only korean|display]
+                                   [--compare-static]
 
 Sources default to the Windows fonts folder (%WINDIR%\\Fonts\\NotoSerifKR-VF.ttf / NotoSansKR-VF.ttf). Output goes to
 public/assets/fonts/ (relative to the repo root). src/ui/fonts.ts must list the same file names / weights.
@@ -13,6 +14,9 @@ Faces (the weights the UI really renders: 400 / 500 / 700, measured with a compu
   aa-serif.woff2         display serif (titles, names, Latin display, wordmark), variable wght 400–700
   aa-sans.woff2          body text, variable wght 400–700
   aa-sans-900-num.woff2  canvas damage numbers (weights 800 / 900): static 900, digits and a few marks only
+  aa-display.woff2       Latin display ('AA Display': wordmark, seed codes, NEW tag, .latin captions), Cinzel
+                         (tools/ui/fonts-src/Cinzel-wght.ttf, licence OFL-Cinzel.txt beside it), variable wght 400–700,
+                         Basic Latin + Latin-1 + common punctuation only (Hangul in .latin captions falls to 'AA Serif')
 A wght 400–700 variable subset is smaller than two static instances per family (see --compare-static) and also
 renders 500 exactly, so no weight is ever synthesised.
 The faces keep the font's copyright / licence name records (OFL requires the licence to travel with the font).
@@ -50,6 +54,8 @@ EXTRA_RANGES = [
     (0x3131, 0x318E),  # Hangul compatibility jamo
     (0xFF01, 0xFF5E),  # fullwidth ASCII
 ]
+DISPLAY_RANGES = [(0x0020, 0x007E), (0x00A0, 0x00FF), (0x2013, 0x2014), (0x2018, 0x201E), (0x2020, 0x2022),
+                  (0x2026, 0x2026), (0x2032, 0x2033), (0x2122, 0x2122), (0x2212, 0x2212)]
 NUM_CHARS = "0123456789.,+-−×%kKmMbB▲▼!?() "  # canvas damage numbers (fmt() + weak / resist marks)
 
 
@@ -133,17 +139,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--serif", type=Path, default=FONTS_DIR / "NotoSerifKR-VF.ttf")
     ap.add_argument("--sans", type=Path, default=FONTS_DIR / "NotoSansKR-VF.ttf")
+    ap.add_argument("--display", type=Path, default=ROOT / "tools" / "ui" / "fonts-src" / "Cinzel-wght.ttf")
     ap.add_argument("--out", type=Path, default=ROOT / "public" / "assets" / "fonts")
+    ap.add_argument("--only", choices=["korean", "display"], help="build only the Korean faces or only the display face")
     ap.add_argument("--compare-static", action="store_true", help="also report the size of static 400 + 700 instances")
     a = ap.parse_args()
-    for p in (a.serif, a.sans):
+    need = {"korean": (a.serif, a.sans), "display": (a.display,)}.get(a.only, (a.serif, a.sans, a.display))
+    for p in need:
         if not p.is_file():
             print(f"missing source font: {p}", file=sys.stderr)
             return 1
     a.out.mkdir(parents=True, exist_ok=True)
 
-    text = text_set()
-    print(f"glyph set: {len(text)} code points ({len(ksx1001_hangul())} KS X 1001 Hangul)")
     total = 0
 
     def emit(name: str, data: bytes) -> None:
@@ -152,11 +159,18 @@ def main() -> int:
         total += len(data)
         print(f"  {name:24s} {len(data) / 1024:8.1f} KB")
 
-    emit("aa-serif.woff2", build_variable(a.serif, text, 400, 700))
-    emit("aa-sans.woff2", build_variable(a.sans, text, 400, 700))
-    emit("aa-sans-900-num.woff2", build_static(a.sans, {ord(c) for c in NUM_CHARS}, 900, "AA Sans Num"))
+    text: set[int] = set()
+    if a.only != "display":
+        text = text_set()
+        print(f"glyph set: {len(text)} code points ({len(ksx1001_hangul())} KS X 1001 Hangul)")
+        emit("aa-serif.woff2", build_variable(a.serif, text, 400, 700))
+        emit("aa-sans.woff2", build_variable(a.sans, text, 400, 700))
+        emit("aa-sans-900-num.woff2", build_static(a.sans, {ord(c) for c in NUM_CHARS}, 900, "AA Sans Num"))
+    if a.only != "korean":
+        disp = {c for lo, hi in DISPLAY_RANGES for c in range(lo, hi + 1)}
+        emit("aa-display.woff2", build_variable(a.display, disp, 400, 700))
     print(f"  {'total':24s} {total / 1024:8.1f} KB")
-    if a.compare_static:
+    if a.compare_static and text:
         for label, src in (("serif", a.serif), ("sans", a.sans)):
             n = sum(len(build_static(src, text, w, label)) for w in (400, 700))
             print(f"  (static {label} 400 + 700: {n / 1024:.1f} KB)")

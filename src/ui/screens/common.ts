@@ -3,8 +3,15 @@ import { h, frag } from '../dom';
 import { t } from '../../i18n/index';
 import { uiIcon } from '../icons';
 import type { ScreenCtx } from './types';
+import { LATIN_DISPLAY } from '../fonts';
 
 let uid = 0;
+/** Wordmark set per Latin display face (fonts.ts LATIN_DISPLAY): baseline y, font size, textLength. Cinzel's capitals are
+ *  wide, so it needs less tracking; the serif's narrower capitals are tracked out. Both keep the rule / jewel clear. */
+const WM = {
+  serif: { a: { y: 88, size: 86, len: 500 }, b: { y: 205, size: 118, len: 900 } },
+  cinzel: { a: { y: 88, size: 90, len: 500 }, b: { y: 207, size: 124, len: 900 } },
+}[LATIN_DISPLAY];
 /** The game wordmark as inline SVG in the bundled serif ('AA Serif'). textLength + lengthAdjust="spacing" keeps the
  *  width stable by tracking the capitals out (never stretching the glyphs), whatever serif ends up drawing it. */
 export function wordmark(cls = ''): HTMLElement {
@@ -21,12 +28,12 @@ export function wordmark(cls = ''): HTMLElement {
     <filter id="${id}s" x="-10%" y="-30%" width="120%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".85"/></filter>
   </defs>
   <g filter="url(#${id}s)">
-    <text x="500" y="88" text-anchor="middle" textLength="500" lengthAdjust="spacing"
-      font-family="'AA Serif', Cinzel, 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif"
-      font-size="86" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.2">ARCANE</text>
-    <text x="500" y="205" text-anchor="middle" textLength="900" lengthAdjust="spacing"
-      font-family="'AA Serif', Cinzel, 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, 'Times New Roman', serif"
-      font-size="118" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.4">ASCENSION</text>
+    <text x="500" y="${WM.a.y}" text-anchor="middle" textLength="${WM.a.len}" lengthAdjust="spacing"
+      style="font-family: var(--font-latin-display)"
+      font-size="${WM.a.size}" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.2">ARCANE</text>
+    <text x="500" y="${WM.b.y}" text-anchor="middle" textLength="${WM.b.len}" lengthAdjust="spacing"
+      style="font-family: var(--font-latin-display)"
+      font-size="${WM.b.size}" font-weight="700" fill="url(#${id}g)" stroke="#2a1a08" stroke-width="1.4">ASCENSION</text>
   </g>
   <rect x="40" y="108" width="920" height="1.6" fill="url(#${id}l)"/>
   <g transform="translate(500 109)">

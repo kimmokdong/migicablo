@@ -8,6 +8,13 @@
 //   'AA Serif'  display serif (titles, names, Latin display, wordmark)   variable wght 400–700
 //   'AA Sans'   body text                                                variable wght 400–700
 //   'AA Num'    canvas damage numbers (800 / 900): digits and a few marks only, static 900
+//   'AA Display' Latin display (Cinzel subset, OFL, Latin only, variable wght 400–700): wordmark, seed codes, NEW tag,
+//               .latin captions — Hangul in those falls through per character to 'AA Serif'
+
+/** ONE-LINE SWITCH for the Latin display face: 'cinzel' = bundled Cinzel ('AA Display'), 'serif' = the bundled Noto
+ *  serif ('AA Serif'). Drives --font-latin-face (theme.css --font-latin-display) and the wordmark tuning (common.ts). */
+export const LATIN_DISPLAY: 'cinzel' | 'serif' = 'cinzel';
+export const LATIN_FACE = LATIN_DISPLAY === 'cinzel' ? "'AA Display'" : "'AA Serif'";
 
 const BASE = import.meta.env.BASE_URL;
 const dir = (): string => `${BASE}assets/fonts/`;
@@ -16,6 +23,7 @@ const FACES: Array<{ family: string; file: string; weight: string }> = [
   { family: 'AA Serif', file: 'aa-serif.woff2', weight: '400 700' },
   { family: 'AA Sans', file: 'aa-sans.woff2', weight: '400 700' },
   { family: 'AA Num', file: 'aa-sans-900-num.woff2', weight: '800 900' },
+  ...(LATIN_DISPLAY === 'cinzel' ? [{ family: 'AA Display', file: 'aa-display.woff2', weight: '400 700' }] : []),
 ];
 
 let loading: Promise<void> | null = null;
@@ -24,6 +32,7 @@ let loading: Promise<void> | null = null;
  *  (the faces stay registered and finish in the background); never rejects. */
 export function loadUiFonts(timeoutMs = 4000): Promise<void> {
   if (!loading) {
+    document.documentElement.style.setProperty('--font-latin-face', LATIN_FACE);
     if (typeof FontFace === 'undefined' || !document.fonts) loading = Promise.resolve();
     else {
       const all = FACES.map(({ family, file, weight }) => {

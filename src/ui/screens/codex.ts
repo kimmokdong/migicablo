@@ -68,7 +68,7 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
     const s3: State = known(e3) ? 'discovered' : known(e2) ? 'hinted' : 'unknown';
     tree.append(h('div', 'cx-col', { style: `--c:${elUi(e)}` },
       h('span', 'cx-col-head', { html: elementIcon(e), title: elementName(e) }),
-      cell(base, bs, bs === 'unknown' ? elementIcon(e) : spellIcon(base), 'base', [e], [], bs === 'discovered' ? spellName(base) : '???'),
+      cell(base, bs, bs === 'unknown' ? elementIcon(e) : bs === 'hinted' ? spellIcon(base, { svg: true }) : spellIcon(base), 'base', [e], [], bs === 'discovered' ? spellName(base) : '???'),
       h('span', 'cx-link'),
       cell(e2, s2, s2 === 'discovered' ? spellIcon(e2) : evolutionIcon(e, 1), 'evo', [e]),
       h('span', 'cx-link'),
@@ -88,7 +88,8 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
       count(id);
       const hint = [ej, ei].filter((e) => masteredEl.has(e));
       const st: State = known(id) ? 'discovered' : hint.length ? 'hinted' : 'unknown';
-      const svg = st === 'discovered' ? fusionIcon(ej, ei) : st === 'hinted' ? `<span class="cx-q">?</span>` : '';
+      // discovered: the same painted icon as HUD slots / cards (spellIcon falls back to the element-pair glyph without art)
+      const svg = st === 'discovered' ? spellIcon(id) : st === 'hinted' ? `<span class="cx-q">?</span>` : '';
       matrix.append(cell(id, st, svg, 'fuse', [ej, ei], hint));
     });
   });
