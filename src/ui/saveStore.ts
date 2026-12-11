@@ -12,7 +12,7 @@ const defaultMeta = (): MetaSave => ({
   shards: 0, unlockedCharacters: [DEFAULT_CHARACTER], unlockedDifficulties: [0, 1], runs: 0, wins: 0, bestWinTime: 0,
   totalKills: 0, history: [], lastSeed: null,
 });
-const defaultCodex = (): CodexSave => ({ spells: {}, mastered: [], enemies: {} });
+const defaultCodex = (): CodexSave => ({ spells: {}, mastered: [], enemies: {}, reactions: {} });
 const defaults = (): SaveFile => ({ version: SAVE_VERSION, settings: { ...DEFAULT_SETTINGS }, meta: defaultMeta(), codex: defaultCodex() });
 
 /** version n → n+1 transforms (index = from-version). */

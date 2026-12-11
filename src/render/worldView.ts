@@ -21,6 +21,7 @@ export class WorldView {
     this.grass = new Grass(world, engine.q.grass);
     this.group.add(this.terrain.group, this.props.group, this.cloudSea.group, this.grass.group);
     engine.scene.add(this.group);
+    engine.scene.userData.world = world;     // read by the VFX layer (POI beacons) — presentation only
   }
 
   update(dt: number): void {
@@ -35,6 +36,7 @@ export class WorldView {
 
   dispose(): void {
     this.engine.scene.remove(this.group);
+    if (this.engine.scene.userData.world === this.world) delete this.engine.scene.userData.world;
     this.terrain.dispose();
     // grass / cloud geometry is owned by this view; prop geometry belongs to the shared asset packs (only free instance buffers)
     for (const g of [this.grass.group, this.cloudSea.group]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (o as THREE.InstancedMesh).dispose?.(); } });

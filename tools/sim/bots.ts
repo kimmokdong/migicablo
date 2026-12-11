@@ -1,7 +1,7 @@
 // [W5] Headless bot policies: movement (kite / idle / objective) and card picking.
 // Pure functions of the public SimApi state (+ sim.config.world) and the event stream the runner feeds in.
 // No sim internals are touched here.
-import type { SimApi, InputState, OfferCard, Offer, SimEvent } from '../../src/sim/api';
+import type { SimApi, InputState, OfferCard, Offer, SimEvent, SpellSlotView } from '../../src/sim/api';
 import { EnemyState } from '../../src/sim/api';
 import { Walk, walkAt, type WorldData, type Poi } from '../../src/world/types';
 import { pairKey, type ElementId } from '../../src/data/elements';
@@ -78,8 +78,11 @@ function objective(bot: BotState, sim: SimApi): Poi | null {
   if (p.level < KITE.objectiveLevel && sim.time < KITE.objectiveTime) return null;
   // detours: chests/altars/springs/crucible within 25 m (spring only when hurt)
   let best: Poi | null = null, bestD = KITE.detourRange;
-  for (const poi of pois) {
+  const views = sim.poiViews?.();
+  for (let k = 0; k < pois.length; k++) {
+    const poi = pois[k];
     if (!DETOUR_KINDS.has(poi.kind) || bot.poiDone.get(poi.id)) continue;
+    if (poi.kind === 'crucible' && views && !views[k].usable) continue;   // empty crucibles are no longer consumed
     if (poi.kind === 'spring' && p.hp > p.maxHp * 0.7) continue;
     const d = Math.hypot(poi.x - p.x, poi.z - p.z);
     if (d < bestD) { bestD = d; best = poi; }
@@ -155,6 +158,11 @@ const CQ: number[] = [];
 /** Last time the bot pressed each mana spell (round-robin). Reset when a new run starts (time goes backwards). */
 const LAST_PRESS = new Map<string, number>();
 let lastTime = -1;
+/** Combat-v3 measurement (tools/sim/combatV3.ts): optional reaction-aware casting. `reacts(sim, view, enemy)` = the
+ *  spell's hit would fire a reaction on that enemy now. When set, a mana spell is aimed at the cluster with the most
+ *  reactable enemies, and among the ready spells the one that would react with the most enemies goes first (round-robin
+ *  otherwise). null (default) = the casting above, unchanged. */
+export const CAST_OPTS: { reacts: null | ((sim: SimApi, v: SpellSlotView, i: number) => boolean) } = { reacts: null };
 
 export function botCast(sim: SimApi, out: InputState): void {
   const p = sim.player, e = sim.enemies, views = p.spells;
@@ -187,12 +195,17 @@ export function botCast(sim: SimApi, out: InputState): void {
   const maxMana = p.maxMana ?? 100;
   // mana spells (tap / sustained) take turns: among the ready ones whose target condition holds, the one pressed
   // longest ago goes next; if it is not affordable yet the bot saves up for it (no cheap spell jumps the queue)
-  let pick = -1, pickT = Infinity, pickX = ax, pickZ = az;
+  let pick = -1, pickT = Infinity, pickX = ax, pickZ = az, pickRx = 0, rapidMask = 0;
+  // combat v3: rapid spells cost mana too — keep enough for the most expensive owned tap / sustained spell (≤ 40), so
+  // the rapid spell only spends the surplus (a player who owns costly spells does the same; no reserve without them)
+  let reserve = 0;
+  for (const v of views) if (v.input === 'tap' || v.input === 'sustained') reserve = Math.max(reserve, Math.min(40, v.manaCost ?? 0));
+  const reacts = CAST_OPTS.reacts;
   for (let s = 0; s < views.length; s++) {
     const v = views[s];
     const range = v.range ?? 12, cost = v.manaCost ?? 0;
     const input = v.input ?? (cost === 0 ? 'rapid' : 'tap');
-    if (input === 'rapid') { if (nd <= range + 1) mask |= 1 << s; continue; }
+    if (input === 'rapid') { if (nd <= range + 1) { if (cost > 0) rapidMask |= 1 << s; else mask |= 1 << s; } continue; }   // a free rapid is always held
     if (input === 'channel') {
       // hold while something is inside the line / field reach; start at ≥ 35 % mana and, when other spells need
       // mana too, let go below 15 % so they still get cast
@@ -207,26 +220,30 @@ export function botCast(sim: SimApi, out: InputState): void {
     else {
       // best cluster point within range
       const r = Math.max(2.5, v.aoe || 0);
-      let bc = 0, bx = 0, bz = 0, elite = false;
+      let bc = 0, bx = 0, bz = 0, elite = false, brx = -1;
       for (const i of CQ) {
         const di = Math.hypot(e.x[i] - p.x, e.z[i] - p.z);
         if (di > range) continue;
         if (e.elite[i]) elite = true;
-        let c = 0;
-        for (const j of CQ) if (Math.hypot(e.x[j] - e.x[i], e.z[j] - e.z[i]) <= r) c++;
-        if (c > bc) { bc = c; bx = e.x[i]; bz = e.z[i]; }
+        let c = 0, rx = 0;
+        for (const j of CQ) if (Math.hypot(e.x[j] - e.x[i], e.z[j] - e.z[i]) <= r) { c++; if (reacts && reacts(sim, v, j)) rx++; }
+        if (reacts ? rx > brx || (rx === brx && c > bc) : c > bc) { bc = c; bx = e.x[i]; bz = e.z[i]; brx = rx; }
       }
-      ok = v.aim === 'none' ? bc >= 3 || elite : bc >= 3 || (elite && bc >= 1);
+      if (reacts && brx > 0) { ok = true; if (v.aim !== 'none') { tx = bx; tz = bz; } }
+      ok = ok || (v.aim === 'none' ? bc >= 3 || elite : bc >= 3 || (elite && bc >= 1));
+      if (reacts && brx > pickRx && ok) { pickRx = brx; pick = s; pickT = -Infinity; pickX = bx; pickZ = bz; continue; }
       if (v.aim !== 'none') { tx = bx; tz = bz; }
     }
     if (!ok) continue;
     const last = LAST_PRESS.get(v.id) ?? -1;
-    if (last < pickT) { pickT = last; pick = s; pickX = tx; pickZ = tz; }
+    if (pickRx === 0 && last < pickT) { pickT = last; pick = s; pickX = tx; pickZ = tz; }
   }
   if (pick >= 0 && mana >= (views[pick].manaCost ?? 0)) {
     mask |= 1 << pick; ax = pickX; az = pickZ;
     LAST_PRESS.set(views[pick].id, sim.time);
-  }
+    if (mana >= (views[pick].manaCost ?? 0) + reserve) mask |= rapidMask;   // surplus: the rapid spell fires too
+  } else if (pick < 0 && mana >= reserve) mask |= rapidMask;                 // nothing to cast: spend the surplus
+  // (a picked but unaffordable mana spell: save up — the rapid spell waits)
   out.cast = mask; out.targetX = ax; out.targetZ = az;
 }
 

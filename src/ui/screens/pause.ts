@@ -5,6 +5,7 @@ import { saveStore } from '../saveStore';
 import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon } from '../icons';
 import { navBtn, backBtn, escBack, pips } from './common';
 import type { ScreenFactory, ScreenCtx } from './types';
+import { StatusPanel } from '../statusPanel';
 import type { Settings, GraphicsPreset } from '../types';
 import { RELICS } from '../../data/relics';
 import { ACTIONS, BIND, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
@@ -27,6 +28,20 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     const r = ctx.hooks.onSpendCatalyst?.();
     if (r !== false) { ctx.hooks.onPause?.(false); ctx.nav.show('hud'); }
   }, h('span', 'menu-sub', { html: `<span class="ico-inline">${uiIcon('catalyst')}</span>${cats ? t('pause.catalystCount', { n: cats }) : t('pause.catalystNone')}` }), false, cats <= 0);
+  // 내 상태 (the offer screen's panel): player numbers with breakdowns, the run record per spell
+  let panelOpen = false;
+  const panel = new StatusPanel(() => togglePanel(false));
+  const togglePanel = (open = !panelOpen) => {
+    if (!run || open === panelOpen) return;
+    panelOpen = open;
+    ctx.sound('toggle');
+    panel.el.classList.toggle('open', open);
+    el.classList.toggle('sp-open', open);
+    if (open) { panel.render(run.sim.player, run.sim.stats, true); requestAnimationFrame(() => panel.firstRow()?.focus({ preventScroll: true })); }
+    else statusBtn.focus({ preventScroll: true });
+  };
+  panel.rerender = () => { if (run) panel.render(run.sim.player, run.sim.stats, true); };
+  const statusBtn = mi(t('panel.pauseKey'), () => togglePanel(), h('span', 'key', { text: 'Tab' }), false, !run);
   mi(t('pause.settings'), () => { ctx.sound('confirm'); ctx.nav.show('settings', undefined, true); });
   const confirm = h('div', 'pause-confirm hidden', null,
     h('div', 'pause-confirm-text', { text: t('pause.abandonConfirm') }),
@@ -109,7 +124,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
       h('div', 'build-head', null, h('div', 'panel-title gold-text', { text: t('pause.build') }),
         h('div', 'build-meta', null,
           h('span', 'build-meta-i', { html: `<span class="ico-inline">${uiIcon('timer')}</span>${fmtTime(run.sim.time)}` }),
-          h('span', 'build-meta-i', { html: `<span class="ico-inline">${timeIcon(env.timeOfDay)}</span>${t('tod.' + env.timeOfDay)}` }),
+          h('span', 'build-meta-i', { html: `<span class="ico-inline">${timeIcon(env.timeOfDay, { small: true })}</span>${t('tod.' + env.timeOfDay)}` }),
           h('span', 'build-meta-i', { html: `<span class="ico-inline">${weatherIcon(env.weather)}</span>${t('weather.' + env.weather)}` }),
           h('span', 'build-meta-i seed', { text: run.world.seed }))),
       h('div', 'divider'),
@@ -121,11 +136,13 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   }
   const el = h('div', 'screen pause-screen', null, h('div', 'backdrop'),
     h('div', 'pause-left', null, h('div', 'pause-title display gold-text', { text: t('pause.title') }), h('div', 'rule'), menu),
-    build);
+    build, panel.el);
   return {
     el,
     update: () => refreshBuild?.(),   // key labels follow a rebinding made in settings
     onKey: (e) => {
+      if (e.key === 'Tab') { if (!e.repeat) togglePanel(); return true; }
+      if (e.key === 'Escape' && panelOpen) { togglePanel(false); return true; }
       if (e.key === 'Escape') {
         if (!confirm.classList.contains('hidden')) { confirm.classList.add('hidden'); abandon.focus(); return true; }
         resume(); return true;

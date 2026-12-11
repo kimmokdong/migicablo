@@ -1,6 +1,6 @@
 // [W3] Shared helpers for spell behaviour modules: cast context (area/duration/count mods), fx spawning with spell
 // metadata, reusable HitSpec, shape hits (circle/capsule/ring), chain-lightning search. No per-hit allocation.
-import type { SimCtx, SpellSlotRt } from '../ctx';
+import type { Mods, SimCtx, SpellSlotRt } from '../ctx';
 import type { SpellDef, SpellLevel } from '../../data/defs';
 import type { ElementId } from '../../data/elements';
 import { SPELLS } from '../../data/spells';
@@ -55,15 +55,20 @@ export const CAST = {
   range: 10,
 };
 
+/** The cast scalars for modifiers `m` (written into `out`). The ONE formula: beginCast uses it for every real cast and
+ *  the stat preview (sim/statRows.ts) uses it for the numbers the level-up cards show. */
+export function castScalars(m: Mods | null | undefined, out: { area: number; dur: number; extra: number; pierce: number; chains: number; speed: number }): void {
+  out.area = 1 + (m ? m.area : 0);
+  out.dur = 1 + (m ? m.duration : 0);
+  out.extra = Math.max(0, Math.round(m ? m.projectiles : 0));
+  out.pierce = Math.max(0, Math.round(m ? m.pierce : 0));
+  out.chains = Math.max(0, Math.round(m ? m.chains : 0));
+  out.speed = 1 + (m ? m.projSpeed : 0);
+}
+
 export function beginCast(ctx: SimCtx, slotIdx: number, slot: SpellSlotRt, range: number): void {
-  const m = ctx.mods;
   CAST.slotIdx = slotIdx; CAST.def = slot.def; CAST.range = range;
-  CAST.area = 1 + (m ? m.area : 0);
-  CAST.dur = 1 + (m ? m.duration : 0);
-  CAST.extra = Math.max(0, Math.round(m ? m.projectiles : 0));
-  CAST.pierce = Math.max(0, Math.round(m ? m.pierce : 0));
-  CAST.chains = Math.max(0, Math.round(m ? m.chains : 0));
-  CAST.speed = 1 + (m ? m.projSpeed : 0);
+  castScalars(ctx.mods, CAST);
 }
 
 /** Deterministic visual seed (no RNG stream consumption). */

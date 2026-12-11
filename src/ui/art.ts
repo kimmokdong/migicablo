@@ -27,6 +27,22 @@ const FRAMES = {
 
 /** ids whose raster failed to load (fall back to the SVG glyph from then on) */
 const broken = new Set<string>();
+
+// ── generic painted icons: `<prefix>_<id>.webp` (el, weather, time, family, role, pattern, poi, ui = transparent
+//    192² emblems; passive, relic = 256² opaque diamond icons like spells). Any file present in the manifest is used;
+//    a file that fails to load is marked broken and the caller's SVG glyph comes back.
+const ART_PREFIXES = ['el', 'weather', 'time', 'family', 'role', 'pattern', 'poi', 'ui', 'passive', 'relic'] as const;
+export type ArtPrefix = typeof ART_PREFIXES[number];
+const ART_KEYS: ReadonlySet<string> = new Set(
+  [...PRESENT].map((f) => /^([a-z]+)_(.+)\.webp$/.exec(f)).filter((m): m is RegExpExecArray => !!m && (ART_PREFIXES as readonly string[]).includes(m[1]))
+    .map((m) => `${m[1]}_${m[2]}`),
+);
+const brokenArt = new Set<string>();
+/** URL of the painted `<prefix>_<id>.webp`, or null (missing or failed to load → use the SVG glyph). */
+export function artUrl(prefix: ArtPrefix, id: string): string | null {
+  const k = `${prefix}_${id}`;
+  return ART_KEYS.has(k) && !brokenArt.has(k) ? `${dir()}${k}.webp` : null;
+}
 export function spellArtUrl(id: string): string | null {
   return hasArt(id) && !broken.has(id) ? `${dir()}spell_${id}.webp` : null;
 }
@@ -58,7 +74,8 @@ export function preloadUiArt(): Promise<void> {
   st.setProperty('--art-divider', `url("${d}${FRAMES.divider}")`);
   st.setProperty('--art-plate', `url("${d}${FRAMES.plate}")`);
   const frames = Object.entries(FRAMES).map(([k, f]) => load(d + f).then((img) => [k, img] as const));
-  const icons = [...SPELL_ART].filter(hasArt).map((id) => load(`${d}spell_${id}.webp`).catch(() => { broken.add(id); console.warn(`[ui] spell icon missing: ${id}`); }));
+  const icons = [...SPELL_ART].filter(hasArt).map((id) => load(`${d}spell_${id}.webp`).catch(() => { broken.add(id); console.warn(`[ui] spell icon missing: ${id}`); }))
+    .concat([...ART_KEYS].map((k) => load(`${d}${k}.webp`).then(() => undefined).catch(() => { brokenArt.add(k); console.warn(`[ui] icon missing: ${k}`); })));
   ready = Promise.all([Promise.all(frames).then((list) => {
     const corner = list.find((e) => e[0] === 'corner')![1];
     st.setProperty('--art-orn-tl', mirrored(corner, false, false)); st.setProperty('--art-orn-tr', mirrored(corner, true, false));

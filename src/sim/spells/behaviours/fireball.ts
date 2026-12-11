@@ -4,10 +4,11 @@
 // Lv3 Kindling (death rule: burning enemies dying burst r2, cap 8/s per spell) · Lv4 Ember Pool [G] r2 3 s ·
 // Lv5 every 4th cast one Great Orb (r5, 80 abs) leaving a Fire Ring [G] (annulus 4.5–5.0, 4 s, ringDps + Burn).
 // MANUAL CASTING (2026-12-11): no homing — straight flight to the aim point, detonates on the first enemy touched.
+// COMBAT v3 (2026-12-12): rapid × direction — small blast (r1.5–1.7), cd ~0.5 s, 4 mana; Great Orb every 8th Lv5 cast (r3.5).
 // fx 'fireball' / 'fireballGreat' (beh 'fireball'): phase 0 flight, 1 burst (0.25 s); n[0..1] target point,
 //   n[2..3] start, n[4] flight time, n[5] arc height, n[6] duration mult, n[7] great flag, n[8] re-homed flag;
 //   data[0..1] target point, data[2] flight time.
-// fx 'emberPool' (r2, [G]) · 'fireRing' (radius = outer 5.0, length = ring width 0.5, [G]).
+// fx 'emberPool' (r2, [G]) · 'fireRing' (radius = outer = greatR (3.5), length = ring width 0.5, [G]).
 import type { SimCtx, SpellSlotRt } from '../../ctx';
 import type { SpellLevel } from '../../../data/defs';
 import type { ElementId } from '../../../data/elements';
@@ -73,7 +74,8 @@ function explode(ctx: SimCtx, f: FxRt): void {
   worldReaction(ctx, x, z, r, 'fire', f.depth);
   const dur = f.n[6] || 1;
   if (p.pool) spawnChildFx(ctx, f, { kind: 'emberPool', x, z, radius: 2 * CAST.area, life: p.pool * dur, dmg: p.poolDps * 0.5, hitEvery: 0 });
-  if (great && p.ring) spawnChildFx(ctx, f, { kind: 'fireRing', x, z, radius: 5 * CAST.area, length: 0.5 * CAST.area, life: p.ring * dur, dmg: p.ringDps * 0.5, hitEvery: 0 });
+  // the ring sits on the Great Orb's blast edge (outer radius = greatR; combat v3 made the orb r3.5, was a fixed 5 m)
+  if (great && p.ring) spawnChildFx(ctx, f, { kind: 'fireRing', x, z, radius: (p.greatR ?? 5) * CAST.area, length: 0.5 * CAST.area, life: p.ring * dur, dmg: p.ringDps * 0.5, hitEvery: 0 });
 }
 
 registerSpellFx('fireball', (ctx, f) => {

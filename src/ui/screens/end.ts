@@ -3,9 +3,11 @@ import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, relicName, anyName, has } from '../../i18n/index';
 import { SPELLS } from '../../data/spells/index';
 import { RELICS } from '../../data/relics';
-import { spellIcon, relicIcon, uiIcon, familyIcon } from '../icons';
+import { spellIcon, relicIcon, passiveIcon, uiIcon, familyIcon } from '../icons';
 import { catalogEntry } from '../catalog';
 import { navBtn } from './common';
+import { saveStore } from '../saveStore';
+import { reactionResultLine } from '../reactionView';
 import type { ScreenFactory, ScreenCtx, EndInfo } from './types';
 import type { ElementId } from '../../data/elements';
 
@@ -84,7 +86,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
     if (lane) laneEnd[lane] = x;
     const els = SPELLS[e.id]?.elements ?? catalogEntry(e.id)?.elements;
     const c = els ? elUi(els[0]) : 'var(--gold-hi)';
-    const ico = e.type === 'seal' ? uiIcon('seal') : e.type === 'relic' ? relicIcon(e.id) : spellIcon(e.id);
+    const ico = e.type === 'seal' ? uiIcon('seal') : e.type === 'relic' ? relicIcon(e.id) : e.type === 'passive' ? passiveIcon(e.id) : spellIcon(e.id);
     const label = `${has(`results.timeline.${e.type}`) ? t(`results.timeline.${e.type}`) : e.type}`;
     const name = e.type === 'seal' ? t('poi.seal') : anyName(e.id);
     axis.append(h('div', `res-mark ${e.type} ${lane ?? 'up compact'}`, { style: `left:${x}%;--c:${c}`, title: `${fmtTime(e.time)} · ${label} · ${name}` },
@@ -110,7 +112,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   const famEntries = Object.entries(s.killsByFamily).sort((a, b) => b[1] - a[1]);
   const famMax = famEntries[0]?.[1] || 1;
   for (const [f, v] of famEntries) {
-    fams.append(h('div', 'res-fam', null, h('span', 'res-fam-ico', { html: familyIcon(f) }),
+    fams.append(h('div', 'res-fam', null, h('span', 'res-fam-ico', { html: familyIcon(f, { small: true }) }),
       h('div', 'res-dmg-main', null,
         h('div', 'res-dmg-top', null, h('span', 'res-dmg-name', { text: t(`family.${f}`) }), h('span', 'num res-dmg-v', { text: fmtNum(v) })),
         h('span', 'res-dmg-bar fam', null, h('span', 'res-dmg-fill', { style: `transform:scaleX(${(v / famMax).toFixed(3)})` })))));
@@ -152,6 +154,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
       h('div', 'res-col', null, h('div', 'section-title', { text: t('results.damage') }), dmgList),
       h('div', 'res-col', null,
         h('div', 'section-title', { text: t('results.reactions') }), counts(s.reactionCounts, 'reaction'),
+        h('div', 'res-react-line caption', { text: reactionResultLine(s.reactionCounts, saveStore.codex.reactions ?? {}) }),
         h('div', 'section-title res-gap', { text: t('results.statuses') }), counts(s.statusCounts, 'status')),
       h('div', 'res-col', null,
         h('div', 'section-title', { text: t('results.families') }), fams,

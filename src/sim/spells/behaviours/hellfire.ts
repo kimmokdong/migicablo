@@ -1,9 +1,9 @@
 // hellfire 지옥불 — fireball evolution (tier 1), CASTING MODEL v2 milestone M2 (2026-12-11).
-// Same cell as fireball: tap × direction, mid mana. A heavier, slower fireball flies straight toward the aim point
+// Same cell as fireball: RAPID × direction since combat v3 (2026-12-12), 5 mana, cd ~0.6 s (was tap, 18–22 mana). A heavier, slower fireball flies straight toward the aim point
 // (clamped to range) and explodes on the first enemy it touches or at the aim point: a big blast (hits floaters fully,
 // heavy) + Burn, then BURNING GROUND (the `hellfirePit` zone: Burn ticks, Heat → Combust, fire world reactions so dry
 // brush ignites / ice sheets melt / gas explodes). ALL NUMBERS ARE PLACEHOLDERS.
-// Lv1: orb → blast r3.6 → burning ground r3, 3 s (max 3 grounds; the oldest is removed).
+// Lv1: orb → blast r2 → burning patch r1.5, 2 s (max `maxPits` = 4 patches; the oldest is removed).
 // Lv2: secondary bursts along the flight path (one every `trailEvery` m: r`trailR`, `trailDmg` + Burn); ground 3.5 s.
 // Lv3: the burning ground erupts once more when it expires (r = ground r, `eruptDmg` + Burn, heavy, knock); ground r3.5.
 // The old meteor-pit behaviour of this id is parked in src/sim/spells/parked/meteorPits.ts.

@@ -35,6 +35,9 @@ export interface CodexSave {
   spells: Record<string, 1 | 2>;     // 1 = seen (hint), 2 = discovered/cast
   mastered: string[];                // mastered base spell ids (drives fusion "? + ?" hints)
   enemies: Record<string, number>;   // enemy id → kills
+  /** elemental reaction id → times triggered over all runs (> 0 = discovered in the reaction codex). Added 2026-12-12;
+   *  older saves load it as {} through the default-merge in saveStore.load (no version bump). */
+  reactions?: Record<string, number>;
 }
 
 export type ScreenId =

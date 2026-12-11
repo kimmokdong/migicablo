@@ -2,8 +2,9 @@
 // Layout: portrait+vitals top-left, clock top-centre, currencies+minimap+seals top-right, spell diamonds bottom-left,
 // XP bar along the bottom. Centre stays clear except transient banners (upper third) and the interact prompt.
 import './hud.css';
-import type { SimApi, SimEvent, SpellSlotView } from '../sim/api';
-import type { WorldData, Poi } from '../world/types';
+import './poi.css';
+import type { SimApi, SimEvent, SpellSlotView, PoiView } from '../sim/api';
+import type { WorldData } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { SPELLS } from '../data/spells/index';
 import { PASSIVES, MAX_PASSIVE_SLOTS } from '../data/passives';
@@ -11,15 +12,18 @@ import { h, frag, fmtTime, LiveText, LiveBar, LiveClass, elUi, pulseClass, clear
 import { t, characterName, has, spellName } from '../i18n/index';
 import { portraitSvg, spellIcon, passiveIcon, uiIcon, timeIcon, weatherIcon, elementIcon, poiIcon } from './icons';
 import { Minimap } from './minimap';
+import type { WorldToScreen } from './damageNumbers';
+import { setTip } from './tooltip';
+import { SealObjective } from './objective';
+import { Nameplates } from './nameplates';
+import { legendTip } from './poiLegend';
+import { ReactionHud } from './reactionHud';
+import { poiViewsOf, poiVerb, poiGives, poiReason, isAuto, interactLabel, preloadPoiEmblems, poiEmblem } from './poiInfo';
 
 const SLOTS = 5;
 const SEALS_TOTAL = 5;
 const COLLAPSE_WARN = 18 * 60, COLLAPSE = 20 * 60;
 const TOAST_FIRST_N = 3;
-const INTERACT_R: Partial<Record<Poi['kind'], number>> = {
-  seal: 9, chest: 3.2, guardedChest: 3.2, altar: 3.2, crucible: 3.6, cursedAltar: 3.2, spring: 3, tablet: 3, core: 6,
-};
-const USED_STATES = new Set(['used', 'opened', 'done', 'consumed', 'empty', 'activated', 'destroyed']);
 
 export interface HudOptions { characterId: string; unlockedSlots?: number; }
 
@@ -52,12 +56,19 @@ export class Hud {
   private lastCat = -1; private lastShard = -1;
   private map!: HTMLElement;
   private sealDias: Array<LiveClass> = []; private sealNum!: LiveText; private core!: HTMLElement; private coreCls!: LiveClass;
-  private channel!: HTMLElement; private channelFill!: LiveBar; private channelCls!: LiveClass;
+  private sealDiaEls: HTMLElement[] = []; private lastSeals = -1;
+  readonly objective = new SealObjective();
+  readonly plates = new Nameplates();
+  private w2s: WorldToScreen | null = null;
+  /** elemental reactions: slot cue, aim preview, first-time recipe, crowd labels, feed (reactionHud.ts) */
+  rx!: ReactionHud;
   private slots: SlotRefs[] = [];
   private passives!: HTMLElement; private passSig = '';
   private xp!: HTMLElement; private xpFill!: LiveBar;
   private banner!: HTMLElement; private toasts!: HTMLElement;
-  private prompt!: HTMLElement; private promptText!: LiveText; private promptOn = false; private promptOverride: string | null | undefined = undefined;
+  private prompt!: HTMLElement; private promptText!: LiveText; private promptSub!: LiveText; private promptIco!: HTMLElement;
+  private promptOn = false; private promptOverride: string | null | undefined = undefined;
+  private promptSig = ''; private promptId = -1; private promptKind = '';
   private vignette!: HTMLElement; private vigLast = -1; private hurt!: HTMLElement;
 
   // state
@@ -65,8 +76,6 @@ export class Hud {
   private bannerQueue: Array<{ title: string; sub?: string; cls?: string }> = [];
   private bannerT = 0;
   private toastSeen = new Map<string, number>();
-  private poiUsed = new Set<number>();
-  private sealChan = { on: false, f: 0, lastEvt: 0, poi: -1 };
   private clock = 0;
   /** Optional low-HP hook: called with 0..1 intensity when it changes by > 0.05. */
   onLowHp: ((intensity: number) => void) | null = null;
@@ -74,6 +83,9 @@ export class Hud {
   constructor() {
     this.el = h('div', 'hud hud-hidden');
     this.build();
+    this.rx = new ReactionHud(this.slots.map((s) => s.root));
+    this.plates.el.after(this.rx.layer);
+    this.el.append(this.rx.feed, this.rx.learn, this.rx.aim);
   }
 
   private build(): void {
@@ -135,7 +147,7 @@ export class Hud {
     this.inst = h('div', 'hud-inst');
     clock.append(world, time, this.inst);
     this.env = h('div', 'hud-env shadowed');
-    tc.append(clock, this.env);
+    tc.append(clock, this.env, this.objective.el);
     this.boss = h('div', 'hud-boss');
     const bname = h('div', 'bname'); this.bossName = new LiveText(bname);
     const bbar = h('div', 'bbar'); const blag = h('i', 'lag'), bfill = h('i', 'fill'); bbar.append(blag, bfill);
@@ -162,12 +174,13 @@ export class Hud {
     const seals = h('div', 'hud-seals shadowed');
     seals.append(h('span', 'sl', { text: t('hud.seals') }));
     const sn = h('span', 'sn num'); this.sealNum = new LiveText(sn); seals.append(sn);
-    for (let i = 0; i < SEALS_TOTAL; i++) { const d = h('i', i < 3 ? 'sd req' : 'sd opt'); seals.append(d); this.sealDias.push(new LiveClass(d)); }
-    this.core = h('span', 'core', { html: poiIcon('core') }); this.coreCls = new LiveClass(this.core);
+    for (let i = 0; i < SEALS_TOTAL; i++) { const d = h('i', i < 3 ? 'sd req' : 'sd opt'); seals.append(d); this.sealDias.push(new LiveClass(d)); this.sealDiaEls.push(d); }
+    this.core = h('span', 'core', { html: poiEmblem('core') }); this.coreCls = new LiveClass(this.core);
     seals.append(this.core);
-    this.channel = h('div', 'hud-channel'); const cf = h('i'); this.channel.append(cf);
-    this.channelFill = new LiveBar(cf); this.channelCls = new LiveClass(this.channel);
-    tr.append(cur, this.map, seals, this.channel);
+    // minimap legend: hovering the map (outside a mark) explains every mark; marks open their own object tip
+    this.map.append(this.minimap.hitLayer);
+    setTip(this.map, () => legendTip(this.world));
+    tr.append(cur, this.map, seals);
 
     // ── bottom-left
     const bl = h('div', 'hud-bl');
@@ -203,19 +216,24 @@ export class Hud {
     this.hurt = h('div', 'hud-hurt');
     this.banner = h('div', 'hud-banner shadowed');
     this.toasts = h('div', 'hud-toasts');
+    // interact prompt: [key] emblem verb / what it gives — or, when the object is near but cannot be used, why not
     this.prompt = h('div', 'hud-prompt shadowed');
-    const pt = h('span');
+    const pt = h('span', 'pt-main'), ps = h('span', 'pt-sub');
     this.promptKey = h('span', 'key', { text: this.interactKey });
-    this.prompt.append(this.promptKey, pt);
+    this.promptIco = h('span', 'pt-ico');
+    this.prompt.append(this.promptKey, this.promptIco, h('span', 'pt-col', null, pt, ps));
+    this.promptSub = new LiveText(ps);
     // controls hint: shown for the first seconds of every run (manual casting is new to the player)
     this.hint = h('div', 'hud-hint shadowed');
     this.promptText = new LiveText(pt);
 
-    el.append(this.vignette, this.hurt, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt, this.hint);
+    el.append(this.vignette, this.hurt, this.plates.el, this.objective.guide, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt, this.hint);
   }
 
   /** Call after slotKeys / interactKey … change (key rebinding). */
-  refreshKeys(): void { this.promptKey.textContent = this.interactKey; this.buildHint(); }
+  refreshKeys(): void { this.promptKey.textContent = this.interactKey; this.plates.key = this.interactKey; this.promptSig = ''; this.buildHint(); }
+  /** World → screen projection (the same one the damage numbers use) for nameplates and the seal guide arrow. */
+  setWorldToScreen(fn: WorldToScreen | null): void { this.w2s = fn; }
   private buildHint(): void {
     this.hint.innerHTML = '';
     const k = this.slotKeys;
@@ -239,10 +257,11 @@ export class Hud {
       h('span', null, null, frag(weatherIcon(env.weather, { color: '#cbbfa8' })), t(`weather.${env.weather}`)),
       h('span', null, { style: `color:${elUi(env.resonance)}` }, frag(elementIcon(env.resonance)), t('hud.resonance', { element: env.resonance })),
     );
-    this.poiUsed.clear(); this.toastSeen.clear(); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
+    preloadPoiEmblems(); this.core.innerHTML = poiEmblem('core'); this.objective.reset(); this.objective.refreshIcon(); this.plates.reset(); this.plates.refreshIcons();
+    this.promptSig = ''; this.promptKind = ''; this.lastSeals = -1; this.plates.key = this.interactKey;
+    this.toastSeen.clear(); this.rx.reset(); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
     this.hpLagV = 1; this.lastHp = -1; this.passSig = ''; this.bossIdx = -1;
     for (const s of this.slots) s.sig = '#';
-    this.sealChan = { on: false, f: 0, lastEvt: 0, poi: -1 };
     this.el.classList.remove('hud-hidden');
   }
   unbind(): void { this.sim = null; this.world = null; this.el.classList.add('hud-hidden'); }
@@ -311,26 +330,27 @@ export class Hud {
     if (this.lastCat >= 0 && p.catalysts > this.lastCat) pulseClass(this.curCatEl, 'bump');
     if (this.lastShard >= 0 && p.shards > this.lastShard) pulseClass(this.curShardEl, 'bump');
     this.lastCat = p.catalysts; this.lastShard = p.shards;
-    // seals / core
+    // objects (sim.poiViews(), §9.4): seals row, seal objective, interact prompt, nameplates — all from the same views
+    const views = poiViewsOf(sim, this.world);
+    let chan = false, paused = false;
+    for (const v of views) if (v.kind === 'seal') { if (v.state === 'channel') chan = true; else if (v.state === 'paused') paused = true; }
     this.sealNum.set(`${sim.sealsActivated}/${sim.sealsRequired}`);
     for (let i = 0; i < SEALS_TOTAL; i++) {
       this.sealDias[i].set('on', i < sim.sealsActivated);
-      this.sealDias[i].set('chan', this.sealChan.on && i === sim.sealsActivated);
+      this.sealDias[i].set('chan', (chan || paused) && i === sim.sealsActivated);
+      this.sealDias[i].set('paused', paused && !chan && i === sim.sealsActivated);
     }
+    if (this.lastSeals >= 0 && sim.sealsActivated > this.lastSeals) { const d = this.sealDiaEls[sim.sealsActivated - 1]; if (d) pulseClass(d, 'got'); }
+    this.lastSeals = sim.sealsActivated;
     this.coreCls.set('open', sim.coreOpen && !sim.bossActive);
     this.coreCls.set('boss', sim.bossActive);
-    // seal channel estimate: progresses while 'progress' events keep arriving (25 s design channel)
-    if (this.sealChan.on) {
-      const live = this.clock - this.sealChan.lastEvt < 0.6;
-      if (live) this.sealChan.f = Math.min(0.99, this.sealChan.f + dt / 25);
-      this.channelCls.set('paused', !live);
-      this.channelFill.set(this.sealChan.f);
-    }
-    this.channelCls.set('on', this.sealChan.on);
+    this.objective.update(dt, views, sim, this.w2s);
     // minimap
     this.minimap.update(dt, sim, this.map.clientWidth ? this.map.clientWidth * 0.904 : 160);
     // spell slots
     this.updateSlots(p.spells);
+    this.rx.keys = this.slotKeys;
+    this.rx.update(dt, sim, this.w2s, this.el.classList.contains('dim'));
     this.updatePassives();
     // xp
     this.xpFill.set(p.xpNext > 0 ? p.xp / p.xpNext : 0);
@@ -339,8 +359,9 @@ export class Hud {
     // banners
     if (this.bannerT > 0) this.bannerT -= dt;
     if (this.bannerT <= 0 && this.bannerQueue.length) this.showBanner(this.bannerQueue.shift()!);
-    // prompt
-    this.updatePrompt();
+    // prompt, then the nameplates (which stay compact for the object the prompt is about)
+    this.updatePrompt(dt, views);
+    this.plates.update(dt, views, sim, this.world, this.w2s, this.promptOn ? this.promptId : -1, this.el.classList.contains('dim'));
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hint.classList.remove('on'); }
   }
 
@@ -462,25 +483,51 @@ export class Hud {
     for (let i = 0; i < 3; i++) this.bossPhases.append(h('i', i < this.bossPhase ? 'pp done' : 'pp'));
   }
 
-  private updatePrompt(): void {
-    let text: string | null = null;
-    if (this.promptOverride !== undefined) text = this.promptOverride;
-    else if (this.world && this.sim) {
+  /** The prompt is the truth: it shows only where pressing interact works (PoiView.interactRadius) and says what will
+   *  happen; an object in reach that cannot be used shows why instead of a dead key. */
+  private updatePrompt(dt: number, views: readonly PoiView[]): void {
+    let on = false;
+    const key = interactLabel(this.interactKey, dt);
+    if (this.promptOverride !== undefined) {
+      if (this.promptOverride) { this.setPrompt(`o|${this.promptOverride}|${key}`, '', this.promptOverride, '', true, key, false); on = true; }
+      this.promptId = -1;
+    } else if (this.sim) {
       const p = this.sim.player;
-      let best: Poi | null = null, bd = Infinity;
-      for (const poi of this.world.pois) {
-        const r = INTERACT_R[poi.kind]; if (!r || this.poiUsed.has(poi.id)) continue;
-        if (poi.kind === 'core' && !this.sim.coreOpen) continue;
-        const d = Math.hypot(poi.x - p.x, poi.z - p.z);
-        if (d < r && d < bd) { bd = d; best = poi; }
+      let best: PoiView | null = null, bd = Infinity;
+      for (const v of views) {
+        if (v.interactRadius <= 0) continue;
+        if (v.reason === 'poi.sealActive' || v.reason === 'poi.coreBoss') continue;   // the objective / boss bar speak for these
+        const d = Math.hypot(v.x - p.x, v.z - p.z);
+        if (d > v.interactRadius) continue;
+        // a usable object wins over a spent one at the same spot
+        const score = d - (v.usable ? 100 : 0);
+        if (score < bd) { bd = score; best = v; }
       }
-      if (best && !(best.kind === 'seal' && this.sealChan.on)) {
-        const k = best.kind === 'guardedChest' ? 'chest' : best.kind;
-        text = t(`interact.${k}`);
+      this.promptId = best ? best.id : -1;
+      if (best) {
+        const ctx = { sim: this.sim, world: this.world };
+        if (best.usable) {
+          const sub = poiGives(best, ctx) + (isAuto(best) ? t('poi.autoTag') : '');
+          this.setPrompt(`u|${best.kind}|${sub}|${key}`, best.kind, poiVerb(best.kind), sub, true, key, false);
+          on = true;
+        } else {
+          const why = poiReason(best, ctx);
+          if (why) { this.setPrompt(`r|${best.kind}|${why}`, best.kind, why, best.reason === 'poi.crucibleEmpty' ? t('poi.crucibleEmptySub') : '', false, key, true); on = true; }
+        }
       }
     }
-    if (text) this.promptText.set(text);
-    if (!!text !== this.promptOn) { this.promptOn = !!text; this.prompt.classList.toggle('on', this.promptOn); }
+    if (on !== this.promptOn) { this.promptOn = on; this.prompt.classList.toggle('on', on); if (!on) this.promptSig = ''; }
+  }
+  private setPrompt(sig: string, kind: string, main: string, sub: string, showKey: boolean, key: string, blocked: boolean): void {
+    if (sig === this.promptSig) return;
+    this.promptSig = sig;
+    this.promptText.set(main); this.promptSub.set(sub);
+    this.promptKey.textContent = key;
+    this.promptKey.style.display = showKey ? '' : 'none';
+    if (kind !== this.promptKind) { this.promptKind = kind; this.promptIco.innerHTML = kind ? poiEmblem(kind) : ''; }
+    this.prompt.classList.toggle('blocked', blocked);
+    this.prompt.classList.toggle('has-sub', !!sub);
+    if (this.promptOn) pulseClass(this.prompt, 'swap');
   }
 
   // ── events ───────────────────────────────────────────────────────────────────────
@@ -499,23 +546,25 @@ export class Hud {
         const danger = e.key.startsWith('announce.collapse');
         const minor = e.key === 'announce.relic' || e.key === 'announce.crucibleEmpty';
         if (e.key === 'announce.runStart') break;   // the briefing card covers it
+        if (e.key === 'announce.coreOpen') break;   // shown (as danger) by the seal 'done' handler below — not twice
+        if (!has(e.key)) break;                     // never show a raw i18n key as a banner (e.g. announce.sealInsight)
         this.banner_(t(e.key, e.params), has(`${e.key}.sub`) ? t(`${e.key}.sub`, e.params) : undefined, danger ? 'danger' : minor ? 'minor' : '');
         break;
       }
-      case 'reaction': this.toast(e.kind, `reaction.${e.kind}`, e.elements?.[0]); break;
+      case 'reaction': this.rx.onReaction(e, this.sim?.enemies ?? null); break;   // crowd label + feed + first-time recipe (reactionHud.ts)
       case 'seal':
-        if (e.stage === 'start') { this.sealChan = { on: true, f: 0, lastEvt: this.clock, poi: e.poi }; this.minimap.setPoiState(e.poi, 'active'); }
-        else if (e.stage === 'progress') { this.sealChan.lastEvt = this.clock; if (!this.sealChan.on) this.sealChan = { on: true, f: 0, lastEvt: this.clock, poi: e.poi }; }
-        else if (e.stage === 'done') {
-          this.sealChan.on = false; this.poiUsed.add(e.poi); this.minimap.setPoiState(e.poi, 'done');
+        // progress / pause / resume are read from poiViews() every frame (objective panel); only the moments get banners
+        if (e.stage === 'start') {
+          const v = poiViewsOf(this.sim, this.world).find((x) => x.id === e.poi);
+          this.banner_(t('objective.start'), t('objective.startSub', { n: Math.round(v?.secondsTotal || 25) }), '');
+        } else if (e.stage === 'done') {
           this.banner_(t('announce.sealDone', { n: e.count, req: this.sim?.sealsRequired ?? 3 }), t('announce.sealDone.sub'), '');
           if (this.sim && e.count >= this.sim.sealsRequired && e.count === this.sim.sealsRequired) this.banner_(t('announce.coreOpen'), t('announce.coreOpen.sub'), 'danger');
         }
         break;
       case 'poi':
-        if (USED_STATES.has(e.state)) { this.poiUsed.add(e.poi); this.minimap.setPoiState(e.poi, 'used'); }
-        else if (e.state === 'active') this.minimap.setPoiState(e.poi, 'active');
-        else if (e.state === 'revealed') this.minimap.revealPoi(e.poi);
+        // object states come from poiViews(); only map reveals (echo tablets) are event-driven
+        if (e.state === 'revealed') this.minimap.revealPoi(e.poi);
         break;
       case 'boss':
         if (e.stage === 'intro') { this.bossPhase = 0; this.renderPhases(); this.banner_(t('announce.bossIntro'), t('announce.bossIntro.sub'), 'danger'); }

@@ -26,6 +26,7 @@ import { registerFusionsB2 } from './fusionsB2';
 import { registerFusionsC1 } from './fusionsC1';
 import { registerFusionsC2 } from './fusionsC2';
 import { registerFusionsC3 } from './fusionsC3';
+import { registerSeal } from './seal';
 
 export function registerAllVfx(sys: VfxSystem): void {
   registerFallbacks(sys);   // first: bespoke modules below override the '*' handlers they care about
@@ -54,4 +55,5 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerFusionsC1(sys);
   registerFusionsC2(sys);
   registerFusionsC3(sys);
+  registerSeal(sys);
 }

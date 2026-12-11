@@ -15,6 +15,8 @@ import { Budget } from './core/budget';
 import { LightningBolt } from './core/lightning';
 import { VRng } from './core/rng';
 import { StatusMarks } from './core/marks';
+import { PoiBeacons } from './core/poiBeacons';
+import type { WorldData } from '../world/types';
 import type { EntityVisual, OneShotVisual } from './core/visual';
 
 export type EventType = SimEvent['t'];
@@ -45,6 +47,9 @@ export class VfxSystem {
   readonly focus = new THREE.Vector3();
   /** hovering hex / root / dazzle / irradiate marks (one instanced draw) */
   readonly marks = new StatusMarks();
+  /** "this does something" beacons + emblems on functional POIs (one instanced draw) */
+  readonly beacons = new PoiBeacons();
+  private shownWorld: WorldData | null = null;
   private enemyStore: EnemyStore | null = null;
   private enemyAge = 99;
 
@@ -88,7 +93,7 @@ export class VfxSystem {
     this.feedback.rig = opts.rig ?? null;
     if (opts.heightAt) this.setHeightSource(opts.heightAt);
     this.root.add(this.decals.alpha.mesh, this.decals.add.mesh, this.meshes.group, this.particles.alpha.mesh, this.particles.add.mesh,
-      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group, this.marks.mesh);
+      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group, this.marks.mesh, this.beacons.mesh);
     this.root.add(this.makeWarmGroup());
     engine.scene.add(this.root);
   }
@@ -177,6 +182,7 @@ export class VfxSystem {
   }
 
   dispatch(ev: SimEvent): void {
+    if (ev.t === 'poi') this.beacons.onPoi(ev.poi, ev.state);
     const kind = 'kind' in ev ? (ev as { kind: string }).kind : ev.t === 'hit' || ev.t === 'kill' ? ev.element : '';
     const h = this.handlers.get(`${ev.t}:${kind}`) ?? this.handlers.get(`${ev.t}:*`);
     if (h) h(this, ev);
@@ -209,6 +215,10 @@ export class VfxSystem {
     this.lights.update(dt, this.focus.x, this.focus.z);
     // status marks follow the store handed to the last sync (cleared when sync stops being called, e.g. on the title)
     this.marks.update(this.enemyAge++ <= 2 ? this.enemyStore : null);
+    // the world on screen (WorldView publishes it on scene.userData.world): a new world resets the POI beacons
+    const w = (this.engine.scene.userData.world as WorldData | undefined) ?? null;
+    if (w !== this.shownWorld) { this.shownWorld = w; this.beacons.setWorld(w); }
+    this.beacons.update();
     this.feedback.update(dt);
     this.budget.update(dt, this.particles.pressure(), this.ribbons.pressure(), this.meshes.used / this.meshes.budget);
     this.particles.flush(); this.ribbons.flush(); this.decals.flush();
@@ -226,6 +236,7 @@ export class VfxSystem {
     this.particles.clear(); this.ribbons.clear(); this.lights.clear(); this.decals.clear(); this.lights.dropFakes(); this.screen.clear();
     this.budget.reset();
     this.enemyStore = null; this.marks.update(null);
+    this.shownWorld = null;   // re-read the world (fresh POI states) on the next update
     this.time = time; VU.uVfxTime.value = time;
     this.particles.update(time); this.ribbons.update(time); this.decals.update(time);
     this.particles.flush(); this.ribbons.flush(); this.decals.flush();

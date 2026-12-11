@@ -54,7 +54,7 @@ export const OBJECTIVES = {
   interactRadius: 2.5, touchRadius: 1.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,
   sealTrickleEvery: 2.5, sealTrickleCount: 3, sealElites: 2, sealMinRange: 10, sealMaxRange: 15, healFraction: 0.35,
   guardedChestGuards: 3, guardRange: 7, guardAmbushRange: 18, tabletXp: 12, resCrystalXp: 22, xpBurstGems: 4, resonanceSeconds: 20,
-  requiredSeals: 3, sealProgressEvery: 1, sealWardenRange: 6,
+  requiredSeals: 3, sealProgressEvery: 1, sealWardenRange: 6, crucibleEmptyNoticeEvery: 3,
 };
 export const CALAMITY = {
   wardHp: 0.15, wardSlots: 2, hpScaleTime: 1200, phaseTwoAt: 0.66, phaseThreeAt: 0.33,

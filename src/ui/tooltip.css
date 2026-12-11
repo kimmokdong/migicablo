@@ -1,0 +1,60 @@
+/* Tooltip (src/ui/tooltip.ts): a dark plate with a thin gold rule, fixed-positioned above everything; never a rounded
+   web card. Terms marked inside card text get a restrained dotted underline (.term). */
+.tip {
+  position: fixed; left: 0; top: 0; z-index: 60; width: max-content; max-width: 22rem; padding: 0.7rem 0.85rem 0.75rem;
+  pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(0.25rem);
+  transition: opacity var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out), visibility 0s linear var(--t-fast);
+  background: var(--plate-solid);
+  box-shadow: inset 0 0 0 1px var(--plate-edge), 0 0.5rem 1.6rem rgba(0, 0, 0, 0.7);
+  color: var(--text); font-family: var(--font-body); font-size: var(--fs-s); line-height: 1.5; text-align: left;
+}
+.tip::before { content: ''; position: absolute; left: 0.6rem; right: 0.6rem; top: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--tip-c), transparent); }
+.tip.on { opacity: 1; visibility: visible; transform: none; transition: opacity var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out); }
+.tip-head { display: flex; align-items: center; gap: 0.55rem; margin-bottom: 0.4rem; }
+.tip-ico { flex: none; width: 2rem; height: 2rem; display: flex; align-items: center; justify-content: center; color: var(--tip-c); }
+.tip-ico svg, .tip-ico img { width: 100%; height: 100%; }
+.tip-kicker { font-size: var(--fs-xs); color: var(--text-3); letter-spacing: 0.14em; }
+.tip-title { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-m); color: var(--gold-hi); letter-spacing: 0.03em; }
+.tip-body { margin: 0.2rem 0 0; color: var(--text-2); }
+.tip-rows { display: grid; grid-template-columns: auto auto; column-gap: 1rem; row-gap: 0.12rem; margin-top: 0.45rem; padding-top: 0.4rem; border-top: 1px solid var(--gold-a18); font-size: var(--fs-xs); }
+.tip-row { display: contents; }
+.tip-l { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--text-2); }
+.tip-row-ico { height: 1rem; display: inline-flex; align-items: center; gap: 0.1rem; flex: none; }
+.tip-row-ico > * { width: 1rem; height: 1rem; display: inline-flex; }
+.tip-row-ico .plus { width: auto; color: var(--text-3); font-size: 0.7rem; }
+.tip-row-ico svg, .tip-row-ico img { width: 100%; height: 100%; }
+.tip-v { text-align: right; color: var(--text); font-weight: 700; white-space: nowrap; }
+.tip-n { grid-column: 1 / -1; color: var(--text-3); margin: -0.05rem 0 0.15rem 0.2rem; }
+.tip-row.hi .tip-l, .tip-row.hi .tip-v { color: var(--gold-hi); }
+.tip-sec { margin-top: 0.5rem; font-size: var(--fs-xs); color: var(--gold); letter-spacing: 0.12em; }
+.tip-sec + .tip-rows { margin-top: 0.2rem; }
+.tip-foot { margin-top: 0.45rem; font-size: var(--fs-xs); color: var(--text-3); }
+
+/* live tips (holding terms) accept the pointer so a term inside can open a nested tip; the nested tip sits above */
+.tip.live.on { pointer-events: auto; }
+.tip-nested { z-index: 61; }
+.tip.wide { max-width: 40rem; }
+.tip-row.mod .tip-l { color: var(--text-3); padding-left: 0.6rem; }
+.tip-row.mod .tip-v { color: #bfe8a8; font-weight: 400; }
+/* level table */
+.tip-table { margin-top: 0.45rem; border-collapse: collapse; font-size: var(--fs-xs); width: 100%; }
+.tip-table th, .tip-table td { padding: 0.12rem 0.45rem; text-align: right; white-space: nowrap; font-weight: 400; }
+.tip-table thead th { color: var(--text-3); border-bottom: 1px solid var(--gold-a35); letter-spacing: 0.04em; }
+.tip-table th.rl { text-align: left; color: var(--text-2); }
+.tip-table td { color: var(--text-2); font-family: var(--font-num, inherit); }
+.tip-table td.chg { color: #fff0cc; }
+.tip-table td.chg { text-decoration: underline; text-decoration-color: var(--gold-mid); text-underline-offset: 0.22em; }
+.tip-table .own { background: rgba(255, 255, 255, 0.06); }
+.tip-table thead th.own { color: var(--text); }
+.tip-table .to { background: rgba(212, 176, 106, 0.16); box-shadow: inset 1px 0 0 var(--gold-a35), inset -1px 0 0 var(--gold-a35); }
+.tip-table thead th.to { color: var(--gold-hi); font-weight: 700; }
+.tip-table td.to { color: var(--gold-hi); font-weight: 700; }
+.tip-table tbody tr:nth-child(odd) { background: rgba(255, 255, 255, 0.02); }
+
+/* glossary term inside rendered text: restrained dotted underline, brighter on hover / focus */
+.term { --term-c: var(--gold); text-decoration: underline dotted color-mix(in srgb, var(--term-c) 75%, transparent); text-decoration-thickness: 1px; text-underline-offset: 0.18em; cursor: help; outline: none; }
+.term:hover, .term:focus-visible, .term.tip-active { color: color-mix(in srgb, var(--term-c) 55%, #fff); text-decoration-color: var(--term-c); }
+.term-ico { display: inline-flex; width: 0.95em; height: 0.95em; vertical-align: -0.12em; margin-right: 0.12em; }
+.term-ico svg, .term-ico img { width: 100%; height: 100%; }
+.term:focus-visible { box-shadow: 0 0 0 1px var(--term-c); }
+[data-tip]:not(.term):focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 2px; }

@@ -491,3 +491,27 @@ html.ui-art .res-dmg-ico:has(> .ico-art)::after, html.ui-art .char-feature-ico:h
 .cx-cell.fuse .cx-cell-ico:has(> .ico-art) { padding: 0.08rem; background: #0d0913; }
 .cx-detail-ico:has(> .ico-art) { position: relative; padding: 0.3rem; background: #0d0913; }
 html.ui-art .cx-detail-ico:has(> .ico-art)::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--art-slot) center / 100% 100% no-repeat; }
+
+/* codex tabs + reaction codex (src/ui/reactionView.ts reactionCodexView) */
+.cx-tabs { display: flex; gap: 0.3rem; justify-content: center; margin-top: 0.35rem; }
+.cx-tab { all: unset; cursor: pointer; padding: 0.2rem 1rem; font-size: var(--fs-s); letter-spacing: 0.12em; color: var(--text-3); box-shadow: inset 0 -1px 0 var(--gold-a18); }
+.cx-tab.on { color: var(--gold-hi); box-shadow: inset 0 -2px 0 var(--gold); }
+.cx-tab:hover, .cx-tab:focus-visible { color: var(--text); }
+.rx-body { display: block; overflow-y: auto; max-height: 70vh; padding: 0 1rem; }
+.rx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem 0.8rem; }
+.rx-entry { --rc: var(--gold); display: grid; grid-template-columns: auto 1fr; gap: 0 0.7rem; align-items: start; padding: 0.5rem 0.6rem; outline: none;
+  background: linear-gradient(90deg, rgba(255,255,255,0.03), transparent); box-shadow: inset 2px 0 0 rgba(255,255,255,0.08); }
+.rx-entry.known { box-shadow: inset 2px 0 0 color-mix(in srgb, var(--rc) 70%, transparent); cursor: help; }
+.rx-entry:hover, .rx-entry:focus-visible, .rx-entry.tip-active { background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 12%, transparent), transparent); }
+.rx-recipe { display: flex; align-items: center; gap: 0.2rem; padding-top: 0.15rem; }
+.rx-em { --ec: var(--gold); width: 1.9rem; height: 1.9rem; display: flex; padding: 0.25rem; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  background: color-mix(in srgb, var(--ec) 18%, #0c0812); }
+.rx-em svg, .rx-em img { width: 100%; height: 100%; }
+.rx-em.q { background: rgba(255,255,255,0.05); opacity: 0.55; }
+.rx-plus { color: var(--text-3); font-size: var(--fs-xs); }
+.rx-name { font-family: var(--font-display); font-weight: 700; color: var(--text); }
+.rx-entry:not(.known) .rx-name { color: var(--text-3); font-weight: 400; }
+.rx-sub { font-size: var(--fs-xs); color: var(--text-3); }
+.rx-desc { margin-top: 0.15rem; font-size: var(--fs-xs); color: var(--text-2); line-height: 1.45; }
+.rx-count { margin-top: 0.1rem; font-size: var(--fs-xs); color: var(--gold); }
+.res-react-line { margin-top: 0.35rem; color: var(--text-2); }

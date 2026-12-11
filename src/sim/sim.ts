@@ -1,7 +1,8 @@
 // [W1] Sim facade: builds the SimCtx, runs the fixed step order, exposes the read-only SimApi.
 // `cfg.dev.timeScale` is a presentation concern (how many steps the host runs per frame) and is ignored here.
 import { SIM_DT, EnemyState } from './api';
-import type { RunConfig, InputState, SimApi, PlayerState, EnemyStore, PickupStore, FxEntity, Offer, RunStats, SimEvent, SpellSlotView } from './api';
+import type { RunConfig, InputState, SimApi, PlayerState, EnemyStore, PickupStore, FxEntity, Offer, RunStats, SimEvent, SpellSlotView,
+  OfferCard, SpellStats, SpellLevelTable, CardPreview, StatRow, RunRecord, PoiView } from './api';
 import type { SimCtx, SimRngs, Progress, Hooks } from './ctx';
 import type { CharacterDef } from '../data/defs';
 import { RngStreams } from '../core/rng';
@@ -30,6 +31,7 @@ import * as combat from './combat';
 import * as deaths from './deaths';
 import * as enemyAI from './enemyAI';
 import * as statuses from './statuses';
+import * as statRows from './statRows';
 import './hostile';            // registers hostile fx behaviours at module load (W2)
 
 
@@ -67,6 +69,8 @@ export class Sim implements SimApi {
     };
     const stats: RunStats = {
       time: 0, kills: 0, killsByFamily: {}, damageBySpell: {}, statusCounts: {}, reactionCounts: {}, timeline: [],
+      hitsBySpell: {}, killsBySpell: {}, statusesBySpell: {}, reactionsBySpell: {},
+      manaIn: { regen: 0, passive: 0, hit: 0, kill: 0, reaction: 0, other: 0 }, manaSpent: 0, damageReaction: 0, damageDot: 0,
       sealsActivated: 0, chestsOpened: 0, exploredPct: 0, level: 1,
     };
     const hooks: Hooks = { onKill: [], onPlayerHit: [], onDash: [], onLevelUp: [] };
@@ -168,6 +172,14 @@ export class Sim implements SimApi {
   useCatalyst(): boolean { return offers.useCatalyst(this.ctx); }
   setAutoCast(slot: number, on: boolean): void { spells.setAutoCast(this.ctx, slot, on); this.refreshViews(); }
   swapSlots(a: number, b: number): void { spells.swapSlots(this.ctx, a, b); this.refreshViews(); }
+  // ---- stat preview (read-only; sim/statRows.ts)
+  spellStats(id: string, level?: number): SpellStats | null { return statRows.spellStats(this.ctx, id, level); }
+  spellLevelTable(id: string): SpellLevelTable | null { return statRows.spellLevelTable(this.ctx, id); }
+  previewCard(card: string | OfferCard): CardPreview | null { return statRows.previewCard(this.ctx, card); }
+  playerStats(): StatRow[] { return statRows.playerStats(this.ctx); }
+  runRecord(): RunRecord { return statRows.runRecord(this.ctx); }
+  /** Interactable objects for HUD / minimap / VFX (read-only, reused objects; sim/pois.ts fillPoiViews, §9.4). */
+  poiViews(): readonly PoiView[] { return pois.fillPoiViews(this.ctx); }
 
   step(raw: InputState): void {
     const ctx = this.ctx;

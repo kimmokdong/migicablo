@@ -99,6 +99,10 @@ export function isGrounded(e: EnemyRt, i: number): boolean {
 function emitStatus(ctx: SimCtx, i: number, status: string): void {
   const sc = ctx.stats?.statusCounts;
   if (sc) sc[status] = (sc[status] ?? 0) + 1;
+  // run record: statuses applied per spell (the current status source; stat preview / level-up screen)
+  const sbs = ctx.stats?.statusesBySpell;
+  const src = curSrc > 0 ? ctx.spells.srcNames[curSrc - 1] : '';
+  if (sbs && src) { const m = sbs[src] ??= {}; m[status] = (m[status] ?? 0) + 1; }
   const sp = ctx.spells;
   if (sp.statusEvents >= 30) return;          // docs §6: status events rate-limited to 30/s
   sp.statusEvents++;

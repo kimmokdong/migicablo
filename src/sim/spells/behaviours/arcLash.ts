@@ -1,5 +1,5 @@
 // arcLash 뇌격 사슬 — chainLightning evolution (tier 1), CASTING MODEL v2 milestone M2 (2026-12-11).
-// Same cell as chainLightning: rapid × direction, 0 mana (a rapid cast that hits restores mana like its base). The bolt
+// Same cell as chainLightning: TAP × direction since combat v3 (2026-12-12), 12–13 mana, cd ~1.2 s (was rapid, 0 mana). The bolt
 // runs along the aim line to the first enemy within MANA.lineAssist (+ radius) of it, then chains with MORE jumps; every
 // jump may FORK (`fork` chance: the jump also strikes a second target); after the chain ends the FIRST target is struck
 // again (`restrike` × dmg, `echo` s later). Nothing on the line: one bolt to max range (miss, power 0.5) + a lightning

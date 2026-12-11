@@ -111,7 +111,7 @@ spell needs extra values.
 
 | Input model | Player input | Limiter | Level-ups raise |
 |---|---|---|---|
-| **연사** rapid | hold the button | cooldown only (0.3–0.6 s), **0 mana** | count, pierce, chains, every-Nth-cast specials |
+| **연사** rapid | hold the button | short cooldown (0.3–0.6 s) + **small mana per cast** (combat v3, 2026-12-12; was 0) | damage, pierce, every-Nth-cast specials (area stays small) |
 | **단발** tap | one press per cast | **mana per cast** (cooldown short) | damage, radius, extra behaviour |
 | **집중** channel | active while held | **mana per second**, no cooldown | damage, width, reach, drain efficiency |
 | **지속** sustained | one press, lasts N s | **mana per cast** | duration, damage, count (blades / strikes / instances) |
@@ -138,7 +138,8 @@ rated in mana per second (regen 6/s keeps running while channelling).
 1. *Evolution grows inside its cell.* Tier II and Apex keep the base spell's input model, aim and mana class
    (cost ≈ ×1.25 / ×1.5). They add scale and behaviour, never a different way of pressing the button.
 2. *Fusion may change cells.* The result's cell is authored per fusion (index below). A fusion that consumes a rapid
-   parent and is not itself rapid shows "연사형 소실" on its card.
+   parent and is not itself rapid shows "연사형 소실" on its card (combat v3: information only, and only when no rapid
+   spell is left in the build).
 3. *Held-button safety* (replaces the auto-cast guards, applies to manual holding too): **a sustained spell's cooldown
    starts when its effect ends**, so it can neither be re-cast while active nor be made permanent by cooldown reduction;
    a channel needs ≈10 mana to start. **Channelling does not block other casts.**
@@ -154,9 +155,9 @@ rated in mana per second (regen 6/s keeps running while channelling).
 | Spell | In the build today | v2 cell | Mana (draft) | What has to change |
 |---|---|---|---|---|
 | `emberBolt` 불씨 탄 (starter) | rapid, direction, 0 | **removed** | — | No separate starter (rule 5). 재의 순례자 starts with 화염구 |
-| `frostLances` 서리 창 | rapid, direction, 0 | 연사 × 방향 | 0 | — |
-| `chainLightning` 연쇄 번개 | rapid, **auto-target**, 0 | 연사 × 방향 | 0 | Aim: the bolt runs along the aim direction to the first enemy in range (≈1 m assist width), then chains as today |
-| `fireball` 화염구 | tap, direction, 14→18 | 단발 × 방향 | mid 14→18 | — |
+| `frostLances` 서리 창 | rapid, direction, 0 | 연사 × 방향 | low 3 (combat v3) | one narrow line, pierce 2 → 4 |
+| `chainLightning` 연쇄 번개 | rapid, **auto-target**, 0 | **단발 × 방향** (combat v3) | low 9→11 | Aim: the bolt runs along the aim direction to the first enemy in range (≈1 m assist width), then chains as today; cd ≈1.2 s |
+| `fireball` 화염구 | tap, direction, 14→18 | **연사 × 방향** (combat v3) | low 4 | small blast r1.5 + Burn, cd 0.5 |
 | `tidalWave` 해일 | tap, cone, 13, cd 1.3 s (generic) | 단발 × 방향 | low 13, **cooldown 7 s** (draft) | **Redesign (user):** a long-cooldown launched wave — a wide wall of water travels far along the aim and sweeps enemies away with it (off ledges where possible), leaving puddles in its wake. The one tap spell limited by cooldown, not mana. Levels: width → carry distance → puddles → a second wave → wall height (hits floaters) |
 | `stoneSpires` 대지 송곳 | tap, point, 28→32 | 단발 × 지점 | high 28→32 | — |
 | `prismRay` 프리즘 광선 | tap, beam sweep, 19 (generic) | **집중 × 방향** | 16/s (draft) | **Redesign:** continuous beam while held; follows the cursor with a turn-rate cap; move ×0.5 while channelling; purge + ×2 vs shields kept. Levels: width → reach → refraction on first hit → twin beam |
@@ -170,8 +171,8 @@ Count: 연사 2 · 단발 3 · 집중 2 · 지속 3. Aim: 방향 5 · 지점 3 �
 
 | | 방향 | 지점 | 조준 없음 |
 |---|---|---|---|
-| **연사** | 서리 창 (lines) · 연쇄 번개 (clusters) | | |
-| **단발** | 화염구 (자주) · 해일 (가끔) | 대지 송곳 (자주, expensive) | |
+| **연사** | 서리 창 (lines) · 화염구 (small blasts) — combat v3 | | |
+| **단발** | 연쇄 번개 (자주, combat v3) · 해일 (가끔) | 대지 송곳 (자주, expensive) | |
 | **집중** | 프리즘 광선 | 저주의 장 | |
 | **지속** | | 중력장 | 바람 칼날 · 독안개 |
 
@@ -206,7 +207,7 @@ the player), `absoluteZero` (self nova) exist in code with behaviours and partia
 
 #### Fusion index with cells (45)
 
-Cells are assigned from each fusion's §3 archetype. "R" marks a fusion with a rapid parent (ice or lightning base) — its card carries "연사형 소실" unless the result is rapid.
+Cells are assigned from each fusion's §3 archetype. "R" marks a fusion with a rapid parent (ice or lightning base) — its card carries "연사형 소실" unless the result is rapid. *(Combat v3, 2026-12-12: the rapid parents are now fire (화염구) and ice (서리 창); 연쇄 번개 is a tap. The R marks below are historical.)*
 
 | # | Fusion | Elements | v2 cell | R | Note |
 |---|---|---|---|---|---|

@@ -148,7 +148,7 @@ test('abyssGate: non-elites touching Gate A come out of Gate B far away; elites 
   assert.ok(Math.hypot(sim.enemies.x[idx(sim, el)] - ax, sim.enemies.z[idx(sim, el)] - az) < 5, 'elite not teleported');
 });
 
-test('crystalConductor: rapid 0-mana shots plant capped pylons away from the player; pylons link into a fence', () => {
+test('crystalConductor: rapid small-cost shots plant capped pylons away from the player; pylons link into a fence', () => {
   const sim = mk('m5b-cond', 'crystalConductor', 1);
   const p = sim.ctx.player;
   run(sim, inp(0), 30);
@@ -159,7 +159,7 @@ test('crystalConductor: rapid 0-mana shots plant capped pylons away from the pla
   const pyl = sim.fx.filter(f => f.kind === 'conductorPylon');
   assert.ok(pyl.length >= 2 && pyl.length <= SPELLS.crystalConductor.levels[0].pylons, `${pyl.length} pylons`);
   assert.ok(pyl.every(f => Math.hypot(f.x - p.x, f.z - p.z) >= 2), 'never on the player');
-  assert.ok(sim.ctx.player.mana >= m0 - 1e-6, 'no mana spent');
+  assert.ok(sim.ctx.player.mana < m0, 'combat v3: a rapid shot costs a little mana');
   const web = sim.fx.find(f => f.kind === 'conductorWeb');
   assert.ok(web && web.data[0] >= 1, 'fence links');
   // an enemy walking through a fence gets hurt and chilled

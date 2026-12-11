@@ -60,10 +60,15 @@ test('M4: every fusion has its authored v2 cell and mana class; none is left on 
 });
 
 test('M4: fusions that eat a rapid parent carry the 연사형 소실 rule', () => {
+  // combat v3: the rapid cell is fireball + frostLances (chainLightning is a tap); fireball / frostLances fusions qualify
   assert.equal(fuseLosesRapid(['fireball', 'frostLances'], 'thermalShock'), true);
-  assert.equal(fuseLosesRapid(['chainLightning', 'gravityWell'], 'emSingularity'), true);
-  assert.equal(fuseLosesRapid(['tidalWave', 'chainLightning'], 'stormDeluge'), true);
-  assert.equal(fuseLosesRapid(['fireball', 'galeBlades'], 'infernoTornado'), false);
+  assert.equal(fuseLosesRapid(['fireball', 'galeBlades'], 'infernoTornado'), true);
+  assert.equal(fuseLosesRapid(['chainLightning', 'gravityWell'], 'emSingularity'), false, 'no rapid parent');
+  assert.equal(fuseLosesRapid(['tidalWave', 'chainLightning'], 'stormDeluge'), false);
+  assert.equal(fuseLosesRapid(['frostLances', 'chainLightning'], 'crystalConductor'), false, 'rapid result');
+  // with the build: only when no rapid spell is left afterwards
+  assert.equal(fuseLosesRapid(['fireball', 'galeBlades'], 'infernoTornado', ['fireball', 'galeBlades', 'frostLances']), false, 'frostLances stays');
+  assert.equal(fuseLosesRapid(['fireball', 'galeBlades'], 'infernoTornado', ['fireball', 'galeBlades', 'tidalWave']), true);
   // the fuse card of a rapid-eating fusion lists the rapid parent in `consumes` (what the card UI checks)
   const sim = mk('m4-rapidcard', [{ id: 'fireball', level: 5 }, { id: 'frostLances', level: 5 }]);
   sim.ctx.player.catalysts = 1;

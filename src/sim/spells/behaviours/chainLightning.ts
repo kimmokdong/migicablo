@@ -1,4 +1,5 @@
-// CASTING MODEL v2 (2026-12-11): rapid × direction. The bolt runs along the aim line to the first enemy within
+// CASTING MODEL v2 (2026-12-11): rapid × direction. COMBAT v3 (2026-12-12): TAP × direction, ~10 mana, cd ~1.2 s,
+// damage raised; the behaviour is unchanged. The bolt runs along the aim line to the first enemy within
 // MANA.lineAssist (+ radius) of it, up to the range; then it chains as below. No enemy on the line: one `chain` event
 // player → max range (power 0.5) + a lightning world reaction there; nothing is hit (the cooldown is still spent).
 // The 2nd bolt (Lv2+) uses a line 0.12 rad off the aim (side alternates per cast). Sky Bolt: strongest within 6 m of

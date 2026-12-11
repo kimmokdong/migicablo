@@ -1,6 +1,7 @@
 // [W3] Spell framework: slots, cooldowns, aim, input models, auto slots, behaviour dispatch, level/evolve/fuse/master rules.
 // CASTING MODEL v2 (2026-12-11, GAME_DESIGN.md box 2, SPELL_DATABASE.md §0.6) — see `updateSpells` for the rules.
-import type { SimCtx, SpellSlotRt } from '../ctx';
+import type { Mods, SimCtx, SpellSlotRt } from '../ctx';
+import type { SpellDef } from '../../data/defs';
 import type { SpellSlotView } from '../api';
 import { Walk, walkAt } from '../../world/types';
 import type { ElementId } from '../../data/elements';
@@ -31,7 +32,7 @@ export interface SpellRt {
   // ---- casting model v2
   autoOn: boolean[];                   // per slot POSITION (not per spell): switched on (only meaningful when unlocked)
   autoCount: number;                   // unlocked auto slot positions (the last `autoCount` positions)
-  manaReactSec: number; manaReactN: number;      // reaction mana refunds in the current second (cap MANA.reactionPerSec)
+  manaReactSec: number; manaReactN: number;      // reaction mana refunded in the current second (cap MANA.reactionCapPerSec)
 }
 
 export function createSpells(ctx: SimCtx): SpellRt {
@@ -50,9 +51,9 @@ export function installSpellHooks(_ctx: SimCtx): void { /* no hooks needed */ }
 // Auto slots (earned, slot-bound)
 
 /** Unlocked auto slots: (difficulty 0 ? 1 : 0) + level of the passive `autoCast` (2 levels), max 3. */
-export function autoSlotCount(ctx: SimCtx): number {
+export function autoSlotCount(ctx: SimCtx, passives: ReadonlyArray<{ id: string; level: number }> | undefined = ctx.offers?.passives): number {
   const base = ctx.cfg?.difficulty === 0 ? 1 : 0;
-  const pas = ctx.offers?.passives?.find(p => p.id === AUTO_CAST_PASSIVE);
+  const pas = passives?.find(p => p.id === AUTO_CAST_PASSIVE);
   return Math.min(MAX_AUTO_SLOTS, base + (pas ? pas.level : 0));
 }
 /** Recompute the unlocked count; a newly unlocked position starts ON. */
@@ -74,10 +75,19 @@ export function isAutoSlot(ctx: SimCtx, s: number): boolean {
 const T: Target = { idx: -1, id: -1, x: 0, z: 0, dx: 0, dz: 1, dist: 0 };
 
 export function cooldownFor(ctx: SimCtx, slot: SpellSlotRt): number {
-  const cd = slot.def.levels[slot.level - 1].cd;
-  const red = Math.min(0.6, ctx.mods ? ctx.mods.cooldown : 0);
-  const phase = manaPhaseElement(ctx) === slot.def.elements[0] ? MANA_PHASE.cooldown : 1;
-  return cd * (1 - red) * phase * (ctx.env ? ctx.env.deviceCast : 1);
+  return cooldownValue(ctx, ctx.mods, slot.def, slot.level);
+}
+/** Cooldown of `def` at `level` under modifiers `mods` and the current world (mana phase, charged device). The ONE
+ *  formula: cooldownFor and the stat preview (sim/statRows.ts) both use it. */
+export function cooldownValue(ctx: SimCtx, mods: Mods | null | undefined, def: SpellDef, level: number): number {
+  const cd = def.levels[level - 1].cd;
+  const red = Math.min(0.6, mods ? mods.cooldown : 0);
+  return cd * (1 - red) * cooldownWorldMul(ctx, def);
+}
+/** World factor of a cooldown: mana phase of the spell's first element × charged-device factor. */
+export function cooldownWorldMul(ctx: SimCtx, def: SpellDef): number {
+  const phase = manaPhaseElement(ctx) === def.elements[0] ? MANA_PHASE.cooldown : 1;
+  return phase * (ctx.env ? ctx.env.deviceCast : 1);
 }
 
 const FALLBACK_PROFILE: CastProfile = {
@@ -137,7 +147,7 @@ export function updateSpells(ctx: SimCtx): void {
     if (cost > pl.mana + 1e-6) { if (pressed) castFail(ctx, s, 'mana'); continue; }
     if (resolveAim(ctx, prof, range, T) !== AIM_OK) { slot.cooldown = 0; if (pressed) castFail(ctx, s, 'invalid'); continue; }
     castSlot(ctx, s, slot, range);
-    if (cost > 0) pl.mana = Math.max(0, pl.mana - cost);
+    if (cost > 0) { const b = pl.mana; pl.mana = Math.max(0, pl.mana - cost); if (ctx.stats) ctx.stats.manaSpent = (ctx.stats.manaSpent ?? 0) + b - pl.mana; }
     pl.faceAimT = MANA.faceAimT; pl.faceAimX = T.dx; pl.faceAimZ = T.dz;
     // relic rule: echoCast — 15 % chance to cast once more (combat stream), free (not for sustained effects)
     if (prof.input !== 'sustained' && ctx.mods?.rules.has('echoCast') && ctx.rng.combat.next() < COMBAT.echoCastChance) {
@@ -184,9 +194,13 @@ export function stopChannel(slot: SpellSlotRt): void {
 }
 /** Mana per second drained by a channel slot (after the manaCost mod). */
 export function channelDrain(ctx: SimCtx, slot: SpellSlotRt): number {
-  const prof = profileOf(slot);
-  const base = prof.mana[Math.min(prof.mana.length, slot.level) - 1] ?? 0;
-  return base * (1 - (ctx.mods ? ctx.mods.manaCost : 0));
+  return manaValue(profileOf(slot), slot.level, ctx.mods);
+}
+/** Profile mana at `level` (per cast; per second for channels) after the manaCost modifier of `mods`. The ONE formula
+ *  for manaCostOf / channelDrain and the stat preview. */
+export function manaValue(prof: CastProfile, level: number, mods: Mods | null | undefined): number {
+  const base = prof.mana[Math.min(prof.mana.length, level) - 1] ?? 0;
+  return base * (1 - (mods ? mods.manaCost : 0));
 }
 
 function updateChannel(ctx: SimCtx, s: number, slot: SpellSlotRt, prof: CastProfile, held: boolean, pressed: boolean, free: boolean, range: number): boolean {
@@ -197,7 +211,7 @@ function updateChannel(ctx: SimCtx, s: number, slot: SpellSlotRt, prof: CastProf
     // runs dry: this step's drain is not affordable → mana to 0 and stop (regen alone never keeps a channel alive;
     // while still held it restarts once mana is back at MANA.channelMin)
     const stepCost = free ? 0 : channelDrain(ctx, slot) * ctx.dt;
-    if (stepCost > 0 && pl.mana < stepCost) { pl.mana = 0; stopChannel(slot); return false; }
+    if (stepCost > 0 && pl.mana < stepCost) { if (ctx.stats) ctx.stats.manaSpent = (ctx.stats.manaSpent ?? 0) + pl.mana; pl.mana = 0; stopChannel(slot); return false; }
     const ok = resolveAim(ctx, prof, range, T) === AIM_OK;
     beginCast(ctx, s, slot, range);
     for (let k = 0; k < slot.chan.length; k++) {
@@ -206,7 +220,7 @@ function updateChannel(ctx: SimCtx, s: number, slot: SpellSlotRt, prof: CastProf
       if (ok && beh.steer) beh.steer(ctx, slot, f, T, k);
       steered(ctx, f);
     }
-    if (stepCost > 0) pl.mana = Math.max(0, pl.mana - stepCost);
+    if (stepCost > 0) { const b = pl.mana; pl.mana = Math.max(0, pl.mana - stepCost); if (ctx.stats) ctx.stats.manaSpent = (ctx.stats.manaSpent ?? 0) + b - pl.mana; }
     slot.activeT += ctx.dt;
     if (ok) { pl.faceAimT = MANA.faceAimT; pl.faceAimX = T.dx; pl.faceAimZ = T.dz; }
     return true;
@@ -298,8 +312,7 @@ function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number): voi
 export function manaCostOf(ctx: SimCtx, slot: SpellSlotRt): number {
   const prof = profileOf(slot);
   if (prof.input === 'channel') return MANA.channelMin;
-  const base = prof.mana[Math.min(prof.mana.length, slot.level) - 1] ?? 0;
-  return base * (1 - (ctx.mods ? ctx.mods.manaCost : 0));
+  return manaValue(prof, slot.level, ctx.mods);
 }
 
 /** Write one slot's public view (cooldowns + casting fields). Reticle `aoe` = the real hit radius at the aim point
@@ -317,13 +330,7 @@ export function fillSlotView(ctx: SimCtx, s: SpellSlotRt, v: SpellSlotView, pos 
   v.input = prof.input; v.aim = prof.aim; v.shape = prof.shape;
   v.castType = prof.castType;
   v.range = prof.range;
-  let aoe = prof.aoe;
-  if (aoe > 0) {
-    const lvR = s.def.levels[s.level - 1].radius;
-    if (lvR !== undefined && prof.prototype) aoe = lvR;
-    aoe *= 1 + (ctx.mods ? ctx.mods.area : 0);
-  }
-  v.aoe = aoe;
+  v.aoe = reticleAoe(prof, s.def, s.level, ctx.mods);
   if (prof.input === 'channel') {
     const drain = channelDrain(ctx, s);
     v.manaPerSec = drain;
@@ -334,6 +341,18 @@ export function fillSlotView(ctx: SimCtx, s: SpellSlotRt, v: SpellSlotView, pos 
   } else if (prof.input === 'sustained') {
     v.manaPerSec = 0; v.active = Math.max(0, s.activeT); v.activeMax = s.activeT > 0 ? s.activeMax : 0;
   } else { v.manaPerSec = 0; v.active = 0; v.activeMax = 0; }
+}
+
+/** Reticle radius at the aim point (m): the level radius param when the spell has one, × area mods; 0 = none. The ONE
+ *  formula for SpellSlotView.aoe and the stat preview row 'aoe'. */
+export function reticleAoe(prof: CastProfile, def: SpellDef, level: number, mods: Mods | null | undefined): number {
+  let aoe = prof.aoe;
+  if (aoe > 0) {
+    const lvR = def.levels[level - 1].radius;
+    if (lvR !== undefined && prof.prototype) aoe = lvR;
+    aoe *= 1 + (mods ? mods.area : 0);
+  }
+  return aoe;
 }
 
 /** Mirror slots into player.spellViews (idempotent; sim.ts refreshes them too). */

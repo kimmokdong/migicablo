@@ -5,7 +5,7 @@
 import type { ElementId } from '../data/elements';
 import { SPELLS, EVOLUTIONS } from '../data/spells/index';
 import { elUi } from './dom';
-import { spellArtUrl } from './art';
+import { spellArtUrl, artUrl, type ArtPrefix } from './art';
 
 export interface IconOpts {
   size?: number;            // px or omitted → 100% (fills its container; CSS sizes it)
@@ -13,7 +13,8 @@ export interface IconOpts {
   accent?: string;          // secondary colour, default derived
   cls?: string;             // extra class on <svg>
   title?: string;           // accessible title
-  svg?: boolean;            // spells: force the SVG glyph even when a painted raster icon exists
+  svg?: boolean;            // force the SVG glyph even when a painted raster icon exists
+  small?: boolean;          // drawn at ~14–16 px: painted emblems that turn to mush there (SMALL_VECTOR) keep the SVG
 }
 export type UiIconName =
   | 'reroll' | 'banish' | 'skip' | 'catalyst' | 'shard' | 'timer' | 'kills' | 'lock' | 'check' | 'weak' | 'resist'
@@ -73,6 +74,22 @@ function wrap(inner: string, o: IconOpts = {}, extraCls = ''): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"${sz} class="icon ${extraCls} ${o.cls ?? ''}" role="img" aria-hidden="${o.title ? 'false' : 'true'}" fill="none">${t}${inner}</svg>`;
 }
 const main = (o?: IconOpts) => o?.color ?? 'currentColor';
+/** Painted transparent emblem (`<prefix>_<id>.webp`) wrapped in the same 64-box <svg> as the vector glyphs, so every
+ *  container that sizes `svg` sizes it identically; null when there is no file (or `o.svg` forces the vector glyph). */
+/** Painted emblems that read badly at ~16 px (checked on a 14/16/20 px sheet): the vector glyph is used when o.small. */
+const SMALL_VECTOR = new Set(['family_rift', 'time_eclipse', 'ui_instability']);
+function emblem(prefix: ArtPrefix, id: string, o: IconOpts | undefined, extraCls: string): string | null {
+  if (o?.svg || (o?.small && SMALL_VECTOR.has(`${prefix}_${id}`))) return null;
+  const url = artUrl(prefix, id);
+  return url ? wrap(`<image href="${url}" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>`, o, `${extraCls} icon-art`) : null;
+}
+/** Painted opaque diamond icon (passive_ / relic_), the same <img class="ico-art"> treatment as painted spell icons:
+ *  the container crops it to the diamond and lays the slot frame over it. Only without an explicit pixel size. */
+function diamondArt(prefix: ArtPrefix, id: string, o: IconOpts | undefined): string | null {
+  if (o?.svg || o?.size) return null;
+  const url = artUrl(prefix, id);
+  return url ? `<img class="ico-art ico-${prefix}" src="${url}" alt="" draggable="false" decoding="async">` : null;
+}
 
 // ── shared shapes ───────────────────────────────────────────────────────────────────────────────────────────────
 const HEART = 'M32 56 C20 46 8 38 8 24 C8 15 15 9 22 9 C27 9 30 12 32 16 C34 12 37 9 42 9 C49 9 56 15 56 24 C56 38 44 46 32 56 Z';
@@ -130,7 +147,7 @@ const ELEMENT_GLYPH: Record<ElementId, (a: string) => string> = {
 };
 /** Raw inner SVG (no wrapper) of an element glyph, coloured `accent` (defaults to the element's UI colour). */
 export function elementGlyphPath(e: ElementId, accent?: string): string { return (ELEMENT_GLYPH[e] ?? ELEMENT_GLYPH.light)(accent ?? elUi(e)); }
-export function elementIcon(e: ElementId, o?: IconOpts): string { return wrap(elementGlyphPath(e, o?.accent ?? o?.color), o, `el-${e}`); }
+export function elementIcon(e: ElementId, o?: IconOpts): string { return emblem('el', e, o, `el-${e}`) ?? wrap(elementGlyphPath(e, o?.accent ?? o?.color), o, `el-${e}`); }
 
 // ── base spells ─────────────────────────────────────────────────────────────────────────────────────────────────
 const BASE_SPELL: Record<string, { el: ElementId; draw: (a: string) => string }> = {
@@ -332,6 +349,8 @@ const PASSIVE: Record<string, Draw> = {
   deadeye: (c, a) => Ring(32, 32, 20, DK, 7) + Ring(32, 32, 20, c, 3.4) + LS('M32 2 V16 M32 48 V62 M2 32 H16 M48 32 H62', c, 3.2) + S(dia(32, 32, 7), a) + Ci(30, 30, 1.8, W, 0.7),
 };
 export function passiveIcon(id: string, o?: IconOpts): string {
+  const art = diamondArt('passive', id, o);
+  if (art) return art;
   const c = main(o), a = o?.accent ?? GOLD_HI;
   const d = PASSIVE[id];
   return wrap(d ? d(c, a) : GLYPH.ring(c, a), o, 'passive');
@@ -363,6 +382,8 @@ const RELIC: Record<string, Draw> = {
 };
 const CURSED_RELICS = new Set(['cursedCrown', 'hollowScepter', 'riftHourglass']);
 export function relicIcon(id: string, o?: IconOpts): string {
+  const art = diamondArt('relic', id, o);
+  if (art) return art;
   const cursed = CURSED_RELICS.has(id);
   const c = main(o), a = o?.accent ?? (cursed ? CURSED_ACCENT : GOLD_HI);
   const d = RELIC[id];
@@ -432,7 +453,11 @@ const UI: Record<UiIconName, Draw> = {
   eye: (c, a) => GLYPH.eye(c, a),
   question: (c, a) => unknownGlyph(c),
 };
+/** UI glyphs that stay vector on purpose (functional controls / tags read at a glance): no painted file is used. */
+const UI_VECTOR = new Set<UiIconName>(['reroll', 'banish', 'skip', 'check', 'weak', 'resist', 'pause', 'settings', 'copy', 'arrowLeft', 'arrowRight', 'close', 'swap', 'question']);
 export function uiIcon(name: UiIconName, o?: IconOpts): string {
+  const art = UI_VECTOR.has(name) ? null : emblem('ui', name, o, `ui-${name}`);
+  if (art) return art;
   const c = main(o);
   const a = o?.accent ?? (name === 'shard' ? '#b89cff' : name === 'catalyst' ? '#ffd36a' : GOLD_HI);
   return wrap((UI[name] ?? UI.question)(c, a), o, `ui-${name}`);
@@ -454,6 +479,8 @@ const WEATHER: Record<string, Draw> = {
   dimensionalRift: (c, a) => S('M36 4 C28 16 44 22 36 32 C28 42 42 48 30 60 C20 48 16 42 24 32 C32 22 20 14 36 4 Z', a, 0.35) + LS('M34 4 C30 16 40 22 34 32 C28 42 38 48 30 60', a, 2.6) + S(dia(46, 18, 3), c) + S(dia(16, 44, 2.6), c),
 };
 export function weatherIcon(w: string, o?: IconOpts): string {
+  const art = emblem('weather', w, o, `weather-${w}`);
+  if (art) return art;
   const c = main(o), a = o?.accent ?? (w === 'rain' ? '#7fd0ff' : w === 'coldSnap' ? '#cfefff' : w === 'heatWave' || w === 'clear' ? '#ffd27a' : w === 'manaStorm' || w === 'dimensionalRift' ? '#b89cff' : w === 'crystalResonance' ? '#c9a7ff' : c);
   return wrap((WEATHER[w] ?? WEATHER.clear)(c, a), o, `weather-${w}`);
 }
@@ -467,6 +494,9 @@ const TIME: Record<string, Draw> = {
   manaStorm: (c, a) => LS('M32 32 C32 26 40 26 40 32 C40 40 28 42 24 34 C20 24 32 16 42 20 C54 26 52 44 40 50 C26 56 10 46 12 30 C14 16 26 8 38 10', a, 3.4) + S(dia(32, 32, 3), c),
 };
 export function timeIcon(t: string, o?: IconOpts): string {
+  // the mana-storm "time" is the mana-storm weather emblem
+  const art = t === 'manaStorm' ? emblem('weather', 'manaStorm', o, `tod-${t}`) : emblem('time', t, o, `tod-${t}`);
+  if (art) return art;
   const c = main(o);
   const a = o?.accent ?? ({ dusk: '#ffa868', dawn: '#ffd9a0', noon: '#fff0a8', blueNight: '#9ec4ff', starNight: '#e4e0ff', eclipse: '#ffb36b', manaStorm: '#c49cff' } as Record<string, string>)[t] ?? c;
   return wrap((TIME[t] ?? TIME.dusk)(c, a), o, `tod-${t}`);
@@ -516,6 +546,8 @@ const FAMILY: Record<string, Draw> = {
   collapse: (c, a) => S(dia(32, 32, 26), c, 0.25) + LS('M32 6 L28 22 L38 30 L26 42 L32 58 M28 22 L12 28 M38 30 L54 24', c, 3) + Ci(32, 32, 3, a),
 };
 export function familyIcon(f: string, o?: IconOpts): string {
+  const art = emblem('family', f, o, `family-${f}`);
+  if (art) return art;
   const c = main(o), a = o?.accent ?? '#ff6fae';
   return wrap((FAMILY[f] ?? (FAMILY_OF[f] ? SILH[FAMILY_OF[f]] : FAMILY.crystal))(c, a), o, `family-${f}`);
 }
@@ -534,6 +566,8 @@ const ROLE: Record<string, Draw> = {
   elite: (c, a) => S(star(32, 30, 5, 22, 9), c) + S('M12 48 L32 58 L52 48 V54 L32 62 L12 54 Z', a),
 };
 export function roleIcon(r: string, o?: IconOpts): string {
+  const art = emblem('role', r, o, `role-${r}`);
+  if (art) return art;
   const c = main(o), a = o?.accent ?? GOLD_HI;
   return wrap((ROLE[r] ?? ROLE.chaser)(c, a), o, `role-${r}`);
 }
@@ -554,6 +588,8 @@ const PATTERN: Record<PatternId, Draw> = {
   aura: (c, a) => `<circle cx="32" cy="32" r="25" fill="${c}" fill-opacity=".18" stroke="${c}" stroke-width="3" stroke-dasharray="7 5"/>` + S(dia(32, 32, 8, 11), c),
 };
 export function patternIcon(p: PatternId, o?: IconOpts): string {
+  const art = emblem('pattern', p, o, `pattern-${p}`);
+  if (art) return art;
   const c = main(o);
   return wrap((PATTERN[p] ?? PATTERN.aoe)(c, o?.accent ?? c), o, `pattern-${p}`);
 }

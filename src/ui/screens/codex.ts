@@ -10,6 +10,7 @@ import { spellIcon, elementIcon, fusionIcon, evolutionIcon, legendaryIcon, uiIco
 import { BASE_BY_ELEMENT, EVOLUTION_CHAIN, FUSIONS_45, LEGENDARIES, fusionFor, catalogEntry } from '../catalog';
 import { backBtn, escBack, ledger } from './common';
 import type { ScreenFactory } from './types';
+import { reactionCodexView, installReactionTips } from '../reactionView';
 
 type State = 'discovered' | 'hinted' | 'unknown';
 
@@ -124,17 +125,36 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
     h('span', 'cx-key-i hinted', null, h('i'), t('codex.legend.hinted')),
     h('span', 'cx-key-i unknown', null, h('i'), t('codex.legend.unknown')));
 
-  const p = h('div', 'panel ornate cx-panel', null,
-    h('div', 'panel-header', null,
-      h('div', 'panel-title gold-text', { text: t('codex.spells') }),
-      h('div', 'panel-sub', { text: t('codex.discovered', { n: found, total }) }),
-      h('div', 'divider')),
-    h('div', 'cx-body', null,
+  // tabs: 마법 (the tree / fusions below) · 원소 반응 (recipe → result, discovered in any run)
+  installReactionTips();
+  const rx = reactionCodexView(codex.reactions ?? {});
+  const rxBody = h('div', 'cx-body rx-body hidden', null,
+    h('div', 'section-title', null, t('react.tab.reactions'), h('span', 'section-aside caption', { text: t('react.codexSub', { n: rx.found, total: rx.total }) })), rx.el);
+  const sub = h('div', 'panel-sub', { text: t('codex.discovered', { n: found, total }) });
+  const tabBtn = (label: string, which: 'spells' | 'reactions') => {
+    const b = h('button', `cx-tab${which === 'spells' ? ' on' : ''}`, { type: 'button', 'data-nav': '', text: label });
+    b.addEventListener('click', () => showTab(which));
+    return b;
+  };
+  const tabs = h('div', 'cx-tabs', null, tabBtn(t('react.tab.spells'), 'spells'), tabBtn(t('react.tab.reactions'), 'reactions'));
+  const showTab = (which: 'spells' | 'reactions') => {
+    spellBody.classList.toggle('hidden', which !== 'spells');
+    rxBody.classList.toggle('hidden', which !== 'reactions');
+    tabs.querySelectorAll('.cx-tab').forEach((b, i) => b.classList.toggle('on', (i === 0) === (which === 'spells')));
+    sub.textContent = which === 'spells' ? t('codex.discovered', { n: found, total }) : t('react.codexSub', { n: rx.found, total: rx.total });
+  };
+  const spellBody = h('div', 'cx-body', null,
       h('div', 'cx-left', null,
         h('div', 'section-title', null, t('codex.base'), h('span', 'section-aside caption', { text: `→ ${t('codex.evolutions')} II · III` })), tree,
         h('div', 'section-title cx-gap', { text: t('codex.legendary') }), legend, progress, key),
       h('div', 'cx-mid', null, h('div', 'section-title', { text: t('codex.fusions') }), matrix),
-      detail),
+      detail);
+  const p = h('div', 'panel ornate cx-panel', null,
+    h('div', 'panel-header', null,
+      h('div', 'panel-title gold-text', { text: t('codex.spells') }),
+      sub, tabs,
+      h('div', 'divider')),
+    spellBody, rxBody,
     h('div', 'panel-footer', null, backBtn(ctx)));
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
   return { el, onKey: escBack(ctx) };
@@ -164,7 +184,7 @@ export const monsterCodexScreen: ScreenFactory = (ctx) => {
       h('div', 'cx-detail-name display gold-text', { text: knownE ? enemyName(d.id) : '???' }),
       h('div', 'divider'),
       knownE ? h('div', 'mx-rows', null,
-        ledger(t('codex.family'), h('span', 'ledger-v mx-fam', { html: `<span class="ico-inline">${familyIcon(d.family)}</span>${t('family.' + d.family)}` })),
+        ledger(t('codex.family'), h('span', 'ledger-v mx-fam', { html: `<span class="ico-inline">${familyIcon(d.family, { small: true })}</span>${t('family.' + d.family)}` })),
         ledger(t('codex.role'), h('span', 'ledger-v mx-fam', { html: `<span class="ico-inline">${roleIcon(d.role)}</span>${t('role.' + d.role)}` })),
         ledger('처치', fmtNum(k)),
         h('div', 'caption mx-sub', { text: t('codex.weak') }), els(weak, 'weak', uiIcon('weak')),
@@ -192,7 +212,7 @@ export const monsterCodexScreen: ScreenFactory = (ctx) => {
       grid.append(b);
     }
     cols.append(h('div', 'mx-family', null,
-      h('div', 'section-title', null, h('span', 'ico-inline', { html: familyIcon(fam) }), t(`family.${fam}`)), grid));
+      h('div', 'section-title', null, h('span', 'ico-inline', { html: familyIcon(fam, { small: true }) }), t(`family.${fam}`)), grid));
   }
   const p = h('div', 'panel ornate cx-panel mx-panel', null,
     h('div', 'panel-header', null, h('div', 'panel-title gold-text', { text: t('codex.monsters') }),

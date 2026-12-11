@@ -26,6 +26,42 @@ export function createMods(): Mods {
   return { ...ZERO, elemDamage: new Float32Array(ELEMENT_IDS.length), rules: new Set() };
 }
 
+/** Who contributes to the modifiers (stat preview breakdown): the character, each passive at its level, each relic. */
+export interface ModSource { source: 'character' | 'passive' | 'relic'; id: string; level?: number; patch: ModPatch }
+/** What modifiers are computed from (the owned passives / relics, or a hypothetical set for a card preview). */
+export interface ModLoadout {
+  passives: ReadonlyArray<{ id: string; level: number }>;
+  relics: ReadonlyArray<{ id: string }>;
+  maxHpMultiplier: number;             // persistent curse multiplier (cursed altar)
+}
+/** The sources of a loadout, in the order recomputeMods adds them. */
+export function modSources(ctx: Pick<SimCtx, 'cfg'>, lo: ModLoadout): ModSource[] {
+  const ch = runCharacter(ctx);
+  const out: ModSource[] = [{ source: 'character', id: ch.id, patch: ch.patch }];
+  for (const { id, level } of lo.passives) out.push({ source: 'passive', id, level, patch: PASSIVES[id].levels[level - 1] });
+  for (const { id } of lo.relics) out.push({ source: 'relic', id, patch: RELICS[id].patch });
+  return out;
+}
+/** Pure aggregation (no ctx mutation): fills `out` with the capped modifiers of `lo` and returns the max-HP multiplier.
+ *  `out.maxHp` is the FLAT bonus here (recomputeMods rewrites it to maxHp − baseMaxHp after the multiplier). */
+export function aggregateMods(ctx: Pick<SimCtx, 'cfg'>, lo: ModLoadout, out: Mods): number {
+  Object.assign(out, ZERO);
+  out.elemDamage.fill(0);
+  out.rules.clear();
+  let maxHpMultiplier = lo.maxHpMultiplier;
+  for (const src of modSources(ctx, lo)) {
+    addPatch(out, src.patch);
+    if (src.source === 'relic') maxHpMultiplier *= RELIC_MAX_HP_MULTIPLIERS[src.id] ?? 1;
+  }
+  out.cooldown = Math.min(MAX_COOLDOWN_REDUCTION, out.cooldown);
+  out.dashCooldown = Math.min(MAX_COOLDOWN_REDUCTION, out.dashCooldown);
+  out.armor = Math.min(BALANCE.maxArmor, out.armor);
+  out.critChance = Math.min(1, out.critChance);
+  out.lifesteal = Math.min(0.5, out.lifesteal);
+  out.manaCost = Math.min(MANA.costCap, Math.max(0, out.manaCost));
+  return maxHpMultiplier;
+}
+
 function addPatch(mods: Mods, patch: ModPatch): void {
   for (const key of STAT_KEYS) mods[key] += patch[key] ?? 0;
   if (patch.elemDamage) {
@@ -36,22 +72,7 @@ function addPatch(mods: Mods, patch: ModPatch): void {
 
 export function recomputeMods(ctx: SimCtx): void {
   const { mods, player, offers } = ctx;
-  Object.assign(mods, ZERO);
-  mods.elemDamage.fill(0);
-  mods.rules.clear();
-  addPatch(mods, runCharacter(ctx).patch);
-  for (const { id, level } of offers.passives) addPatch(mods, PASSIVES[id].levels[level - 1]);
-  let maxHpMultiplier = offers.maxHpMultiplier;
-  for (const { id } of offers.relics) {
-    addPatch(mods, RELICS[id].patch);
-    maxHpMultiplier *= RELIC_MAX_HP_MULTIPLIERS[id] ?? 1;
-  }
-  mods.cooldown = Math.min(MAX_COOLDOWN_REDUCTION, mods.cooldown);
-  mods.dashCooldown = Math.min(MAX_COOLDOWN_REDUCTION, mods.dashCooldown);
-  mods.armor = Math.min(BALANCE.maxArmor, mods.armor);
-  mods.critChance = Math.min(1, mods.critChance);
-  mods.lifesteal = Math.min(0.5, mods.lifesteal);
-  mods.manaCost = Math.min(MANA.costCap, Math.max(0, mods.manaCost));
+  const maxHpMultiplier = aggregateMods(ctx, offers, mods);
   // mana axes (casting model v2): max mana keeps the current fraction, regen is base + bonus
   const maxMana = Math.max(1, MANA.max + mods.maxMana);
   if (player.maxMana !== undefined && player.maxMana !== maxMana) {

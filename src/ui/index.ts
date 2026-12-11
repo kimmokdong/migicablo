@@ -19,6 +19,9 @@ import { setLang, t } from '../i18n/index';
 import { saveStore } from './saveStore';
 import { Hud } from './hud';
 import { OfferView } from './offer';
+import { installTooltip, type Tooltip } from './tooltip';
+import { setStatApi } from './statView';
+import { legendPanel } from './poiLegend';
 import { DamageNumbers, type WorldToScreen } from './damageNumbers';
 import { SCREENS, setLoadingProgress } from './screens/index';
 import type { Screen, ScreenCtx, RunContext, EndInfo } from './screens/types';
@@ -38,6 +41,7 @@ interface StackEntry { id: ScreenId; screen: Screen; params?: Record<string, unk
 export class GameUI {
   readonly root: HTMLElement;
   readonly hud = new Hud();
+  private tip!: Tooltip;
   readonly offer: OfferView;
   readonly damage = new DamageNumbers();
   private screensLayer: HTMLElement;
@@ -64,6 +68,7 @@ export class GameUI {
     const dmgLayer = h('div', 'layer');
     dmgLayer.append(this.damage.canvas);
     this.root.append(dmgLayer, this.hud.el, this.offer.el, this.screensLayer);
+    this.tip = installTooltip(this.root);
     this.ctx = {
       hooks,
       nav: { show: (id, params, push) => this.setScreen(id, params, push), back: () => this.back() },
@@ -92,6 +97,8 @@ export class GameUI {
     try { screen = f(this.ctx, params); }
     catch (err) { console.error(err); if (id !== 'error') this.showError(err); return; }
     screen.el.dataset.screen = id;
+    // pause: the map legend (what every minimap mark means) under the menu
+    if (id === 'pause' && this.run) screen.el.querySelector('.pause-left')?.append(legendPanel(this.run.world));
     this.stack.push({ id, screen, params });
     this.screensLayer.append(screen.el);
     this.refreshHud();
@@ -131,23 +138,26 @@ export class GameUI {
     const difficulty = opts.difficulty ?? sim.config?.difficulty ?? this.ctx.pending.difficulty;
     const pool = opts.elementPool ?? (sim.elementPool?.length ? sim.elementPool : derivePool(world, characterId));
     this.run = { sim, world, elementPool: [...pool], characterId, difficulty };
+    setStatApi(sim);
     this.end = null;
     if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
     this.hud.bind(sim, world, { characterId, unlockedSlots: opts.unlockedSlots });
     this.damage.clearAll();
     this.codexKills.clear();
+    this.codexReactSeen = { ...(sim.stats?.reactionCounts ?? {}) };
     saveStore.updateMeta(m => { m.lastSeed = world.seed; });
     this.refreshHud();
   }
   unbindRun(): void {
     this.flushCodex();
     this.run = null;
+    setStatApi(null);
     this.hud.unbind();
     this.offer.hide();
     this.damage.clearAll();
     this.refreshHud();
   }
-  setWorldToScreen(fn: WorldToScreen | null): void { this.damage.setWorldToScreen(fn); }
+  setWorldToScreen(fn: WorldToScreen | null): void { this.damage.setWorldToScreen(fn); this.hud.setWorldToScreen(fn); }
   setInteractPrompt(text: string | null | undefined): void { this.hud.setInteractPrompt(text); }
   /** Low-HP intensity callback (0..1), e.g. for a post-processing vignette or heartbeat audio. */
   set onLowHp(fn: ((intensity: number) => void) | null) { this.hud.onLowHp = fn; }
@@ -160,13 +170,15 @@ export class GameUI {
     const run = this.run;
     if (run) {
       this.hud.update(dt);
-      this.offer.sync(run.sim.pendingOffer, run.sim.player);
+      setStatApi(run.sim);
+      this.offer.sync(run.sim.pendingOffer, run.sim.player, run.sim.stats ?? null);
       this.hud.el.classList.toggle('dim', this.offer.isOpen);
       this.codexFlushT += dt;
       if (this.codexFlushT > 15) { this.codexFlushT = 0; this.flushCodex(); }
     }
     if ((this.fsT -= dt) <= 0) { this.fsT = 1; this.damage.remPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; }
     this.damage.update(dt);
+    this.tip.update();
     const top = this.stack[this.stack.length - 1];
     top?.screen.update?.(dt);
   }
@@ -198,7 +210,19 @@ export class GameUI {
     this.codexSeen.add(id);
     saveStore.discoverSpell(id, 2);
   }
+  /** reactionCounts already written to the codex (per run: deltas since the last flush). */
+  private codexReactSeen: Record<string, number> = {};
   private flushCodex(): void {
+    // reactions: add what this run triggered since the last flush (discovery = count > 0 in the reaction codex)
+    const rc = this.run?.sim.stats.reactionCounts;
+    if (rc) {
+      const add: Array<[string, number]> = [];
+      for (const [id, n] of Object.entries(rc)) { const d = n - (this.codexReactSeen[id] ?? 0); if (d > 0) add.push([id, d]); }
+      if (add.length) {
+        this.codexReactSeen = { ...rc };
+        saveStore.updateCodex(c => { c.reactions ??= {}; for (const [id, d] of add) c.reactions[id] = (c.reactions[id] ?? 0) + d; });
+      }
+    }
     if (!this.codexKills.size) return;
     const kills = new Map(this.codexKills);
     this.codexKills.clear();
@@ -313,6 +337,10 @@ export class GameUI {
       if (edge(1)) fire('Escape');
       if (edge(2) && this.offer.isOpen) fire('z', 'KeyZ');
       if (edge(3) && this.offer.isOpen) fire('x', 'KeyX');
+      // offer extras: Select / Back = 내 상태 panel, RB / LB = step through the focused card's terms
+      if (edge(8) && (this.offer.isOpen || this.stack[this.stack.length - 1]?.id === 'pause')) fire('Tab');
+      if (edge(5) && this.offer.isOpen) fire('f', 'KeyF');
+      if (edge(4) && this.offer.isOpen) this.handleKey(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', shiftKey: true }));
       if (edge(12)) fire('ArrowUp'); if (edge(13)) fire('ArrowDown'); if (edge(14)) fire('ArrowLeft'); if (edge(15)) fire('ArrowRight');
       const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
       this.pad.axisT -= dt;

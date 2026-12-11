@@ -5,7 +5,7 @@ import { playerSlowMul } from './enemyAI';
 import { MANA } from '../data/spells/cast';
 import { DIRECTOR } from '../data/director';
 import type { SimCtx, PlayerRt, Vec2 } from './ctx';
-import type { InputState } from './api';
+import type { InputState, ManaSource } from './api';
 import type { ElementId } from '../data/elements';
 import type { CharacterDef } from '../data/defs';
 import { BALANCE, xpNext } from '../data/balance';
@@ -107,7 +107,12 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   p.maxMana = Math.max(1, MANA.max + m.maxMana);
   p.manaRegen = Math.max(0, MANA.regen + m.manaRegen);
   if (p.mana > p.maxMana) p.mana = p.maxMana;
-  if (p.mana < p.maxMana) p.mana = Math.min(p.maxMana, p.mana + p.manaRegen * dt);
+  if (p.mana < p.maxMana) {
+    const before = p.mana;
+    p.mana = Math.min(p.maxMana, p.mana + p.manaRegen * dt);
+    const mi = ctx.stats?.manaIn;
+    if (mi && p.manaRegen > 0) { const g = p.mana - before, base = g * Math.min(1, MANA.regen / p.manaRegen); mi.regen += base; mi.passive += g - base; }
+  }
 
   // ---- dash recharge
   if (p.dashCharges < p.dashChargesMax) {
@@ -266,10 +271,11 @@ export function addXp(ctx: SimCtx, amount: number): void {
 }
 
 /** Restore mana (casting model v2 recovery sources: rapid hits, reactions, kills). Clamped to maxMana. */
-export function gainMana(ctx: SimCtx, amount: number): void {
+export function gainMana(ctx: SimCtx, amount: number, source: ManaSource = 'other'): void {
   const p = ctx.player;
   if (!p || !p.alive || !(amount > 0) || p.mana === undefined) return;
   const before = p.mana;
   p.mana = Math.min(p.maxMana, p.mana + amount);
   ctx.stats.manaGained = (ctx.stats.manaGained ?? 0) + (p.mana - before);
+  const mi = ctx.stats.manaIn; if (mi) mi[source] += p.mana - before;
 }

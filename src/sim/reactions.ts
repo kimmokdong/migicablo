@@ -2,7 +2,8 @@
 // Resolution (inside hitEnemy): pickReaction() looks at the target's statuses BEFORE the hit, takes the single
 // highest-priority ICD-ready rule (both elements of a fused hit are tested), sets the per-target ICD and returns the
 // rule index; modifier reactions (crystalConduct, thermalCrack, crushingSpire, evaporate) multiply that same hit.
-// After damage, fireReaction() applies the effect (depth + 1 instances). Depth-2 instances never react
+// After damage, fireReaction() applies the effect (depth + 1 instances) and refunds mana by the enemies it affected
+// (reactionMana; combat v3). Depth-2 instances never react
 // (chainCodex relic: 3). Caps: 64 reactions per step (excess dropped), 40 `reaction` events per kind per second.
 import { gainMana, healPlayer } from './player';
 import { MANA } from '../data/spells/cast';
@@ -132,12 +133,10 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const q = QR[Math.min(4, depth)];
   const alive = () => e.state[i] === EnemyState.Alive;
   REACT_OUT.last = k;
-  // casting model v2 mana recovery: a reaction caused by a player spell refunds MANA.reaction (≤ reactionPerSec per s)
-  if (src.spellId && ctx.spells) {
-    const sp = ctx.spells, sec = Math.floor(ctx.tick / 60);
-    if (sp.manaReactSec !== sec) { sp.manaReactSec = sec; sp.manaReactN = 0; }
-    if (sp.manaReactN < MANA.reactionPerSec) { sp.manaReactN++; gainMana(ctx, MANA.reaction); }
-  }
+  // run record: reactions caused per spell (stat preview / level-up screen)
+  const rbs = ctx.stats?.reactionsBySpell;
+  if (rbs && src.spellId) { const m = rbs[src.spellId] ??= {}; m[r.id] = (m[r.id] ?? 0) + 1; }
+  let aff = 1;                       // enemies this reaction affected (the struck one + the ones it reached) → mana
   switch (k) {
     case R.shatter: {
       e.frozenT[i] = 0; e.freezeImmT[i] = STATUS.freezeImmunity;
@@ -157,6 +156,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         c++;
       }
       if (pts.length) ctx.events.push({ t: 'chain', kind: 'iceShards', points: pts, elements: EL.ice, power: 1 });
+      aff = 1 + c;
       break;
     }
     case R.toxicDetonation: {
@@ -172,6 +172,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
       for (let j = 0; j < n && c < 8; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s2); c++; }
+      aff = 1 + c;
       break;
     }
     case R.conductiveSurge: {
@@ -191,6 +192,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         c++;
       }
       if (pts.length) ctx.events.push({ t: 'chain', kind: 'conductiveSurge', points: pts, elements: EL.lightning, power: 1 });
+      aff = 1 + c;
       break;
     }
     case R.flashFreeze: {
@@ -212,6 +214,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       s.originX = x; s.originZ = z; s.knock = 3;
       const n = queryCircle(ctx, x, z, radius, q);
       for (let j = 0; j < n && j < r.maxTargets; j++) hitEnemy(ctx, q[j], s);
+      aff = Math.max(1, Math.min(n, r.maxTargets));
       break;
     }
     case R.purgingFlare: {
@@ -227,6 +230,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       if (alive()) { hitEnemy(ctx, i, s); c++; }
       for (let j = 0; j < n && c < 7; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s); c++; }
       if (c > 0) healPlayer(ctx, Math.min(P.healCap, c * P.healPer));   // emits playerHeal
+      aff = Math.max(1, c);
       break;
     }
     case R.gravitySlam: {
@@ -242,6 +246,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
       for (let j = 0; j < n && c < 6; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s); c++; }
+      aff = 1 + c;
       break;
     }
     case R.overload: {
@@ -251,6 +256,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       s.status = 'stagger'; s.statusPower = 1; s.statusDur = STATUS.stagger.duration; s.originX = x; s.originZ = z; s.knock = 2;
       const n = queryCircle(ctx, x, z, radius, q);
       for (let j = 0; j < n && j < r.maxTargets; j++) hitEnemy(ctx, q[j], s);
+      aff = Math.max(1, Math.min(n, r.maxTargets));
       break;
     }
     case R.crystalConduct: {
@@ -295,6 +301,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         c++;
       }
       if (pts.length) ctx.events.push({ t: 'chain', kind: 'wildfire', points: pts, elements: EL.fire, power: 1 });
+      aff = 1 + c;
       break;
     }
     case R.windChill: {
@@ -317,6 +324,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         c++;
       }
       if (pts.length) ctx.events.push({ t: 'chain', kind: 'corrosiveSpread', points: pts, elements: EL.poison, power: 0.7 });
+      aff = 1 + c;
       break;
     }
     case R.blight: {
@@ -340,6 +348,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         c++;
       }
       if (pts.length) ctx.events.push({ t: 'chain', kind: 'magnetize', points: pts, elements: EL.lightning, power: 0.6 });
+      aff = 1 + c;
       break;
     }
     case R.evaporate: {
@@ -348,6 +357,19 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       break;
     }
   }
+  reactionMana(ctx, src, aff);
+}
+
+/** Combat v3 (2026-12-12): a reaction caused by a player spell refunds MANA.reactionPerEnemy × the enemies it affected,
+ *  within a budget of MANA.reactionCapPerSec per whole second (ctx.spells.manaReactN = mana refunded this second). */
+function reactionMana(ctx: SimCtx, src: HitSpec, aff: number): void {
+  if (!src.spellId || !ctx.spells) return;
+  const sp = ctx.spells, sec = Math.floor(ctx.tick / 60);
+  if (sp.manaReactSec !== sec) { sp.manaReactSec = sec; sp.manaReactN = 0; }
+  const amt = Math.min(MANA.reactionPerEnemy * aff, MANA.reactionCapPerSec - sp.manaReactN);
+  if (amt <= 0) return;
+  sp.manaReactN += amt;
+  gainMana(ctx, amt, 'reaction');
 }
 
 /** R17 Barrier Break: Light broke the shield → stun (elite half, boss none) + flash damage. Called by hitEnemy. */

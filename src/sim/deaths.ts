@@ -9,7 +9,7 @@
 //   LOOT.healFraction (fraction of player max HP — W1's pickup applies it). Elites (elite 1/2): catalyst with pity
 //   (chance = catalystChance + catalystGrowth × elites-without-drop; guaranteed when progress.eliteCatalystPity ≥
 //   catalystGuarantee s), shards (elite 1: LOOT.eliteShards, mini-boss: LOOT.wardenShards).
-// Mana: every kill restores MANA.kill (also for NoXp enemies). (The ultimate charge was removed, casting model v2.)
+// Mana: kills restore none (combat v3, 2026-12-12). (The ultimate charge was removed, casting model v2.)
 // Death effects (always, also for NoXp): volatile → volatileBlast telegraph; fireCore → emberZone; corrosiveHull →
 // acidPool; splitter role → children splitterlings (inherit NoXp/Summoned/Seal flags; none when the parent fell).
 
@@ -61,7 +61,6 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
       spawnPickup(ctx, PickupKind.Shard, x, z + 0.4, elite === 2 ? LOOT.wardenShards : LOOT.eliteShards);
     }
   }
-  gainMana(ctx, MANA.kill);                    // casting model v2: every kill restores a little mana (replaces ult charge)
 
   // ---- summoner bookkeeping
   if (flags & EF.Summoned) {

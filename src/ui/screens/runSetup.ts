@@ -170,7 +170,7 @@ export const briefingScreen: ScreenFactory = (ctx) => {
       h('div', 'brief-row-text', null, h('div', 'caption', { text: label }), h('div', 'brief-row-main', { text: main }), sub ? h('div', 'brief-row-sub', { text: sub }) : null));
 
   const fam = (ids: string[], cls: string) => h('div', `brief-fams ${cls}`, null, ...ids.map((f) =>
-    h('span', 'brief-fam', null, h('span', 'brief-fam-ico', { html: familyIcon(f) }), h('span', null, { text: t(`family.${f}`) }))));
+    h('span', 'brief-fam', null, h('span', 'brief-fam-ico', { html: familyIcon(f, { small: true }) }), h('span', null, { text: t(`family.${f}`) }))));
 
   const calName = t(`calamity.${w.calamity.type}`);
   const left = h('div', 'brief-col', null,
@@ -178,7 +178,8 @@ export const briefingScreen: ScreenFactory = (ctx) => {
     row(t('brief.terrain'), uiIcon('eye'), terrain || '—'),
     row(t('brief.time'), timeIcon(env.timeOfDay), t(`tod.${env.timeOfDay}`)),
     row(t('brief.weather'), weatherIcon(env.weather), t(`weather.${env.weather}`), t(`weather.${env.weather}.desc`)),
-    row(t('brief.resonance'), elementIcon(env.resonance), `${elementName(env.resonance)}`, t(`resonance.${env.resonance}`), elUi(env.resonance)),
+    // the same facts as the in-run glossary (term.res.*): a short headline + the rule as the sim runs it
+    row(t('brief.resonance'), elementIcon(env.resonance), `${elementName(env.resonance)} · ${t(`resonance.${env.resonance}`)}`, t(`term.res.${env.resonance}`), elUi(env.resonance)),
     env.shift?.weather ? row(t('brief.shift'), weatherIcon(env.shift.weather), `${t(`weather.${env.shift.weather}`)}`, env.shift.atSeal ? `봉인 ${env.shift.atSeal}개 가동 후` : undefined) : null,
   );
   const right = h('div', 'brief-col', null,

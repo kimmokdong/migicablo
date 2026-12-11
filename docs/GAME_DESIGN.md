@@ -26,7 +26,7 @@
 >
 > **Decided by the user**
 > 1. **Two independent axes classify every spell.**
->    - *Input model* — **연사 rapid** (hold; 0 mana; short cooldown) · **단발 tap** (one press; mana per cast) ·
+>    - *Input model* — **연사 rapid** (hold; ~~0 mana~~ small mana per cast since combat v3; short cooldown) · **단발 tap** (one press; mana per cast) ·
 >      **집중 channel** (active while held; mana per second; no cooldown) · **지속 sustained** (one press; lasts N seconds;
 >      mana per cast; level-ups raise duration / damage / count).
 >    - *Aim* — **방향 direction** · **지점 point** · **조준 없음 none** (centred on / around the player).
@@ -75,7 +75,9 @@
 > 8. **No separate starter spell.** A character starts with **its element's base spell** in slot 1, whatever its input
 >    model: 재의 순례자 → 화염구 (단발, mana), 서리 기록관 → 서리 창, 폭풍 방랑자 → 연쇄 번개. `emberBolt` 불씨 탄 is removed.
 >    The starting spell is an ordinary base spell — it levels, **evolves and fuses** like any other.
-> 9. **Mana recovery sources (adopted; numbers are drafts).** They replace the ultimate's free-casting window and make
+> 9. **[Superseded 2026-12-12 by combat v3 — `docs/game/combat-v3-mana-reactions.md`: every spell costs mana, rapid too;
+>    the rapid cell is 화염구 + 서리 창; mana comes from regeneration, passives and reactions only (no hit / kill refund).]**
+>    **Mana recovery sources (adopted; numbers are drafts).** They replace the ultimate's free-casting window and make
 >    rapid spells the generators of a generator / spender loop: (a) a **rapid cast that hits** at least one enemy restores
 >    ≈1 mana; (b) a **successful elemental reaction** refunds ≈3 mana (reactions already have a per-target ICD; cap ≈3
 >    refunds per second); (c) mana max / regen / cost become passive and relic axes (e.g. a passive "마력 순환").
@@ -114,7 +116,8 @@
 > - Channel details still to design: status application rate per tick (chill must not freeze instantly), and what
 >   "cooldown reduction" does for a channel (tick rate or drain).
 > - Sustained 조준 없음 spells get lower damage per mana than aimed spells (≈60–70 %): no aim, wide, safe.
-> - A fusion card that consumes a rapid parent shows "연사형 소실" on the card.
+> - A fusion card that consumes a rapid parent shows "연사형 소실" on the card. *(Combat v3: rapid is no longer free, so this is
+>   information only — the build would have no rapid-input spell left.)*
 >
 > **Open — to check in the playtest**
 > - 재의 순례자 opens with a mana spell and no rapid spell: is the first minute too slow even with 9(d)?

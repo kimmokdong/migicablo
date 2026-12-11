@@ -1,14 +1,17 @@
 // Round minimap on a <canvas>. The land mask (WorldData.walk) is rasterised ONCE into an offscreen canvas; the
 // exploration fog is a low-res mask grown from the player position. Redraws at ~20 Hz; north-up, player-centred.
-import type { WorldData, Poi } from '../world/types';
-import type { SimApi } from '../sim/api';
-import { poiIcon, iconImage } from './icons';
+// Object marks come from sim.poiViews() every redraw (no event bookkeeping) and use the same emblems as the HUD; each
+// visible mark has an invisible DOM hit target (`hitLayer`) so hovering it opens the shared tooltip for that object.
+import type { WorldData } from '../world/types';
+import type { SimApi, PoiView } from '../sim/api';
+import type { TipContent } from './tooltip';
+import { setTip } from './tooltip';
+import { t } from '../i18n/index';
+import { poiViewsOf, poiEmblemImage, poiEmblem, poiName, poiGives, poiReason, poiStateLabel, kindColor } from './poiInfo';
 
 const EXPLORE_CELL = 4;          // metres per fog cell
 const REVEAL_R = 38;             // metres revealed around the player
 const VIEW_R = 72;               // metres from centre to the map edge
-
-export type PoiState = 'hidden' | 'idle' | 'active' | 'done' | 'used';
 
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
@@ -22,7 +25,11 @@ export class Minimap {
   private world: WorldData | null = null;
   private acc = 0;
   private px = -1;
-  private poiState = new Map<number, PoiState>();
+  /** invisible hover targets over the marks (positioned in % of the map) */
+  readonly hitLayer: HTMLElement;
+  private hits: HTMLElement[] = [];
+  private hitPoi: number[] = [];
+  private sim: SimApi | null = null;
   private revealed = new Set<number>();
   private exploredCells = 0;
   private walkableFogCells = 1;
@@ -31,6 +38,8 @@ export class Minimap {
     this.canvas = document.createElement('canvas');
     this.ctx = this.canvas.getContext('2d')!;
     this.tmp = document.createElement('canvas');
+    this.hitLayer = document.createElement('div');
+    this.hitLayer.className = 'mm-hits';
   }
 
   bind(world: WorldData): void {
@@ -79,7 +88,6 @@ export class Minimap {
       if (world.walk[cz * n + cx] === 1) walkFog++;
     }
     this.walkableFogCells = Math.max(1, walkFog);
-    this.poiState.clear();
     this.revealed.clear();
     for (const p of world.pois) {
       // seals and the core are always marked (§3: "first Seal visible on minimap"); others appear when explored
@@ -87,7 +95,6 @@ export class Minimap {
     }
   }
 
-  setPoiState(id: number, s: PoiState): void { this.poiState.set(id, s); }
   revealPoi(id: number): void { this.revealed.add(id); }
   /** Reveal a disc of the map (echo tablets). */
   reveal(x: number, z: number, r: number): void { this.explore(x, z, r); }
@@ -130,6 +137,7 @@ export class Minimap {
     const w = this.world; if (!w || !this.land || !this.fog) return;
     this.acc += dt;
     const p = sim.player;
+    this.sim = sim;
     this.explore(p.x, p.z, REVEAL_R);
     if (this.acc < 0.05 && this.px >= 0) return;
     this.acc = 0;
@@ -179,25 +187,30 @@ export class Minimap {
         c.fillRect(sx - s / 2, sy - s / 2, s, s);
       }
     }
-    // POIs
+    // POIs (state from sim.poiViews(): seal idle / channel / paused / done, used = dimmed, core locked / open / boss)
+    const views = poiViewsOf(sim, w);
     const iconPx = Math.round(15 * dpr);
-    for (const poi of w.pois) {
-      if (!this.revealed.has(poi.id) || poi.kind === 'start') continue;
-      const st = this.poiState.get(poi.id) ?? 'idle';
+    const time = performance.now() / 1000;
+    let nh = 0;
+    for (let k = 0; k < w.pois.length; k++) {
+      const poi = w.pois[k], v = views[k];
+      if (!v || !this.revealed.has(poi.id) || poi.kind === 'start') continue;
       let sx = R + (poi.x - p.x) * scale, sy = R + (poi.z - p.z) * scale;
       const dx = sx - R, dy = sy - R;
       const dist = Math.hypot(dx, dy);
       const edge = R - iconPx * 0.6;
-      const off = dist > edge;
-      if (off) {
+      if (dist > edge) {
         if (poi.kind !== 'seal' && poi.kind !== 'core') continue;
         const e2 = R - 7 * dpr;
         sx = R + (dx / dist) * e2; sy = R + (dy / dist) * e2;
-        this.drawEdgeMarker(c, poi.kind, st, sx, sy, Math.atan2(dy, dx), dpr);
+        this.drawEdgeMarker(c, v, sx, sy, Math.atan2(dy, dx), dpr, time);
+        nh = this.placeHit(nh, k, sx, sy, px, 9);
         continue;
       }
-      this.drawPoi(c, poi, st, sx, sy, off ? iconPx * 0.8 : iconPx, off);
+      drawPoiMark(c, v.kind, markState(v), v.progress, sx, sy, iconPx, dpr, time);
+      nh = this.placeHit(nh, k, sx, sy, px, 11);
     }
+    for (let i = nh; i < this.hits.length; i++) if (this.hits[i].style.display !== 'none') this.hits[i].style.display = 'none';
     // player arrow (aim-facing)
     const moving = Math.abs(p.vx) + Math.abs(p.vz) > 0.1;
     const ang = moving ? Math.atan2(p.vx, -p.vz) : Math.atan2(p.aimX || 0, -(p.aimZ || -1));
@@ -220,36 +233,118 @@ export class Minimap {
     c.globalCompositeOperation = 'source-over';
   }
 
-  private drawEdgeMarker(c: CanvasRenderingContext2D, kind: string, st: PoiState, x: number, y: number, ang: number, dpr: number): void {
+  private drawEdgeMarker(c: CanvasRenderingContext2D, v: PoiView, x: number, y: number, ang: number, dpr: number, time: number): void {
+    const st = markState(v);
     c.save();
     c.translate(x, y); c.rotate(ang + Math.PI / 4);
-    const s = (kind === 'core' ? 5 : 4) * dpr;
-    c.fillStyle = kind === 'core' ? '#ffb648' : st === 'done' ? '#ffd36a' : '#e8d4a0';
+    const s = (v.kind === 'core' ? 5 : 4) * dpr;
+    c.fillStyle = MARK_COL[st] ?? '#e8d4a0';
+    if (st === 'paused') c.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(time * 4));
     c.strokeStyle = '#1a1208'; c.lineWidth = 1.2 * dpr;
     c.shadowColor = 'rgba(255,210,120,0.7)'; c.shadowBlur = 4 * dpr;
     c.beginPath(); c.rect(-s, -s, s * 2, s * 2); c.fill(); c.stroke();
-    if (st === 'done') { c.fillStyle = '#fff6d0'; c.fillRect(-s * 0.4, -s * 0.4, s * 0.8, s * 0.8); }
+    if (st === 'done' || st === 'used') { c.shadowBlur = 0; c.fillStyle = '#1a1208'; c.fillRect(-s * 0.4, -s * 0.4, s * 0.8, s * 0.8); }
     c.restore();
   }
 
-  private drawPoi(c: CanvasRenderingContext2D, poi: Poi, st: PoiState, x: number, y: number, s: number, off: boolean): void {
-    let col = '#f2e9d8';
-    if (poi.kind === 'seal') col = st === 'done' ? '#ffd36a' : st === 'active' ? '#fff3c4' : '#c9a45c';
-    else if (poi.kind === 'core') col = st === 'active' || st === 'done' ? '#ffb648' : '#b09ad0';
-    else if (poi.kind === 'cursedAltar') col = '#d77bff';
-    else if (poi.kind === 'spring') col = '#8fd8ff';
-    else if (poi.kind === 'crucible') col = '#ffb070';
-    if (st === 'used') col = '#6f6759';
-    const key = `mm:${poi.kind}:${col}`;
-    const img = iconImage(key, poiIcon(poi.kind, { color: col, accent: col }));
-    if (!img.complete || img.naturalWidth === 0) return;
-    c.save();
-    if (poi.kind === 'seal' && st === 'active') { c.shadowColor = '#ffd36a'; c.shadowBlur = 10; }
-    c.globalAlpha = off ? 0.85 : 1;
-    // dark backing disc for legibility
-    c.fillStyle = 'rgba(8,6,12,0.7)';
-    c.beginPath(); c.arc(x, y, s * 0.62, 0, Math.PI * 2); c.fill();
-    c.drawImage(img, x - s / 2, y - s / 2, s, s);
-    c.restore();
+  /** Position the i-th invisible hit target (hover → tooltip for that object). */
+  private placeHit(i: number, k: number, sx: number, sy: number, px: number, sizeCss: number): number {
+    let el = this.hits[i];
+    if (!el) {
+      el = document.createElement('span'); el.className = 'mm-hit';
+      const idx = i;
+      setTip(el, () => this.tipFor(this.hitPoi[idx]));
+      this.hitLayer.append(el); this.hits.push(el); this.hitPoi.push(-1);
+    }
+    this.hitPoi[i] = k;
+    const l = `${((sx / px) * 100).toFixed(2)}%`, tp = `${((sy / px) * 100).toFixed(2)}%`;
+    if (el.style.left !== l) el.style.left = l;
+    if (el.style.top !== tp) el.style.top = tp;
+    const wpx = `${sizeCss}px`; if (el.style.width !== wpx) { el.style.width = wpx; el.style.height = wpx; }
+    if (el.style.display === 'none') el.style.display = '';
+    return i + 1;
   }
+  private tipFor(k: number): TipContent | null {
+    const sim = this.sim, w = this.world; if (!w || k < 0) return null;
+    const v = poiViewsOf(sim, w)[k]; if (!v) return null;
+    const ctx = { sim, world: w };
+    const reason = poiReason(v, ctx);
+    const body = [poiGives(v, ctx)];
+    if (v.kind === 'seal' && (v.state === 'channel' || v.state === 'paused')) body.push(t('objective.time', { cur: Math.floor(v.secondsTotal - v.secondsLeft), total: Math.round(v.secondsTotal) }));
+    const p = sim?.player;
+    const d = p ? Math.round(Math.hypot(v.x - p.x, v.z - p.z)) : 0;
+    return {
+      kicker: poiStateLabel(v), title: poiName(v.kind), icon: poiEmblem(v.kind), accent: kindColor(v.kind), body,
+      // the reason only where the body does not already say it (locked core: the body names the missing seals)
+      foot: [v.reason === 'poi.used' || v.reason === 'poi.crucibleEmpty' ? reason : '', p ? t('poi.distance', { n: d }) : ''].filter(Boolean).join(' · ') || undefined,
+    };
+  }
+}
+
+/** Mark state on the map (one word per visual). */
+export type MarkState = 'idle' | 'channel' | 'paused' | 'done' | 'used' | 'locked' | 'open' | 'boss' | 'empty';
+export function markState(v: Pick<PoiView, 'kind' | 'state' | 'usable'>): MarkState {
+  if (v.kind === 'crucible' && v.state === 'idle' && !v.usable) return 'empty';
+  return v.state;
+}
+const MARK_COL: Partial<Record<MarkState, string>> = {
+  idle: '#e8d4a0', channel: '#fff3c4', paused: '#ff9a52', done: '#ffd36a', used: '#6f6759', locked: '#9a8cb8', open: '#ffb648', boss: '#ff5d7a',
+};
+
+/** Draw one object mark (emblem + state ring). Shared by the minimap and the legend so they always match. */
+export function drawPoiMark(c: CanvasRenderingContext2D, kind: string, st: MarkState, progress: number, x: number, y: number, s: number, dpr: number, time: number): void {
+  const img = poiEmblemImage(kind);
+  const ready = img.complete && img.naturalWidth > 0;
+  const r = s * 0.62;
+  c.save();
+  const dim = st === 'used';
+  // backing disc
+  c.fillStyle = st === 'done' ? 'rgba(70,52,16,0.85)' : 'rgba(8,6,12,0.72)';
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  // ring by state
+  const ring = (col: string, w: number, a0 = 0, a1 = Math.PI * 2, alpha = 1): void => {
+    c.globalAlpha = alpha; c.strokeStyle = col; c.lineWidth = w * dpr;
+    c.beginPath(); c.arc(x, y, r, a0 - Math.PI / 2, a1 - Math.PI / 2); c.stroke(); c.globalAlpha = 1;
+  };
+  if (kind === 'seal') {
+    if (st === 'idle') ring('#c9a45c', 1.2, 0, Math.PI * 2, 0.9);
+    else if (st === 'channel' || st === 'paused') {
+      ring('rgba(0,0,0,0.75)', 2.4);
+      const col = st === 'channel' ? '#fff3c4' : '#ff9a52';
+      const a = st === 'paused' ? 0.55 + 0.45 * Math.abs(Math.sin(time * 4)) : 1;
+      if (st === 'channel') { c.shadowColor = '#ffd36a'; c.shadowBlur = (6 + 4 * Math.sin(time * 5)) * dpr; }
+      ring(col, 2.4, 0, Math.max(0.15, progress) * Math.PI * 2, a);
+      c.shadowBlur = 0;
+    } else if (st === 'done') ring('#ffd36a', 2);
+  } else if (kind === 'core') {
+    if (st === 'open') { c.shadowColor = '#ffb648'; c.shadowBlur = (6 + 4 * Math.sin(time * 4)) * dpr; ring('#ffb648', 2.2); c.shadowBlur = 0; }
+    else if (st === 'boss') ring('#ff5d7a', 2.2);
+    else ring('#9a8cb8', 1.2, 0, Math.PI * 2, 0.9);
+  } else if (st === 'empty') ring('#8e8372', 1, 0, Math.PI * 2, 0.8);
+  else if (!dim) ring(kindColor(kind), 1, 0, Math.PI * 2, 0.7);
+  // emblem
+  if (ready) {
+    if (dim) { c.globalAlpha = 0.62; c.filter = 'grayscale(1) brightness(0.85)'; }
+    else if (st === 'locked' || st === 'empty') { c.globalAlpha = 0.8; c.filter = 'saturate(0.45) brightness(0.85)'; }
+    const e = s * 1.02;
+    c.drawImage(img, x - e / 2, y - e / 2, e, e);
+    c.filter = 'none'; c.globalAlpha = 1;
+  }
+  // corner badges: done = tick, locked = padlock
+  const bx = x + r * 0.78, by = y + r * 0.78, br = Math.max(2.6 * dpr, s * 0.24);
+  if (st === 'done' && kind === 'seal') {
+    c.fillStyle = '#ffd36a'; c.strokeStyle = '#1a1208'; c.lineWidth = 1 * dpr;
+    c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.strokeStyle = '#1a1208'; c.lineWidth = 1.3 * dpr; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(bx - br * 0.5, by); c.lineTo(bx - br * 0.1, by + br * 0.42); c.lineTo(bx + br * 0.55, by - br * 0.4); c.stroke();
+  } else if (st === 'locked') {
+    c.fillStyle = '#1a1208'; c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#cbbfe0'; c.lineWidth = 1 * dpr;
+    c.beginPath(); c.arc(bx, by - br * 0.15, br * 0.36, Math.PI, 0); c.stroke();
+    c.fillStyle = '#cbbfe0'; c.fillRect(bx - br * 0.5, by - br * 0.12, br, br * 0.62);
+  } else if (st === 'paused') {
+    c.fillStyle = '#ff9a52'; c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#1a1208'; c.fillRect(bx - br * 0.42, by - br * 0.45, br * 0.28, br * 0.9); c.fillRect(bx + br * 0.14, by - br * 0.45, br * 0.28, br * 0.9);
+  }
+  c.restore();
 }

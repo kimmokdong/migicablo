@@ -117,7 +117,7 @@ export type SimEvent =
   | { t: 'spellChange'; spellId: string; change: 'new' | 'level' | 'master' | 'evolve' | 'fuse' | 'legendary' }
   | { t: 'ultimate'; x: number; z: number }                                       // @deprecated: never emitted (no ultimate, casting model v2)
   | { t: 'poi'; poi: number; state: string; x: number; z: number }
-  | { t: 'seal'; poi: number; stage: 'start' | 'progress' | 'done'; count: number }
+  | { t: 'seal'; poi: number; stage: 'start' | 'progress' | 'pause' | 'resume' | 'done'; count: number }
   | { t: 'env'; kind: string; x: number; z: number; radius: number }              // environment object changed (puddle frozen, crystal shattered…)
   | { t: 'announce'; key: string; params?: Record<string, string | number> }       // HUD banner (i18n key)
   | { t: 'boss'; stage: 'intro' | 'phase' | 'defeated'; phase: number }
@@ -207,6 +207,110 @@ export interface RunStats {
   timeline: Array<{ time: number; type: string; id: string }>;
   sealsActivated: number; chestsOpened: number; exploredPct: number; level: number;
   manaGained?: number;                 // M5: total mana restored by recovery sources (rapid hits, reactions, kills)
+  // ---- run record (stat preview, 2026-12-11; keyed like damageBySpell: spell id, or 'dot' / 'world' / 'reaction')
+  hitsBySpell?: Record<string, number>;          // enemy hits (every hitEnemy call that reached an alive enemy)
+  killsBySpell?: Record<string, number>;         // killing blows
+  statusesBySpell?: Record<string, Record<string, number>>;   // status id → times applied (new status on an enemy), per source spell
+  reactionsBySpell?: Record<string, Record<string, number>>;  // reaction id → times fired, per spell whose hit fired it
+  // ---- combat v3 measurement (2026-12-12; counters only)
+  /** mana actually gained, by source: regen = base regeneration, passive = regeneration above the base (각인 / relics),
+   *  hit = on-hit refund, kill = on-kill refund, reaction = reaction refund, other. */
+  manaIn?: Record<ManaSource, number>;
+  manaSpent?: number;                            // mana actually paid (casts + channel drain)
+  damageReaction?: number;                       // damage dealt by reaction hits (also counted in damageBySpell)
+  damageDot?: number;                            // damage dealt by DoT ticks (burn / poison …; damageBySpell.dot)
+}
+export type ManaSource = 'regen' | 'passive' | 'hit' | 'kill' | 'reaction' | 'other';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Stat preview (2026-12-11; docs/FX_CONTRACT.md §9.3). Read-only queries: they never change the sim, its RNG or its
+// events. Every number comes from the formula the sim itself uses (sim/statRows.ts names each one).
+
+/** Where a modifier comes from. character = the run character's trait · passive / relic = an owned (or previewed) one ·
+ *  world = mana phase / charged device / weather that the shared formula applies · spell = the spell's own level
+ *  factor (`pw`) · curse = the cursed-altar max-HP multiplier · difficulty = the difficulty's base value · grant = a
+ *  one-shot relic / card grant. */
+export type StatSource = 'character' | 'passive' | 'relic' | 'world' | 'spell' | 'curse' | 'difficulty' | 'grant';
+/** One contribution to a row. op: add = +amount to the value (flat: +1 projectile, +12 max HP) · pct = +amount to an
+ *  ADDITIVE percentage pool (the row multiplies by 1 + Σ; amount 0.12 = +12 %; a reduction is negative) · mul = × amount. */
+export interface StatMod { source: StatSource; id: string; level?: number; op: 'add' | 'pct' | 'mul'; amount: number }
+/** Display hint of a row (i18n fallback `statKind.<kind>` when there is no `statRow.<key>`). */
+export type StatKind = 'damage' | 'dps' | 'count' | 'pierce' | 'chains' | 'radius' | 'size' | 'duration' | 'interval'
+  | 'cooldown' | 'mana' | 'manaPerSec' | 'speed' | 'chance' | 'status' | 'flag' | 'percent' | 'number';
+/** Unit hint: '' plain number · 's' seconds · 'm' metres · 'm/s' · '/s' per second · '%' a fraction shown as percent
+ *  (0.12 → 12 %) · 'x' a multiplier (1.2 → ×1.2). */
+export type StatUnit = '' | 's' | 'm' | 'm/s' | '/s' | '%' | 'x';
+export interface StatRow {
+  key: string;                         // stable: a level param ('dmg', 'count', 'radius' …) or a derived key ('cooldown', 'manaCost' …)
+  kind: StatKind; unit: StatUnit;
+  base: number;                        // from the level table (spells) / the base value without modifiers (player)
+  value: number;                       // effective now (after character, passives, relics, world)
+  mods: StatMod[];                     // what makes value differ from base (empty = none)
+  capped?: boolean;                    // a cap clipped the modifiers (cooldown 60 %, armor, mana cost, projectile cap …)
+  primary?: boolean;                   // a headline number (show first / on the card face)
+}
+export interface SpellStats {
+  id: string; level: number; maxLevel: number; tier: number; elements: ElementId[];
+  input: InputModel; aim: AimType;
+  rows: StatRow[];
+  /** i18n line keys of this level (SpellDef.levelLines[level − 1]). */
+  lines: string[];
+}
+export interface SpellLevelTable {
+  id: string; maxLevel: number; ownedLevel: number;          // ownedLevel 0 = not owned
+  levels: Array<{ level: number; stats: SpellStats; changed: string[] /* row keys whose base differs from the level before (Lv1: none) */ }>;
+}
+export interface CardPreview {
+  cardKey: string; kind: CardKind; id: string;
+  /** spell cards: the spell the card gives / raises, before (null = not owned) and after. */
+  spell?: { id: string; before: SpellStats | null; after: SpellStats };
+  /** evolve / fuse / replace: the spells it removes, at their current level. */
+  consumed?: SpellStats[];
+  losesRapid?: boolean;                // fuse: after it the build has no rapid-input spell left (fuseLosesRapid with the owned spells; information only since combat v3)
+  freesSlot?: boolean;                 // fuse: one spell slot becomes free
+  /** passive / relic cards: every OWNED spell whose rows change (before → after). */
+  affected?: Array<{ id: string; before: SpellStats; after: SpellStats }>;
+  /** player stats before → after (all rows; `changed` lists the keys whose value changes). */
+  player?: { before: StatRow[]; after: StatRow[]; changed: string[] };
+}
+export interface SpellRecord {
+  id: string; slot: number; level: number; tier: number;
+  ownedFor: number;                    // seconds since this spell entered its slot
+  damage: number; dps: number;         // damage over ownedFor
+  casts: number; hits: number; kills: number;
+  statuses: Record<string, number>;    // status id → applications caused
+  reactions: Record<string, number>;   // reaction id → reactions fired by its hits
+}
+export interface RunRecord {
+  time: number; level: number; kills: number; damage: number;            // damage = every source (spells, DoTs, world, reactions)
+  spells: SpellRecord[];                                                   // owned, in slot order
+  /** spells no longer owned (evolved / fused / replaced) and the non-spell keys ('dot' / 'world' / 'reaction'). */
+  other: Array<{ id: string; damage: number; hits: number; kills: number }>;
+}
+
+// ---- interactable objects (2026-12-11, §9.4) ----
+/** idle: waiting (seal not started / one-use object unused) · channel / paused / done: seal · used: one-use object consumed ·
+ *  locked / open / boss: core (locked until the required seals are done; boss = the Calamity fight was started). */
+export type PoiViewState = 'idle' | 'channel' | 'paused' | 'done' | 'used' | 'open' | 'boss' | 'locked';
+export interface PoiView {
+  id: number; kind: string; x: number; y: number; z: number;
+  element: ElementId | null;           // altar element (else null)
+  state: PoiViewState;
+  /** Centre distance (m) within which pressing interact uses this object (seal: starts the channel). 0 = no interaction.
+   *  The single source of truth for the HUD prompt. Device footprints are already added (large devices reach farther). */
+  interactRadius: number;
+  /** Centre distance (m) at which the object fires by itself when walked onto (chest, spring, tablet, crystal; core when
+   *  open). 0 = never (seal, altar, crucible, cursed altar). */
+  autoRadius: number;
+  ringRadius: number;                  // seal channel ring (9 m), else 0
+  progress: number;                    // 0..1 (seal channel; done = 1), else 0 (1 once used)
+  secondsLeft: number;                 // seal: channel seconds still needed; else 0
+  secondsTotal: number;                // seal: 25; else 0
+  /** Interacting now would do something. false once consumed, while locked, or when a precondition is unmet. */
+  usable: boolean;
+  /** i18n key suffix when !usable: 'poi.used' | 'poi.sealDone' | 'poi.sealActive' | 'poi.coreLocked' | 'poi.coreBoss' |
+   *  'poi.crucibleEmpty' | 'poi.noInteract'. '' when usable. */
+  reason: string;
 }
 
 /** What the presentation layer may call. Implemented by src/sim/sim.ts */
@@ -238,6 +342,20 @@ export interface SimApi {
   setAutoCast?(slot: number, on: boolean): void;
   /** swap two spell slots (which spell sits on which button). Auto flags stay with the positions. */
   swapSlots?(a: number, b: number): void;
+  // ---- stat preview (2026-12-11, §9.3): read-only, never changes the sim or its RNG
+  /** Stat rows of spell `id` at `level` (default: the owned level, else 1) under the current passives / relics / world. */
+  spellStats?(id: string, level?: number): SpellStats | null;
+  /** Rows for every level 1..max of spell `id` (base and effective) with each level's i18n lines. */
+  spellLevelTable?(id: string): SpellLevelTable | null;
+  /** Before / after of an offer card (a card of the pending offer by key, or any OfferCard object). */
+  previewCard?(card: string | OfferCard): CardPreview | null;
+  /** The player's global numbers, with the modifier breakdown. */
+  playerStats?(): StatRow[];
+  /** Run record so far: per owned spell damage / dps / casts / hits / kills / statuses / reactions. */
+  runRecord?(): RunRecord;
+  /** Interactable objects (§9.4): one view per world.pois entry, same order. The array and its objects are reused
+   *  between calls (no per-frame garbage): read them now, do not keep references. Read-only. */
+  poiViews?(): readonly PoiView[];
   /** Dev/test hooks (used by the Spell Lab and automated tests). */
   dev: {
     grantSpell(id: string, level?: number): void; removeSpell(id: string): void; setLevel(level: number): void;

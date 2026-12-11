@@ -672,10 +672,14 @@ export function skipOffer(ctx: SimCtx): void {
   finishOffer(ctx);
 }
 
-/** M4: a fusion that consumes a rapid (0-mana) parent and is not rapid itself leaves the build without its mana-free
- *  attack — the card shows "연사형 소실" (src/ui/offer.ts applies the same rule; SPELL_DATABASE §0.6 rule 2). */
-export function fuseLosesRapid(consumes: readonly string[], resultId: string): boolean {
-  return consumes.some(id => CAST_PROFILES[id]?.input === 'rapid') && CAST_PROFILES[resultId]?.input !== 'rapid';
+/** A fusion that consumes a rapid parent and is not rapid itself. Combat v3 (2026-12-12): rapid spells cost mana too,
+ *  so this is information ("the build would have no rapid-input spell left"), not a danger. With `owned` (the build's
+ *  spell ids) it is true only when, after the fusion, no owned spell is rapid any more; without it (2-argument form, as
+ *  src/ui/offer.ts uses it) it keeps the old per-card rule. */
+export function fuseLosesRapid(consumes: readonly string[], resultId: string, owned?: readonly string[]): boolean {
+  const rapid = (id: string) => CAST_PROFILES[id]?.input === 'rapid';
+  if (!consumes.some(rapid) || rapid(resultId)) return false;
+  return !owned || !owned.some(id => !consumes.includes(id) && rapid(id));
 }
 
 /** Spend one Catalyst: opens a crucible-style offer with every valid evolution/fusion. False if nothing eligible,

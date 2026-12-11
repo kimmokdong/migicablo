@@ -672,7 +672,7 @@ re-entering damages at once), power fades 1 → 0 over the last 0.5 s.
 ### 4.5 Seal / core / boss
 - **`sealField`** (one per seal POI, `life Infinity`): x,y,z = seal POI, radius 9 (channel ring; player must be inside),
   data[0] = Poi.id, power = channel progress 0..1 (25 s total), phase 0 idle · 1 channelling (player inside) · 2 paused
-  (started, player outside) · 3 completed. `hostile` true until completed, then false. Completion: burst `sealComplete`
+  (started, player outside) · 3 completed (held permanently, §9.4). `hostile` true until completed, then false. Completion: burst `sealComplete`
   (r9, not hostile).
 - **`coreGate`** (spawned when the core opens, `hostile false`, persistent): radius 4 = trigger radius (entering starts
   the boss), data[0] = Poi.id, phase 0 open (inviting) · 1 boss active · 2 boss defeated.
@@ -1088,8 +1088,9 @@ event is never emitted. `castFail.reason` is `'mana' | 'invalid'` (`noTarget` ne
 A channel below `MANA.channelMin` emits `castFail mana` once per press.
 
 **Mana**: max 100, regen 6/s (passive `manaFlow` '마력 순환' and relic/mod axes `maxMana`, `manaRegen`, `manaCost`
-— cost reduction capped at 50 %). Gains: a rapid cast that hits ≥ 1 enemy +1 (once per cast) · a reaction caused by a
-player spell +3 (≤ 3 refunds per second) · a kill +0.5. Channelling: player moves at 50 % (`player.channelT > 0`);
+— cost reduction capped at 50 %). Gains (combat v3, 2026-12-12, §9.5): a reaction caused by a player spell refunds
+`MANA.reactionPerEnemy` (1.5) × the enemies it affected, at most `MANA.reactionCapPerSec` (7) per second. No mana on
+hit, none on kill (the v2 rapid-hit +1 and kill +0.5 are gone). Rapid spells cost mana too. Channelling: player moves at 50 % (`player.channelT > 0`);
 channelling never blocks other slots.
 
 **Legacy mode** (`InputState.cast` absent — headless tests / old callers only): every owned slot is held, aim = the
@@ -1280,9 +1281,10 @@ the cell of the SPELL_DATABASE §0.6 fusion index. All numbers are placeholders.
   matches `meteor`); no dedicated visual exists today. Lv2: on landing a **`meteorPit`** (parked meteorPits.ts
   updater): zone at the impact, radius 3, life 4 s, phase 1, burning ground (Burn) + Heat → Combust (burst
   `hellfireCombust`, r2); at most 2 pits per spell (oldest removed). No dedicated visual (zone-ring fallback).
-- **Rapid loss**: `fuseLosesRapid(consumes, result)` in `src/sim/offers.ts` is the sim-side form of the 연사형 소실
-  rule the card UI already applies; true for thermalShock (frostLances), emSingularity and stormDeluge
-  (chainLightning), false for infernoTornado.
+- **Rapid loss**: `fuseLosesRapid(consumes, result, owned?)` in `src/sim/offers.ts` is the sim-side form of the 연사형
+  소실 rule. Combat v3 (§9.5): the rapid parents are fireball and frostLances (chainLightning is a tap), so it is true for
+  thermalShock and infernoTornado, false for emSingularity / stormDeluge; with `owned` it is true only when no rapid
+  spell would be left. Information, not a danger, since rapid spells cost mana.
 
 **Enemy view (api.ts `EnemyStore`, additive optional fields — the sim always fills them):** `spore` and `blind`,
 Float32 0..1 in the same convention as `wet` / `curse`: 1 while more than 0.4 s remain, fading linearly to 0 at expiry
@@ -1532,6 +1534,180 @@ enemies on a slick sheet keep 80 % of their velocity, enemies may target an ally
 Terrified takes +15 % from Wind; statuses: Rooted zeroes movement, Irradiated amplifies poison ticks (F2);
 `player.wardUntil` (Sanctuary, −20 % damage taken); the forced-fusion harness walks the player for duneWake
 (`HARNESS_HINTS`).
+
+### 9.3 Stat preview: spell rows, level tables, card previews, player stats, run record (2026-12-11)
+
+Five optional, READ-ONLY `SimApi` queries (implemented in `src/sim/statRows.ts`; types in `src/sim/api.ts`). They never
+write sim state, draw from an RNG or emit events (tested: a run that calls them every step has the same state hash and
+RNG draws as one that never does). Call them as often as the UI likes (they allocate; cache per offer / per frame).
+
+| call | returns |
+|---|---|
+| `spellStats(id, level?)` | `SpellStats` of spell `id` at `level` (default: owned level, else 1) under the CURRENT character / passives / relics / world; `null` for an unknown id |
+| `spellLevelTable(id)` | `SpellLevelTable`: `levels[k] = { level, stats, changed }` for 1..max; `changed` = row keys whose BASE differs from the level before (new rows included; Lv1 empty); `ownedLevel` (0 = not owned) |
+| `previewCard(card)` | `CardPreview` for a card of the pending offer (by key) or any `OfferCard` object; `null` if not found |
+| `playerStats()` | `StatRow[]` of the player's global numbers |
+| `runRecord()` | `RunRecord`: per owned spell damage / dps / casts / hits / kills / statuses / reactions, plus `other` (spells no longer owned, `dot`, `world`, `reaction`) |
+
+**StatRow** = `{ key, kind, unit, base, value, mods, capped?, primary? }`. `base` = the level-table value (player rows: the
+value with no modifier); `value` = effective now; `mods` = `StatMod { source, id, level?, op, amount }[]` explaining the
+difference: `op 'add'` = +amount (flat: "+1 projectile"), `'pct'` = +amount into an additive percentage pool (the row
+multiplies by 1 + Σ; reductions are negative; 0.12 = 12 %), `'mul'` = × amount. Sources: `character`, `passive` (with
+`level`), `relic`, `world` (ids `manaPhase`, `device`, `weather`), `spell` (id `pw`, the spell's own level factor),
+`curse` (cursed-altar max-HP multiplier), `grant` (one-shot rerolls / banishes / catalysts / shards). `capped` = a cap
+clipped the modifiers. `primary` = headline row. `kind` (display hint, i18n fallback `statKind.<kind>`): damage · dps ·
+count · pierce · chains · radius · size · duration · interval · cooldown · mana · manaPerSec · speed · chance · status ·
+flag · percent · number. `unit`: '' · 's' · 'm' · 'm/s' · '/s' · '%' (fraction, show ×100) · 'x' (multiplier).
+Example for the user's case: fireball Lv3 with 분열 술식 Lv2 → row `count` base 1, value 2, mods
+`[{ source: 'passive', id: 'multicast', level: 2, op: 'add', amount: 1 }]` → "투사체 2 (기본 1, +1 분열 술식)".
+
+**SpellStats** = `{ id, level, maxLevel, tier, elements, input, aim, rows, lines }` (`lines` = the level's i18n keys).
+Rows, in order:
+- `cooldown` (not for channels): `cooldownValue` = cd × (1 − min(0.6, Σ cooldown)) × mana-phase × device. Sustained
+  spells: the cooldown that starts when the effect ends.
+- `manaCost` (rapid / tap / sustained: per cast, rapid 0) or `manaPerSec` + `manaToStart` (channel): `manaValue`.
+- `range` (m, the aim reach of the profile) · `aoe` (point spells with a reticle: `reticleAoe`, × area).
+- every LEVEL PARAM the spell's behaviour reads (key = the param name, e.g. `dmg`, `count`, `radius`, `life`, `pierce`,
+  `chains`, `speed`, `width`, `reach`, `burn`, `pool`, `poolDps`, …; params the behaviour never reads are not listed;
+  a param absent from the level row but read with a default (`p.k ?? N`) is listed with base N). How each param scales
+  comes from `src/data/spells/scaling.ts`, GENERATED from the behaviour sources by `tools/sim/genSpellScaling.ts` (a
+  test fails when it is stale): area → × (1 + area) · areaSqrt (chain jump radius, prism reach) → × √(1 + area) · dur →
+  × (1 + duration) · speed → × (1 + projSpeed) · extra → + round(projectiles) (some spells cap it at +1: `capped`) ·
+  pierce / chains → + round(…) · damage params (dealt via hitEnemy) → the hit formula on a neutral target: Σ split ×
+  (1 + damage + element %) × mana phase × (pw + evolve/fusion boost) — no resistance, armor, vulnerability or crit
+  (crit chance / damage are player rows) · `burn` (Burn dps) → × (1 + statusPotency).
+- `statusDuration.<status>` for each status the spell applies (× (1 + statusDuration), × the character trait for burn /
+  chill / shock, × weather for burn) and `statusPotency.<status>` for burn / poison (unit 'x').
+- Never listed: `pw`, `split` (folded into damage), `cd` (→ `cooldown`).
+
+**CardPreview** = `{ cardKey, kind, id, spell?, consumed?, losesRapid?, freesSlot?, affected?, player? }`:
+- newSpell / spellLevel: `spell = { id, before (null when not owned), after }`.
+- evolve / fuse / legendary / replaceSpell: `spell.after` = the result at its starting level; `consumed` = the removed
+  spells at their current level; fuse: `losesRapid` (offers.ts `fuseLosesRapid`), `freesSlot`.
+- newPassive / passiveLevel / relic / special: `affected` = every owned spell whose rows change (before / after),
+  `player = { before, after, changed }` (all player rows; `changed` = keys whose value changes). A relic in a cursed-altar
+  offer with the max-HP cost includes the curse; relic grants and special cards (heal / catalyst / shards) show in the
+  `hp` / `rerolls` / `banishes` / `catalysts` / `shards` rows.
+Tested: for every card of several level-up, chest and crucible offers, `after` equals `spellStats` / `playerStats` after
+actually choosing the card.
+
+**Player stat keys**: `damage`, `cooldownReduction` (cap 60 %), `area`, `duration`, `projSpeed`, `projectiles`,
+`pierce`, `chains`, `critChance`, `critDamage` (×), `statusPotency`, `statusDuration`, `reactionPotency`,
+`elemDamage.<element>` (only when non-zero), `maxHp`, `hp`, `regen` (/s, base = the difficulty's), `armor` (damage
+reduction, cap 50 %), `shield`, `maxShield`, `shieldOnKill`, `lifesteal`, `moveSpeed`, `dashCooldown`, `dashCharges`,
+`maxMana`, `manaRegen`, `manaCostReduction` (cap 50 %), `pickupRadius`, `xpGain`, `luck`, `offerCards`, `rerolls`,
+`banishes`, `catalysts`, `shards`, `autoSlots`, `rule.<flag>` (1 per owned rule flag — the relic / passive / character
+traits listed in data/relics.ts, e.g. `rule.echoCast`, `rule.burnDuration`).
+
+**RunRecord** = `{ time, level, kills, damage, spells: SpellRecord[], other }`; `SpellRecord = { id, slot, level, tier,
+ownedFor, damage, dps, casts, hits, kills, statuses, reactions }`. New `RunStats` maps (optional in the type, always
+present): `hitsBySpell`, `killsBySpell` (combat.ts hitEnemy), `statusesBySpell` (statuses.ts, new status applications
+per source spell), `reactionsBySpell` (reactions.ts fireReaction, per spell whose hit fired it). Counters only — no
+behaviour change (bot-run hashes unchanged).
+
+**Not modelled** (the rows say what the level table and the modifiers give; these extra terms are not in them):
+per-spell weather / time-of-day bonuses written inside a behaviour (e.g. "rain +1 m radius", "gale +3 m reach"), numeric
+constants without a level param (e.g. a fixed 8 m sun radius), enemy-dependent factors (resistances, armor, status
+vulnerability, ground-only vs floaters, Corrode), reaction damage, and the base durations of statuses (constants in the
+behaviours; only the multipliers are rows).
+
+### 9.4 Interactable objects: seal start rule, poiViews(), seal transitions (2026-12-11)
+
+**Seal start is a decision.** An idle seal starts ONLY when the player presses interact within `sealStartRadius` (4 m,
+from the seal centre). Walking onto the device no longer starts it (the old touch start at `interactRadius` 2.5 m is
+gone). Unchanged: 25 s channel while inside the 9 m ring, pause outside, progress never resets, no interact needed to
+resume. Interact while channelling / paused / done does nothing.
+
+**`sim.poiViews(): readonly PoiView[]`** (additive, read-only, sim/pois.ts `fillPoiViews`): one view per `world.pois`
+entry in the same order. The array and its objects are reused per sim (no per-frame garbage); copy what you keep.
+Calling it never changes the sim or draws RNG (test: same hash and RNG with and without calling it every step).
+
+| field | meaning |
+|---|---|
+| `id, kind, x, y, z, element` | the POI (`element` = altar element, else null) |
+| `state` | `idle` · `channel` · `paused` · `done` (seal) · `used` (one-use object consumed) · `locked` / `open` / `boss` (core) |
+| `interactRadius` | centre distance at which interact works: seal 4; others = device footprint + 2.5 (`ctx.pois.foot`); `start` 0. **The HUD prompt must use this** |
+| `autoRadius` | centre distance at which it fires by itself when walked onto: chest / guardedChest / spring / tablet / resCrystal = footprint + 1.5; core (open) = max(4, footprint + 1.5); else 0 |
+| `ringRadius` | seal 9, else 0 |
+| `progress` | seal 0..1 (done = 1); one-use objects 1 once used, else 0 |
+| `secondsLeft` / `secondsTotal` | seal: 25 − channelled / 25; else 0 / 0 |
+| `usable` | interacting now would do something |
+| `reason` | i18n key suffix when `!usable`, else '': `poi.used`, `poi.sealActive` (channel / paused), `poi.sealDone`, `poi.coreLocked` (seals missing), `poi.coreBoss` (fight started / won), `poi.crucibleEmpty` (nothing to evolve or fuse), `poi.noInteract` (`start`) |
+
+**Empty crucible is not consumed.** Interact on a crucible with nothing to evolve or fuse leaves it `idle` (no `poi`
+event, no offer) and emits `announce.crucibleEmpty` at most once per `OBJECTIVES.crucibleEmptyNoticeEvery` (3 s), so
+holding the key does not spam. Its view shows `usable=false`, reason `poi.crucibleEmpty`, and flips to usable as soon as
+a recipe is available (owned-spell changes are picked up immediately); the next interact then opens the offer and uses it.
+
+**Seal transitions.** Every transition emits a `poi` event and a `seal` event in the same step:
+start → `poi:channel` + `seal:start`; leave the ring → `poi:paused` + `seal:pause`; re-enter → `poi:channel` +
+`seal:resume`; complete → `poi:done` + `seal:done` (+ burst `sealComplete`, offer, announce). `seal.count` is the
+progress in % for `progress` / `pause` / `resume` (sealsActivated for `start` / `done`). The `sealField` fx (§4.5) keeps
+`power` = progress and `phase` 0 idle · 1 channel · 2 paused · 3 done; phase 3 (power 1, not hostile) is held for the
+rest of the run, so the VFX can draw the completed state permanently from the fx alone.
+
+**Per-kind interaction** (sim/pois.ts updatePois):
+
+| kind | trigger | gives | unusable when |
+|---|---|---|---|
+| seal | interact ≤ 4 m (centre) | channel 25 s in the 9 m ring → seal offer, catalyst, instability +1, XP vacuum, core at the required count | started (channel / paused) or done |
+| chest, guardedChest | walk ≤ foot + 1.5 m, or interact ≤ foot + 2.5 m | chest offer (guarded: rarity +1; guards ambush within 18 m) | used |
+| spring | same as chest | heal 35 % max HP | used |
+| tablet | same as chest | XP burst 12 + lore announce | used |
+| resCrystal | same as chest | XP burst 22 + resonance doubled 20 s | used |
+| altar | interact ≤ foot + 2.5 m | altar offer (its element) | used |
+| crucible | interact ≤ foot + 2.5 m | evolve / fuse offer (only when one exists; an empty press keeps it) | used; nothing to evolve / fuse (not consumed) |
+| cursedAltar | interact ≤ foot + 2.5 m | relic offer with a curse | used |
+| core | walk ≤ max(4, foot + 1.5) m, or interact ≤ foot + 2.5 m, once open | starts the Calamity | locked until the required seals; boss started / defeated |
+| start | — | — | always |
+
+### 9.5 Combat v3 Stage A: mana for every spell, the new rapid cell (2026-12-12)
+
+Design: `docs/game/combat-v3-mana-reactions.md` §2–3. Numbers are bot-tuned starting points.
+
+**Mana.** Max 100, regen 6/s unchanged. Sources: base regeneration, passives / relics (`manaRegen`, `maxMana`,
+`manaCost` mods) and reactions only. A reaction caused by a player spell refunds `MANA.reactionPerEnemy` (1.5) × the
+enemies it affected (the struck one + every enemy it hit / spread to / chained to), within `MANA.reactionCapPerSec` (7)
+per whole second. Removed: `MANA.rapidHit`, `MANA.kill`, `MANA.reaction`, `MANA.reactionPerSec`. Every spell costs
+mana; at empty mana a held rapid spell fires whenever regeneration has paid for the next cast (`castFail mana` at most
+once per press — the existing rising-edge rule).
+
+**Cells and rows** (`src/data/spells/cast.ts`, `evolutions.ts`):
+
+| spell | cell | mana | cooldown | what changed |
+|---|---|---|---|---|
+| fireball 화염구 | **rapid** × direction (was tap) | 4 | 0.5 → 0.46 | dmg 15 → 23, blast r 1.5 → 1.7 (was 2.5–3), Burn 3 → 4.5; one orb per cast (Lv4 no longer 2); Lv5 Great Orb every 8th cast, r3.5, 70 |
+| frostLances 서리 창 | rapid × direction | 3 (was 0) | 0.40 → 0.34 | ONE lance (was 1 → 3), dmg 12 → 19, pierce 2 → 4; extra projectiles from passives fly 0.05 rad apart (one line) |
+| chainLightning 연쇄 번개 | **tap** × direction (was rapid) | 9 → 11 | 1.2 → 1.1 | dmg 24 → 34 (was 7 → 10), chains 4 → 6; Lv5 sky bolt every 4th cast |
+| hellfire 지옥불 | **rapid** × direction (was tap) | 5 | 0.6 → 0.58 | bolt 30 → 36 (heavy), blast r 2 → 2.2 (was 3.6–3.8), patch r 1.5–1.6 for 2–2.5 s (was r3–3.5, 3–3.5 s), ≤ 4 patches (was 3), trail every 5 m r1 (was 3 m r1.6), eruption 24 |
+| glacierLances 빙하 창 | rapid × direction | 3 (was 0) | 0.42 → 0.40 | lances 0.05–0.06 rad apart (was 0.14), pierce 3 / 3 / 4 |
+| arcLash 뇌격 사슬 | **tap** × direction (was rapid) | 12 → 13 | 1.2 → 1.1 | dmg 36 → 40 (was 10 → 11), jumps 6 → 8 |
+| crystalConductor 결정 전도체 | rapid × direction | 3 (was 0) | unchanged | — |
+| prismRay / sanctumPrisms | channel | 11 → 13 / 13 per s (was 16–18 / 20–22) | — | — |
+| umbralField / voidVeil | channel | 9 → 10 / 11 → 12 per s (was 12–14 / 15–17) | — | — |
+| solarFocus / blazingBile / rainbowLens | channel | 13–15 / 12–14 / 12–14 per s (was 18–20 / 16–18 / 16–18) | — | — |
+
+**For the VFX agent — FxEntity / event contract.** No fx kind, beh, field layout or event kind changed. Only sizes and
+cadence: `fireball` fx radius 1.5–1.7 and `burst fireballExplosion` r1.5–1.7 at up to ~2.2 casts/s (was r2.5–3 every
+~1 s); `fireballGreat` / `burst fireballGreat` r3.5; `fireRing` outer radius = the Great Orb radius (3.5; was a fixed
+5 m — the one behaviour fix, so the ring sits on the blast edge); `emberPool` r2, 2 s. hellfire: `fireball` (beh
+`hellfireOrb`) radius 2–2.2 at ~1.7 casts/s, `burst hellfireImpact` r2–2.2, `hellfirePit` r1.5–1.6 life 2–2.5 s (≤ 4
+alive), `burst hellfireTrail` r1 every 5 m of flight (Lv2+), `burst hellfireErupt` r = patch r. frostLances: one
+`frostLance` per cast (+ passive extras 0.05 rad apart). chainLightning / arcLash: their `chain` events now come about
+once per 1.1–1.2 s per held slot (was every 0.45–0.55 s), each with more damage behind it.
+
+**For the UI agent.** Rapid is no longer free: `SpellSlotView.manaCost` > 0 for rapid slots (fireball 4, frostLances 3,
+hellfire 5, glacierLances 3, crystalConductor 3); card / tooltip text that says "0 mana" / "마나 없이" / "공짜" for rapid is
+wrong now. 재의 순례자 starts with a rapid spell, 폭풍 방랑자 with a tap. `CardPreview.losesRapid` is true only when the
+fusion leaves the build with no rapid-input spell; it is information, not a warning (suggested wording: "이 융합 후에는
+연사형 마법이 없습니다"). `offer.ts` still calls the 2-argument `fuseLosesRapid` (per-card rule: the card consumes a
+rapid parent and the result is not rapid). Mana income has no hit / kill part any more (tooltips about mana recovery
+should say: 기본 회복 · 각인 · 원소 반응).
+
+**Measurement counters** (RunStats, optional, counters only): `manaIn` {regen, passive, hit, kill, reaction, other},
+`manaSpent`, `damageReaction`, `damageDot`; `Hooks.onHit` probe (tools only, empty in the game). Tool:
+`npx tsx tools/sim/combatV3.ts [--seeds a,b] [--minutes 8] [--policies mono-fire,mixed-fire,…]`.
+
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

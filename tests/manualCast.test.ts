@@ -1,5 +1,5 @@
 // Manual casting — CASTING MODEL v2 (2026-12-11): input models (rapid / tap / channel / sustained), aim types, earned
-// slot-bound auto slots (an auto slot = a held button), mana economy (regen, rapid hit, reaction cap, kill), no
+// slot-bound auto slots (an auto slot = a held button), mana economy (combat v3: regen + reactions only), no
 // ultimate, characters start with their element's base spell, castFail rising edge, aim clamp, legacy mode.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,7 +50,8 @@ test('characters start with their element base spell; slot views carry the v2 fi
     assert.ok(sim.player.mana === 100 && sim.player.maxMana === 100 && sim.player.manaRegen === MANA.regen);
   }
   assert.equal(SPELLS.emberBolt, undefined, 'emberBolt removed');
-  assert.equal(mk('x', 'emberPilgrim').player.spells[0].input, 'tap');
+  assert.equal(mk('x', 'emberPilgrim').player.spells[0].input, 'rapid', 'combat v3: fireball is the fire rapid spell');
+  assert.equal(mk('x', 'stormWanderer').player.spells[0].input, 'tap', 'combat v3: chainLightning is a tap');
   assert.equal(mk('x', 'stormWanderer').player.spells[0].aim, 'direction');
   // no ultimate: the input is ignored, nothing charges, no event
   const sim = mk('mc-noult', 'frostArchivist');
@@ -63,22 +64,25 @@ test('characters start with their element base spell; slot views carry the v2 fi
   assert.equal(sim.player.ultCharge, 0);
 });
 
-test('rapid: held bit casts and repeats; no bit = no cast; costs no mana', () => {
+test('rapid: held bit casts and repeats; no bit = no cast; each cast costs its small mana (combat v3)', () => {
   const sim = mk('mc-held', 'frostArchivist');
+  noRegen(sim);
   sim.dev.spawnEnemy('geode', sim.player.x, sim.player.z + 8);
   assert.equal(casts(run(sim, inp(0, 0, 8), 120)), 0);
   const n = casts(run(sim, inp(1, sim.player.x, sim.player.z + 8), 120));      // cd 0.40 s → ~5 casts in 2 s
   assert.ok(n >= 4 && n <= 6, `casts ${n}`);
-  assert.equal(mana(sim), 100);
+  assert.ok(Math.abs(mana(sim) - (100 - n * sim.player.spells[0].manaCost)) < 1e-6, `mana ${mana(sim)} after ${n} casts`);
+  assert.equal(sim.player.spells[0].manaCost, 3);
 });
 
-test('tap: fireball spends mana; castFail once per press', () => {
-  const sim = mk('mc-mana');
+test('tap: chainLightning spends mana; castFail once per press', () => {
+  const sim = mk('mc-mana', 'stormWanderer');
+  noRegen(sim);
   sim.dev.spawnEnemy('geode', sim.player.x, sim.player.z + 10);
   const ev = run(sim, inp(1, sim.player.x, sim.player.z + 10), 60 * 6);          // hold slot 0 for 6 s
-  const fired = casts(ev, 'fireball');
-  assert.ok(fired >= 5, `fireball casts ${fired}`);
-  assert.ok(mana(sim) < 70, `mana ${mana(sim)}`);
+  const fired = casts(ev, 'chainLightning');
+  assert.ok(fired >= 4 && fired <= 6, `chainLightning casts ${fired} (cd 1.2 s)`);
+  assert.ok(Math.abs(mana(sim) - (100 - fired * sim.player.spells[0].manaCost)) < 1e-6, `mana ${mana(sim)}`);
   assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'holding never spams castFail');
   run(sim, inp(0), 1);
   sim.ctx.player.mana = 1;
@@ -92,7 +96,7 @@ test('channel: drains mana per second while held, needs MANA.channelMin to start
   const sim = mk('mc-chan', 'emberPilgrim', [{ id: 'prismRay', level: 1 }]);
   const p = sim.ctx.player;
   const tx = p.x, tz = p.z + 8;
-  // starts, slows the player, drains (16/s − regen 6/s ≈ 10/s net)
+  // starts, slows the player, drains (combat v3: 11/s − regen 6/s ≈ 5/s net)
   run(sim, inp(2, tx, tz), 30);
   assert.ok(sim.fx.some(f => f.kind === 'prismRay' && f.phase === 1), 'beam alive while held');
   assert.ok(p.channelT > 0, 'player slowed while channelling');
@@ -100,7 +104,7 @@ test('channel: drains mana per second while held, needs MANA.channelMin to start
   const m0 = mana(sim);
   run(sim, inp(2, tx, tz), 120);
   const spent = m0 - mana(sim);
-  assert.ok(spent > 15 && spent < 25, `net drain over 2 s: ${spent}`);
+  assert.ok(spent > 7 && spent < 13, `net drain over 2 s: ${spent}`);
   assert.equal(sim.player.spells[1].cooldown, 0, 'channels have no cooldown');
   // release → beam ends
   run(sim, inp(0, tx, tz), 20);
@@ -202,40 +206,45 @@ test('auto slot count: difficulty 0 → 1, else 0; + passive autoCast level (2 l
   assert.equal(s2.player.autoSlots, 0);
 });
 
-test('mana gains: rapid cast that hits +1 (once per cast), reaction +3 (≤ 3 per second), kill +0.5', () => {
-  // rapid hit
-  const sim = mk('mc-gain', 'stormWanderer');
+test('mana gains (combat v3): no mana on hit or kill; a reaction refunds per enemy it affected, ≤ the per-second cap', () => {
+  // hits restore nothing (rapid or tap)
+  const sim = mk('mc-gain', 'frostArchivist');
   noRegen(sim);
   const p = sim.ctx.player;
   const id = spawnAt(sim, 'geode', p.x, p.z + 6);
   run(sim, inp(0), 40, () => pin(sim, id, p.x, p.z + 6));
   p.mana = 50;
   const ev = run(sim, inp(1, p.x, p.z + 6), 120, () => pin(sim, id, p.x, p.z + 6));
-  const n = casts(ev, 'chainLightning');
-  assert.ok(n >= 3, `casts ${n}`);
-  assert.ok(Math.abs(mana(sim) - (50 + n * MANA.rapidHit)) < 1e-6, `mana ${mana(sim)} after ${n} hitting casts`);
-  // a miss restores nothing
-  p.mana = 50;
-  run(sim, inp(1, p.x, p.z - 10), 90, () => pin(sim, id, p.x, p.z + 6));
-  assert.equal(mana(sim), 50);
-  // reactions: wet + lightning on 10 enemies in one step → 10 reactions, refund capped at 3 × 3
+  const n = casts(ev, 'frostLances');
+  assert.ok(n >= 3 && ev.some(e => e.t === 'hit'), `casts ${n}`);
+  assert.ok(Math.abs(mana(sim) - (50 - n * 3)) < 1e-6, `mana ${mana(sim)} after ${n} hitting casts: only the cost`);
+  assert.equal(sim.stats.manaIn!.hit, 0);
+  // one reaction on a crowd: wet + lightning → conductive surge to every wet enemy nearby (affected = 1 + jumps)
   const r = mk('mc-react', 'frostArchivist');
   noRegen(r);
   const rp = r.ctx.player;
-  for (let k = 0; k < 10; k++) r.dev.spawnEnemy('geode', rp.x - 12 + (k % 5) * 6, rp.z + 6 + Math.floor(k / 5) * 7);
+  for (let k = 0; k < 4; k++) r.dev.spawnEnemy('geode', rp.x - 3 + k * 2, rp.z + 6);
   run(r, inp(0), 40);
   r.ctx.player.mana = 20;
   const e = r.ctx.enemies;
   for (let i = 0; i < e.count; i++) { e.wetT[i] = 3; e.hp[i] = 1e6; }
+  hitEnemy(r.ctx, 0, { amount: 1, elements: ['lightning'], spellId: 'test', slot: -1, noCrit: true });
+  assert.equal(r.stats.reactionCounts.conductiveSurge, 1);
+  assert.ok(Math.abs(mana(r) - (20 + MANA.reactionPerEnemy * e.count)) < 1e-6, `one surge on ${e.count} enemies → ${mana(r)}`);
+  // many reactions in one second: capped at MANA.reactionCapPerSec
+  for (let i = 0; i < e.count; i++) { e.wetT[i] = 3; for (const ic of statusIcds(r)) ic[i] = 0; }
   for (let i = 0; i < e.count; i++) hitEnemy(r.ctx, i, { amount: 1, elements: ['lightning'], spellId: 'test', slot: -1, noCrit: true });
-  assert.ok((r.stats.reactionCounts.conductiveSurge ?? 0) >= 4, 'reactions happened');
-  assert.equal(mana(r), 20 + MANA.reaction * MANA.reactionPerSec);
-  // kills
+  assert.ok(Math.abs(mana(r) - (20 + MANA.reactionCapPerSec)) < 1e-6, `cap per second → ${mana(r)}`);
+  // a reaction without a player spell (world / enemy) restores nothing; kills restore nothing
   r.ctx.player.mana = 20;
   const alive = r.enemies.count;
   for (let i = 0; i < alive; i++) killEnemy(r.ctx, i, null, { noDrop: true });
-  assert.equal(mana(r), 20 + alive * MANA.kill);
+  assert.equal(mana(r), 20);
+  assert.equal(r.stats.manaIn!.kill, 0);
 });
+
+/** The per-reaction ICD columns (so the same enemies can react again inside one test step). */
+function statusIcds(sim: Sim): Float32Array[] { return (sim.ctx.enemies as unknown as { rIcd: Float32Array[] }).rIcd; }
 
 test('chainLightning runs along the aim line to the first enemy; nothing on the line → still fires, hits nothing', () => {
   const sim = mk('mc-line', 'stormWanderer');
@@ -252,7 +261,7 @@ test('chainLightning runs along the aim line to the first enemy; nothing on the 
   assert.ok(hitIds.has(onLine), 'the enemy on the aim line is struck');
   assert.ok(!hitIds.has(offLine), 'the nearer enemy off the line is not');
   // aim at empty ground: casts (cooldown spent), a bolt event to max range, no hits
-  run(sim, inp(0), 60, hold);
+  run(sim, inp(0), 80, hold);                                // tap cooldown 1.2 s
   const miss = run(sim, inp(1, px - 12, pz - 2), 1, hold);
   assert.equal(casts(miss), 1);
   assert.equal(miss.filter(e => e.t === 'hit').length, 0);

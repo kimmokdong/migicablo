@@ -108,6 +108,8 @@ export interface Hooks {
   onPlayerHit: Array<(ctx: SimCtx, amount: number) => void>;
   onDash: Array<(ctx: SimCtx) => void>;
   onLevelUp: Array<(ctx: SimCtx, level: number) => void>;
+  /** measurement probe (tools only; empty in the game): every hitEnemy that dealt damage, after HP was reduced. */
+  onHit?: Array<(ctx: SimCtx, enemyIdx: number, spec: import('./combat').HitSpec, amount: number) => void>;
 }
 
 export interface SimCtx {

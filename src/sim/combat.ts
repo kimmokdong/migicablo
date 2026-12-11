@@ -6,10 +6,10 @@
 // Shield HP (EnemyStore.shield) absorbs first; Light / purge hits count ×2 against it (R17 Barrier Break on break).
 // Order per hit (§0): reaction check vs PRE-hit statuses → damage → reaction effect → statuses → kill.
 // Allies (enemies.ally) are never damaged.
-import type { SimCtx } from './ctx';
+import type { Mods, SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
 import { ELEMENTS } from '../data/elements';
-import { MutationFlag } from '../data/defs';
+import { MutationFlag, type SpellDef } from '../data/defs';
 import { elementMultiplier, CONDUCTIVE_CHAIN_FLAG } from '../data/enemies';
 import { COMBAT, STATUS, type ExtStatusId } from '../data/reactions';
 import { RESONANCE } from '../data/environment';
@@ -108,6 +108,15 @@ export function computeHitDamage(a: HitCalcArgs): HitCalcResult {
   return CALC;
 }
 
+/** Relic rules evolveBoost / fusionBoost: the additive spell-multiplier bonus for `def`'s tier (0 when none). Shared by
+ *  hitEnemy and the stat preview (sim/statRows.ts). */
+export function tierBoost(mods: Mods, def: SpellDef): number {
+  let b = 0;
+  if ((def.tier === 1 || def.tier === 2) && mods.rules.has('evolveBoost')) b += COMBAT.tierBoost;
+  if ((def.tier === 3 || def.tier === 4) && mods.rules.has('fusionBoost')) b += COMBAT.tierBoost;
+  return b;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // hitEnemy — the ONLY damage path for enemies
 
@@ -192,10 +201,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   }
   if (spec.spellId && mods && mods.rules.size > 0) {
     const sd = SPELLS[spec.spellId];
-    if (sd) {
-      if ((sd.tier === 1 || sd.tier === 2) && mods.rules.has('evolveBoost')) spellMul += COMBAT.tierBoost;
-      if ((sd.tier === 3 || sd.tier === 4) && mods.rules.has('fusionBoost')) spellMul += COMBAT.tierBoost;
-    }
+    if (sd) spellMul += tierBoost(mods, sd);
   }
   // ---- reaction check against PRE-hit statuses (modifier reactions scale this hit)
   const rk = pickReaction(ctx, i, spec, spec.amount);
@@ -236,16 +242,19 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   // ---- stats
   const st = ctx.stats;
   const key = spec.spellId || (spec.dot ? 'dot' : spec.world ? 'world' : 'reaction');
-  if (st) st.damageBySpell[key] = (st.damageBySpell[key] ?? 0) + dmg;
+  if (st) {
+    st.damageBySpell[key] = (st.damageBySpell[key] ?? 0) + dmg;
+    if (st.hitsBySpell) st.hitsBySpell[key] = (st.hitsBySpell[key] ?? 0) + 1;
+    if (spec.reaction) st.damageReaction = (st.damageReaction ?? 0) + dmg;
+    else if (spec.dot) st.damageDot = (st.damageDot ?? 0) + dmg;
+  }
+  const probe = ctx.hooks?.onHit;
+  if (probe) for (let h = 0; h < probe.length; h++) probe[h](ctx, i, spec, dmg);
   const sIdx = slotFor(ctx, spec.slot, spec.spellId);
   if (sIdx >= 0) {
     const sl = ctx.spells.slots[sIdx];
     sl.damageDealt += dmg;
-    // casting model v2 mana recovery: a rapid cast that hits ≥ 1 enemy restores MANA.rapidHit, once per cast
-    if (!spec.reaction && !spec.world && !spec.dot && !spec.noRefund && sl.refunded !== sl.castCount && CAST_PROFILES[sl.id]?.input === 'rapid') {
-      sl.refunded = sl.castCount;
-      gainMana(ctx, MANA.rapidHit);
-    }
+    // combat v3 (2026-12-12): no mana on hit (the casting-model-v2 rapid-hit refund is gone)
   }
 
   // ---- knockback (elite ×0.33, mini-boss ×0.15, boss 0; heavy mass ×0.55)
@@ -307,6 +316,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   // ---- kill
   if (e.state[i] === EnemyState.Alive && e.hp[i] <= 0) {
     KILL.depth = depth; KILL.dealt = dmg; KILL.spellId = spec.spellId;
+    if (st?.killsBySpell) st.killsBySpell[key] = (st.killsBySpell[key] ?? 0) + 1;
     killEnemy(ctx, i, els[0]);
   }
   return dmg;

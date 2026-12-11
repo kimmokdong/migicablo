@@ -1,0 +1,211 @@
+// Combat v3 measurement (docs/game/combat-v3-mana-reactions.md §5). One command, a table per policy:
+//   npx tsx tools/sim/combatV3.ts [--seeds a,b,c] [--minutes 8] [--policies mono-fire,mixed-fire,...] [--json out.json]
+// Policies (movement: kite; cards: the `balanced` scores with an element filter):
+//   mono-<el>   the character of that element; only spells of that one element are ever taken (so only they are cast)
+//   mixed-<el>  that character + up to 2 partner elements chosen for reactions with it; casting is reaction-aware
+//               (bots.ts CAST_OPTS.reacts: aim mana spells where they would react, those spells go first)
+// Columns: survival, kills, mana spent, kills per 100 mana, time < 20 % mana, held-rapid fire share (steps where a held
+// rapid slot was off cooldown and actually cast — i.e. mana was not the blocker; cadence = casts ÷ (held seconds ÷
+// cooldown), meaningful when the slot is held continuously, can exceed 100 % when it is held in bursts), damage shares (reactions, DoTs, top spell), mana income by source,
+// time-to-kill medians (first player damage → death) of trash (base HP < 40) / mid / elite, and how many different
+// elements hit an enemy before it died (share of kills with 1 / 2 / 3+).
+import { createSim, type Sim } from '../../src/sim/sim';
+import { EnemyState, type InputState, type OfferCard, type SpellSlotView, type SimApi } from '../../src/sim/api';
+import { makeArenaWorld } from '../../src/world/testWorld';
+import { CHARACTERS } from '../../src/data/characters';
+import { ENEMY_TYPES } from '../../src/data/enemies';
+import { REACTIONS, REACTION_PARAMS } from '../../src/data/reactions';
+import { SPELLS } from '../../src/data/spells/index';
+import type { ElementId } from '../../src/data/elements';
+import { statusColumns } from '../../src/sim/statuses';
+import { createBot, botInput, botObserve, createCardBot, scoreCard, wantsCatalyst, CAST_OPTS, REROLL_THRESHOLD } from './bots';
+
+// ---- args
+const argv = process.argv.slice(2);
+const arg = (k: string, d: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
+const SEEDS = arg('--seeds', 'cv-a,cv-b,cv-c').split(',');
+const MINUTES = Number(arg('--minutes', '8'));
+const POLICIES = arg('--policies', 'mono-fire,mono-ice,mono-lightning,mixed-fire,mixed-ice,mixed-lightning').split(',');
+const JSON_OUT = arg('--json', '');
+
+/** Reaction partners per character element, best first (REACTIONS: the partner's hit or status reacts with ours). */
+const PARTNERS: Record<string, ElementId[]> = {
+  fire: ['water', 'lightning', 'wind', 'poison', 'ice'],
+  ice: ['water', 'lightning', 'earth', 'fire', 'wind'],
+  lightning: ['water', 'fire', 'gravity', 'ice', 'poison'],
+};
+
+// ---- status → reaction test (mirror of reactions.ts hasStatus; read-only)
+type Cols = ReturnType<typeof statusColumns>;
+function hasStatus(e: Cols, i: number, st: string): boolean {
+  switch (st) {
+    case 'freeze': return e.frozenT[i] > 0;
+    case 'poison': return e.poisonN[i] > 0;
+    case 'poison3': return e.poisonN[i] >= REACTION_PARAMS.toxicDetonation.minStacks;
+    case 'wet': return e.wetT[i] > 0;
+    case 'burn': return e.burnT[i] > 0;
+    case 'curse': return e.curseT[i] > 0;
+    case 'airborne': return e.airT[i] > 0;
+    case 'shock': return e.shockT[i] > 0;
+    case 'chill2OrFreeze': return e.chillAmt[i] >= 2 || e.frozenT[i] > 0;
+    case 'groundedPull': return e.pullT[i] > 0 || e.groundedT[i] > 0;
+  }
+  return false;
+}
+function reactsNow(sim: SimApi, v: SpellSlotView, i: number): boolean {
+  const e = statusColumns((sim as Sim).ctx.enemies);
+  for (const r of REACTIONS) {
+    if (r.element === 'heavy') { if (!v.elements.includes('earth')) continue; }
+    else if (!v.elements.includes(r.element)) continue;
+    if (r.id === 'evaporate') continue;           // a hit multiplier only, not worth steering for
+    if (hasStatus(e, i, r.status)) return true;
+  }
+  return false;
+}
+
+// ---- one run
+interface Row {
+  policy: string; seed: string; survived: number; died: boolean; kills: number; manaSpent: number; kpm: number;
+  lowMana: number; rapidFire: number; rapidHeldSteps: number; rapidCadence: number;
+  dmgTotal: number; shareReaction: number; shareDot: number; topSpell: string; shareTop: number;
+  manaIn: Record<string, number>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
+  spells: string[]; reactions: number;
+}
+
+function median(a: number[]): number { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+
+function run(policy: string, seed: string): Row {
+  const [mode, el] = policy.split('-') as ['mono' | 'mixed', ElementId];
+  const ch = Object.values(CHARACTERS).find(c => c.element === el);
+  if (!ch) throw new Error(`no character for ${el}`);
+  const sim = createSim({ seed, characterId: ch.id, difficulty: 0, world: makeArenaWorld(seed) });
+  const mb = createBot(sim, 'kite', seed), cb = createCardBot('balanced', seed);
+  CAST_OPTS.reacts = mode === 'mixed' ? reactsNow : null;
+  const allowed = new Set<ElementId>([el]);
+  const pool = sim.ctx.offers.pool;
+  const partners = mode === 'mixed' ? PARTNERS[el].filter(p => pool.includes(p)) : [];
+  const elementsOk = (els: readonly ElementId[]): boolean => {
+    if (mode === 'mono') return els.every(x => x === el);
+    for (const x of els) if (!allowed.has(x)) {
+      if (allowed.size >= 3 || !partners.includes(x)) return false;
+    }
+    return true;
+  };
+  const spellCard = (c: OfferCard) => c.kind === 'newSpell' || c.kind === 'spellLevel' || c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary' || c.kind === 'replaceSpell';
+  const score = (c: OfferCard) => {
+    if (spellCard(c) && !elementsOk(c.elements)) return -Infinity;
+    let s = scoreCard(cb, sim, c);
+    // mixed: a new partner spell is the point of the policy (first partners preferred)
+    if (mode === 'mixed' && c.kind === 'newSpell' && c.elements.some(x => !allowed.has(x))) s += 30 - partners.indexOf(c.elements[0]) * 3;
+    return s;
+  };
+  const resolve = () => {
+    for (let attempt = 0; attempt < 3 && sim.pendingOffer; attempt++) {
+      const o = sim.pendingOffer;
+      let best: OfferCard | null = null, bs = -Infinity;
+      for (const c of o.cards) { const s = score(c); if (s > bs) { bs = s; best = c; } }
+      if ((bs < REROLL_THRESHOLD || !best) && o.canReroll && sim.player.rerolls > 0 && attempt < 2) { const r0 = sim.player.rerolls; sim.rerollOffer(); if (sim.player.rerolls < r0) continue; }
+      if (!best || bs === -Infinity) { sim.skipOffer(); return; }
+      if (spellCard(best)) for (const x of best.elements) allowed.add(x);
+      sim.chooseOffer(best.key);
+      if (sim.pendingOffer === o) sim.skipOffer();
+      return;
+    }
+    if (sim.pendingOffer) sim.skipOffer();
+  };
+
+  // per-enemy probe: first player damage time, distinct elements
+  const first = new Map<number, { t: number; mask: number; cls: 'trash' | 'mid' | 'elite' }>();
+  const ELI: Record<string, number> = {};
+  const elBit = (x: string) => 1 << (ELI[x] ??= Object.keys(ELI).length);
+  const ttk = { trash: [] as number[], mid: [] as number[], elite: [] as number[] };
+  const elems = [0, 0, 0, 0];
+  const ctx = sim.ctx;
+  (ctx.hooks.onHit ??= []).push((c, i, spec, amount) => {
+    if (spec.world || !(amount > 0)) return;
+    const id = c.enemies.id[i];
+    let r = first.get(id);
+    if (!r) {
+      const t = ENEMY_TYPES[c.enemies.type[i]];
+      const cls = c.enemies.elite[i] > 0 ? 'elite' : t.hp < 40 ? 'trash' : 'mid';
+      r = { t: c.time, mask: 0, cls }; first.set(id, r);
+    }
+    for (const x of spec.elements) r.mask |= elBit(x);
+  });
+  ctx.hooks.onKill.push((c, i) => {
+    const r = first.get(c.enemies.id[i]);
+    if (!r) return;
+    first.delete(c.enemies.id[i]);
+    if (c.enemies.elite[i] === 3) return;
+    ttk[r.cls].push(c.time - r.t);
+    let n = 0; for (let m = r.mask; m; m &= m - 1) n++;
+    elems[Math.min(3, n)]++;
+  });
+
+  const input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
+  const steps = Math.round(MINUTES * 3600);
+  let low = 0, n = 0, heldReady = 0, heldFired = 0, heldSec = 0, heldCasts = 0;
+  for (let k = 0; k < steps; k++) {
+    if (sim.pendingOffer) resolve();
+    if (sim.player.catalysts > 0 && !sim.pendingOffer && wantsCatalyst(cb, sim)) sim.useCatalyst();
+    if (sim.ctx.progress.runOver || !sim.player.alive) break;
+    botInput(mb, sim, input);
+    // held rapid slots: seconds held and casts made (cadence share = casts / (held seconds / cooldown))
+    const slots = ctx.spells.slots, views = sim.player.spells;
+    const c0 = slots.map(s => s.castCount), ready = slots.map(s => s.cooldown - ctx.dt <= 0);
+    sim.step(input);
+    for (let s = 0; s < slots.length && s < c0.length; s++) {
+      if (views[s]?.input !== 'rapid' || !slots[s]) continue;
+      const held = ((input.cast ?? 0) & (1 << s)) !== 0 || (ctx.spells.autoOn[s] && views[s].auto);
+      if (!held) continue;
+      heldSec += ctx.dt / Math.max(0.05, slots[s].cooldownMax); heldCasts += slots[s].castCount - c0[s];
+      if (ready[s]) { heldReady++; if (slots[s].castCount > c0[s]) heldFired++; }
+    }
+    botObserve(mb, sim.drainEvents());
+    const p = sim.player;
+    n++; if ((p.mana ?? 0) < (p.maxMana ?? 100) * 0.2) low++;
+  }
+  CAST_OPTS.reacts = null;
+  const st = sim.stats;
+  let total = 0, top = '', topD = 0;
+  for (const [k, v] of Object.entries(st.damageBySpell)) { total += v; if (k !== 'dot' && k !== 'world' && k !== 'reaction' && v > topD) { topD = v; top = k; } }
+  const spent = st.manaSpent ?? 0;
+  let reactions = 0; for (const v of Object.values(st.reactionCounts)) reactions += v;
+  return {
+    policy, seed, survived: sim.time, died: !sim.player.alive, kills: st.kills, manaSpent: spent, kpm: spent > 0 ? st.kills / spent * 100 : Infinity,
+    lowMana: low / Math.max(1, n), rapidFire: heldReady ? heldFired / heldReady : NaN, rapidHeldSteps: heldReady, rapidCadence: heldSec ? heldCasts / heldSec : NaN,
+    dmgTotal: total, shareReaction: (st.damageReaction ?? 0) / Math.max(1, total), shareDot: (st.damageDot ?? 0) / Math.max(1, total), topSpell: top, shareTop: topD / Math.max(1, total),
+    manaIn: { ...(st.manaIn ?? {}) }, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions,
+  };
+}
+
+// ---- table
+const pct = (v: number) => Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—';
+const f1 = (v: number) => Number.isFinite(v) ? v.toFixed(1) : '—';
+const rows: Row[] = [];
+for (const pol of POLICIES) for (const seed of SEEDS) { rows.push(run(pol, seed)); }
+const mean = (a: number[]) => { const b = a.filter(Number.isFinite); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : NaN; };
+console.log(`combat v3 measurement — ${MINUTES} min, seeds ${SEEDS.join(',')}, movement kite`);
+console.log('policy           surv  died kills  spent  k/100m  <20%m rapidOK cadence  react  dot  top(spell)            in/s: regen pass  hit kill react | TTK s trash mid elite | elems 1/2/3+  reactions');
+for (const pol of POLICIES) {
+  const rs = rows.filter(r => r.policy === pol);
+  const sumIn = (k: string) => mean(rs.map(r => (r.manaIn[k] ?? 0) / Math.max(1, r.survived)));
+  const tt = (k: 'trash' | 'mid' | 'elite') => median(rs.flatMap(r => r.ttk[k]));
+  const el = [1, 2, 3].map(j => rs.reduce((s, r) => s + r.elems[j], 0));
+  const elT = el.reduce((a, b) => a + b, 0) || 1;
+  const tops = new Map<string, number>(); for (const r of rs) tops.set(r.topSpell, (tops.get(r.topSpell) ?? 0) + 1);
+  const topName = [...tops.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  console.log([
+    pol.padEnd(15), f1(mean(rs.map(r => r.survived)) / 60).padStart(5) + 'm', `${rs.filter(r => r.died).length}/${rs.length}`.padStart(4),
+    String(Math.round(mean(rs.map(r => r.kills)))).padStart(5), String(Math.round(mean(rs.map(r => r.manaSpent)))).padStart(6),
+    f1(mean(rs.map(r => r.kpm))).padStart(7), pct(mean(rs.map(r => r.lowMana))).padStart(6), pct(mean(rs.map(r => r.rapidFire))).padStart(7), pct(mean(rs.map(r => r.rapidCadence))).padStart(7),
+    pct(mean(rs.map(r => r.shareReaction))).padStart(6), pct(mean(rs.map(r => r.shareDot))).padStart(4),
+    `${pct(mean(rs.map(r => r.shareTop)))} ${topName}`.padEnd(21),
+    '     ' + ['regen', 'passive', 'hit', 'kill', 'reaction'].map(k => f1(sumIn(k)).padStart(4)).join(' '),
+    '|', [tt('trash'), tt('mid'), tt('elite')].map(v => f1(v).padStart(4)).join(' '),
+    '|', el.map(v => pct(v / elT)).join('/'), '  ', String(Math.round(mean(rs.map(r => r.reactions)))),
+  ].join(' '));
+}
+console.log('\nper run: policy seed | spells at the end');
+for (const r of rows) console.log(`  ${r.policy} ${r.seed} ${r.died ? `died ${f1(r.survived / 60)}m` : 'alive'} | ${r.spells.join(' ')}`);
+if (JSON_OUT) (await import('node:fs')).writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));

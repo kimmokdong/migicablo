@@ -46,7 +46,8 @@ test('every evolution stays in its base spell\'s cell (input × aim) and mana cl
     assert.equal(b.aim, a.aim, `${to} aim`);
     const baseClasses = new Set(a.mana.map(manaClass));
     for (const m of b.mana) assert.ok(baseClasses.has(manaClass(m)), `${to} mana ${m} outside ${[...baseClasses]}`);
-    if (a.input === 'rapid') assert.ok(b.mana.every(m => m === 0), `${to}: rapid stays 0 mana`);
+    // combat v3 (2026-12-12): rapid spells cost a small amount of mana, their evolutions too
+    if (a.input === 'rapid') assert.ok(b.mana.every(m => m > 0 && m <= 6), `${to}: rapid evolution keeps a small cost (${b.mana})`);
     assert.equal(b.anchor, a.anchor, `${to}: same sustained anchor`);
     if (from === 'tidalWave') assert.ok(SPELLS[to].levels.every(l => l.cd >= 6), 'greatTsunami stays cooldown-limited');
     assert.equal(SPELLS[to].maxLevel, 3);
@@ -65,12 +66,12 @@ test('evolving keeps the slot position and its auto flag', () => {
   assert.equal(sim.player.spells[4].id, 'arcLash');
   assert.equal(sim.player.spells[4].level, 1);
   assert.equal(sim.player.spells[4].auto, true, 'the auto flag stayed with the position');
-  assert.equal(sim.player.spells[4].input, 'rapid');
+  assert.equal(sim.player.spells[4].input, 'tap', 'combat v3: arcLash is a tap like chainLightning');
   assert.equal(sim.player.spells[4].aim, 'direction');
 });
 
 for (const id of ['glacierLances', 'arcLash']) {
-  test(`${id}: rapid × direction, 0 mana, a cast that hits restores MANA.rapidHit`, () => {
+  test(`${id}: keeps its base spell's cell and pays mana per cast; a hit restores nothing (combat v3)`, () => {
     const sim = mk(`m2-gain-${id}`, 'emberPilgrim', [{ id, level: 1 }]);
     sim.ctx.mods.manaRegen = -MANA.regen;
     const p = sim.ctx.player;
@@ -78,11 +79,14 @@ for (const id of ['glacierLances', 'arcLash']) {
     const eid = sim.enemies.id[sim.enemies.count - 1];
     run(sim, inp(0), 40, () => pin(sim, eid, p.x, p.z + 6));
     p.mana = 50;
-    const ev = run(sim, inp(2, p.x, p.z + 6), 120, () => pin(sim, eid, p.x, p.z + 6));
+    const ev = run(sim, inp(2, p.x, p.z + 6), 150, () => pin(sim, eid, p.x, p.z + 6));
     const n = casts(ev, id);
-    assert.ok(n >= 3, `casts ${n}`);
+    assert.equal(sim.player.spells[1].input, CAST_PROFILES[id === 'arcLash' ? 'chainLightning' : 'frostLances'].input);
+    assert.ok(n >= 2, `casts ${n}`);
     assert.ok(ev.some(e => e.t === 'hit'), 'it hit');
-    assert.ok(Math.abs(p.mana - (50 + n * MANA.rapidHit)) < 1e-6, `mana ${p.mana} after ${n} hitting casts`);
+    const cost = CAST_PROFILES[id].mana[0];
+    assert.ok(cost > 0);
+    assert.ok(Math.abs(p.mana - (50 - n * cost)) < 1e-6, `mana ${p.mana} after ${n} hitting casts at ${cost}`);
   });
 }
 
@@ -92,7 +96,9 @@ test('hellfire: blast, then burning ground; Lv3 ground erupts on expiry', () => 
   sim.dev.spawnEnemy('geode', p.x, p.z + 8);
   const eid = sim.enemies.id[sim.enemies.count - 1];
   const ev = run(sim, inp(2, p.x, p.z + 8), 70, () => pin(sim, eid, p.x, p.z + 8));
-  assert.equal(casts(ev, 'hellfire'), 1, 'one tap cast in the first second (cd 1.1 s)');
+  assert.equal(CAST_PROFILES.hellfire.input, 'rapid', 'combat v3: the rapid-cell evolution of fireball');
+  assert.ok(casts(ev, 'hellfire') >= 2, `held: a short-cooldown rapid (${casts(ev, 'hellfire')} casts in 70 steps)`);
+  assert.ok(sim.fx.filter(f => f.kind === 'hellfirePit').length <= SPELLS.hellfire.levels[2].maxPits, 'patches capped');
   assert.ok(ev.some(e => e.t === 'burst' && e.kind === 'hellfireImpact'), 'blast');
   assert.ok(sim.fx.some(f => f.kind === 'hellfirePit'), 'burning ground');
   const ev2 = run(sim, inp(0), 60 * 4, () => pin(sim, eid, p.x, p.z + 8));
@@ -191,11 +197,12 @@ test('altar replace: only with five full slots; lowest level (ties → later slo
   assert.ok(o4.cards.some(c => c.kind === 'newSpell' && c.id === 'galeBlades'));
   four.skipOffer();
 
-  // 5 slots: fireball 5, frostLances 1 (the only rapid → protected), tidalWave 2, stoneSpires 3, prismRay 2
-  const sim = mk('m2-alt5', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'tidalWave', level: 2 }, { id: 'stoneSpires', level: 3 }, { id: 'prismRay', level: 2 }], 'wind');
-  sim.dev.grantSpell('fireball', 5);
+  // 5 slots: chainLightning 5 (a tap since combat v3), frostLances 1 (the only rapid → protected), tidalWave 2,
+  // stoneSpires 3, prismRay 2
+  const sim = mk('m2-alt5', 'stormWanderer', [{ id: 'frostLances', level: 1 }, { id: 'tidalWave', level: 2 }, { id: 'stoneSpires', level: 3 }, { id: 'prismRay', level: 2 }], 'wind');
+  sim.dev.grantSpell('chainLightning', 5);
   run(sim, inp(0), 1);
-  assert.deepEqual(sim.player.spells.map(s => s.id), ['fireball', 'frostLances', 'tidalWave', 'stoneSpires', 'prismRay']);
+  assert.deepEqual(sim.player.spells.map(s => s.id), ['chainLightning', 'frostLances', 'tidalWave', 'stoneSpires', 'prismRay']);
   sim.dev.forceOffer('altar'); sim.step(inp(0));
   const o = pendingOf(sim);
   assert.ok(o && o.reason === 'altar');
@@ -208,7 +215,7 @@ test('altar replace: only with five full slots; lowest level (ties → later slo
   sim.chooseOffer(card.key);
   assert.equal(sim.pendingOffer, null);
   run(sim, inp(0), 1);
-  assert.deepEqual(sim.player.spells.map(s => s.id), ['fireball', 'frostLances', 'tidalWave', 'stoneSpires', 'galeBlades']);
+  assert.deepEqual(sim.player.spells.map(s => s.id), ['chainLightning', 'frostLances', 'tidalWave', 'stoneSpires', 'galeBlades']);
   assert.equal(sim.player.spells[4].level, 1);
   assert.equal(sim.player.spells[4].auto, true, 'slot 5 keeps its auto flag');
 
