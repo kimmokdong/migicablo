@@ -1346,6 +1346,99 @@ Layouts (all new kinds):
 
 Other M5a sim changes: `killEnemy(…, { erased: true })` (no death effects; XP / drops as usual);
 `REACTION_EXCLUSIONS.eclipse = ['purgingFlare']`; `RunStats.manaGained` (total mana restored by recovery sources).
+
+#### 9.2.5 M5b — Tier A batch B: fifteen new fusions (2026-12-11)
+
+Rows are designed (`DESIGNED_ROWS`), numbers placeholders, `spellId` = the fusion id, "[G]" = ground-only damage.
+Sustained: *anchor* kind marked; the cooldown starts when it is gone. Channels: mana per second, fx steered while held,
+phase 2 = ending (0.15 s fade). Taps: 자주 = short cooldown / mid mana, 가끔 = long cooldown. Reused kinds are marked
+(reused); everything else is new. `data` indices not listed are 0.
+
+| id | 이름 | cell | mana | kinds | events |
+|---|---|---|---|---|---|
+| plasmaOrb | 플라스마 구체 | tap × direction (자주) | mid 16→18 | plasmaOrb, plasmaPool | plasmaBounce, plasmaOverload, chain plasmaArc |
+| steamGeyser | 증기 간헐천 | sustained × point | mid 20→22 | *geyserRune*, steamColumn, scaldSplash | steamEruption, scaldSplash |
+| meteorFall | 유성 낙하 | tap × point (가끔) | high 30→34 | meteorLens, hellfireMeteor (reused, beh fallMeteor / meteorFragment), meteorPit (reused, beh meteorCrater) | meteorImpact, meteorFragment, hellfireCombust (reused) |
+| solarFocus | 태양 초점 | channel × point | mid 18→20 /s | solarFocus | solarOverheat |
+| blackFlame | 흑염 | tap × direction (자주) | mid 14→16 | blackFireball | blackFlameImpact, soulfireBurst, chain blackFlameLeap, status blackFlame |
+| blazingBile | 맹화 독액 | channel × direction | mid 16→18 /s | bileBreath, bileSpot, bileFuse, bileFire | bileIgnition |
+| abyssGate | 심연의 문 | sustained × point | mid 22→24 | *abyssGateA*, abyssGateB | abyssArrive, abyssGeyser, chain abyssTeleport |
+| crystalConductor | 결정 전도체 | rapid × direction | 0 | crystalShard, conductorPylon, conductorWeb | pylonPulse, pylonShatter |
+| stasisHex | 정지의 저주 | tap × point (가끔) | mid 20→22 | stasisBubble | stasisOpen, stasisRelease, stasisNova, status stasis |
+| auroraVeil | 오로라 장막 | sustained × direction | mid 22→24 | *auroraVeil*, auroraShard | auroraReflect, auroraRipple |
+| thunderDiscs | 뇌풍 원반 | tap × direction (자주) | low-mid 12→14 | thunderDisc | discSplit |
+| flashRail | 섬광 레일 | tap × direction (자주) | mid 16→18 | flashRail, ionizedLine | railFire, chain railFork, chain ionChain |
+| thunderRavens | 뇌조 떼 | tap × direction (가끔) | mid 22→24 | thunderRaven | ravenDive, ravenStorm, chain ravenStorm |
+| fungalColony | 독버섯 군락 | sustained × point | mid 20→22 | *fungalColony*, fungalMushroom | fungalPuff, fungalSprout, fungalBurst |
+| sinkhole | 지반 함몰 | sustained × point | high 28→30 | *sinkhole* | sinkholeOpen, sinkholeEject, sinkholeClose, status sunk |
+
+Layouts:
+- **plasmaOrb**: projectile, y offset 1, dx,dz heading, radius 0.45 + 0.05 per bounce; data[0] = bounces done, data[1]
+  = charge 0..1 (drives the orange → violet heat). F2 two orbs. **plasmaPool** [G] (F3): x,z, r3, 2.5 s. Bursts
+  **plasmaBounce** (at each contact / wall, power = charge), **plasmaOverload** (r3.5, end); chain **plasmaArc** (spark
+  to a random enemy, or orb ↔ orb at F2).
+- **geyserRune** (*anchor*, ≤ 12): x,z, radius = trigger r (1.2, ×1.5 on a puddle), phase 0 arming (0.5 s) → 1 armed →
+  2 spent (0.3 s fade); data[0] = 1 on a heat vent (re-arms), data[1] = 1 on a puddle. **steamColumn**: x,z, r2, 2 s,
+  phase 1; destroys enemy bolts inside; data[0] = 1 when a cold snap froze it into an ice pillar (r0.9 obstacle, 3 s).
+  **scaldSplash** (F3): follows a launched enemy for 0.8 s (invisible until the burst). Bursts **steamEruption** (r2.5,
+  rain +0.5), **scaldSplash** (r2).
+- **meteorLens**: telegraph at the point, radius 7 (pull ring), length = impact radius (4.5 / 5.5), power = 0..1
+  progress over 1.2 s. **hellfireMeteor** (beh `fallMeteor`): same contract as §9.2 parked meteor — x,z = impact, y offset
+  14 → 0 over the telegraph, radius = impact r. **hellfireMeteor** (beh `meteorFragment`, F2 ×3): radius 2.5, falls
+  8.4 m → 0 over 0.6 s. **meteorPit** (beh `meteorCrater`): the parked burning pit, radius = impact r, 5 s (rim slows
+  30 %). Bursts **meteorImpact** (r impact), **meteorFragment** (r2.5).
+- **solarFocus**: x,z = focal point (y offset 0.1), radius = core r2, length = halo r (4, fog 6), phase 1 / 2;
+  data[0] = mirror count (4 / 6, noon +1), data[1] = ramp 0..1, data[2 + 2k], data[3 + 2k] = mirror k ground x,z
+  (draw the mirror 6 m up; each ray runs mirror → focus). Burst **solarOverheat** (r5, F3 release after ≥ 2 s).
+- **blackFireball**: projectile, y offset 1, radius 0.4, 18 m/s. Black Flame on enemies is public:
+  `enemies.blackFlame` = (tier + 1) / 7 while lit (fades over its last 0.4 s); `status` event `blackFlame` when lit.
+  Bursts **blackFlameImpact** (r1.5), **soulfireBurst** (r3, F3); chain **blackFlameLeap** (dead host → new host,
+  power = tier / 6).
+- **bileBreath**: x,z = player, dx,dz = aim, radius = reach (8 / 10, gale +3), length = half angle (rad), data[0] =
+  second cone offset (rad, F2: ±0.52 swapping every 0.6 s; 0 = none), phase 1 / 2. **bileSpot** (≤ 6): oily ground
+  decal r1, ≤ 8 s. **bileFuse**: x,z = player when lit, life 1 s, power 0..1 (a hiss; no visual needed). **bileFire**
+  [G]: x,z r1, 3 s. Burst **bileIgnition** (r2 per exploding enemy, power ∝ stacks; chained ignitions arrive in the
+  same step — pool the flashes).
+- **abyssGateA** (*anchor*): x,z, radius = intake r (2.5, rain 3), length = current r (4), dx,dz = cast aim; data[0] =
+  teleports so far. **abyssGateB**: x,z (moves when re-chosen, every 1 s), radius 2; data[0] = choice (1 player zone,
+  2 world hazard, 3 dense pack, 4 fallback). Chain **abyssTeleport** (A → arrival, per enemy); bursts **abyssArrive**
+  (r1.5), **abyssGeyser** (r4 at B, F3 close).
+- **crystalShard**: projectile, y offset 1, radius 0.3, 26 m/s. **conductorPylon** (≤ 4 / 5): x,z, radius 0.6 (enemy-
+  only obstacle; the player passes), phase 1; data[0] = 1 in its last step when it shatters (F2). **conductorWeb** (one
+  per spell; follows the first pylon, y offset 1.5): data[0] = link count (≤ 5), data[1 + 4k .. 4 + 4k] = x0,z0,x1,z1
+  of link k (pylon ↔ pylon within 9 m, pylon → frozen node, F3 node ↔ node). Bursts **pylonPulse** (r3, every 2 s),
+  **pylonShatter** (r3).
+- **stasisBubble**: x,z, radius (4 / 5), phase 1 holding → 2 released (0.4 s fade). Enemies in Stasis are public:
+  `enemies.stasis` 0..1 (hold the animation frame, desaturate); `status` event `stasis`. Bursts **stasisOpen** (r),
+  **stasisRelease** (per enemy, r1, power ∝ stored damage), **stasisNova** (r2.5, F2).
+- **auroraVeil** (*anchor*): x,z = player, dx,dz = facing (turns ≤ 90°/s toward the aim), radius 6, length = half angle
+  (rad; π = full ring at F3 low HP). **auroraShard**: projectile back along the reflected bolt's path, y offset 1.2,
+  radius 0.35, 24 m/s. Bursts **auroraReflect** (at the bolt, r0.8), **auroraRipple** (x,z = player, dx,dz = facing,
+  radius 10, power = half angle / π).
+- **thunderDisc**: projectile, y offset 1, radius 0.6, phase 0 out / 1 back / 3 orbit (F2, r3 around the player 1 s);
+  data[0] = throw id, data[1] = arc range (8 m, mana storm 10.4). Draw an ARC between every two discs with the same
+  data[0] within data[1]. Burst **discSplit** (F3).
+- **flashRail**: x,z = origin (follows the player while charging), dx,dz, length (30, fog 20), radius = half width,
+  phase 0 charging (power 0..1 over 0.4 s) → 1 fired (0.25 s fade). **ionizedLine** [G] (F3): same geometry, 2 s.
+  Burst **railFire** (x,z origin, dx,dz, radius = length); chain **railFork** (pierced enemy → fork victim or the 6 m
+  fork end), chain **ionChain** (combat: an ionized enemy's Lightning / Light hit jumping to +1 target).
+- **thunderRaven**: x,z, y offset 1 (diving) ↔ 2.5 (circling), dx,dz heading, radius 0.4, phase 0 circling (r3 around
+  the player) / 1 diving / 2 returning; data[0] = flock id, data[1] = 1 for a temporary raven (F2). Bursts **ravenDive**
+  (r0.6 per dive hit), **ravenStorm** (r1.5 at the Stormed enemy); chain **ravenStorm** (Stormed → 3 jumps).
+- **fungalColony** (*anchor*): x,z = seed point, radius 0 (logic only, nothing to draw). **fungalMushroom** (≤ 18):
+  x,z, radius 0.8 (soft obstacle), phase 1, life = the colony's remaining life; data[0] = colony id, data[1] = puff
+  cooldown 1 → 0. Mycelium (F2): draw threads between mushrooms of one colony within 5 m. Bursts **fungalPuff** (r2.5,
+  fog 3), **fungalSprout** (r0.8), **fungalBurst** (r3, F3 end).
+- **sinkhole** (*anchor*, 1 / 2): x,z, radius 4, phase 0 telegraph (0.6 s) → 1 open → 2 closing (0.3 s). Enemies that
+  fell are public: `enemies.sunk` 0..1 (hide them below the ground; they are out of the spatial grid); `status` event
+  `sunk`. Bursts **sinkholeOpen** (r), **sinkholeEject** (r1 at the rim, dx,dz = outward), **sinkholeClose** (r).
+
+Other M5b sim changes: enemy flag `EF.Sunk` (128; excluded from the spatial grid and the AI); public enemy columns
+`blackFlame`, `stasis`, `sunk` (0..1, optional in `EnemyStore`); `HitSpec.release` (stasis release passes through
+Stasis) and `HitSpec.ionChain`; combat: hits on an enemy in Stasis are stored instead of dealt, a Lightning / Light hit
+on an ionized enemy chains once (chain `ionChain`); statuses: Black Flame DoT hook (`BF_HOOK`), Stasis / Sunk zero the
+movement multiplier; `REACTION_EXCLUSIONS.steamGeyser = ['steamBurst']`, `REACTION_EXCLUSIONS.blazingBile =
+['toxicDetonation']`; the forced-fusion harness accepts 0-mana (rapid) fusions.
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

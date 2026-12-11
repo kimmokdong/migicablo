@@ -29,6 +29,10 @@ export interface StatusColumns {
   slowT: Float32Array; slowAmt: Float32Array;   // generic zone slow (umbral field, well tethers)
   sporeT: Float32Array;        // M3 plagueSpores: spored until this ctx.time (0 = never)
   blindT: Float32Array;        // M3 voidVeil: blinded until this ctx.time (enemyAI: loses its target)
+  // M5b (seconds left unless noted): blackFlame DoT + tier · blazingBile Volatile · stasisHex Stasis + stored raw damage ·
+  // sinkhole Sunk · flashRail Ionized · thunderRavens mark + hit count in the current 2 s window (ravenW = window start time)
+  bfT: Float32Array; bfTier: Float32Array; volatileT: Float32Array; stasisT: Float32Array; stasisDmg: Float32Array;
+  sunkT: Float32Array; ionT: Float32Array; ravenT: Float32Array; ravenN: Float32Array; ravenW: Float32Array; bfRadT: Float32Array;
   rIcd: Float32Array[];        // per-reaction ICD columns (index = REACTIONS index)
 }
 type ERt = EnemyRt & StatusColumns;
@@ -41,6 +45,7 @@ export function statusColumns(store: EnemyRt): ERt {
     burnSrc: new Uint8Array(c), poisonSrc: new Uint8Array(c), curseSrc: new Uint8Array(c),
     heat: f(), pitHeat: f(), freezeImmT: f(), stunIcd: f(), airIcd: f(), staggerIcd: f(), groundedT: f(), crushT: f(),
     markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(), slowT: f(), slowAmt: f(), sporeT: f(), blindT: f(),
+    bfT: f(), bfTier: f(), volatileT: f(), stasisT: f(), stasisDmg: f(), sunkT: f(), ionT: f(), ravenT: f(), ravenN: f(), ravenW: f(), bfRadT: f(),
   };
   const rIcd: Float32Array[] = [];
   for (let r = 0; r < REACTION_COUNT; r++) { const a = f(); rIcd.push(a); cols['rIcd' + r] = a; }  // named → swap-removed
@@ -330,6 +335,9 @@ const POISON: ElementId[] = ['poison'];
 const DOT_STEPS = Math.max(1, Math.round(COMBAT.dotInterval / SIM_DT));
 const QS = new Int32Array(2048);
 
+/** M5b: the Black Flame DoT tick (set by behaviours/blackFlame.ts; called every DoT interval for a burning enemy). */
+export const BF_HOOK: { tick: ((ctx: SimCtx, i: number) => void) | null } = { tick: null };
+
 export function updateStatuses(ctx: SimCtx): void {
   const e = statusColumns(ctx.enemies);
   const dt = ctx.dt;
@@ -342,6 +350,7 @@ export function updateStatuses(ctx: SimCtx): void {
   const rIcd = e.rIcd;
   const grounded = (e as EnemyRt).grounded!, stagger = (e as EnemyRt).stagger!, shieldMax = (e as EnemyRt).shieldMax!;
   const spore = (e as EnemyRt).spore, blind = (e as EnemyRt).blind;
+  const blackFlame = (e as EnemyRt).blackFlame, stasis = (e as EnemyRt).stasis, sunk = (e as EnemyRt).sunk;
   for (let i = 0; i < e.count; i++) {
     const st = e.state[i];
     if (st !== EnemyState.Alive) {
@@ -363,6 +372,12 @@ export function updateStatuses(ctx: SimCtx): void {
     if (e.curseT[i] > 0) { e.curseT[i] -= dt; if (e.curseT[i] <= 0) { e.curseT[i] = 0; e.curseAmt[i] = 0; } }
     if (e.crushT[i] > 0) e.crushT[i] -= dt;
     if (e.slowT[i] > 0) { e.slowT[i] -= dt; if (e.slowT[i] <= 0) e.slowAmt[i] = 0; }
+    if (e.bfT[i] > 0) { e.bfT[i] -= dt; if (e.bfT[i] <= 0) { e.bfT[i] = 0; e.bfTier[i] = 0; } }
+    if (e.volatileT[i] > 0) e.volatileT[i] = Math.max(0, e.volatileT[i] - dt);
+    if (e.stasisT[i] > 0) e.stasisT[i] = Math.max(0, e.stasisT[i] - dt);
+    if (e.sunkT[i] > 0) { e.sunkT[i] -= dt; if (e.sunkT[i] <= 0) { e.sunkT[i] = 0; e.flags[i] &= ~EF.Sunk; } }
+    if (e.ionT[i] > 0) e.ionT[i] = Math.max(0, e.ionT[i] - dt);
+    if (e.ravenT[i] > 0) { e.ravenT[i] -= dt; if (e.ravenT[i] <= 0) { e.ravenT[i] = 0; e.ravenN[i] = 0; } }
     if (e.staggerT[i] > 0) { e.staggerT[i] -= dt; if (e.staggerT[i] < 0) e.staggerT[i] = 0; }
     if (e.staggerIcd[i] > 0) e.staggerIcd[i] -= dt;
     if (e.airT[i] > 0) { e.airT[i] -= dt; if (e.airT[i] < 0) e.airT[i] = 0; }
@@ -391,6 +406,8 @@ export function updateStatuses(ctx: SimCtx): void {
         DOT.spellId = statusSourceName(ctx, e.poisonSrc[i]); DOT.slot = -1;
         hitEnemy(ctx, i, DOT);
       }
+      // M5b 흑염 Black Flame: its own DoT (ignores extinguishing), ticked by the behaviour module
+      if (e.state[i] === EnemyState.Alive && e.bfT[i] > 0 && BF_HOOK.tick) BF_HOOK.tick(ctx, i);
       if (e.state[i] !== EnemyState.Alive) continue;
     }
     // public intensities
@@ -409,9 +426,12 @@ export function updateStatuses(ctx: SimCtx): void {
     const sl = e.sporeT[i] - ctx.time, bl = e.blindT[i] - ctx.time;
     spore[i] = sl > 0 ? Math.min(1, sl / 0.4) : 0;
     blind[i] = bl > 0 ? Math.min(1, bl / 0.4) : 0;
+    blackFlame[i] = e.bfT[i] > 0 ? Math.min(1, e.bfT[i] / 0.4) * (e.bfTier[i] + 1) / 7 : 0;
+    stasis[i] = e.stasisT[i] > 0 ? Math.min(1, e.stasisT[i] / 0.4) : 0;
+    sunk[i] = e.sunkT[i] > 0 ? Math.min(1, e.sunkT[i] / 0.2) : 0;
     if (e.shield[i] > shieldMax[i]) shieldMax[i] = e.shield[i];
     // movement multiplier: hard control → 0, otherwise the slow bucket (environment may multiply further)
-    if (e.frozenT[i] > 0 || e.staggerT[i] > 0 || e.airT[i] > 0) e.slowMul[i] = 0;
+    if (e.frozenT[i] > 0 || e.staggerT[i] > 0 || e.airT[i] > 0 || e.stasisT[i] > 0 || e.sunkT[i] > 0) e.slowMul[i] = 0;
     else {
       let m = 1;
       if (e.chillAmt[i] > 0) {

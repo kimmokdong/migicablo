@@ -116,7 +116,7 @@ function resetSpec(s: HitSpec): void {
   s.status2 = undefined; s.status2Power = undefined; s.status2Dur = undefined;
   s.knock = 0; s.knockX = undefined; s.knockZ = undefined; s.originX = undefined; s.originZ = undefined;
   s.purge = false; s.heavy = false; s.shatter = false; s.reaction = false; s.lifesteal = 0; s.fromReaction = undefined;
-  s.world = false; s.chain = false; s.below = false; s.conduct = false; s.split = undefined; s.noRefund = false;
+  s.world = false; s.chain = false; s.below = false; s.conduct = false; s.split = undefined; s.noRefund = false; s.release = false; s.ionChain = false;
 }
 // fusion damage split: params.split = share of the first element (e.g. 0.6 → 60/40); cached arrays (no per-hit alloc)
 const SPLITS = new Map<number, number[]>();
@@ -290,4 +290,43 @@ export const V = { x: 0, z: 0 };
 export const V2 = { x: 0, z: 0 };
 export function envelope(age: number, life: number, fadeIn: number, fadeOut: number): number {
   return Math.max(0, Math.min(1, fadeIn > 0 ? age / fadeIn : 1, fadeOut > 0 ? (life - age) / fadeOut : 1));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// M5b helpers
+
+/** Keep at most `max` alive fx of `kind` (beh) for `spellId`: removes the oldest (calls onRemove first). */
+export function capFx(ctx: SimCtx, kind: string, spellId: string, max: number, onRemove?: (o: FxRt) => void): void {
+  const a = ctx.fx.active;
+  for (;;) {
+    let n = 0, oldest: FxRt | null = null;
+    for (let k = 0; k < a.length; k++) { const o = a[k]; if (o.alive && o.beh === kind && o.spellId === spellId) { n++; if (!oldest || o.age > oldest.age) oldest = o; } }
+    if (n < max || !oldest) return;
+    onRemove?.(oldest);
+    ctx.fx.kill(oldest);
+  }
+}
+/** Count alive fx of beh `kind` for `spellId`. */
+export function countFx(ctx: SimCtx, kind: string, spellId: string): number {
+  const a = ctx.fx.active; let n = 0;
+  for (let k = 0; k < a.length; k++) { const o = a[k]; if (o.alive && o.beh === kind && o.spellId === spellId) n++; }
+  return n;
+}
+/** Alive fx by id (null when gone). */
+export function fxById(ctx: SimCtx, id: number): FxRt | null {
+  const a = ctx.fx.active;
+  for (let k = 0; k < a.length; k++) if (a[k].id === id) return a[k].alive ? a[k] : null;
+  return null;
+}
+/** Level params of the slot currently holding `spellId` (null when not owned). */
+export function ownedParams(ctx: SimCtx, spellId: string): Readonly<Record<string, number>> | null {
+  const slots = ctx.spells.slots;
+  for (let k = 0; k < slots.length; k++) { const s = slots[k]; if (s.id === spellId) return s.def.levels[s.level - 1]; }
+  return null;
+}
+/** Slot index holding `spellId` (-1 when not owned). */
+export function ownedSlot(ctx: SimCtx, spellId: string): number {
+  const slots = ctx.spells.slots;
+  for (let k = 0; k < slots.length; k++) if (slots[k].id === spellId) return k;
+  return -1;
 }

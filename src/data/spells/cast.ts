@@ -220,14 +220,33 @@ const BASE: Record<string, ProfileRow> = {
   eventHorizon: { input: 'sustained', aim: 'point', shape: 'circle', range: 14, aoe: 8, mana: [30, 31, 32], anchor: 'eventHorizon' },   // high: erases enemies
   venomHurricane: { input: 'sustained', aim: 'none', shape: 'self', range: 12, aoe: 0, mana: [24, 25, 26], anchor: 'venomHurricane' }, // mid: no-aim tax
   eclipse: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [20, 21, 22], anchor: 'eclipse' },              // mid: slow debuff zone
+  // ---- milestone M5b (2026-12-11): Tier A (reasons in each behaviour file header). Taps: 자주 = short cd / mid mana,
+  // 가끔 = long cd. Channels: mana per second.
+  plasmaOrb: { input: 'tap', aim: 'direction', shape: 'line', range: 12, aoe: 3.5, mana: [16, 17, 18] },                      // mid, 자주 (cd 3)
+  steamGeyser: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 5, mana: [20, 21, 22], anchor: 'geyserRune' },  // mid: trap field
+  meteorFall: { input: 'tap', aim: 'point', shape: 'circle', range: 16, aoe: 4.5, mana: [30, 32, 34] },                       // high, 가끔 (cd 6)
+  solarFocus: { input: 'channel', aim: 'point', shape: 'circle', range: 14, aoe: 2, mana: [18, 19, 20] },                     // per second (mid)
+  blackFlame: { input: 'tap', aim: 'direction', shape: 'line', range: 14, aoe: 1.5, mana: [14, 15, 16] },                     // mid, 자주 (cd 3)
+  blazingBile: { input: 'channel', aim: 'direction', shape: 'cone', range: 8, aoe: 0, mana: [16, 17, 18] },                    // per second (mid)
+  abyssGate: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 4, mana: [22, 23, 24], anchor: 'abyssGateA' },  // mid: control
+  crystalConductor: { input: 'rapid', aim: 'direction', shape: 'line', range: 12, aoe: 0, mana: [0, 0, 0] },                   // rapid (both parents)
+  stasisHex: { input: 'tap', aim: 'point', shape: 'circle', range: 12, aoe: 4, mana: [20, 21, 22] },                          // mid, 가끔 (cd 7)
+  auroraVeil: { input: 'sustained', aim: 'direction', shape: 'line', range: 6, aoe: 0, mana: [22, 23, 24], anchor: 'auroraVeil' },  // mid: defence
+  thunderDiscs: { input: 'tap', aim: 'direction', shape: 'line', range: 10, aoe: 0, mana: [12, 13, 14] },                     // low-mid, 자주 (cd 2.5)
+  flashRail: { input: 'tap', aim: 'direction', shape: 'beam', range: 30, aoe: 0, mana: [16, 17, 18] },                        // mid, 자주 (cd 3)
+  thunderRavens: { input: 'tap', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [22, 23, 24] },                    // mid, 가끔 (cd 7)
+  fungalColony: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [20, 21, 22], anchor: 'fungalColony' },  // mid: slow ramp
+  sinkhole: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 4, mana: [28, 29, 30], anchor: 'sinkhole' },  // high: removal
 };
 /** Spells whose authored level rows are already manual-casting numbers (no auto → manual cooldown conversion). */
 export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge',
   'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity',
   'infernoTornado', 'emSingularity', 'thermalShock',
-  'whiteout', 'plagueFlood', 'magmaEruption', 'crystalGlacier', 'artificialSun', 'eventHorizon', 'venomHurricane', 'eclipse']);
+  'whiteout', 'plagueFlood', 'magmaEruption', 'crystalGlacier', 'artificialSun', 'eventHorizon', 'venomHurricane', 'eclipse',
+  'plasmaOrb', 'steamGeyser', 'meteorFall', 'solarFocus', 'blackFlame', 'blazingBile', 'abyssGate', 'crystalConductor',
+  'stasisHex', 'auroraVeil', 'thunderDiscs', 'flashRail', 'thunderRavens', 'fungalColony', 'sinkhole']);
 /** Spells whose level `radius` is the hit radius at the aim point (reticle). */
-const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil', 'thermalShock']);
+const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil', 'thermalShock', 'meteorFall', 'stasisHex', 'sinkhole']);
 
 /** Fused spells not redesigned yet: classified into the cell their CURRENT behaviour already has.
  *  Mana / cooldown stay on the generic formula (genericProfile / genericCooldown). */

@@ -32,6 +32,21 @@ import { artificialSun } from './artificialSun';
 import { eventHorizon } from './eventHorizon';
 import { venomHurricane } from './venomHurricane';
 import { eclipse } from './eclipse';
+import { plasmaOrb } from './plasmaOrb';
+import { steamGeyser } from './steamGeyser';
+import { meteorFall } from './meteorFall';
+import { solarFocus } from './solarFocus';
+import { blackFlame } from './blackFlame';
+import { blazingBile } from './blazingBile';
+import { abyssGate } from './abyssGate';
+import { crystalConductor } from './crystalConductor';
+import { stasisHex } from './stasisHex';
+import { auroraVeil } from './auroraVeil';
+import { thunderDiscs } from './thunderDiscs';
+import { flashRail } from './flashRail';
+import { thunderRavens } from './thunderRavens';
+import { fungalColony } from './fungalColony';
+import { sinkhole } from './sinkhole';
 
 const LIST: SpellBehaviour[] = [
   fireball, tidalWave, frostLances, chainLightning, miasma, galeBlades, stoneSpires, prismRay, umbralField, gravityWell,
@@ -39,8 +54,12 @@ const LIST: SpellBehaviour[] = [
   greatTsunami, plagueSpores, eyeOfStorm, tectonicShift, sanctumPrisms, voidVeil, singularity,
   infernoTornado, stormDeluge, emSingularity, thermalShock,
   whiteout, plagueFlood, magmaEruption, crystalGlacier, artificialSun, eventHorizon, venomHurricane, eclipse,
+  // M5b (2026-12-11): Tier A
+  plasmaOrb, steamGeyser, meteorFall, solarFocus, blackFlame, blazingBile, abyssGate, crystalConductor,
+  stasisHex, auroraVeil, thunderDiscs, flashRail, thunderRavens, fungalColony, sinkhole,
 ];
 
-// Parked (not registered, not obtainable): ../parked/meteorPits.ts (old hellfire), ../parked/frostNova.ts (old
+// Parked (not registered, not obtainable): ../parked/meteorPits.ts (old hellfire; its fx updaters are reused by
+// thermalShock and meteorFall), ../parked/frostNova.ts (old
 // absoluteZero), ../parked/stormCloud.ts (old thunderstorm) — reuse candidates for later fusions (M2, 2026-12-11).
 export const BEHAVIOURS: Record<string, SpellBehaviour> = Object.fromEntries(LIST.map(b => [b.kind, b]));

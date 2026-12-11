@@ -19,12 +19,14 @@ export const EF = {
   Boss: 16,
   Summoned: 32,
   Seal: 64,          // spawned by a seal wave (counts for the seal)
+  Sunk: 128,         // M5b sinkhole: fallen into a pit — not in the spatial grid (untargetable), no AI / contact, pinned
 } as const;
 
 export interface EnemyRt extends EnemyStore {
   nextId: number;
   // additive public fields (optional in api.ts for mock stores; always present here)
   ally: Uint8Array; grounded: Float32Array; stagger: Float32Array; shieldMax: Float32Array; spore: Float32Array; blind: Float32Array;
+  blackFlame: Float32Array; stasis: Float32Array; sunk: Float32Array;
   // ---- core internals
   flags: Uint16Array;
   speed: Float32Array;                 // current base move speed (m/s) after elite/mutation/instability
@@ -69,7 +71,7 @@ export function createEnemyStore(capacity = ENEMY_CAPACITY): EnemyRt {
     hp: f(), maxHp: f(), shield: f(), anim: f(), attack: f(), hitFlash: f(),
     burn: f(), wet: f(), chill: f(), frozen: f(), shock: f(), poison: f(), curse: f(), airborne: f(),
     elite: new Uint8Array(capacity), deathElement: new Uint8Array(capacity),
-    ally: new Uint8Array(capacity), grounded: f(), stagger: f(), shieldMax: f(), spore: f(), blind: f(),
+    ally: new Uint8Array(capacity), grounded: f(), stagger: f(), shieldMax: f(), spore: f(), blind: f(), blackFlame: f(), stasis: f(), sunk: f(),
     flags: new Uint16Array(capacity), speed: f(), contactDmg: f(), armor: f(), mass: f(), xp: f(), dmgMul: f(), takenMul: f(), hoverY: f(),
     aiState: new Uint8Array(capacity), aiT: f(), aiCd: f(), aiX: f(), aiZ: f(), aiA: f(), aiB: f(), wantVx: f(), wantVz: f(),
     burnT: f(), burnDps: f(), wetT: f(), chillAmt: f(), chillT: f(), frozenT: f(), shockT: f(),

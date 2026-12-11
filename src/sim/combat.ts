@@ -46,6 +46,8 @@ export interface HitSpec {
   world?: boolean;                     // world-object damage (stats key 'world')
   chain?: boolean;                     // lightning chain / strike (ignores the bulwark frontal shield)
   noRefund?: boolean;                  // M2: a delayed follow-up of an earlier cast (re-strike) — never the rapid-hit mana gain
+  release?: boolean;                   // M5b stasisHex: the stored-damage release (passes through Stasis)
+  ionChain?: boolean;                  // M5b flashRail: an ionized-line chain hit (does not chain again)
   below?: boolean;                     // eruption from the ground under the target (ignores the bulwark frontal shield)
   conduct?: boolean;                   // shock conduct arc (does not conduct again)
   split?: readonly number[];           // fusion damage split per element part (defaults to even)
@@ -143,6 +145,9 @@ const QC = new Int32Array(512);
 export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const e = ctx.enemies;
   if (i < 0 || i >= e.count || e.state[i] !== EnemyState.Alive || e.ally[i]) return 0;
+  // M5b stasisHex: an enemy in Stasis cannot be hurt now — the raw amount is stored and released when Stasis ends
+  const stT = (e as unknown as { stasisT?: Float32Array }).stasisT;
+  if (stT && stT[i] > 0 && !spec.release) { (e as unknown as { stasisDmg: Float32Array }).stasisDmg[i] += spec.amount; return 0; }
   const mods = ctx.mods;
   const els = spec.elements.length ? spec.elements : DEFAULT_ELEMENTS;
   const np = Math.min(4, els.length);
@@ -287,6 +292,9 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
 
   // ---- shock conduct: 10 % of Lightning damage arcs to the nearest Shocked enemy within 4 m
   if (!spec.dot && !spec.conduct && dmg > 0 && has(els, 'lightning') && depth < 3) conduct(ctx, i, spec, dmg, depth);
+  // ---- M5b flashRail Ionized Line: a Lightning or Light hit on an ionized enemy chains to +1 target (50 %)
+  const ionT = (e as unknown as { ionT?: Float32Array }).ionT;
+  if (ionT && ionT[i] > 0 && !spec.dot && !spec.ionChain && dmg > 0 && (has(els, 'lightning') || has(els, 'light')) && depth < 3) ionChain(ctx, i, spec, dmg, depth);
 
   // ---- kill
   if (e.state[i] === EnemyState.Alive && e.hp[i] <= 0) {
@@ -318,6 +326,27 @@ function conduct(ctx: SimCtx, i: number, src: HitSpec, dmg: number, depth: numbe
   s.depth = depth; s.noCrit = true; s.conduct = true; s.chain = true; s.reaction = false; s.status = undefined; s.status2 = undefined;
   s.dot = false; s.groundOnly = false; s.knock = 0; s.purge = false; s.heavy = false; s.world = false; s.fromReaction = undefined;
   ctx.events.push({ t: 'chain', kind: 'conduct', points: [x, e.y[i] + 1, z, e.x[best], e.y[best] + 1, e.z[best]], elements: LIGHTNING, power: 0.4 });
+  hitEnemy(ctx, best, s);
+}
+
+const ION: HitSpec[] = [0, 1, 2, 3].map(() => ({ amount: 0, elements: [], spellId: '', slot: -1 }));
+function ionChain(ctx: SimCtx, i: number, src: HitSpec, dmg: number, depth: number): void {
+  const e = ctx.enemies;
+  const x = e.x[i], z = e.z[i];
+  const n = queryCircle(ctx, x, z, 5, QC);
+  let best = -1, bd = Infinity;
+  for (let j = 0; j < n; j++) {
+    const k = QC[j];
+    if (k === i || e.state[k] !== EnemyState.Alive) continue;
+    const dx = e.x[k] - x, dz = e.z[k] - z, d = dx * dx + dz * dz;
+    if (d < bd) { bd = d; best = k; }
+  }
+  if (best < 0) return;
+  const s = ION[Math.min(3, depth)];
+  s.amount = dmg * 0.5; s.elements = src.elements; s.split = src.split; s.spellId = src.spellId; s.slot = src.slot;
+  s.depth = depth + 1; s.noCrit = true; s.ionChain = true; s.chain = true; s.conduct = true; s.reaction = false; s.status = undefined; s.status2 = undefined;
+  s.dot = false; s.groundOnly = false; s.knock = 0; s.purge = false; s.heavy = false; s.world = false; s.fromReaction = undefined; s.noRefund = true;
+  ctx.events.push({ t: 'chain', kind: 'ionChain', points: [x, e.y[i] + 1, z, e.x[best], e.y[best] + 1, e.z[best]], elements: src.elements as ElementId[], power: 0.5 });
   hitEnemy(ctx, best, s);
 }
 

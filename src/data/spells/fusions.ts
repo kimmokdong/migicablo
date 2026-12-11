@@ -140,6 +140,99 @@ export const FUSED_SPELLS = [
     ['dmg', 'umbraDmg', 'coronaDmg', 'flare'],
     [{}, { drift: 1.5 }, { cd: 7.5, twin: 1 }],
   ), { fxKind: 'eclipse', tags: ['zone', 'debuff'] }),
+  // ---- M5b (2026-12-11): Tier A, SPELL_DATABASE §3.2 #13–27. Cells / mana classes / mechanics: each behaviour file header.
+  // Sustained rows: `cd` is the cooldown AFTER the effect ends (doc cd minus the effect's life, ≥ 2 s).
+  // Channel rows: `cd` unused (mana per second). ALL NUMBERS ARE PLACEHOLDERS.
+  // 13 plasmaOrb (Fire 50 / Lightning 50) — tap × direction: ricocheting, charging orb → Overload.
+  spell('plasmaOrb', '플라스마 구체', ['fire', 'lightning'], 3, 'aim', 12, ['burn', 'shock'], rows(
+    { cd: 3, dmg: 28, split: 0.5, count: 1, speed: 16, bounces: 12, burn: 5, arc: 0.3, over: 40, overPer: 5 },
+    ['dmg', 'over', 'overPer', 'poolDps'],
+    [{}, { count: 2, pair: 1 }, { pool: 1, poolDps: 25 }],
+  ), { fxKind: 'plasmaOrb', tags: ['projectile', 'chain'] }),
+  // 14 steamGeyser (Water 50 / Fire 50) — sustained × point: geyser-rune minefield.
+  spell('steamGeyser', '증기 간헐천', ['water', 'fire'], 3, 'aim', 12, ['wet', 'burn', 'airborne'], rows(
+    { cd: 2, dmg: 45, split: 0.5, runes: 4, life: 10, burn: 6, colDps: 10 },
+    ['dmg', 'colDps', 'splash'],
+    [{}, { chainRunes: 1 }, { runes: 6, splash: 25 }],
+  ), { fxKind: 'geyserRune', tags: ['trap', 'zone'] }),
+  // 15 meteorFall (Fire 60 / Gravity 40) — tap × point: lens pull, meteor, burning crater (parked meteor reused).
+  spell('meteorFall', '유성 낙하', ['fire', 'gravity'], 3, 'aim', 16, ['burn', 'stagger', 'pull'], rows(
+    { cd: 6, dmg: 160, split: 0.6, radius: 4.5, tele: 1.2, pull: 3, burn: 10, pitLife: 5, pitDps: 20 },
+    ['dmg', 'pitDps', 'frag'],
+    [{}, { frags: 3, frag: 60 }, { radius: 5.5, yank: 1 }],
+  ), { fxKind: 'meteorLens', tags: ['aoe', 'pull'] }),
+  // 16 solarFocus (Fire 50 / Light 50) — channel × point: mirrors converge on a wandering focal point.
+  spell('solarFocus', '태양 초점', ['fire', 'light'], 3, 'aim', 14, ['burn', 'purge'], rows(
+    { cd: 0.2, dmg: 12, split: 0.5, mirrors: 4, speed: 6, rayDmg: 12, burn: 8 },
+    ['dmg', 'rayDmg', 'heat'],
+    [{}, { mirrors: 6, purge: 1 }, { heat: 120 }],
+  ), { fxKind: 'solarFocus', tags: ['beam', 'zone'] }),
+  // 17 blackFlame (Fire 50 / Dark 50) — tap × direction: contagious, snowballing black fire.
+  spell('blackFlame', '흑염', ['fire', 'dark'], 3, 'aim', 14, ['burn', 'curse'], rows(
+    { cd: 3, dmg: 30, split: 0.5, bf: 14, leaps: 2, leapR: 6 },
+    ['dmg', 'bf', 'soul'],
+    [{}, { leaps: 3, leapR: 8 }, { soul: 80 }],
+  ), { fxKind: 'blackFireball', tags: ['projectile', 'dot'] }),
+  // 18 blazingBile (Poison 50 / Fire 50) — channel × direction: bile cone breath, chain ignition.
+  spell('blazingBile', '맹화 독액', ['poison', 'fire'], 3, 'aim', 8, ['poison', 'burn'], rows(
+    { cd: 0.2, dmg: 4, split: 0.5, angle: 50, reach: 8, wave: 1.2, ign: 20, burn: 6, poolDps: 12 },
+    ['dmg', 'ign', 'poolDps'],
+    [{}, { angle: 70, reach: 10, twin: 1 }, { smoke: 1 }],
+  ), { fxKind: 'bileBreath', tags: ['cone', 'dot'] }),
+  // 19 abyssGate (Water 50 / Dark 50) — sustained × point: intake gate → outfall in the player's zones.
+  spell('abyssGate', '심연의 문', ['water', 'dark'], 3, 'aim', 12, ['wet', 'curse', 'pull'], rows(
+    { cd: 2, dmg: 40, split: 0.5, life: 5, current: 4, pull: 3, cap: 12 },
+    ['dmg', 'collide', 'geyser'],
+    [{}, { throw: 1, collide: 20 }, { geyser: 30 }],
+  ), { fxKind: 'abyssGateA', tags: ['zone', 'control'] }),
+  // 20 crystalConductor (Ice 45 / Lightning 55) — rapid × direction: crystal shots plant pylons, arc fence.
+  spell('crystalConductor', '결정 전도체', ['ice', 'lightning'], 3, 'aim', 12, ['chill', 'freeze', 'shock'], rows(
+    { cd: 0.45, dmg: 12, split: 0.45, pylons: 4, pylonLife: 8, plantEvery: 0.8, fence: 20, pulse: 35 },
+    ['dmg', 'fence', 'pulse', 'shatter'],
+    [{}, { pylons: 5, shatter: 50 }, { web: 1 }],
+  ), { fxKind: 'crystalShard', tags: ['projectile', 'construct'] }),
+  // 21 stasisHex (Ice 50 / Dark 50) — tap × point: time stasis, stored-damage release.
+  spell('stasisHex', '정지의 저주', ['ice', 'dark'], 3, 'aim', 12, ['chill', 'curse'], rows(
+    { cd: 7, dmg: 10, split: 0.5, radius: 4, stasis: 2.5, mul: 1.3 },
+    ['dmg', 'nova'],
+    [{}, { nova: 30 }, { radius: 5, mul: 1.5, ring: 1 }],
+  ), { fxKind: 'stasisBubble', tags: ['zone', 'control'] }),
+  // 22 auroraVeil (Ice 40 / Light 60) — sustained × direction: curtain arc reflecting enemy bolts.
+  spell('auroraVeil', '오로라 장막', ['ice', 'light'], 3, 'self', 6, ['chill', 'purge'], rows(
+    { cd: 3, dmg: 25, split: 0.4, life: 6, arc: 120, refl: 40, pierce: 1, ripple: 30 },
+    ['dmg', 'refl', 'ripple'],
+    [{}, { arc: 180, pierce: 3 }, { ring: 1, freeze: 1 }],
+  ), { fxKind: 'auroraVeil', tags: ['barrier', 'zone'] }),
+  // 23 thunderDiscs (Lightning 60 / Wind 40) — tap × direction: boomerang discs strung with arcs.
+  spell('thunderDiscs', '뇌풍 원반', ['lightning', 'wind'], 3, 'aim', 10, ['shock'], rows(
+    { cd: 2.5, dmg: 18, split: 0.6, discs: 3, out: 10, arcDmg: 12 },
+    ['dmg', 'arcDmg'],
+    [{}, { discs: 4, orbit: 1 }, { splitDisc: 1 }],
+  ), { fxKind: 'thunderDisc', tags: ['projectile', 'chain', 'knockback'] }),
+  // 24 flashRail (Lightning 50 / Light 50) — tap × direction: charged instant rail + perpendicular forks.
+  spell('flashRail', '섬광 레일', ['lightning', 'light'], 3, 'aim', 30, ['shock', 'purge'], rows(
+    { cd: 3, dmg: 80, split: 0.5, charge: 0.4, length: 30, width: 1.2, fork: 0.4, rails: 1 },
+    ['dmg'],
+    [{}, { rails: 2 }, { ion: 1 }],
+  ), { fxKind: 'flashRail', tags: ['beam', 'chain'] }),
+  // 25 thunderRavens (Lightning 60 / Dark 40) — tap × direction: a released flock diving on marked targets.
+  spell('thunderRavens', '뇌조 떼', ['lightning', 'dark'], 3, 'aim', 14, ['shock', 'curse'], rows(
+    { cd: 7, dmg: 20, split: 0.6, ravens: 6, life: 6, storm: 60 },
+    ['dmg', 'storm'],
+    [{}, { ravens: 8, spawn: 1 }, { cascade: 1 }],
+  ), { fxKind: 'thunderRaven', tags: ['summon', 'chain'] }),
+  // 26 fungalColony (Poison 70 / Earth 30) — sustained × point: self-replicating mushroom colony.
+  spell('fungalColony', '독버섯 군락', ['poison', 'earth'], 3, 'aim', 12, ['poison'], rows(
+    { cd: 2, dmg: 15, split: 0.7, life: 12, seeds: 3, sprout: 0.25 },
+    ['dmg'],
+    [{}, { mycelium: 1 }, { burst: 1 }],
+  ), { fxKind: 'fungalMushroom', tags: ['construct', 'zone', 'dot'] }),
+  // 27 sinkhole (Earth 60 / Gravity 40) — sustained × point: pit trap removing a pack, ejection, heavy close.
+  spell('sinkhole', '지반 함몰', ['earth', 'gravity'], 3, 'aim', 12, ['stagger', 'pull'], rows(
+    { cd: 2.5, dmg: 60, split: 0.6, radius: 4, life: 4, pull: 2, fallR: 2, fall: 1.2, eject: 60, close: 120, pits: 1 },
+    ['dmg', 'eject', 'close', 'thrown'],
+    [{}, { pits: 2 }, { thrown: 30 }],
+  ), { fxKind: 'sinkhole', tags: ['zone', 'control'] }),
 ];
 /** Sim-derived balance factor per tier level (`pw`, multiplied into every hit/DoT this spell deals; reactions excluded).
  *  Fitted so the benchmark (tests/spells.test.ts, SPELL_DATABASE §0.4) lands on the doc's power-unit targets
@@ -166,4 +259,20 @@ export const FUSION_RECIPES: FusionDef[] = [
   { a: 'dark', b: 'gravity', result: 'eventHorizon' },
   { a: 'poison', b: 'wind', result: 'venomHurricane' },
   { a: 'light', b: 'dark', result: 'eclipse' },
+  // M5b (2026-12-11): Tier A
+  { a: 'fire', b: 'lightning', result: 'plasmaOrb' },
+  { a: 'water', b: 'fire', result: 'steamGeyser' },
+  { a: 'fire', b: 'gravity', result: 'meteorFall' },
+  { a: 'fire', b: 'light', result: 'solarFocus' },
+  { a: 'fire', b: 'dark', result: 'blackFlame' },
+  { a: 'poison', b: 'fire', result: 'blazingBile' },
+  { a: 'water', b: 'dark', result: 'abyssGate' },
+  { a: 'ice', b: 'lightning', result: 'crystalConductor' },
+  { a: 'ice', b: 'dark', result: 'stasisHex' },
+  { a: 'ice', b: 'light', result: 'auroraVeil' },
+  { a: 'lightning', b: 'wind', result: 'thunderDiscs' },
+  { a: 'lightning', b: 'light', result: 'flashRail' },
+  { a: 'lightning', b: 'dark', result: 'thunderRavens' },
+  { a: 'poison', b: 'earth', result: 'fungalColony' },
+  { a: 'earth', b: 'gravity', result: 'sinkhole' },
 ];

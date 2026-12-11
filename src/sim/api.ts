@@ -60,6 +60,9 @@ export interface EnemyStore {
   shieldMax?: Float32Array;             // max shield for shield-bar visuals (shield / shieldMax)
   spore?: Float32Array;                 // M4: 0..1 spored by 역병 포자 (plagueSpores; 1 while > 0.4 s left, fades to 0 at expiry)
   blind?: Float32Array;                 // M4: 0..1 blinded by 공허의 장막 (voidVeil; same convention)
+  blackFlame?: Float32Array;            // M5b: 흑염 Black Flame: (tier + 1) / 7 while burning (fades over the last 0.4 s), 0 = none
+  stasis?: Float32Array;                // M5b: 0..1 held in 정지의 저주 Stasis (time frozen; same fade convention)
+  sunk?: Float32Array;                  // M5b: 0..1 fallen into a 지반 함몰 pit (hidden below the ground, untargetable)
 }
 
 export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4, Catalyst = 5 }

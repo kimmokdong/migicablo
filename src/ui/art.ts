@@ -1,7 +1,7 @@
 // Raster UI art (direction A, "세공 금선": thin gold filigree frames + painted spell icons), served from
 // public/assets/ui/. One place lists what exists; everything else keeps its SVG glyph / CSS fallback.
-//   - spell icons: SPELL_ART lists the spell ids that have `spell_<id>.webp` (256² opaque, subject inside the central
-//     diamond). Extend the set when new icons land (evolved / fused spells, later passives / relics).
+//   - spell icons: SPELL_ART = the spell ids that have `spell_<id>.webp` in the manifest (256² opaque, subject inside the
+//     central diamond; bake new ones with tools/ui/fit_diamond.py).
 //   - frames: exposed to CSS as custom properties (--art-slot, --art-card, --art-portrait, --art-divider, --art-plate)
 //     and the four mirrored panel corners (--art-orn-tl/tr/bl/br). `html.ui-art` is set once the frames are decoded;
 //     `html.ui-noart` if any frame failed (CSS then keeps the old gradient / SVG language).
@@ -14,16 +14,12 @@ const BASE = import.meta.env.BASE_URL;
 const PRESENT = new Set(UI_FILES);
 const dir = (): string => new URL(`${BASE}assets/ui/`, document.baseURI).href;
 
-/** Spell ids that have (or are about to get) a painted raster icon `spell_<id>.webp`. An id whose file is not in
- *  public/assets/ui yet is never requested and keeps its SVG glyph (no 404, no broken image). */
-export const SPELL_ART: ReadonlySet<string> = new Set([
-  'fireball', 'frostLances', 'chainLightning', 'tidalWave', 'miasma', 'galeBlades', 'stoneSpires', 'prismRay', 'umbralField', 'gravityWell',
-  // evolutions (sim M2) and the implemented fusions
-  'hellfire', 'glacierLances', 'arcLash', 'stormDeluge', 'infernoTornado', 'emSingularity', 'thermalShock',
-  // M3 evolutions
-  'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity',
-]);
-const hasArt = (id: string): boolean => SPELL_ART.has(id) && PRESENT.has(`spell_${id}.webp`);
+/** Spell ids that have a painted icon: every `spell_<id>.webp` present in public/assets/ui (from the build-time manifest),
+ *  so a new icon only needs its file — no list to maintain. */
+export const SPELL_ART: ReadonlySet<string> = new Set(
+  [...PRESENT].map((f) => /^spell_(.+)\.webp$/.exec(f)?.[1]).filter((id): id is string => !!id),
+);
+const hasArt = (id: string): boolean => SPELL_ART.has(id);
 const FRAMES = {
   slot: 'slot_frame.png', card: 'card_frame.png', corner: 'corner_ornament.png', portrait: 'portrait_frame.png',
   divider: 'divider.png', plate: 'plate_texture.webp',

@@ -121,4 +121,8 @@ export const REACTION_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = 
   emSingularity: ['magnetize'],
   // M5a: the totality Eclipse Flare is this spell's own fixed version of Purging Flare (SPELL_DATABASE §3.1 #12).
   eclipse: ['purgingFlare'],
+  // M5b: steamGeyser's own Wet + Burn never triggers Steam Burst; blazingBile's own ignitions never trigger Toxic
+  // Detonation (SPELL_DATABASE §3.2 #14 / #18) — other spells still trigger both as usual.
+  steamGeyser: ['steamBurst'],
+  blazingBile: ['toxicDetonation'],
 };

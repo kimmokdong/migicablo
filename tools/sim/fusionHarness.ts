@@ -148,9 +148,14 @@ export function runForcedFusion(recipe: FusionDef, level: number, opts: FusionOp
       else if (Math.abs(perSec - cur) > cur * 0.1) fail(`channel drains ${perSec.toFixed(1)}/s, cost ${cur}/s`);
     } else {
       out.manaSpent = drops.reduce((a, b) => a + Math.max(0, b), 0);
-      if (drops.some(d => d > cur * 1.05)) fail(`a cast spent ${Math.max(...drops).toFixed(1)} > cost ${cur}`);
-      const med = [...drops].sort((a, b) => a - b)[Math.floor(drops.length / 2)] ?? 0;
-      if (drops.length && med < cur * 0.9) fail(`median spend ${med.toFixed(1)} < cost ${cur}`);
+      if (cur <= 0) {
+        // rapid (class 0): a cast never costs mana (regen of the step may show as a tiny negative drop)
+        if (drops.some(d => d > 0.5)) fail(`a 0-mana cast spent ${Math.max(...drops).toFixed(1)}`);
+      } else {
+        if (drops.some(d => d > cur * 1.05)) fail(`a cast spent ${Math.max(...drops).toFixed(1)} > cost ${cur}`);
+        const med = [...drops].sort((a, b) => a - b)[Math.floor(drops.length / 2)] ?? 0;
+        if (drops.length && med < cur * 0.9) fail(`median spend ${med.toFixed(1)} < cost ${cur}`);
+      }
     }
     if (out.casts < 2) fail(`casts ${out.casts} < 2`);
     out.damage = Math.round(sim.stats.damageBySpell[id] ?? 0);

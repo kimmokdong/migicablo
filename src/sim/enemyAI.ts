@@ -108,11 +108,14 @@ export function updateEnemyAI(ctx: SimCtx): void {
   // M3 voidVeil: blinded enemies (status column blindT = expiry time) lose the player — slow drift along their facing,
   // no wind-ups, no contact damage. Bosses ignore it.
   const blindT = (ctx.enemies as unknown as { blindT?: Float32Array }).blindT;
+  const stasisT = (ctx.enemies as unknown as { stasisT?: Float32Array }).stasisT;
 
   for (let i = 0; i < n; i++) {
     const st = e.state[i];
     if (st === EnemyState.Dying) continue;
-    if (st === EnemyState.Spawning || (e.flags[i] & EF.Falling)) { e.wantVx[i] = 0; e.wantVz[i] = 0; e.attack[i] = 0; continue; }
+    if (st === EnemyState.Spawning || (e.flags[i] & (EF.Falling | EF.Sunk))) { e.wantVx[i] = 0; e.wantVz[i] = 0; e.attack[i] = 0; continue; }
+    // M5b stasisHex: time stopped — no movement, no attacks, no contact damage
+    if (stasisT && stasisT[i] > 0) { e.wantVx[i] = 0; e.wantVz[i] = 0; e.attack[i] = 0; continue; }
     const t = e.type[i], def = ENEMY_TYPES[t], beh = BEH[t], p = def.params;
     const floating = (e.flags[i] & EF.Floating) !== 0;
     if (e.aiCd[i] > 0) e.aiCd[i] -= dt;
