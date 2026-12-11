@@ -25,6 +25,7 @@ import type { SpellDef } from '../data/defs';
 import { ELEMENTS, ELEMENT_IDS, type ElementId } from '../data/elements';
 import { CAST_PROFILES, MANA, SPELLS, type CastProfile } from '../data/spells';
 import { PARAM_SCALING, type ParamScale } from '../data/spells/scaling';
+import { DPS_REF } from '../data/spells/dpsRef';
 import { BALANCE } from '../data/balance';
 import { COMBAT } from '../data/reactions';
 import { DIRECTOR } from '../data/director';
@@ -248,8 +249,20 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
   for (const ck of ['count', 'bolts']) {
     const cRow = rows.find(r => r.key === ck);
     if (!dmgRow || !cRow || !def.levels.some(l => (l[ck] ?? 1) !== (def.levels[0][ck] ?? 1)) && cRow.value === cRow.base) continue;
-    rows.push(row('dmgPerCast', 'damage', dmgRow.base * cRow.base, dmgRow.value * cRow.value, dmgRow.mods.concat(cRow.mods)));
+    // galeBlades / eyeOfStorm: `count` is the number of visible blades and each hit deals dmg × count / 3 (one hit
+    // per enemy per `rehit` s) — the per-cast row is that per-hit value, not dmg × count (fixed 2026-12-12)
+    const per = def.kind === 'galeBlades' || def.kind === 'eyeOfStorm' ? 1 / 3 : 1;
+    rows.push(row('dmgPerCast', 'damage', dmgRow.base * cRow.base * per, dmgRow.value * cRow.value * per, dmgRow.mods.concat(cRow.mods)));
     break;
+  }
+  // ---- sustained damage per second (2026-12-12, FX_CONTRACT §9.10): the spell's MEASURED damage per second in the
+  // reference fight (dpsRef.ts, written offline by tools/sim/writeDpsRef.ts — never simulated at runtime) × the live
+  // damage multiplier of this loadout (passives, relics, element bonus, world phase). Same cadence-honest number for
+  // every cell; omitted for control-tagged forms and spells without a reference.
+  const ref = DPS_REF[def.id]?.[level - 1];
+  if (ref !== undefined && ref > 0 && !def.tags?.includes('control')) {
+    const pw = def.levels[level - 1]?.pw ?? 1;
+    rows.push(row('dpsSustained', 'damage', ref, ref * damageValue(ctx, lo, def, level, 1) / pw, damageMods(ctx, lo, def, level)));
   }
   // ---- statuses the spell applies: duration multiplier (applyStatus) and, for Burn / Poison, the potency multiplier
   for (const st of def.statuses) {

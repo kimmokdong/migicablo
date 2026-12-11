@@ -163,9 +163,16 @@ export function enemyHas(e: EnemyStore, i: number, s: ReactStatus): boolean {
     case 'shield': return e.shield[i] > 0;
   }
 }
-/** Can reaction `r` fire on enemy `i` now: it carries the status AND the per-target re-arm time (0.5 s after a reaction,
- *  §9.6) has passed (read from the sim's columns when present). */
-export function readyOn(e: EnemyStore, i: number, r: ReactionInfo): boolean {
+/** The sim's readiness call (§9.7 `SimApi.reactionReady(slot, reaction, enemy)`): element / heavy, status, the ownership
+ *  rule (a spell never detonates a status only it applied), exclusions and the per-target ICD. Set by the HUD each frame
+ *  (`setReactionReady(sim.reactionReady?.bind(sim))`); null → the local status + ICD approximation below. */
+type ReadyFn = (slot: number, reaction: number, enemy: number) => boolean;
+let readyFn: ReadyFn | null = null;
+export function setReactionReady(fn: ReadyFn | null): void { readyFn = fn; }
+/** Can reaction `r` fire on enemy `i` now? With a slot index and the sim's call: exactly the sim's answer. Without
+ *  (no slot / mock sim / barrierBreak, which is not a REACTIONS row): the status AND the per-target re-arm time. */
+export function readyOn(e: EnemyStore, i: number, r: ReactionInfo, slot = -1): boolean {
+  if (readyFn && slot >= 0 && r.rule >= 0) return readyFn(slot, r.rule, i);
   if (!enemyHas(e, i, r.status)) return false;
   const icd = (e as EnemyStore & Timers).rIcd;
   return !(icd && r.rule >= 0 && icd[r.rule] && icd[r.rule][i] > 0);
@@ -178,9 +185,9 @@ export function triggerList(id: string): readonly ReactionInfo[] {
   return l;
 }
 /** The reaction spell `id` would set off on enemy `i` now (highest priority; per-target cooldowns ignored), or null. */
-export function detonatable(id: string, e: EnemyStore, i: number): ReactionInfo | null {
+export function detonatable(id: string, e: EnemyStore, i: number, slot = -1): ReactionInfo | null {
   const l = triggerList(id);
-  for (let k = 0; k < l.length; k++) if (readyOn(e, i, l[k])) return l[k];
+  for (let k = 0; k < l.length; k++) if (readyOn(e, i, l[k], slot)) return l[k];
   return null;
 }
 
@@ -206,7 +213,7 @@ export function scanDetonatable(
       const dx = ex - s.x, dz = ez - s.z;
       if (dx * dx + dz * dz > s.r * s.r) continue;
       for (let j = 0; j < l.length && j <= best[k]; j++) {
-        if (!readyOn(e, i, l[j])) continue;
+        if (!readyOn(e, i, l[j], k)) continue;   // k = slot index (spells[] is in slot order)
         if (j < best[k]) { best[k] = j; cnt[k] = 0; sx[k] = 0; sz[k] = 0; }
         cnt[k]++; sx[k] += ex; sz[k] += ez;
         break;

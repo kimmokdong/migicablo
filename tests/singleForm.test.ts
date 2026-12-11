@@ -63,6 +63,7 @@ test('toxicCondensate poisons the enemies it holds even with no other poison on 
   const sim = mk('sf-cond', [{ id: 'toxicCondensate', level: 1 }]);
   const p = sim.ctx.player;
   sim.dev.spawnEnemy('bulwark', p.x, p.z + 7);
+  sim.enemies.maxHp[0] = 1e6; sim.enemies.hp[0] = 1e6;   // survive the (2026-12-12 stronger) core burst
   run(sim, inp(1 << slotOf(sim, 'toxicCondensate'), p.x, p.z + 7), 30);
   run(sim, inp(0), 60);
   const e = statusColumns(sim.ctx.enemies);

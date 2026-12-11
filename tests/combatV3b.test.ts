@@ -150,7 +150,8 @@ test('heavy flag: earth spells and heavy-hitting behaviours; per-cast total row 
   const rows = spellStats(sim.ctx, multi!.id, multi!.maxLevel)!.rows;
   const per = rows.find(r => r.key === 'dmgPerCast'), dmg = rows.find(r => r.key === 'dmg'), cnt = rows.find(r => r.key === 'count');
   assert.ok(per && dmg && cnt, multi!.id);
-  assert.ok(Math.abs(per!.value - dmg!.value * cnt!.value) < 1e-6);
+  const third = multi!.kind === 'galeBlades' || multi!.kind === 'eyeOfStorm' ? 1 / 3 : 1;   // blades: dmg × count / 3 per hit
+  assert.ok(Math.abs(per!.value - dmg!.value * cnt!.value * third) < 1e-6);
 });
 
 test('reaction power: the flat part grows with the player level; the proportional part uses the stronger of primer and trigger', () => {

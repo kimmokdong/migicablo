@@ -6,7 +6,7 @@ import type { SimApi, StatRow, StatMod, SpellStats, SpellLevelTable } from '../s
 import { t, has, passiveName, relicName, characterName } from '../i18n/index';
 import type { TipContent, TipRow } from './tooltip';
 
-type StatQueries = Pick<SimApi, 'spellStats' | 'spellLevelTable' | 'previewCard' | 'playerStats' | 'runRecord'>;
+type StatQueries = Pick<SimApi, 'spellStats' | 'spellLevelTable' | 'previewCard' | 'playerStats' | 'runRecord'> & { readonly elementPool?: SimApi['elementPool'] };
 let api: StatQueries | null = null;
 /** GameUI sets the live sim (or null) every frame; the queries are read-only. */
 export function setStatApi(a: StatQueries | null): void { api = a; }
@@ -16,6 +16,21 @@ export function statApi(): StatQueries | null { return api; }
  *  count): rows from playerStats() / a preview's `player` are marked so their labels come from `statRow.player.<key>`. */
 const PLAYER_ROWS = new WeakSet<StatRow>();
 export function markPlayerRows(rows: StatRow[]): StatRow[] { for (const r of rows) PLAYER_ROWS.add(r); return rows; }
+
+// ── direction (for the player): more damage / size / count is better; more cooldown / mana / interval is worse ──
+const LOWER_BETTER_KIND = new Set<StatRow['kind']>(['cooldown', 'mana', 'manaPerSec', 'interval']);
+const LOWER_BETTER_KEY = /^(cooldown|manaCost|manaPerSec|dashCooldown|manaToStart|tick)$/;
+export function lowerIsBetter(r: StatRow): boolean { return LOWER_BETTER_KIND.has(r.kind) || LOWER_BETTER_KEY.test(r.key); }
+/** +1 the change helps the player, −1 it hurts, 0 no change / no direction (flags, rules, nothing to compare). */
+export function rowDir(r: StatRow, before: number | null | undefined): -1 | 0 | 1 {
+  if (before == null || r.kind === 'flag' || r.key === 'rule' || Math.abs(r.value - before) < 1e-6) return 0;
+  return (r.value > before) !== lowerIsBetter(r) ? 1 : -1;
+}
+/** Stable re-order: improving rows first, then unmarked, then the ones that get worse. */
+export function betterFirst<T extends { row: StatRow; before: StatRow | null }>(list: T[]): T[] {
+  const rank = (d: T) => -rowDir(d.row, d.before?.value);
+  return list.map((d, i) => ({ d, i })).sort((a, z) => rank(a.d) - rank(z.d) || a.i - z.i).map((x) => x.d);
+}
 
 // ── labels ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const statusName = (s: string) => (has(`status.${s}`) ? t(`status.${s}`) : has(`term.${s}`) ? t(`term.${s}`) : s);

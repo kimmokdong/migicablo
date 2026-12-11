@@ -52,7 +52,7 @@ export const COMBAT = {
   heavyHit: 25,
   lifestealCapPerSecond: 2,
   echoCastChance: 0.15, tierBoost: 0.2,
-  reactionsPerStep: 64, reactionEventsPerKindPerSecond: 40,
+  reactionsPerStep: 64, reactionEventsPerKindPerSecond: 40, minorReactionEventsPerSecond: 4,
 } as const;
 
 /** One reaction rule. `status` = what must be present on the target BEFORE the hit; `element` = incoming element
@@ -65,7 +65,7 @@ export interface ReactionRule {
   radius: number;
   maxTargets: number;
   hitMul: number;
-  event: boolean;              // emits a `reaction` event (evaporate does not)
+  event: boolean;              // emits a `reaction` event (all rules since 2026-12-12)
   /** combat v3: a burst reaction also detonates every enemy in its radius carrying the same status (each consumed). */
   crowd?: boolean;
 }
@@ -83,7 +83,7 @@ export const REACTIONS: readonly ReactionRule[] = [
   { id: 'gravitySlam', status: 'airborne', element: 'gravity', icd: 0.5, radius: 3, maxTargets: 8, hitMul: 1, event: true, crowd: true },
   { id: 'overload', status: 'shock', element: 'fire', icd: 0.5, radius: 3, maxTargets: 8, hitMul: 1, event: true, crowd: true },
   { id: 'crystalConduct', status: 'freeze', element: 'lightning', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.2, event: true },
-  { id: 'thermalCrack', status: 'chill2OrFreeze', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.5, event: true },
+  { id: 'thermalCrack', status: 'chill2OrFreeze', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.0, event: true },
   { id: 'crushingSpire', status: 'groundedPull', element: 'earth', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.2, event: true },
   // combat v3 new (light / earth / dark were under-connected):
   { id: 'mudRoot', status: 'wet', element: 'earth', icd: 0.5, radius: 3.5, maxTargets: 10, hitMul: 1, event: true, crowd: true },
@@ -94,29 +94,37 @@ export const REACTIONS: readonly ReactionRule[] = [
   { id: 'corrosiveSpread', status: 'poison', element: 'water', icd: 0.5, radius: 3, maxTargets: 6, hitMul: 1, event: true },
   { id: 'blight', status: 'curse', element: 'poison', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 1, event: true },
   { id: 'magnetize', status: 'shock', element: 'gravity', icd: 0.5, radius: 1.5, maxTargets: 6, hitMul: 1, event: true },
-  { id: 'evaporate', status: 'wet', element: 'fire', icd: 0, radius: 0, maxTargets: 1, hitMul: 2.0, event: false },
+  // evaporate: a real reaction (fire hit ×2.0, consumes Wet) — emits its `reaction` event since 2026-12-12, marked
+  // `minor` and capped at COMBAT.minorReactionEventsPerSecond (a rapid fire spell on a wet pack makes ~14/s); per-target
+  // ICD 0.5 s like every reaction (was 0); mana refund under the shared per-second cap; never a ward kind
+  { id: 'evaporate', status: 'wet', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.0, event: true },
 ];
 export const REACTION_COUNT = REACTIONS.length;
 export function reactionIndex(id: string): number { return REACTIONS.findIndex(r => r.id === id); }
 
 /** Numbers of individual reactions (docs §2.1). */
+// combat v3 second pass (2026-12-12): trimmed the strongest pair reactions (conductiveSurge frac 2.0→1.4 base 20→15,
+// purgingFlare base 80→45 maxHp 0.12→0.05, flashFreeze hitFrac 1.5→1.1 base 15→12, refraction frac 1.2→0.9 base 15→12,
+// thermalCrack ×2.5→×2.0, overload base 60→40); lifted fire's weak ones (wildfire burnFrac 0.75→1.25, toxicDetonation perStack 12→16).
 export const REACTION_PARAMS = {
   // combat v3 Stage B: burst reactions about ×2 and scaling with the triggering hit (`hitFrac` × the hit's damage)
   shatter: { base: 20, bonus: 3, shards: 6, shardFrac: 0.6 },
-  toxicDetonation: { minStacks: 3, perStack: 12, splash: 0.6, hitFrac: 0.8 },
-  conductiveSurge: { frac: 2.0, base: 20 },
-  flashFreeze: { base: 15, freeze: 1.5, eliteChill: 4, hitFrac: 1.5 },
+  toxicDetonation: { minStacks: 3, perStack: 16, splash: 0.6, hitFrac: 0.8 },
+  conductiveSurge: { frac: 1.4, base: 15 },
+  flashFreeze: { base: 12, freeze: 1.5, eliteChill: 4, hitFrac: 1.1 },
   steamBurst: { base: 40, burnFrac: 3, hitFrac: 1.8, cap: 240, capPerMin: 10, cloudRadius: 3, cloudLife: 2 },
-  purgingFlare: { base: 80, maxHp: 0.12, maxHpElite: 0.04, maxHpBoss: 0.01, capHit: 5, healPer: 1, healCap: 5, hitFrac: 0.5 },
+  purgingFlare: { base: 45, maxHp: 0.05, maxHpElite: 0.04, maxHpBoss: 0.01, capHit: 5, healPer: 1, healCap: 5, hitFrac: 0.5 },
   gravitySlam: { base: 60, maxHp: 0.1, splash: 0.6, grounded: 2, hitFrac: 0.5 },
-  overload: { base: 60, frac: 1.8 },
+  // second pass: base 60 → 40 — its flat part (× player level) fired twice a second on the Calamity and made a no-spike
+  // fireball + chainLightning build kill the boss in ~85 s (Overload 66–68 % of its boss damage)
+  overload: { base: 40, frac: 1.8 },
   mudRoot: { base: 15, root: 1.6, frac: 1.0, slow: 0.4 },
-  refraction: { base: 15, frac: 1.2, dazzle: 1.5 },
+  refraction: { base: 12, frac: 0.9, dazzle: 1.5 },
   curseDischarge: { base: 40, frac: 1.4, spread: 4 },
   crystalConduct: { jumps: 2 },
   thermalCrack: { wet: 2 },
   crushingSpire: { stagger: 0.2 },
-  wildfire: { cone: 0.5, burnFrac: 0.75, galeBonusRange: 0 },
+  wildfire: { cone: 0.5, burnFrac: 1.25, galeBonusRange: 0 },
   windChill: { chill: 2 },
   corrosiveSpread: { frac: 0.5 },
   blight: { duration: 3, tickMul: 1.5 },

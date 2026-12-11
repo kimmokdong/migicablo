@@ -63,7 +63,7 @@ const TERM_MATCH: Array<[string, RegExp]> = [
   ['loseRapid', /연사형 마법이 없습니다/], ['conduct', /전도 방전|감전 확산/], ['autoSlot', /자동 칸/], ['cooldown', /재사용 대기/],
   ['duration', /지속 시간/], ['statusPotency', /상태이상 위력/], ['statusDuration', /상태이상 지속/], ['reaction', /원소 반응/],
   ['resonance', /원소 공명/], ['shieldOnKill', /처치 시 보호막/],
-  ['innate', /흠뻑 젖은|불붙은|서리 덮인/], ['ward', /원소 결계|결계/], ['enemyTier', /적 등급/],
+  ['completeForm', /완성형/], ['innate', /흠뻑 젖은|불붙은|서리 덮인/], ['ward', /원소 결계|결계/], ['enemyTier', /적 등급/],
   ['burn', /연소/], ['wet', /습윤|젖은/], ['chill', /냉기/], ['freeze', /빙결/], ['shock', /감전/], ['poison', /중독/],
   ['curse', /저주/], ['stagger', /경직/], ['airborne', /공중/], ['pull', /흡인|끌어당[가-힣]*/], ['purge', /정화/],
   ['spore', /(?<!독)포자/], ['blackFlame', /흑염/], ['stasis', /정지/], ['fear', /겁에 질[가-힣]*|겁먹[가-힣]*|공포/],
@@ -94,7 +94,7 @@ const UI_TERM: Record<string, Parameters<typeof uiIcon>[0]> = {
   cooldown: 'timer', crit: 'star', shield: 'shield', reroll: 'reroll', banish: 'banish', skip: 'skip', catalyst: 'catalyst',
   mastery: 'star', evolve: 'star', fuse: 'swap', loseRapid: 'swap', armor: 'shield', shieldOnKill: 'shield', lifesteal: 'heart', mana: 'xp',
   relic: 'star', passive: 'star', autoSlot: 'lock', reaction: 'ultimate', resonance: 'core',
-  ward: 'shield', enemyTier: 'monster', innate: 'core',
+  ward: 'shield', enemyTier: 'monster', innate: 'core', completeForm: 'star',
 };
 export function termStyle(id: string): { color: string; icon: string | undefined } {
   const el = EL_TERM[id];
@@ -186,7 +186,8 @@ export function spellTip(id: string, view?: SpellSlotView | null, totalDamage = 
   const live = statApi()?.spellStats?.(id, view?.level) ?? null;
   if (view) {
     const max = view.maxLevel || def?.maxLevel || 5;
-    rows.push({ label: t('tip.spell.level'), value: view.level >= max && tier === 0 ? `MAX (${max})` : `${view.level} / ${max}` });
+    // evolved / fused spells are one complete form (no levels, §9.8)
+    rows.push({ label: t('tip.spell.level'), value: tier >= 1 ? t('form.complete') : view.level >= max ? `MAX (${max})` : `${view.level} / ${max}` });
   }
   if (prof) {
     const mana = view ? (view.input === 'channel' ? view.manaPerSec ?? 0 : view.manaCost ?? 0) : prof.mana[0] ?? 0;

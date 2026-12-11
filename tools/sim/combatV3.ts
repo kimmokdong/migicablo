@@ -14,7 +14,7 @@ import { EnemyState, type InputState, type OfferCard, type SpellSlotView, type S
 import { makeArenaWorld } from '../../src/world/testWorld';
 import { CHARACTERS } from '../../src/data/characters';
 import { ENEMY_TYPES } from '../../src/data/enemies';
-import { DIRECTOR } from '../../src/data/director';
+import { DIRECTOR, CALAMITY } from '../../src/data/director';
 import { REACTIONS, REACTION_PARAMS } from '../../src/data/reactions';
 import { SPELLS } from '../../src/data/spells/index';
 import type { ElementId } from '../../src/data/elements';
@@ -81,7 +81,7 @@ interface Row {
   policy: string; seed: string; survived: number; died: boolean; kills: number; manaSpent: number; kpm: number;
   lowMana: number; rapidFire: number; rapidHeldSteps: number; rapidCadence: number;
   dmgTotal: number; shareReaction: number; shareDot: number; topSpell: string; shareTop: number;
-  manaIn: Record<string, number>; ttkT: Array<[number, string, number]>; bossTtk: number; bossStart: number; offerLog: Array<{ t: number; lv: number; reason: string; kinds: string[] }>; picks: Array<{ t: number; reason: string; kind: string }>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
+  manaIn: Record<string, number>; bossHurt: Record<string, number>; bossDmg: Record<string, number>; bossPhaseEnd: number; bossDeath: Record<string, number> | null; bossFight: number; ttkT: Array<[number, string, number]>; bossTtk: number; bossStart: number; offerLog: Array<{ t: number; lv: number; reason: string; kinds: string[] }>; picks: Array<{ t: number; reason: string; kind: string }>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
   spells: string[]; reactions: number; crowd: number; wardBreaks: number;
 }
 
@@ -156,10 +156,17 @@ function run(policy0: string, seed: string): Row {
   const ttk = { trash: [] as number[], mid: [] as number[], elite: [] as number[] };
   const elems = [0, 0, 0, 0];
   const ttkT: Array<[number, string, number]> = [];
-  let bossT0 = -1, bossTtk = NaN;
+  let bossT0 = -1, bossTtk = NaN, bossPhase = 1;
+  const bossHurt: Record<string, number> = {};
+  const bossDmg: Record<string, number> = {};
+  const bossRecent: Array<[number, string, number]> = [];
   const ctx = sim.ctx;
   (ctx.hooks.onHit ??= []).push((c, i, spec, amount) => {
     if (spec.world || !(amount > 0)) return;
+    if (bossT0 >= 0 && c.enemies.elite[i] === 3) {     // damage to the boss by source (spell, or the reaction)
+      const k = spec.reaction ? `rx:${REACTIONS[spec.fromReaction ?? 0]?.id ?? '?'}` : spec.dot ? `dot:${spec.spellId ?? '?'}` : (spec.spellId ?? '?');
+      bossDmg[k] = (bossDmg[k] ?? 0) + amount;
+    }
     const id = c.enemies.id[i];
     let r = first.get(id);
     if (!r) {
@@ -203,6 +210,22 @@ function run(policy0: string, seed: string): Row {
     }
     const evs = sim.drainEvents();
     for (const ev of evs) if (ev.t === 'reaction' && ev.kind !== 'wardBreak') { crowdN++; crowdSum += ev.count ?? 1; }
+    // boss fight: who hurts the player (pattern fx at the hit's source point, else the nearest enemy), per phase
+    if (bossT0 >= 0) for (const ev of evs) {
+      if (ev.t === 'boss' && ev.phase) bossPhase = ev.phase;
+      if (ev.t !== 'playerHit') continue;
+      let src = 'other';
+      const f = ctx.fx.active.find(q => q.alive && q.hostile && Math.abs(q.x - ev.x) < 0.6 && Math.abs(q.z - ev.z) < 0.6);
+      if (f) src = f.kind;
+      else {
+        const e = ctx.enemies; let best = -1, bd = 1e9;
+        for (let i = 0; i < e.count; i++) { if (e.state[i] !== EnemyState.Alive) continue; const d = Math.hypot(e.x[i] - ev.x, e.z[i] - ev.z); if (d < bd) { bd = d; best = i; } }
+        if (best >= 0 && bd < 2) src = e.elite[best] === 3 ? 'boss body' : `add:${ENEMY_TYPES[e.type[best]].id}`;
+      }
+      const key = `P${bossPhase} ${src}`;
+      bossHurt[key] = (bossHurt[key] ?? 0) + ev.amount;
+      bossRecent.push([sim.time, src, ev.amount]);
+    }
     if (HURT) for (const ev of evs) if (ev.t === 'playerHit') {       // --hurt: who hurts the player (nearest enemy)
       const e = ctx.enemies; let best = -1, bd = 1e9;
       for (let i = 0; i < e.count; i++) { if (e.state[i] !== EnemyState.Alive) continue; const d = Math.hypot(e.x[i] - ev.x, e.z[i] - ev.z); if (d < bd) { bd = d; best = i; } }
@@ -223,7 +246,9 @@ function run(policy0: string, seed: string): Row {
     policy: policy0, seed, survived: sim.time, died: !sim.player.alive, kills: st.kills, manaSpent: spent, kpm: spent > 0 ? st.kills / spent * 100 : Infinity,
     lowMana: low / Math.max(1, n), rapidFire: heldReady ? heldFired / heldReady : NaN, rapidHeldSteps: heldReady, rapidCadence: heldSec ? heldCasts / heldSec : NaN,
     dmgTotal: total, shareReaction: (st.damageReaction ?? 0) / Math.max(1, total), shareDot: (st.damageDot ?? 0) / Math.max(1, total), topSpell: top, shareTop: topD / Math.max(1, total),
-    manaIn: { ...(st.manaIn ?? {}) }, offerLog, picks, ttkT, bossTtk, bossStart: bossT0, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions, crowd: crowdN ? crowdSum / crowdN : NaN, wardBreaks: st.reactionCounts.wardBreak ?? 0,
+    manaIn: { ...(st.manaIn ?? {}) }, offerLog, picks, ttkT, bossTtk, bossStart: bossT0, bossHurt, bossDmg, bossPhaseEnd: bossPhase,
+    bossDeath: !sim.player.alive && bossT0 >= 0 ? (() => { const o: Record<string, number> = {}; for (const [t, k, a] of bossRecent) if (t >= sim.time - 6) o[k] = (o[k] ?? 0) + a; return o; })() : null,
+    bossFight: bossT0 >= 0 ? (Number.isFinite(bossTtk) ? bossTtk : sim.time - bossT0) : NaN, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions, crowd: crowdN ? crowdSum / crowdN : NaN, wardBreaks: st.reactionCounts.wardBreak ?? 0,
   };
 }
 
@@ -274,6 +299,19 @@ if (process.argv.includes('--spikes')) {
       return `${f1(median(pre))}→${f1(median(post))}`;
     };
     console.log(`  ${pol.padEnd(14)} ${f1(median(s1.filter(Number.isFinite)))} (${s1.map(f1).join(' ')}) | ${f1(median(s2.filter(Number.isFinite)))} (${s2.map(f1).join(' ')}) | ${tt('trash')} | ${tt('mid')} | ${f1(median(bt.filter(Number.isFinite)))} (${bt.map(v => Number.isFinite(v) ? f1(v) : '—').join(' ')}) | ${rs.filter(r => r.died).length}/${rs.length} | around spikes (90 s before→after) 1st trash ${around(0, 'trash')} mid ${around(0, 'mid')} · 2nd trash ${around(1, 'trash')} mid ${around(1, 'mid')} | deaths at ${rs.filter(r => r.died).map(r => f1(r.survived / 60)).join(' ') || '—'}`);
+  }
+}
+if (BOSS_AT > 0) {
+  // boss detail: fight length vs the enrage clock (CALAMITY.enrageAfter s of pattern time ≈ fight time), damage taken by
+  // source per phase, and for each death the last 6 s by source
+  console.log(`\nboss detail (triggered at ${BOSS_AT} min; enrage after ${CALAMITY.enrageAfter} s of fight):`);
+  for (const r of rows) {
+    const top = Object.entries(r.bossHurt).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ');
+    const death = r.bossDeath ? ` | DIED in phase ${r.bossPhaseEnd}; last 6 s: ${Object.entries(r.bossDeath).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · ')}` : '';
+    const tot = Object.values(r.bossDmg).reduce((a, b) => a + b, 0) || 1;
+    const dealt = Object.entries(r.bossDmg).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} ${Math.round(v / tot * 100)}%`).join(' · ');
+    console.log(`  ${r.policy} ${r.seed}: boss damage by source: ${dealt}`);
+    console.log(`  ${r.policy} ${r.seed}: ${Number.isFinite(r.bossTtk) ? `killed in ${f1(r.bossTtk)} s` : `not killed (${f1(r.bossFight)} s, phase ${r.bossPhaseEnd})`} | hurt: ${top}${death}`);
   }
 }
 if (process.argv.includes('--offers')) {

@@ -11,25 +11,29 @@
 // a small screen flash (≥ 9). A few large, short-lived ground marks (frozen puddle, scorch, mud patch, cracks) are
 // left behind with a hard cap (MARK_CAP alive, never two on top of each other).
 //
-//   shatter         ice shards flung out + cracks + frost                       (white-cyan, instant)
+//   shatter         hard flat shards flung outward + a dry crack star, ice cracks, NO fog   (ice-blue, instant)
 //   toxicDetonation green-yellow bloom + lingering sickly smoke                 (lime, swelling 0.15 s)
 //   conductiveSurge ground arcs racing over the wet sheet + blue-violet ring    (crackle, ripples out)
-//   flashFreeze     flat frost bloom snapping out, crystals rising, ice puddle  (pale blue, snap)
+//   flashFreeze     frost shell snapping INWARD onto bodies (statues) + dense cold ground fog   (deep cyan)
 //   steamBurst      white steam clouds billowing up + hot flash                 (white, slow rise)
 //   purgingFlare    gold-white light pillar, curses lifting off as dark wisps   (gold, vertical)
 //   gravitySlam     indigo ground slam ring + cracks + dust                     (indigo, heavy)
 //   overload        orange-violet explosion with radial sparks and arcs        (orange + violet, violent)
 //   mudRoot         brown mud splash thrown up and splattering, mud patch       (brown, at the feet)
-//   refraction      prism flash with spectral streaks; beams via `chain`        (white + spectrum)
+//   refraction      straight white-gold prism beams with red/blue fringes (`chain`), star glints, no fog (gold)
 //   curseDischarge  dark-violet lightning burst; bolts via `chain`              (violet-black)
 //   wardBreak       the elite's ward shell shatters in its two element colours  (big, crisp)
 //   single-target modifiers (crystalConduct, thermalCrack, crushingSpire, windChill, blight) and spreads
 //   (wildfire, corrosiveSpread, magnetize, barrierBreak) get small bespoke pops.
+//   thermalCrack / crystalConduct / crushingSpire / blight / evaporate also leave a ~1.5 s mark on that one enemy
+//   (cracked-armour glow, crystal shell + arcs, an impaling stone spike, a rot rune, boiling steam; at most 6 alive).
 import { OneShotVisual } from '../core/visual';
 import { RAMP, SPR, SPRG } from '../core/textures';
 import { Emitter, Orient, type PSpec } from '../core/particles';
 import { DecalType } from '../core/decals';
 import type { BoltStyle } from '../core/lightning';
+import type { MeshFx, SurfacePreset } from '../core/meshfx';
+import { Geo } from '../core/geometry';
 import type { SimEvent } from '../../sim/api';
 import type { VfxSystem } from '../system';
 import { wardColours } from '../core/statusBands';
@@ -90,7 +94,7 @@ const PRISM_FLASH = flash(RAMP.light, [1.0, 1.05, 1.2]);
 const PRISM_CORE = core(RAMP.ice, [1.2, 1.15, 1.0]);
 const SPECTRUM: ReadonlyArray<readonly [number, number, number]> = [[1.5, 0.35, 0.3], [1.5, 1.0, 0.2], [0.4, 1.5, 0.4], [0.3, 0.8, 1.6], [0.9, 0.4, 1.6]];
 const PRISM_STREAKS: PSpec[] = SPECTRUM.map((t) => ({ life: [0.3, 0.45], size: [0.16, 0.24], speed: [10, 16], drag: 3, sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.06, ramp: RAMP.neutral, ramp0: 1, ramp1: 0.8, intensity: [2.4, 3.2], tint: t, fadeOut: 0.4, priority: 1 } as PSpec));
-const PRISM_BEAM: Partial<BoltStyle> = { width: 0.09, halo: [0.55, 0.85, 1.4], core: [2.6, 2.5, 2.2], outer: [0.12, 0.1, 0.18], outerWidth: 0.45, roughness: 0.005, forks: 0, forkLen: 0, rejitter: 10, segments: 3, arch: 0 };
+const PRISM_BEAM: Partial<BoltStyle> = { width: 0.1, halo: [1.4, 1.0, 0.45], core: [2.8, 2.5, 1.8], outer: [0.12, 0.1, 0.18], outerWidth: 0.45, roughness: 0.005, forks: 0, forkLen: 0, rejitter: 10, segments: 3, arch: 0 };
 
 const CURSE_FLASH = flash(RAMP.dark, [1.0, 0.7, 1.2]);
 const CURSE_CORE = core(RAMP.lightning, [1.0, 0.55, 1.2]);
@@ -106,6 +110,31 @@ const MAG_FLASH = flash(RAMP.lightning, GRAV_TINT);
 const MAG_TETHER: Partial<BoltStyle> = { width: 0.05, halo: [0.4, 0.3, 1.4], core: [1.4, 1.3, 2.2], outer: [0, 0, 0], outerWidth: 0, roughness: 0.05, forks: 0, forkLen: 0, rejitter: 0.05, segments: 4, arch: 0.3 };
 const ICE_STREAK: PSpec = { life: [0.18, 0.26], size: [0.12, 0.18], sprite: SPRG.ice, orient: Orient.Stretch, stretch: 0.035, ramp: RAMP.ice, ramp0: 0.95, ramp1: 0.8, intensity: [2.2, 2.8], fadeOut: 0.5, priority: 1 };
 
+// shatter: hard, flat, fast shards (no fog) + a few that lie on the ground a beat; dry white-cyan crack star
+const SHARD_HARD: PSpec = { blend: 'alpha', additive: 0.7, life: [0.45, 0.7], size: [0.5, 0.9], speed: [11, 18], gravity: 9, drag: 1.6, sprite: SPRG.ice, spin: [6, 14], ramp: RAMP.ice, ramp0: [0.85, 1], ramp1: 0.8, intensity: [1.8, 2.4], alpha: 1, fadeOut: 0.4, ground: true, priority: 1 };
+const SHARD_REST: PSpec = { blend: 'alpha', additive: 0.6, life: [1.3, 1.7], size: [0.35, 0.55], speed: [3, 6], gravity: 22, drag: 0.6, sprite: SPRG.ice, spin: [2, 5], ramp: RAMP.ice, ramp0: 0.9, ramp1: 0.85, intensity: [1.6, 2], alpha: 1, fadeOut: 0.3, ground: true, priority: 2 };
+const CRACK_STAR: PSpec = { life: [0.1, 0.14], size: [1, 1], sizeEnd: 1.2, sprite: SPR.flare_cross, ramp: RAMP.ice, ramp0: 1, ramp1: 0.9, intensity: [2.6, 3], fadeIn: 0.01, fadeOut: 0.5, priority: 0 };
+// flashFreeze: a frost shell snapping INWARD onto each body (ice statue), dense cold fog hugging the ground
+const SNAP_IN: PSpec = { life: [0.16, 0.2], size: [0.35, 0.55], sprite: SPRG.ice, orient: Orient.Stretch, stretch: 0.05, ramp: RAMP.ice, ramp0: 0.95, ramp1: 0.8, intensity: [2.2, 2.8], fadeIn: 0.03, priority: 1 };
+const ICE_SHELL: PSpec = { blend: 'alpha', additive: 0.45, life: [1.4, 1.7], size: [2.6, 2.6], sizeEnd: 0.55, sizePow: 0.12, sprite: SPR.hex_prism, ramp: RAMP.ice, ramp0: 0.9, ramp1: 0.82, intensity: [1.5, 1.7], tint: [0.55, 1.0, 1.15], alpha: [0.6, 0.7], fadeIn: 0.04, fadeOut: 0.35, priority: 1 };
+const COLD_FOG: PSpec = { blend: 'alpha', additive: 0.15, life: [1.5, 2.1], size: [1.5, 2.3], sizeEnd: 1.7, speed: [0.6, 1.6], drag: 1.4, gravity: 0, sprite: SPRG.smoke, spin: [0.1, 0.4], ramp: RAMP.neutral, ramp0: 0.95, ramp1: 0.88, rampTex: 0.25, intensity: 1.15, tint: [0.62, 0.92, 1.05], alpha: [0.5, 0.65], fadeIn: 0.12, fadeOut: 0.5, priority: 1 };
+// refraction: warm white-gold beams with spectral fringes (chain), star glints that twinkle on for ~1.5 s
+const PRISM_STAR: PSpec = { life: [0.1, 0.14], size: [1, 1], sizeEnd: 1.3, sprite: SPR.star_6pt, ramp: RAMP.light, ramp0: 1, ramp1: 0.85, intensity: [2.4, 2.8], tint: [1.2, 1.05, 0.75], fadeIn: 0.01, fadeOut: 0.4, priority: 0 };
+const GLINT: PSpec = { life: [0.9, 1.5], size: [0.35, 0.6], speed: [0.2, 0.7], gravity: -0.5, drag: 1, sprite: SPR.star_4pt, spin: [1, 3], ramp: RAMP.light, ramp0: 1, ramp1: 0.85, intensity: [3, 4.2], tint: [1.2, 1.05, 0.7], fadeIn: 0.06, fadeOut: 0.5, delay: [0, 0.4], priority: 2 };
+const FRINGE_R: Partial<BoltStyle> = { width: 0.05, halo: [0.9, 0.15, 0.1], core: [1.6, 0.4, 0.3], outer: [0, 0, 0], outerWidth: 0, roughness: 0.004, forks: 0, forkLen: 0, rejitter: 10, segments: 3, arch: 0 };
+const FRINGE_B: Partial<BoltStyle> = { width: 0.05, halo: [0.15, 0.3, 1.1], core: [0.4, 0.7, 1.8], outer: [0, 0, 0], outerWidth: 0, roughness: 0.004, forks: 0, forkLen: 0, rejitter: 10, segments: 3, arch: 0 };
+// single-target marks (~1.5 s on the one enemy, re-emitted at its current position)
+const LAVA_CRACK: PSpec = { life: [0.14, 0.2], size: [1.1, 1.4], sprite: SPR.lightning_flare, spin: [0, 0.5], ramp: RAMP.fire, ramp0: 0.95, ramp1: 0.85, intensity: [2.6, 3.2], tint: [1.3, 0.7, 0.35], fadeIn: 0.02, priority: 2 };
+const DRIP_EMBER: PSpec = { life: [0.4, 0.6], size: [0.1, 0.16], speed: [0.3, 1], gravity: 4, sprite: SPR.ember, ramp: RAMP.fire, ramp0: 0.95, ramp1: 0.6, intensity: [3, 4], priority: 3 };
+const CRYSTAL_MARK: PSpec = { blend: 'alpha', additive: 0.8, life: [0.22, 0.3], size: [1.8, 2.0], sprite: SPR.hex_prism, ramp: RAMP.ice, ramp0: 0.9, ramp1: 0.85, intensity: [1.6, 2], tint: [0.75, 0.9, 1.3], alpha: 0.75, fadeIn: 0.03, priority: 2 };
+const ARC_TICK: PSpec = { life: [0.08, 0.12], size: [0.9, 1.2], sprite: SPR.lightning_flare, spin: [0, 6], ramp: RAMP.lightning, ramp0: 1, ramp1: 0.85, intensity: [3, 3.6], priority: 2 };
+const BLIGHT_RUNE: PSpec = { blend: 'alpha', additive: 0.55, life: [0.55, 0.65], size: [1.3, 1.5], speed: [0.3, 0.6], gravity: -1, sprite: SPRG.rune, ramp: RAMP.poison, ramp0: 0.75, ramp1: 0.6, intensity: [1.8, 2.2], tint: [0.55, 1.1, 0.2], alpha: 1, fadeIn: 0.08, fadeOut: 0.4, priority: 2 };
+const STEAM_TICK: PSpec = { blend: 'alpha', additive: 0.35, life: [0.8, 1.1], size: [0.8, 1.1], sizeEnd: 2.2, speed: [1, 2], drag: 1, gravity: -2.2, sprite: SPRG.smoke, spin: [0.2, 0.6], ramp: RAMP.neutral, ramp0: 0.97, ramp1: 0.9, intensity: 1.3, tint: [1.1, 0.95, 0.85], alpha: [0.75, 0.9], fadeIn: 0.06, fadeOut: 0.5, priority: 2 };
+const SPIKE: SurfacePreset = {
+  ramp: RAMP.earth, rampLo: 0.35, rampHi: 0.62, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1, tint: [1.0, 0.85, 0.7],
+  noiseA: [3, 3, 0, 0], chanA: 'cracks', noiseB: [6, 6, 0, 0], chanB: 'worley', mix: 0.4, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, 0.35, 0, 0], side: 'front',
+};
+
 // the ward shatter is tinted per event: the specs share these mutable tints (read when the particles spawn)
 const TA: [number, number, number] = [1, 1, 1], TB: [number, number, number] = [1, 1, 1], TM: [number, number, number] = [1, 1, 1];
 const WARD_SHARD_A: PSpec = { blend: 'alpha', additive: 0.8, life: [0.6, 1.0], size: [0.45, 0.8], speed: [6, 12], gravity: 10, drag: 1.4, sprite: SPRG.ice, spin: [4, 12], ramp: RAMP.neutral, ramp0: 0.95, ramp1: 0.8, intensity: [2, 2.6], tint: TA, alpha: 1, fadeOut: 0.6, ground: true, priority: 0 };
@@ -119,16 +148,16 @@ interface Look { ring: RGB; light: RGB; ringK: number; dome?: PSpec; }
 const dome = (ramp: number, tint?: readonly [number, number, number]): PSpec =>
   ({ life: [0.22, 0.3], size: [1, 1], sizeEnd: 1.15, sprite: SPR.glow_soft, ramp, ramp0: 0.85, ramp1: 0.6, intensity: [0.7, 0.8], tint, fadeIn: 0.04, fadeOut: 0.3, priority: 1 });
 const LOOK: Record<string, Look> = {
-  shatter: { ring: [0.5, 0.8, 1.2], light: [0.6, 0.85, 1], ringK: 1, dome: dome(RAMP.ice) },
+  shatter: { ring: [0.55, 0.85, 1.3], light: [0.6, 0.85, 1], ringK: 1.2 },
   toxicDetonation: { ring: [0.45, 0.9, 0.12], light: [0.55, 1, 0.2], ringK: 1, dome: dome(RAMP.poison) },
   conductiveSurge: { ring: [0.25, 0.4, 1.3], light: [0.5, 0.6, 1], ringK: 1.1, dome: dome(RAMP.lightning, [0.6, 0.8, 1.3]) },
-  flashFreeze: { ring: [0.6, 0.85, 1.2], light: [0.6, 0.85, 1], ringK: 1, dome: dome(RAMP.ice) },
+  flashFreeze: { ring: [0.2, 0.85, 1.1], light: [0.3, 0.85, 1], ringK: 0.9 },
   steamBurst: { ring: [0.8, 0.8, 0.8], light: [1, 0.8, 0.6], ringK: 0.7, dome: dome(RAMP.neutral, [1, 0.95, 0.9]) },
   purgingFlare: { ring: [1.3, 1.0, 0.4], light: [1, 0.85, 0.45], ringK: 1, dome: dome(RAMP.light) },
   gravitySlam: { ring: [0.45, 0.35, 1.3], light: [0.5, 0.4, 1], ringK: 1.3, dome: dome(RAMP.void, GRAV_TINT) },
   overload: { ring: [1.3, 0.45, 0.2], light: [1, 0.55, 0.5], ringK: 1.1, dome: dome(RAMP.fire, [1.1, 0.75, 1.0]) },
   mudRoot: { ring: [0.35, 0.25, 0.14], light: [0.8, 0.6, 0.35], ringK: 0 },
-  refraction: { ring: [1.0, 1.0, 1.2], light: [0.9, 0.95, 1], ringK: 0.8, dome: dome(RAMP.light, [0.9, 1.0, 1.2]) },
+  refraction: { ring: [1.3, 1.05, 0.55], light: [1, 0.85, 0.55], ringK: 0 },
   curseDischarge: { ring: [0.6, 0.15, 1.2], light: [0.6, 0.3, 1], ringK: 1, dome: dome(RAMP.dark, [1.0, 0.6, 1.3]) },
   wardBreak: { ring: [1.2, 1.2, 1.2], light: [1, 1, 1], ringK: 1.2 },
 };
@@ -150,10 +179,10 @@ const sig = (c: readonly [number, number, number], dark = false, add = 0.45): Si
     alpha: [0.75, 0.9], turb: 0.3, fadeIn: 0.1, fadeOut: 0.5, delay: [0, 0.25], priority: 2 },
 });
 const SIG: Record<string, Sig> = {
-  shatter: sig([0.55, 0.85, 1.15]), toxicDetonation: sig([0.55, 1.0, 0.08]), conductiveSurge: sig([0.3, 0.5, 1.35]),
-  flashFreeze: sig([0.75, 0.92, 1.15]), steamBurst: sig([1.0, 1.0, 1.0], false, 0.2), purgingFlare: sig([1.35, 1.0, 0.3]),
+  toxicDetonation: sig([0.55, 1.0, 0.08]), conductiveSurge: sig([0.3, 0.5, 1.35]),
+  steamBurst: sig([1.0, 1.0, 1.0], false, 0.2), purgingFlare: sig([1.35, 1.0, 0.3]),
   gravitySlam: sig([0.2, 0.12, 0.55], true), overload: sig([1.35, 0.45, 0.08]), mudRoot: sig([0.34, 0.22, 0.1], true),
-  refraction: sig([1.1, 1.1, 1.25]), curseDischarge: sig([0.32, 0.06, 0.55], true), wardBreak: sig([1, 1, 1]),
+  curseDischarge: sig([0.32, 0.06, 0.55], true), wardBreak: sig([1, 1, 1]),
   crystalConduct: sig([0.55, 0.75, 1.4]), thermalCrack: sig([1.35, 0.55, 0.15]), crushingSpire: sig([0.4, 0.27, 0.13], true),
   wildfire: sig([1.35, 0.4, 0.05]), windChill: sig([0.75, 1.0, 1.05]), corrosiveSpread: sig([0.45, 0.95, 0.1]),
   blight: sig([0.2, 0.3, 0.05], true), magnetize: sig([0.3, 0.2, 0.9], true), barrierBreak: sig([1.35, 1.1, 0.5]),
@@ -162,9 +191,9 @@ const SIG: Record<string, Sig> = {
 // reaction glow on the bodies: every enemy the reaction went through glows in the reaction's colour for ~1.4 s (the
 // "beat after" read). Palette index per kind, uploaded once into the enemy shader's uReactCol.
 const GLOW: Array<[string, readonly [number, number, number]]> = [
-  ['shatter', [0.7, 1.1, 1.6]], ['toxicDetonation', [0.8, 1.7, 0.1]], ['conductiveSurge', [0.45, 0.7, 2.0]], ['flashFreeze', [0.45, 1.25, 1.9]],
+  ['shatter', [0.75, 1.15, 2.0]], ['toxicDetonation', [0.8, 1.7, 0.1]], ['conductiveSurge', [0.45, 0.7, 2.0]], ['flashFreeze', [0.05, 1.35, 1.45]],
   ['steamBurst', [1.3, 1.3, 1.3]], ['purgingFlare', [2.0, 1.5, 0.4]], ['gravitySlam', [0.7, 0.4, 1.9]], ['overload', [2.0, 0.7, 0.15]],
-  ['mudRoot', [0.95, 0.48, 0.12]], ['refraction', [1.7, 1.45, 0.95]], ['curseDischarge', [1.2, 0.25, 1.9]], ['wardBreak', [1.6, 1.6, 1.6]],
+  ['mudRoot', [0.95, 0.48, 0.12]], ['refraction', [2.0, 1.5, 0.45]], ['curseDischarge', [1.2, 0.25, 1.9]], ['wardBreak', [1.6, 1.6, 1.6]],
   ['crystalConduct', [0.8, 1.0, 2.0]], ['thermalCrack', [2.0, 0.8, 0.25]], ['crushingSpire', [1.1, 0.6, 0.2]], ['wildfire', [2.0, 0.6, 0.1]],
   ['windChill', [1.0, 1.5, 1.6]], ['corrosiveSpread', [0.7, 1.5, 0.15]], ['blight', [0.6, 1.0, 0.2]], ['magnetize', [0.7, 0.5, 1.9]],
   ['barrierBreak', [2.0, 1.7, 0.7]], ['evaporate', [1.9, 1.1, 0.6]],
@@ -180,7 +209,8 @@ const scaleOf = (count: number): number => 1 + 0.5 * Math.log2(Math.max(1, count
 const MARK_CAP = 6, MARK_LIFE = 3.5;
 const markX = new Float32Array(MARK_CAP), markZ = new Float32Array(MARK_CAP), markR = new Float32Array(MARK_CAP), markT = new Float32Array(MARK_CAP).fill(-1e9);
 const enum Mark { Scorch, IcePuddle, Frost, Mud, Cracks }
-function groundMark(sys: VfxSystem, kind: Mark, x: number, z: number, r: number): void {
+const CRACK_GRAV: RGB = [0.6, 0.5, 1.3];
+function groundMark(sys: VfxSystem, kind: Mark, x: number, z: number, r: number, crackRamp: number = RAMP.gravity, crackCol: RGB = CRACK_GRAV): void {
   // never stack two marks: refresh nothing if one alive overlaps; otherwise take a free (expired) slot or skip
   let slot = -1;
   for (let i = 0; i < MARK_CAP; i++) {
@@ -206,8 +236,8 @@ function groundMark(sys: VfxSystem, kind: Mark, x: number, z: number, r: number)
     else { d.color = [0.07, 0.045, 0.02]; d.color2 = [0.08, 0.06, 0.04]; d.p0 = 2.0; }
     d.alpha = 1; d.spawn = sys.time; d.life = MARK_LIFE; d.fadeIn = 0.06; d.fadeOut = 1.2; d.commit();
   } else {
-    const d = sys.decals.alloc(DecalType.Cracks); d.x = x; d.z = z; d.size(r); d.rot = rot; d.seed = seed; d.cell = RAMP.gravity;
-    d.color = [0.6, 0.5, 1.3]; d.p0 = 1; d.alpha = 1; d.spawn = sys.time; d.life = 1.6; d.fadeIn = 0.02; d.fadeOut = 1.0; d.commit();
+    const d = sys.decals.alloc(DecalType.Cracks); d.x = x; d.z = z; d.size(r); d.rot = rot; d.seed = seed; d.cell = crackRamp;
+    d.color = crackCol; d.p0 = 1; d.alpha = 1; d.spawn = sys.time; d.life = 1.6; d.fadeIn = 0.02; d.fadeOut = 1.0; d.commit();
   }
 }
 
@@ -230,6 +260,8 @@ export class ReactionBurst extends OneShotVisual {
   readonly tp = new Float32Array(MAXT * 4);   // x, y, z, delay
   readonly tid = new Int32Array(MAXT);
   nt = 0; private popped = 0; private S = 1; private gy = 0;
+  // single-target mark (~1.5 s on the one enemy): kind index into MARK_KINDS, emission accumulator, crushingSpire spike
+  private mk = -1; private macc = 0; private spike: MeshFx | null = null;
 
   /** pick the nearest (count − 1) enemies inside the radius (they went off with the struck one) */
   struck = -1;
@@ -272,9 +304,10 @@ export class ReactionBurst extends OneShotVisual {
     if (look.dome) { glow(sys, x, z, reach * 1.25, look.light, 0.85, 0.3 + 0.04 * S); em.size = Math.min(3.2, 2 + reach * 0.25); P.point(look.dome, 1, em); em.size = 1; }
     switch (k) {
       case 'shatter': {
-        em.size = Math.min(4.5, 3.7 * Math.sqrt(S)); P.point(ICE_FLASH, 1, em); em.size = 1.6; P.point(ICE_CORE, 1, em);
-        em.size = 1; P.sphere(ICE_SHARD, 16 + 6 * S, em, 0.4, 0.35); P.sphere(ICE_MOTE, 6, em, 0.6);
-        groundMark(sys, Mark.Frost, x, z, Math.min(5, R * 0.6 + S * 0.6));
+        // hard outward shards, a dry crack star, ice-white cracks on the ground — no glow dome, no fog
+        em.size = Math.min(4.2, 2.6 * Math.sqrt(S)); P.point(CRACK_STAR, 1, em); em.size = 1;
+        P.ring(SHARD_HARD, 20 + 6 * S, em, 0.4, 1, 0.12, 0, 0.3); P.sphere(SHARD_REST, 6 + 2 * S, em, 0.4, 0.2);
+        groundMark(sys, Mark.Cracks, x, z, Math.min(5, R * 0.6 + S * 0.6), RAMP.ice, [0.9, 1.3, 1.8]);
         break;
       }
       case 'toxicDetonation': {
@@ -295,9 +328,10 @@ export class ReactionBurst extends OneShotVisual {
         break;
       }
       case 'flashFreeze': {
-        em.size = Math.min(4.5, 4.1 * Math.sqrt(S)); P.point(ICE_FLASH, 1, em);
-        em.at(x, gy + 0.15, z); em.size = 1; P.ring(SNOW, 14 + 4 * S, em, 0.3, 1, 0.3); P.disc(FROST_RISE, 8 + 3 * S, em, R * 0.5, 0.4);
-        ring(sys, x, z, reach * 0.8, [0.7, 0.9, 1.2], 1.6, 0.22, 0.25);
+        // a frost shell snaps inward onto the struck body (ice statue) + a dense cold fog rolls over the ground
+        em.size = 1; P.ring(SNAP_IN, 16, em, 2.2, -1, 0, 0, 0.2); P.point(ICE_SHELL, 1, em);
+        em.at(x, gy + 0.35, z); em.size = Math.min(1.8, 1 + 0.2 * S); P.disc(COLD_FOG, 6 + 3 * S, em, reach * 0.7, 0.6); em.size = 1;
+        ring(sys, x, z, reach * 0.8, [0.2, 0.85, 1.1], 1.6, 0.22, 0.25);
         groundMark(sys, Mark.IcePuddle, x, z, Math.min(5, R * 0.75 + S * 0.5));
         break;
       }
@@ -340,8 +374,10 @@ export class ReactionBurst extends OneShotVisual {
         break;
       }
       case 'refraction': {
-        em.size = Math.min(4.5, 4.4 * Math.sqrt(S)); P.point(PRISM_FLASH, 1, em); em.size = 2.2; P.point(PRISM_CORE, 1, em); em.size = 1;
-        for (let i = 0; i < PRISM_STREAKS.length; i++) P.sphere(PRISM_STREAKS[i], 3 + Math.round(S), em, 0.2, 0.1);
+        // a warm white-gold star with spectral streaks; the straight beams come from the `chain` event; glints linger
+        em.size = Math.min(4, 2.8 * Math.sqrt(S)); P.point(PRISM_STAR, 1, em); em.size = 1;
+        for (let i = 0; i < PRISM_STREAKS.length; i++) P.sphere(PRISM_STREAKS[i], 2 + Math.round(S * 0.5), em, 0.2, 0.1);
+        P.sphere(GLINT, 6, em, 0.8, 0.2);
         break;
       }
       case 'curseDischarge': {
@@ -430,10 +466,19 @@ export class ReactionBurst extends OneShotVisual {
     if (sg) {
       em.reset(); em.groundY = gy; em.at(x, gy + 1.3, z);
       em.size = Math.min(2.6, 1 + 0.35 * S); P.sphere(sg.cloud, 3 + Math.round(S), em, 0.5, 0.3);
-      em.size = 1; P.sphere(sg.after, 4 + 2 * Math.round(S), em, 0.6, 0.2);
+      em.size = 1; P.sphere(sg.after, 2 + Math.round(S), em, 0.6, 0.2);
       // single-target modifiers (no crowd): a short coloured column over the one enemy + more lingering wisps, so a
       // reaction that carries no burst damage still has its own clear cue
-      if (this.count <= 1) { em.at(x, gy + 0.3, z); em.size = 1.1; P.line(sg.pillar, 7, em, x, gy + 5.5, z); em.at(x, gy + 1.3, z); em.size = 1.1; P.sphere(sg.after, 8, em, 0.5, 0.2); }
+      if (this.count <= 1 && (k !== 'evaporate' || this.mk >= 0)) { em.at(x, gy + 0.3, z); em.size = 1.1; P.line(sg.pillar, 7, em, x, gy + 5.5, z); em.at(x, gy + 1.3, z); em.size = 1.1; P.sphere(sg.after, 4, em, 0.5, 0.2); }
+    }
+    // single-target modifiers: a mark that stays ~1.5 s on that one enemy, so a glance later still finds it
+    this.mk = this.count <= 1 && MARK_KINDS.includes(k) && markSlot(sys.time) ? MARK_KINDS.indexOf(k) : -1; this.macc = 0; this.spike = null;
+    if (this.mk >= 0) {
+      this.duration = Math.max(this.duration, MARK_LIFE_S + 0.1);
+      if (k === 'crushingSpire') {
+        const sp = this.spike = this.mesh(Geo.cone(7, 3), SPIKE, 'alpha', 1);
+        sp.mesh.position.set(x, gy - 0.1, z); sp.mesh.rotation.set((this.rng.next() - 0.5) * 0.3, 0, (this.rng.next() - 0.5) * 0.3); sp.mesh.scale.set(0.01, 0.01, 0.01);
+      }
     }
     // emphasis for a pack going off (VFX only, budgeted)
     if (this.count >= 5 && k !== 'gravitySlam' && sys.budget.allow(1)) sys.screen.shock(x, gy + 0.2, z, reach * 1.3, Math.min(0.045, 0.02 + 0.002 * this.count), 0.45);
@@ -441,30 +486,68 @@ export class ReactionBurst extends OneShotVisual {
     if (this.count >= 9) sys.feedback.flash(look.light[0], look.light[1], look.light[2], Math.min(0.12, 0.03 + 0.006 * this.count));
   }
 
-  protected override onTick(): void {
+  protected override onTick(dt: number): void {
     const sys = this.sys, P = sys.particles, em = this.em, k = this.kind;
+    if (this.mk >= 0 && this.age < MARK_LIFE_S) this.markTick(dt);
     while (this.popped < this.nt && this.age >= this.tp[this.popped * 4 + 3]) {
       const o = this.popped++ * 4, x = this.tp[o], y = this.tp[o + 1], z = this.tp[o + 2], gy = sys.ground(x, z);
       em.reset(); em.groundY = gy; em.at(x, y, z);
       switch (k) {
-        case 'shatter': em.size = 2.5; P.point(ICE_FLASH, 1, em); em.size = 1; P.sphere(ICE_SHARD, 7, em, 0.3, 0.4); break;
+        case 'shatter': em.size = 1.8; P.point(CRACK_STAR, 1, em); em.size = 1; P.ring(SHARD_HARD, 8, em, 0.3, 1, 0.15, 0, 0.3); P.sphere(SHARD_REST, 2, em, 0.3, 0.2); break;
         case 'toxicDetonation': em.size = 2.7; P.point(TOX_BLOOM, 1, em); em.size = 1; P.sphere(TOX_BLOB, 5, em, 0.2, 0.5); P.sphere(TOX_SMOKE, 1, em, 0.2, 0.2); break;
         case 'conductiveSurge': em.size = 2.2; P.point(SURGE_FLASH, 1, em); em.size = 1; P.sphere(SURGE_SPARK, 5, em, 0.15, 0.3); break;
-        case 'flashFreeze': em.size = 2.4; P.point(ICE_FLASH, 1, em); em.at(x, gy + 0.1, z); em.size = 1; P.disc(FROST_RISE, 4, em, 0.4, 0.3); break;
+        case 'flashFreeze': em.at(x, y - 0.4, z); em.size = 0.8; P.ring(SNAP_IN, 8, em, 1.6, -1, 0, 0, 0.2); P.point(ICE_SHELL, 1, em); em.at(x, gy + 0.35, z); em.size = 1.2; P.disc(COLD_FOG, 2, em, 0.6, 0.6); break;
         case 'steamBurst': em.at(x, gy + 1.2, z); em.size = 1.7; P.disc(STEAM, 3, em, 0.4, 0.5); break;
         case 'purgingFlare': em.size = 2.2; P.point(GOLD_FLASH, 1, em); em.at(x, gy + 0.2, z); em.size = 1; P.disc(GOLD_RISE, 5, em, 0.3); P.disc(DARK_WISP, 1, em, 0.3); em.size = 0.7; P.line(GOLD_PILLAR, 5, em, x, gy + 4.5, z); break;
         case 'gravitySlam': em.at(x, gy + 0.2, z); em.size = 0.7; P.ring(DUST, 4, em, 0.4, 1, 0.1); ring(sys, x, z, 1.4, [0.45, 0.35, 1.3], 1.8, 0.25, 0.2); break;
         case 'overload': em.size = 2.5; P.point(OVR_FLASH, 1, em); em.size = 1; P.sphere(OVR_SPARK, 7, em, 0.2, 0.3); break;
         case 'mudRoot': em.at(x, gy + 0.1, z); em.size = 1.8; P.point(MUD_CROWN, 1, em); em.size = 1; P.ring(MUD, 6, em, 0.3, 1, 0.9); break;
-        case 'refraction': em.size = 2.4; P.point(PRISM_FLASH, 1, em); break;
+        case 'refraction': em.size = 1.7; P.point(PRISM_STAR, 1, em); em.size = 1; P.sphere(GLINT, 3, em, 0.5, 0.2); break;
         case 'curseDischarge': em.size = 2.4; P.point(CURSE_FLASH, 1, em); em.size = 1; P.sphere(CURSE_SPARK, 5, em, 0.2, 0.2); break;
         default: em.size = 1.2; P.point(WARD_FLASH, 1, em);
       }
       const sg = SIG[k];
-      if (sg) { em.at(x, gy + 1.2, z); em.size = 0.9; P.point(sg.cloud, 1, em); em.size = 0.85; P.sphere(sg.after, 3, em, 0.4, 0.2); }
+      if (sg) { em.at(x, gy + 1.2, z); em.size = 0.9; P.point(sg.cloud, 1, em); em.size = 0.85; P.sphere(sg.after, 2, em, 0.4, 0.2); }
     }
   }
+  /** single-target mark: re-emitted at the struck enemy's current position for MARK_LIFE_S */
+  private markTick(dt: number): void {
+    const self = this;
+    const sys = self.sys, e = sys.enemies, P = sys.particles, em = self.em;
+    // follow the struck enemy (by id); fall back to where it was struck
+    let x = self.x, z = self.z, top = 1.4;
+    if (e && self.struck >= 0) for (let i = 0; i < e.count; i++) if (e.id[i] === self.struck) { x = e.x[i]; z = e.z[i]; top = Math.max(1.1, e.radius[i] * 2.4); break; }
+    const gy = sys.ground(x, z), a = self.age, fade = 1 - smooth01((a - (MARK_LIFE_S - 0.4)) / 0.4);
+    if (self.spike) {
+      const up = Math.min(1, a / 0.1), sink = smooth01((a - (MARK_LIFE_S - 0.35)) / 0.35);
+      self.spike.mesh.position.set(x, gy - 0.1 - sink * 2.2, z); self.spike.mesh.scale.set(0.5, 2.6 * up, 0.5); self.spike.alpha = 1 - sink * 0.5;
+      return;
+    }
+    self.macc += MARK_RATE[self.mk] * dt * fade;
+    while (self.macc >= 1) {
+      self.macc -= 1;
+      em.reset(); em.groundY = gy; em.at(x, gy + top * 0.6, z);
+      switch (self.mk) {
+        case 0: em.size = 1; P.point(LAVA_CRACK, 1, em); if (sys.rng.next() < 0.4) P.sphere(DRIP_EMBER, 1, em, 0.4, 0); break;   // thermalCrack: cracked-armour glow
+        case 1: P.point(CRYSTAL_MARK, 1, em); if (sys.rng.next() < 0.6) { em.at(x, gy + top * (0.4 + 0.5 * sys.rng.next()), z); P.point(ARC_TICK, 1, em); } break;   // crystalConduct
+        case 3: em.at(x, gy + top + 0.5, z); P.point(BLIGHT_RUNE, 1, em); break;   // blight: a rune of rot over the head
+        case 4: em.at(x, gy + top * 0.8, z); P.sphere(STEAM_TICK, 1, em, 0.3, 0.5); break;   // evaporate: steam keeps boiling off
+      }
+    }
 }
+
+}
+
+const MARK_LIFE_S = 1.5;
+// at most MARK_MAX single-target marks alive (evaporate can fire on every fire hit on a wet pack): a ring of start times
+const MARK_MAX = 6, markStart = new Float32Array(MARK_MAX).fill(-1e9);
+function markSlot(now: number): boolean {
+  for (let i = 0; i < MARK_MAX; i++) if (now - markStart[i] >= MARK_LIFE_S) { markStart[i] = now; return true; }
+  return false;
+}
+const MARK_KINDS = ['thermalCrack', 'crystalConduct', 'crushingSpire', 'blight', 'evaporate'];
+const MARK_RATE = [16, 10, 0, 7, 12];   // emissions per second
+const smooth01 = (t: number): number => { const c = t < 0 ? 0 : t > 1 ? 1 : t; return c * c * (3 - 2 * c); };
 
 // ---- chain links in each reaction's style -------------------------------------------------------------------------
 function chainLinks(sys: VfxSystem, ev: ChainEv): void {
@@ -474,7 +557,14 @@ function chainLinks(sys: VfxSystem, ev: ChainEv): void {
     // conductiveSurge / curseDischarge / magnetize / refraction: each target linked from the source (points[0])
     const a = 0, b = i * 3;
     const ax = p[a], ay = p[a + 1], az = p[a + 2], bx = p[b], by = p[b + 1], bz = p[b + 2];
-    if (k === 'refraction') sys.boltFromPool().strike(ax, ay + 0.4, az, bx, by, bz, sys.time, 0.28, sys.rng.next() * 100, PRISM_BEAM, 1);
+    if (k === 'refraction') {
+      // straight warm white-gold beam with a red and a blue fringe just beside it (spectral edges)
+      sys.boltFromPool().strike(ax, ay + 0.4, az, bx, by, bz, sys.time, 0.32, sys.rng.next() * 100, PRISM_BEAM, 1);
+      if (sys.budget.allow(2)) {
+        sys.boltFromPool().strike(ax, ay + 0.55, az, bx, by + 0.15, bz, sys.time, 0.32, 0, FRINGE_R, 2);
+        sys.boltFromPool().strike(ax, ay + 0.25, az, bx, by - 0.15, bz, sys.time, 0.32, 0, FRINGE_B, 2);
+      }
+    }
     else if (k === 'curseDischarge') sys.boltFromPool().strike(ax, ay + 0.3, az, bx, by, bz, sys.time, 0.24, sys.rng.next() * 100, CURSE_BOLT, 1);
     else if (k === 'conductiveSurge') {
       const g0 = sys.ground(ax, az), g1 = sys.ground(bx, bz);

@@ -16,14 +16,16 @@ import { spellIcon, passiveIcon, relicIcon } from './icons';
 import { setTip, type TipContent, type TipRow } from './tooltip';
 import { spellTip, passiveTip, relicTip, termTip, termStyle } from './glossary';
 import { buildReactionBlock } from './reactionView';
+import { nextStepText } from './growthInfo';
 import { statApi, rowLabel, fmtVal, breakdownTip, markPlayerRows, sourceName } from './statView';
 
 const MAX_SLOTS = 5, MAX_PASSIVES = 5;
 const fmtDmg = (n: number) => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : Math.round(n).toLocaleString('ko-KR');
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/** Base spells: Lv.N / MAX; evolved / fused spells are one complete form (no levels, §9.8). */
 function lvText(s: { tier: number; level: number; maxLevel: number }): string {
-  const pre = s.tier === 1 ? 'II-' : s.tier === 2 ? 'III-' : '';
-  return s.level >= s.maxLevel && s.tier === 0 ? 'MAX' : `Lv.${pre}${s.level}`;
+  if (s.tier >= 1) return t('form.complete');
+  return s.level >= s.maxLevel ? 'MAX' : `Lv.${s.level}`;
 }
 
 type Group = 'attack' | 'survival' | 'move' | 'growth' | 'rules';
@@ -103,7 +105,9 @@ export class StatusPanel {
         h('span', 'sp-main', null,
           h('span', 'sp-name', null, h('b', null, { text: spellName(s.id) }), h('span', 'sp-lv', { text: lvText(s) })),
           h('span', 'sp-sub', { text: [s.input ? t(`input.${s.input}`) : '', s.aim ? t(`aim.${s.aim}`) : '', cost].filter(Boolean).join(' · ') }),
-          sub2 ? h('span', 'sp-sub sp-rec num', { text: sub2 }) : null),
+          sub2 ? h('span', 'sp-sub sp-rec num', { text: sub2 }) : null,
+          // a base spell at max level: the next step the data allows (진화 가능 · 융합 가능: …)
+          s.tier === 0 && s.level >= s.maxLevel ? ((nx) => nx ? h('span', 'sp-sub sp-next', { text: nx }) : null)(nextStepText(s.id, statApi()?.elementPool, spells.map((o) => ({ id: o.id, level: o.level, tier: o.tier })))) : null),
         h('span', 'sp-dmg', null,
           h('b', 'num', { text: fmtDmg(dmg) }),
           h('span', 'sp-pct num', { text: `${Math.round(dmg / total * 100)}%` }),

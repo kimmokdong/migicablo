@@ -3,7 +3,7 @@
 // XP bar along the bottom. Centre stays clear except transient banners (upper third) and the interact prompt.
 import './hud.css';
 import './poi.css';
-import type { SimApi, SimEvent, SpellSlotView, PoiView } from '../sim/api';
+import type { SimApi, SimEvent, SpellSlotView, PoiView, GrowthOption } from '../sim/api';
 import type { WorldData } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { SPELLS } from '../data/spells/index';
@@ -18,6 +18,8 @@ import { SealObjective } from './objective';
 import { Nameplates } from './nameplates';
 import { legendTip } from './poiLegend';
 import { ReactionHud } from './reactionHud';
+import { SlotMorph, growthReady, type Growth } from './slotMorph';
+import { GrowthMoment } from './growthMoment';
 import { poiViewsOf, poiVerb, poiGives, poiReason, isAuto, interactLabel, preloadPoiEmblems, poiEmblem } from './poiInfo';
 
 const SLOTS = 5;
@@ -41,6 +43,7 @@ export class Hud {
   private lvBadge!: LiveText; private hpNum!: LiveText; private shNum!: LiveText;
   private hpBar!: HTMLElement; private hpFill!: LiveBar; private hpLag!: LiveBar; private shield!: LiveBar;
   private manaBar!: HTMLElement; private manaFill!: LiveBar; private manaNum!: LiveText;
+  private morph!: SlotMorph; private growthCard!: GrowthMoment; private growthT = 0; private growthOpts: readonly GrowthOption[] | null = null; private growth: Growth[] = [];
   private manaGain!: HTMLElement; private manaReactLast = -1; private manaGainAcc = 0; private manaGainT = 0;
   /** key labels shown on the five spell slots (set by the game scene from its bindings) */
   slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E', 'R'];
@@ -87,6 +90,8 @@ export class Hud {
     this.rx = new ReactionHud(this.slots.map((s) => s.root));
     this.plates.el.after(this.rx.layer);
     this.el.append(this.rx.feed, this.rx.learn, this.rx.aim);
+    this.growthCard = new GrowthMoment(this.el, this.morph);
+    this.el.append(this.growthCard.el);
   }
 
   private build(): void {
@@ -207,6 +212,8 @@ export class Hud {
     }
     this.passives = h('div', 'hud-passives');
     bl.append(slots, this.passives);
+    slots.style.position = 'relative';
+    this.morph = new SlotMorph(this.slots.map((s) => s.root), slots);
 
     // ── xp
     this.xp = h('div', 'hud-xp');
@@ -262,7 +269,7 @@ export class Hud {
     );
     preloadPoiEmblems(); this.core.innerHTML = poiEmblem('core'); this.objective.reset(); this.objective.refreshIcon(); this.plates.reset(); this.plates.refreshIcons();
     this.promptSig = ''; this.promptKind = ''; this.lastSeals = -1; this.plates.key = this.interactKey;
-    this.toastSeen.clear(); this.rx.reset(); this.manaReactLast = -1; this.manaGainT = 0; this.manaGain.classList.remove('on'); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
+    this.toastSeen.clear(); this.rx.reset(); this.morph.reset(); this.growthCard.reset(); this.growthT = 0; this.manaReactLast = -1; this.manaGainT = 0; this.manaGain.classList.remove('on'); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
     this.hpLagV = 1; this.lastHp = -1; this.passSig = ''; this.bossIdx = -1;
     for (const s of this.slots) s.sig = '#';
     this.el.classList.remove('hud-hidden');
@@ -352,7 +359,7 @@ export class Hud {
     // minimap
     this.minimap.update(dt, sim, this.map.clientWidth ? this.map.clientWidth * 0.904 : 160);
     // spell slots
-    this.updateSlots(p.spells);
+    this.updateSlots(p.spells); this.morph.update(p.spells); this.growthCard.update(!!sim.pendingOffer);
     this.rx.keys = this.slotKeys;
     this.rx.update(dt, sim, this.w2s, this.el.classList.contains('dim'));
     this.updatePassives();
@@ -388,15 +395,18 @@ export class Hud {
     const unlocked = this.opts.unlockedSlots ?? SLOTS;
     const p = this.sim!.player, mana = p.mana;
     const autoFrom = SLOTS - (p.autoSlots ?? 0);   // auto slots are the LAST positions (casting model v2)
+    // growth options change only with levels / offers: re-read the sim's list a few times a second
+    if ((this.growthT -= 1) <= 0) { this.growthT = 15; this.growthOpts = this.sim!.growthOptions?.() ?? null; }
+    const growth = growthReady(spells, this.growth, this.growthOpts);
     for (let i = 0; i < SLOTS; i++) {
       const s = this.slots[i];
       const sp = spells[i];
-      const sig = sp ? `${sp.id}|${sp.level}|${sp.tier}|${sp.mastered ? 1 : 0}` : i >= unlocked ? 'locked' : 'empty';
+      const sig = sp ? `${sp.id}|${sp.level}|${sp.tier}|${sp.mastered ? 1 : 0}|${growth[i] ?? ''}` : i >= unlocked ? 'locked' : 'empty';
       if (sig !== s.sig) {
         const wasSpell = s.sig.split('|')[0];
         const prevLv = +(s.sig.split('|')[1] ?? 0);
         s.sig = sig;
-        this.renderSlot(s, sp, i >= unlocked);
+        this.renderSlot(s, sp, i >= unlocked, growth[i] ?? '');
         if (sp && (wasSpell !== sp.id || sp.level > prevLv) && wasSpell !== '#') pulseClass(s.root, 'flash');
       }
       const capable = sp ? !!sp.autoCapable : i >= autoFrom && i < unlocked;
@@ -432,8 +442,8 @@ export class Hud {
     const sl = this.slots[slot]; if (!sl) return;
     pulseClass(sl.root, 'deny'); sl.fail.textContent = t('hud.notAutoSlot'); pulseClass(sl.fail, 'on');
   }
-  private renderSlot(s: SlotRefs, sp: SpellSlotView | undefined, locked: boolean): void {
-    for (const c of ['empty', 'locked', 'mastered', 'evolved', 'fused', 'legendary']) s.cls.set(c, false);
+  private renderSlot(s: SlotRefs, sp: SpellSlotView | undefined, locked: boolean, growth: Growth = ''): void {
+    for (const c of ['empty', 'locked', 'mastered', 'evolved', 'fused', 'legendary', 'form', 'grow-evolve', 'grow-fuse']) s.cls.set(c, false);
     clear(s.pips);
     if (!sp) {
       s.cls.set(locked ? 'locked' : 'empty', true);
@@ -451,11 +461,18 @@ export class Hud {
     if (tier === 1 || tier === 2) s.cls.set('evolved', true);
     else if (tier === 3) s.cls.set('fused', true);
     else if (tier === 4) s.cls.set('legendary', true);
-    if (sp.mastered || sp.level >= sp.maxLevel) s.cls.set('mastered', true);
-    const prefix = tier === 1 ? 'II-' : tier === 2 ? 'III-' : '';
-    s.lv.set(sp.level >= sp.maxLevel && tier === 0 ? 'MAX' : `Lv.${prefix}${sp.level}`);
-    for (let i = 0; i < sp.maxLevel; i++) s.pips.append(h('i', i < sp.level ? 'pip on' : 'pip'));
     s.root.title = spellName(sp.id);
+    if (tier >= 1) {
+      // evolved / fused spells are ONE complete form (§9.8): no level, no pips — a form mark instead
+      s.cls.set('form', true);
+      s.lv.set(t(tier === 3 ? 'hud.formFused' : tier === 4 ? 'hud.formLegend' : 'hud.formEvolved'));
+      return;
+    }
+    if (sp.mastered || sp.level >= sp.maxLevel) s.cls.set('mastered', true);
+    // a mastered base spell that could evolve / fuse now says so (the catalyst / offer does the rest)
+    if (growth) s.cls.set(growth === 'evolve' ? 'grow-evolve' : 'grow-fuse', true);
+    s.lv.set(growth ? t(growth === 'evolve' ? 'hud.canEvolve' : 'hud.canFuse') : sp.level >= sp.maxLevel ? 'MAX' : `Lv.${sp.level}`);
+    for (let i = 0; i < sp.maxLevel; i++) s.pips.append(h('i', i < sp.level ? 'pip on' : 'pip'));
   }
   private updatePassives(): void {
     const ps = this.sim!.player.passives;
@@ -591,9 +608,12 @@ export class Hud {
         else if (e.stage === 'defeated') this.banner_(t('announce.bossDefeated'), undefined, '');
         break;
       case 'spellChange':
-        if (e.change === 'master') this.banner_(t('announce.mastered', { id: e.spellId }), undefined, 'minor');
-        else if (e.change === 'evolve') this.banner_(t('announce.evolved', { id: e.spellId }), undefined, 'minor');
-        else if (e.change === 'fuse' || e.change === 'legendary') this.banner_(t('announce.fused', { id: e.spellId }), undefined, 'minor');
+        this.growthT = 0;   // growth options changed with the spell set
+        if (e.change === 'master') this.banner_(t('announce.mastered', { id: spellName(e.spellId) }), undefined, 'minor');
+        else if (e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary') {
+          // the spike: a centre title card, then the icon flies into its slot and the slot transforms (growthMoment.ts)
+          this.growthCard.enqueue(e.change, e.spellId);
+        }
         break;
       default: break;
     }

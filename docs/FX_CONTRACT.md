@@ -753,7 +753,10 @@ Label i18n key `reaction.<kind>`; floating-label policy (first 3 per run, then e
 | `blight` | poison × Curse | 1 | [poison] | rot mark (poison ×1.5 for a while) |
 | `magnetize` | gravity × Shock | 1.5 | [gravity] | chain `magnetize` arcs to Shocked neighbours (power 0.6), Grounded |
 | `barrierBreak` | light breaks a shield | 1.2 | [light] | shield shatter + stun |
-`evaporate` (fire × Wet, hit ×1.3) resolves without a reaction event (only `hit` with the Reaction flag).
+`evaporate` (fire × Wet, hit ×2.0, consumes Wet) emits a `reaction` event (kind `evaporate`, radius 0, count 1) since
+2026-12-12 with `minor: true` (show the small burst, keep it OUT of the HUD reaction feed), at most 4 events / s
+(`COMBAT.minorReactionEventsPerSecond`; the reaction still resolves beyond that), per-target ICD 0.5 s like every
+reaction, mana refund under the shared per-second cap; it is never an elite ward kind.
 Existing ko labels: 파쇄! (`reaction.shatter`), 순간 빙결! (`flashFreeze`), 증기 폭발! (`steamBurst`), 불길 확산!
 (`wildfire`); the other keys still need entries (the file uses older ids — §10).
 Spell-specific exclusions: stormDeluge never triggers conductiveSurge, thermalShock never thermalCrack, infernoTornado
@@ -851,7 +854,7 @@ Bulwark frontal shield: the internal flag is not exposed — draw it on `type ==
 | `dash` | x,z (start), dx,dz | afterimage streak 7 m / 0.18 s, whoosh |
 | `pickup` | kind (PickupKind 1–5), value | collect sparkle/sound; plain Xp (0) is not evented — use `player.xp` changes |
 | `levelUp` | level | ring burst, HUD flash; an offer usually follows |
-| `spellChange` | spellId, change: new · level · master · evolve · fuse (`legendary` reserved, not emitted in v1) | HUD slot animation, banner |
+| `spellChange` | spellId, change: new · level · master · evolve · fuse (`legendary` reserved, not emitted in v1); evolve / fuse also `slot` (result's slot index), fuse also `removedSlot` (§9.9) | HUD slot animation, banner |
 | `ultimate` | x,z | §2.18 |
 | `poi` | poi (id), state, x,z | states: `used` (chest, guardedChest, altar, crucible, cursedAltar, spring, tablet, resCrystal), `channel` (seal started or resumed), `paused`, `done` (seal), `open` (core opened), `boss` (core entered) |
 | `seal` | poi, stage, count | `start` (count = seals done so far), `progress` every 1 s (count = **percent** 0..100), `done` (count = seals done incl. this) |
@@ -1807,6 +1810,48 @@ HUD sees:
 - i18n: the `spell.<id>.lv2 / lv3` keys stay in use (as feature lines); nothing to delete.
 
 ---
+
+**Mana of the single forms (2026-12-12, second pass).** An evolved / fused form pays the LAST entry of its authored
+mana list (the complete form's cost); `CAST_PROFILES[id].mana` for tier ≥ 1 is now that one value (it used to be the
+3-entry draft list, of which the sim read only the first, cheapest entry).
+
+### 9.9 Growth options and fuse slot indices (2026-12-12)
+
+- `SimApi.growthOptions?(): GrowthOption[]` — one entry per owned slot, in slot order:
+  `{ slot, spellId, evolve?: spellId, fuse?: { partnerSlot, result }[], blocked?: 'banished' | 'elementPool' }`.
+  It is computed from `masteryCandidates` — the very list the level-up (mastery guarantee + 35 % roll), crucible and
+  catalyst offers draw from — so it already applies mastery (base Lv5), "result not owned yet", banish and the run's
+  element pool. A fusion is listed on BOTH parents' entries. `blocked` marks a slot whose recipe option exists but is
+  filtered (the result card is banished, or one of its elements is outside the pool); the option itself is then absent.
+  Read-only, no RNG. A crucible / catalyst offer shows exactly these options; a level-up offer shows a subset (the roll).
+- Why the HUD saw "mastered tidalWave + chainLightning, no greatTsunami / stormDeluge": the run's 7-element pool lacked
+  water (or lightning). In normal play a base spell outside the pool cannot be obtained (level-up and altar cards are
+  pool-filtered; an altar outside the pool falls back to the resonant element), so this only arises with dev-granted
+  spells — not an offer bug. The HUD should show "진화 가능 / 융합 가능" from `growthOptions()` instead of the recipes.
+- `spellChange` (evolve / fuse) carries `slot` = the slot index the result now occupies; fuse also `removedSlot` = the
+  second parent's slot index BEFORE the fuse — that slot is removed and every later slot shifts down by one (so `slot`
+  is already the post-shift index).
+
+### 9.10 Sustained damage per second row, per-cast fix for blades (2026-12-12)
+
+- New spell stat row **`dpsSustained`** (kind `damage`, unit damage / s) in `spellStats` / `spellLevelTable` and so in
+  `previewCard` (`.after` and every `.consumed`). One formula for every cell:
+  `dpsSustained = DPS_REF[id][level − 1] × (live damage multiplier of the loadout ÷ the spell's own power)`.
+  `DPS_REF` (`src/data/spells/dpsRef.ts`) is GENERATED OFFLINE by `tools/sim/writeDpsRef.ts` from the balance harness
+  (`tools/sim/spellTable.ts`) — it is never simulated at runtime. Assumption, stated once: the spell ALONE, used as a
+  player uses it (rapid / tap whenever ready, channel held, sustained re-cast when ready), on the real mana budget (start
+  full, regen only), for 45 s against a constantly refilled pack of 10 minute-5 enemies (toughened so the pack never
+  runs out), kiting; median of 3 seeds; reactions with its own statuses never fire. It therefore already contains the
+  cadence (cooldown, cast time, effect duration), mana limits, how many enemies the shape reaches and its DoTs — so a
+  0.46 s rapid parent and a 2 s fusion compare honestly. `base` = the reference value, `value` = with passives / relics /
+  element bonus / world phase; `mods` as for `dmg`.
+- Omitted for forms tagged `control` and for a spell without a reference (the card should then fall back).
+- Suggested label "초당 피해" (i18n key `statRow.dpsSustained` — not added by the sim side). For a fuse card compare the
+  result's `dpsSustained` with the two parents' values ADDED (they were cast together on one mana bar, so the sum
+  slightly flatters the parents — the honest direction for a "fusion is stronger" claim).
+- `dmgPerCast` for galeBlades / eyeOfStorm was `dmg × count`, but those blades deal `dmg × count / 3` per hit (count =
+  visible blades): the row now uses `/ 3`. That is why 백색 폭풍's card showed ▼ against 바람 칼날's "283": the parent row
+  was 3× too high. Per-cast damage still mixes per-hit (blades, beams) with per-cast (bursts); prefer `dpsSustained`.
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)
 

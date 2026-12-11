@@ -28,6 +28,7 @@ import { registerFusionsC2 } from './fusionsC2';
 import { registerFusionsC3 } from './fusionsC3';
 import { registerSeal } from './seal';
 import { registerReactions } from './reactions';
+import { registerAscend } from './ascend';
 import { registerDeaths } from './deaths';
 
 export function registerAllVfx(sys: VfxSystem): void {
@@ -60,4 +61,5 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerSeal(sys);
   registerReactions(sys);   // last: owns every reaction kind + the reaction `chain` links (overrides puddle's conductiveSurge)
   registerDeaths(sys);
+  registerAscend(sys);
 }

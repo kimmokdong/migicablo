@@ -336,3 +336,31 @@ html.ui-art .slot.empty .frame { opacity: 0.75; }
   background: var(--art-portrait) center / 100% 100% no-repeat; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)) drop-shadow(0 0 3px rgba(0,0,0,0.6)); }
 html.ui-art .hud-portrait .pframe { display: block; }
 html.ui-art .hud-portrait .ring { display: none; }
+
+/* ── spell growth (§9.8): evolved / fused spells are one complete form — no pips, a form mark instead ── */
+.slot.form .pips { display: none; }
+.slot.form .lv { min-width: 2.8rem; font-size: max(var(--fs-xs), 11px); letter-spacing: 0.08em; color: #fff3d6; }
+.slot.form.evolved .lv { background: linear-gradient(180deg, #4a3415, #1a1208); box-shadow: inset 0 0 0 1px #ffd36a, 0 0 0.4rem rgba(255,211,106,0.35); }
+.slot.form.fused .lv { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, #120c1a) 0%, color-mix(in srgb, var(--c) 45%, #120c1a) 50%, color-mix(in srgb, var(--c2) 45%, #120c1a) 50%, color-mix(in srgb, var(--c2) 45%, #120c1a) 100%);
+  box-shadow: inset 0 0 0 1px #fff0c8; }
+.slot.form.legendary .lv { background: linear-gradient(180deg, #5a2c0c, #1d0e05); box-shadow: inset 0 0 0 1px #ffb648, 0 0 0.5rem rgba(255,182,72,0.5); color: #ffe39a; }
+/* a mastered base spell that can evolve / fuse now: the Lv chip says so and shimmers */
+.slot.grow-evolve .lv, .slot.grow-fuse .lv { min-width: 3.4rem; font-size: max(var(--fs-xs), 11px); color: #fff6d0;
+  background: linear-gradient(100deg, #3a2410 30%, #8a5a1c 50%, #3a2410 70%); background-size: 250% 100%; animation: grow-shimmer 2.2s linear infinite;
+  box-shadow: inset 0 0 0 1px #ffd36a; }
+@keyframes grow-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+/* the spike: the slot transforms (frame pop + burst ring + the new icon landing), ~1.1 s */
+.slot.morph-evolve .sd-wrap, .slot.morph-fuse .sd-wrap { animation: morph-frame 1.1s cubic-bezier(.2,.9,.3,1.2) both; }
+.slot.morph-evolve .sicon, .slot.morph-fuse .sicon { animation: morph-icon 1.1s cubic-bezier(.2,.9,.3,1) both; }
+.slot.morph-evolve .sd-wrap::before, .slot.morph-fuse .sd-wrap::before { content: ''; position: absolute; inset: -0.2rem; z-index: 4; pointer-events: none;
+  border-radius: 50%; border: 3px solid #fff3d0; box-shadow: 0 0 1.2rem #ffd36a, inset 0 0 1rem #ffd36a; animation: morph-ring 900ms ease-out both; }
+.slot.morph-fuse .sd-wrap::before { border-color: var(--c2); box-shadow: 0 0 1.2rem var(--c), inset 0 0 1rem var(--c2); }
+@keyframes morph-frame { 0% { transform: scale(0.7); filter: brightness(3) saturate(0.4); } 25% { transform: scale(1.22); filter: brightness(2.2); } 55% { transform: scale(0.96); filter: brightness(1.3); } 100% { transform: none; filter: none; } }
+@keyframes morph-icon { 0%, 20% { transform: translateY(-1.6rem) scale(1.7); opacity: 0; } 50% { transform: translateY(0) scale(0.92); opacity: 1; } 70% { transform: scale(1.08); } 100% { transform: none; opacity: 1; } }
+@keyframes morph-ring { 0% { transform: scale(0.4); opacity: 1; } 100% { transform: scale(2.1); opacity: 0; } }
+/* fusion: the freed position empties (a fading after-image of the frame) */
+.slot.morph-freed .sd-wrap { animation: morph-freed 1s ease-out both; }
+@keyframes morph-freed { 0% { filter: brightness(2.4); transform: scale(1.1); } 40% { filter: brightness(1.4) grayscale(0.6); transform: scale(0.9); } 100% { filter: none; transform: none; } }
+.slot-ghost { position: absolute; width: 2.6rem; height: 2.6rem; z-index: 6; pointer-events: none; filter: drop-shadow(0 0 0.5rem #fff3d0); }
+.slot-ghost svg, .slot-ghost img { width: 100%; height: 100%; display: block; }

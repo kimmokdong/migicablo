@@ -32,7 +32,20 @@ export function reactionTip(id: string): TipContent | null {
     body: [reactionDesc(id)],
     rows: [{ label: t('react.primer'), value: statusNeedName(r.status), icon: needIcon(r.status) },
       { label: t('react.trigger'), value: triggerName(r.element), icon: triggerIcon(r.element) }],
+    // combat v3 §9.7: a spell never sets off a status only it applied (방벽 붕괴 needs no status)
+    foot: r.status === 'shield' ? undefined : t('react.ownRule'),
   };
+}
+
+/** Combat v3 own-status rule (§9.7): a spell cannot detonate a status it applied itself, so a "pair" of a spell with
+ *  itself is not a reaction the build makes on its own. buildReactions (shared module) still lists self pairs. */
+function crossReactions(spells: Array<{ id: string; level: number }>): Map<string, PairReaction[]> {
+  const out = new Map<string, PairReaction[]>();
+  for (const [rid, pairs] of buildReactions(spells)) {
+    const cross = pairs.filter((p) => p.primer !== p.trigger);
+    if (cross.length) out.set(rid, cross);
+  }
+  return out;
 }
 
 /** Owned spells as {id, level}, minus `skip` ids. */
@@ -59,7 +72,8 @@ export function spellReactionTip(id: string, level: number | undefined, owned: A
   if (withOwned.length) sections.push({ title: t('react.owned'), rows: withOwned.map((p) => ({ label: reactionName(p.id), tip: `react:${p.id}`, icon: pairIcon(p), value: `${spellName(p.primer)} → ${spellName(p.trigger)}`, cls: 'hi' })) });
   const sr = spellReactions(id, level);
   const self = pairReactions(id, id, level, level).filter((p) => !shown.has(p.id));
-  if (self.length) { sections.push({ title: t('react.self'), rows: self.map((p) => ({ label: reactionName(p.id), tip: `react:${p.id}`, value: `${statusNeedName(reactionInfo(p.id)!.status)} + ${triggerName(reactionInfo(p.id)!.element)}` })) }); self.forEach((p) => shown.add(p.id)); }
+  // its own status + its own element: NOT by itself (own-status rule) — another source must supply the status
+  if (self.length) { sections.push({ title: t('react.selfBlocked'), rows: self.map((p) => ({ label: reactionName(p.id), tip: `react:${p.id}`, value: t('react.needOther', { status: statusNeedName(reactionInfo(p.id)!.status) }) })) }); self.forEach((p) => shown.add(p.id)); }
   const leaveRows: TipRow[] = [];
   for (const g of sr.primes) for (const r of g.reactions) if (!shown.has(r.id)) leaveRows.push({ label: reactionName(r.id), tip: `react:${r.id}`, icon: needIcon(g.status), value: `${statusNeedName(g.status)} + ${triggerName(r.element)}` });
   if (leaveRows.length) sections.push({ title: t('react.leaves'), rows: leaveRows });
@@ -102,17 +116,17 @@ export function reactionRow(id: string, level: number | undefined, owned: Array<
 
 /** Reactions this card would ADD to the build (none the current build can already make). */
 export function newReactions(id: string, level: number | undefined, owned: Array<{ id: string; level: number }>, consumes: string[] = []): PairReaction[] {
-  const before = buildReactions(owned);
+  const before = crossReactions(owned);
   const after = owned.filter((o) => o.id !== id && !consumes.includes(o.id)).concat([{ id, level: level ?? 1 }]);
   const out: PairReaction[] = [];
-  for (const [rid, pairs] of buildReactions(after)) if (!before.has(rid)) out.push(pairs.find((p) => p.primer === id || p.trigger === id) ?? pairs[0]);
+  for (const [rid, pairs] of crossReactions(after)) if (!before.has(rid)) out.push(pairs.find((p) => p.primer === id || p.trigger === id) ?? pairs[0]);
   return out;
 }
 export function newReactionBadge(list: PairReaction[]): HTMLElement {
   const b = h('span', 'c-newreact', { tabindex: '-1', text: t('react.new') });
   setTip(b, () => ({
     kicker: t('react.kicker'), title: t('react.newTip'),
-    rows: list.map((p) => ({ label: reactionName(p.id), tip: `react:${p.id}`, icon: pairIcon(p), value: p.primer === p.trigger ? t('react.self') : `${spellName(p.primer)} → ${spellName(p.trigger)}`, cls: 'hi' })),
+    rows: list.map((p) => ({ label: reactionName(p.id), tip: `react:${p.id}`, icon: pairIcon(p), value: `${spellName(p.primer)} → ${spellName(p.trigger)}`, cls: 'hi' })),
   }));
   return b;
 }
@@ -120,7 +134,7 @@ export function newReactionBadge(list: PairReaction[]): HTMLElement {
 /** 내 상태 panel: every reaction the build can make (pair → name), this run's count or "아직 안 일으킴". */
 export function buildReactionBlock(owned: Array<{ id: string; level: number }>, counts: Record<string, number> | undefined): HTMLElement {
   const box = h('div', 'sp-react');
-  const all = buildReactions(owned);
+  const all = crossReactions(owned);
   if (!all.size) { box.append(h('div', 'sp-none', { text: t('react.noneBuild') })); return box; }
   const order = REACTION_INFO.map((r) => r.id).filter((id) => all.has(id));
   order.sort((a, z) => (counts?.[z] ?? 0) - (counts?.[a] ?? 0));

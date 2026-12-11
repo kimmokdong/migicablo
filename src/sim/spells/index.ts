@@ -479,7 +479,7 @@ export function evolveSpell(ctx: SimCtx, fromId: string, toId: string): boolean 
   if (findSlot(ctx, toId) >= 0) return false;
   retire(s);
   ctx.spells.slots[k] = makeSlot(ctx, toId, 1);
-  ctx.events.push({ t: 'spellChange', spellId: toId, change: 'evolve' });
+  ctx.events.push({ t: 'spellChange', spellId: toId, change: 'evolve', slot: k });
   timeline(ctx, 'evolve', toId);
   refreshSpellViews(ctx);
   return true;
@@ -519,7 +519,7 @@ export function fuseSpells(ctx: SimCtx, aId: string, bId: string, resultId: stri
   retire(a); retire(b);
   ctx.spells.slots[ka] = makeSlot(ctx, resultId, 1);
   ctx.spells.slots.splice(kb, 1);
-  ctx.events.push({ t: 'spellChange', spellId: resultId, change: 'fuse' });
+  ctx.events.push({ t: 'spellChange', spellId: resultId, change: 'fuse', slot: kb < ka ? ka - 1 : ka, removedSlot: kb });
   timeline(ctx, 'fuse', resultId);
   refreshSpellViews(ctx);
   return true;

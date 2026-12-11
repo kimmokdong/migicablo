@@ -84,7 +84,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
               h('span', 'build-spell-name display', { text: spellName(s.id) }),
               s.tier ? h('span', 'build-tier caption', { text: t(`codex.tier.${s.tier}`) }) : null,
               s.input ? h('span', `build-input caption in-${s.input}`, { text: `${t(`input.${s.input}`)} · ${t(`aim.${s.aim ?? 'direction'}`)}` }) : null,
-              pips(s.level, s.maxLevel)),
+              s.tier >= 1 ? h('span', 'build-complete caption', { text: t('form.complete') }) : pips(s.level, s.maxLevel)),
             h('div', 'build-dmg', null,
               h('span', 'build-dmg-bar', null, h('span', 'build-dmg-fill', { style: `transform:scaleX(${(s.damageDealt / total).toFixed(3)})` })),
               h('span', 'num build-dmg-v', { text: fmtNum(s.damageDealt) }))));

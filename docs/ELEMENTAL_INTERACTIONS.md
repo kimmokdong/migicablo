@@ -113,6 +113,18 @@ is far better than one (no penalty for repeating one element). Code: `src/data/r
 | R16 magnetize arc | 15 | 30 + 40 % of hit |
 | R18 evaporate | hit × 1.3 | hit × 2.0 |
 
+- **Second pass (2026-12-12)** — numbers on the table above that changed, from the pair measurements
+  (tools/sim/spellTable.ts base-pair builds): R2 toxicDetonation 12 → **16** × stacks · R3 conductiveSurge 20 + 200 % →
+  **15 + 140 %** of hit · R4 flashFreeze 150 % → **110 %** of hit (+ base 15 → 12) · R6 purgingFlare 80 + 12 % max HP →
+  **45 + 5 %** max HP · R8 overload base 60 → **40** (its level-scaled flat part, twice a second on the boss) · R10 thermalCrack × 2.5 → **× 2.0** · R12 wildfire Burn spread 75 % → **125 %** · R20 refraction
+  15 + 120 % → **12 + 90 %** of hit · R18 evaporate now emits its `reaction` event (never a ward kind).
+- **Fire partners with no reaction** (proposal only — no new reactions added): fire × light / dark / earth / gravity have
+  no rule, and fire × wind (wildfire) is DoT only, so those fusions' base pairs measure 0.9–1.1 vs 1.5–2.8 for the
+  reacting pairs. Options, cheapest first: (a) let light's Purge consume Burn for a small flare ("소각", Burn × Light,
+  burst 30 + 60 % of hit, r2.5) — light then has a fire reaction without a new status; (b) Curse × Fire: the Burn ticks of
+  a cursed enemy count as Curse hits (blight-like × 1.3) — no new event; (c) Heavy × Burn ("용암 파쇄"): an earth heavy
+  hit on a burning enemy erupts for the Burn left × 2 in r2 (mirrors steamBurst); (d) gravity pull gathers burning
+  enemies → a wildfire-style spread on implosion (reuse wildfire). Each would lift one fire pair by about +0.5 V.
 - **New reactions** (one each for Light, Earth, Dark-adjacent): R19 `mudRoot` 진흙 속박 (Wet × Earth), R20 `refraction`
   굴절 (Chill 2+ / Freeze × Light), R21 `curseDischarge` 저주 방전 (Curse × Lightning) — numbers in FX_CONTRACT §9.6.
 - **Statuses** (felt): Wet slow 25 % / 6 s · Chill 12 % per stack (elite cap 40 %) · Shock stun 0.35 s (elite 0.15) per
@@ -394,7 +406,7 @@ matching half of fused, and legendary spells of that element). Resonance Crystal
 
 | Event | `kind` keys |
 |---|---|
-| `reaction` | `mudRoot`, `refraction`, `curseDischarge`, `wardBreak` (combat v3), `shatter`, `toxicDetonation`, `conductiveSurge`, `flashFreeze`, `steamBurst`, `purgingFlare`, `gravitySlam`, `overload`, `crystalConduct`, `thermalCrack`, `crushingSpire`, `wildfire`, `windChill`, `corrosiveSpread`, `blight`, `magnetize`, `barrierBreak` (`evaporate` emits only a `hit` with the Reaction flag) |
+| `reaction` | `mudRoot`, `refraction`, `curseDischarge`, `wardBreak` (combat v3), `shatter`, `toxicDetonation`, `conductiveSurge`, `flashFreeze`, `steamBurst`, `purgingFlare`, `gravitySlam`, `overload`, `crystalConduct`, `thermalCrack`, `crushingSpire`, `wildfire`, `windChill`, `corrosiveSpread`, `blight`, `magnetize`, `barrierBreak`, `evaporate` (since 2026-12-12; never a ward kind) |
 | `env` | `puddleElectrify`, `puddleFreeze`, `puddleSteam`, `puddleToxic`, `puddleMud`, `puddleSpray`, `puddleLift`, `gasExplosion`, `gasPush`, `gasBurnOff`, `fireSpread`, `flammableIgnite`, `crystalRefract`, `crystalCapacitor`, `crystalShatter`, `metalRelay`, `rubblePull`, `rubbleSpawn`, `ventThermal`, `ventErupt`, `ventGeyser`, `corrosiveSpread`, `corrosiveSmoke`, `iceMelt`, `deviceOverload`, `deviceCharge`, `deviceBeam`, `resonanceEmpower`, `destructibleBreak` |
 | `status` | `burn`, `wet`, `chill`, `freeze`, `shock`, `poison`, `airborne`, `stagger`, `curse`, `purge`, `grounded`, `crush`, `exposed`, `root`, `fear`, `blind`, `stasis`, `corroded`, `submerged`, `dazzled`, `disoriented`, `fall` (only on application edge, rate-limited to 30/s total) |
 

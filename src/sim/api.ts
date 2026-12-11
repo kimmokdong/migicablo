@@ -116,14 +116,20 @@ export type SimEvent =
   | { t: 'kill'; enemyType: number; x: number; y: number; z: number; element: ElementId; elite: number; radius: number }
   /** count (combat v3, optional for old emitters): enemies the reaction affected — the struck one + the primed crowd it
    *  detonated + the ones its burst / chain / spread reached. One event per reaction, centred on the struck enemy. */
-  | { t: 'reaction'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[]; count?: number }
+  | { t: 'reaction'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[]; count?: number;
+      /** 2026-12-12: a small modifier reaction (evaporate) — show the burst, keep it out of the HUD reaction feed */
+      minor?: boolean }
   | { t: 'status'; enemy: number; status: string; x: number; y: number; z: number }
   | { t: 'playerHit'; amount: number; x: number; z: number; element?: ElementId }
   | { t: 'playerHeal'; amount: number }
   | { t: 'dash'; x: number; z: number; dx: number; dz: number }
   | { t: 'pickup'; kind: number; value: number }
   | { t: 'levelUp'; level: number }
-  | { t: 'spellChange'; spellId: string; change: 'new' | 'level' | 'master' | 'evolve' | 'fuse' | 'legendary' }
+  | { t: 'spellChange'; spellId: string; change: 'new' | 'level' | 'master' | 'evolve' | 'fuse' | 'legendary';
+      /** evolve / fuse (2026-12-12): the slot index the result now occupies */
+      slot?: number;
+      /** fuse only (2026-12-12): the second parent's slot index, removed — every later slot shifts down by one */
+      removedSlot?: number }
   | { t: 'ultimate'; x: number; z: number }                                       // @deprecated: never emitted (no ultimate, casting model v2)
   | { t: 'poi'; poi: number; state: string; x: number; z: number }
   | { t: 'seal'; poi: number; stage: 'start' | 'progress' | 'pause' | 'resume' | 'done'; count: number }
@@ -209,6 +215,9 @@ export interface OfferCard {
   lines: string[];                     // i18n keys / pre-formatted change descriptions
   synergy?: { env?: string; favoured?: string[]; unfavoured?: string[]; partners?: string[] };
 }
+/** One owned slot's growth options (SimApi.growthOptions). `blocked` is set when an option exists by recipe but the
+ *  offer filters remove it: 'banished' (the result card is banished) or 'elementPool' (an element outside the run pool). */
+export interface GrowthOption { slot: number; spellId: string; evolve?: string; fuse?: Array<{ partnerSlot: number; result: string }>; blocked?: 'banished' | 'elementPool' }
 export interface Offer { id: number; reason: 'levelUp' | 'chest' | 'altar' | 'crucible' | 'seal' | 'cursedAltar'; cards: OfferCard[]; canReroll: boolean; canBanish: boolean; canSkip: boolean; }
 
 export interface RunStats {
@@ -359,6 +368,9 @@ export interface SimApi {
    *  on enemy index `enemy` right now? Element / heavy, status present, the ownership rule ("a reaction needs two
    *  different spells"), spell exclusions and the per-target ICD. False for an empty slot / dead enemy. */
   reactionReady?(slot: number, reaction: number, enemy: number): boolean;
+  /** Combat v3 (FX_CONTRACT §9.9, 2026-12-12): per owned slot, the evolve / fuse options the OFFER code considers
+   *  eligible right now (same path as level-up / crucible / catalyst cards: mastery, ownership, banish, element pool). */
+  growthOptions?(): GrowthOption[];
   /** Rows for every level 1..max of spell `id` (base and effective) with each level's i18n lines. */
   spellLevelTable?(id: string): SpellLevelTable | null;
   /** Before / after of an offer card (a card of the pending offer by key, or any OfferCard object). */

@@ -117,18 +117,25 @@ export function feedbackRecipes(): Recipe[] {
     layers: [...arp([74, 81], 0.06, 0.35, 0.8), grains(12, 0.5, 4000, 9000, 0.25)] });
   add({ id: 'prog.mastery', dur: 2.6, stereo: true, vol: 0.75, send: 0.5, prio: 4, max: 1, group: 'prog',
     layers: [...arp([50, 57, 62, 66, 69], 0.1, 0.35, 2, [1, 2, 3, 4.2, 5.4]), formant(N(62), 'a', 0.3, swell(0.5, 1.6), { stack: [-8, 0, 8], vib: { rate: 5, cents: 10 } }), thump(90, 40, 0.5, 0.6)] });
-  add({ id: 'prog.evolve', dur: 3, stereo: true, vol: 0.85, send: 0.5, prio: 5, max: 1, group: 'prog',
-    layers: [whoosh(200, 6000, 0.6, 1.2, { rise: 0.85 }), osc('sawtooth', N(50), N(62), 0.3, swell(1.0, 0.2), { stack: [-12, 0, 12], filter: lp(600, 4000, 1) }),
-      thump(80, 28, 1, 0.9, { at: 1.0 }), ...arp([62, 69, 74, 78, 81, 86], 0.05, 0.3, 1.6).map((l) => ({ ...l, at: (l.at ?? 0) + 1.0 })),
-      grains(60, 1.8, 3000, 11000, 0.3, { at: 1, spread: 0.9, fall: 1 })] });
-  // fusion: two tones gliding together and merging into a chord + bloom
-  add({ id: 'prog.fusion', dur: 3.4, stereo: true, vol: 0.9, send: 0.55, prio: 5, max: 1, group: 'prog',
-    layers: [osc('triangle', N(57), N(62), 0.35, swell(1.1, 0.15), { pan: -0.7, vib: { rate: 5, cents: 8 } }), osc('triangle', N(69), N(66), 0.3, swell(1.1, 0.15), { pan: 0.7, vib: { rate: 5.5, cents: 8 } }),
-      osc('sine', N(50), undefined, 0.35, E(2.2, 0.05), { at: 1.1 }), ...arp([62, 66, 69, 73, 76], 0.02, 0.3, 2.2, [1, 2, 3, 4.2]).map((l) => ({ ...l, at: (l.at ?? 0) + 1.1 })),
-      noise('white', 0.45, E(1.6, 0.05), hp(3000, 8000, 1.6), { at: 1.1 }), thump(90, 30, 1, 0.8, { at: 1.1 }), grains(70, 2, 2500, 11000, 0.3, { at: 1.1, spread: 1, fall: 1 })] });
-  add({ id: 'prog.legendary', dur: 4.2, stereo: true, vol: 1, send: 0.6, prio: 5, max: 1, group: 'prog',
-    layers: [formant(N(50), 'a', 0.35, swell(0.8, 3), { stack: [-10, 0, 10], vib: { rate: 4.5, cents: 12 } }), formant(N(57), 'o', 0.3, swell(0.8, 3), { stack: [-8, 8] }),
-      formant(N(62), 'a', 0.25, swell(0.8, 3)), ...arp([74, 78, 81, 86, 90], 0.09, 0.28, 2.6), thump(70, 25, 1, 1.4, { at: 0.8 }), grains(80, 3, 3000, 12000, 0.3, { spread: 1, fall: 0.6 })] });
+  // evolve / fuse / legendary: a rising charge, then an impact timed with the world visual (vfx/spells/ascend.ts:
+  // impact at 0.45 / 0.75 / 0.9 s). Fusion is deeper and longer than evolve; legendary is the largest.
+  const at = (ls: ReturnType<typeof arp>, t: number) => ls.map((l) => ({ ...l, at: (l.at ?? 0) + t }));
+  add({ id: 'prog.evolve', dur: 2.8, stereo: true, vol: 0.9, send: 0.5, prio: 5, max: 1, group: 'prog',
+    layers: [whoosh(250, 7000, 0.65, 0.5, { rise: 0.9 }), osc('sawtooth', N(50), N(62), 0.3, swell(0.45, 0.15), { stack: [-12, 0, 12], filter: lp(600, 4500, 0.45) }),
+      thump(95, 30, 1.1, 0.8, { at: 0.45 }), noise('white', 0.5, E(0.7, 0.003), hp(2500, 8000, 0.7), { at: 0.45 }),
+      ...at(arp([62, 69, 74, 78, 81, 86], 0.045, 0.3, 1.5), 0.45), grains(50, 1.5, 3000, 11000, 0.3, { at: 0.45, spread: 0.9, fall: 1 })] });
+  // fusion: two tones gliding together over the charge, then a deep two-part impact (sub boom + rumble) and a long bloom
+  add({ id: 'prog.fusion', dur: 4, stereo: true, vol: 1, send: 0.6, prio: 5, max: 1, group: 'prog',
+    layers: [osc('triangle', N(45), N(50), 0.35, swell(0.75, 0.1), { pan: -0.7, vib: { rate: 5, cents: 10 } }), osc('triangle', N(57), N(50), 0.3, swell(0.75, 0.1), { pan: 0.7, vib: { rate: 5.5, cents: 10 } }),
+      whoosh(150, 5000, 0.55, 0.75, { rise: 0.95, color: 'brown' }),
+      thump(70, 20, 1.3, 1.4, { at: 0.75 }), noise('brown', 0.9, E(2.2, 0.01), lp(700, 120, 2.2), { at: 0.75, shape: 2 }), noise('white', 0.5, E(1.2, 0.003), hp(2500, 8000, 1.2), { at: 0.75 }),
+      osc('sine', N(38), undefined, 0.4, E(2.6, 0.05), { at: 0.75 }), ...at(arp([50, 57, 62, 66, 69, 74], 0.03, 0.3, 2.6, [1, 2, 3, 4.2]), 0.75),
+      grains(80, 2.4, 2500, 11000, 0.3, { at: 0.75, spread: 1, fall: 1 })] });
+  add({ id: 'prog.legendary', dur: 5, stereo: true, vol: 1, send: 0.65, voidSend: 0.15, prio: 5, max: 1, group: 'prog',
+    layers: [formant(N(50), 'a', 0.35, swell(0.9, 3.2), { stack: [-10, 0, 10], vib: { rate: 4.5, cents: 12 } }), formant(N(57), 'o', 0.3, swell(0.9, 3.2), { stack: [-8, 8] }),
+      whoosh(120, 7000, 0.6, 0.9, { rise: 0.95, color: 'brown' }), thump(60, 17, 1.4, 1.8, { at: 0.9 }), noise('brown', 1, E(2.8, 0.01), lp(800, 100, 2.8), { at: 0.9, shape: 2 }),
+      noise('white', 0.55, E(1.4, 0.003), hp(2500, 9000, 1.4), { at: 0.9 }), formant(N(62), 'a', 0.25, swell(0.9, 3)),
+      ...at(arp([62, 69, 74, 78, 81, 86, 90], 0.06, 0.28, 2.8), 0.9), grains(90, 3, 3000, 12000, 0.3, { at: 0.9, spread: 1, fall: 0.6 })] });
   add({ id: 'prog.relic', dur: 1.5, stereo: true, vol: 0.6, send: 0.45, prio: 4, max: 1, group: 'prog',
     layers: [bell(N(65), [1, 2.76, 5.4], 0.4, E(1.3)), bell(N(72), [1, 2, 3], 0.35, E(1.2), { at: 0.1 }), noise('white', 0.2, swell(0.4, 0.6), hp(5000))] });
   add({ id: 'prog.curse', dur: 1.8, stereo: true, vol: 0.65, voidSend: 0.5, prio: 4, max: 1, group: 'prog',

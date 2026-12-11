@@ -219,7 +219,9 @@ class Run {
         case 'levelUp': st.flash(0xffe2a0, 0.25); break;
         case 'spellChange':
           if (e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary') {
-            st.flash(ELEMENTS[this.sim.player.spells.find((s) => s.id === e.spellId)?.elements[0] ?? 'light'].core, 0.5); st.shake(0.5); st.player.play('CastBig');
+            // No full-screen element tint here: it washed the whole frame in a flat colour. The colour lives in the world
+            // (src/vfx/spells/ascend.ts) and on the HUD title card; only a brief neutral flash marks the beat.
+            st.flash(0xffffff, 0.1); st.shake(0.5); st.player.play('CastBig');
           }
           break;
         case 'boss': if (e.stage === 'defeated') { this.hitStop = 0.25; st.flash(0xffffff, 0.8); } else st.shake(0.6); break;

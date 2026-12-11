@@ -13,6 +13,17 @@
 .slot .rxchip svg, .slot .rxchip img { width: 100%; height: 100%; display: block; }
 .slot.rx .rxchip { display: block; animation: rx-pop 260ms var(--ease-back) both; }
 .slot.rx-dim .rxchip { opacity: 0.5; box-shadow: 0 0 0 1px var(--rxc, #ffd36a); }
+/* hierarchy when several slots are lit: the best one is bright and carries "×n"; the others stay lit, quieter */
+.slot.rx-top .glow { inset: -0.55rem; animation-duration: 1.1s; }
+.slot.rx-top .sd-wrap { filter: drop-shadow(0 0 0.6rem var(--rxc, #ffd36a)) drop-shadow(0 0 0.2rem var(--rxc, #ffd36a)); }
+.slot.rx-sub .glow { animation: none; opacity: 0.4; }
+.slot.rx-sub .sd-wrap { filter: drop-shadow(0 0 0.22rem color-mix(in srgb, var(--rxc, #ffd36a) 55%, transparent)); }
+.slot.rx-sub .rxchip { scale: 0.82; box-shadow: 0 0 0 1px var(--rxc, #ffd36a); }
+.slot .rxnum { position: absolute; left: -0.6rem; top: -0.95rem; z-index: 3; display: none; padding: 0 0.22rem; line-height: 1.15;
+  font-family: var(--font-display); font-weight: 700; font-size: max(var(--fs-xs), 11.5px); color: #fff3d6; background: rgba(10,7,16,0.88);
+  box-shadow: inset 0 0 0 1px var(--rxc, #ffd36a); border-radius: 0.15rem; text-shadow: 0 1px 0 #000; }
+.slot.rx .rxnum:not(:empty) { display: block; }
+.slot.rx-dim .rxnum { display: none !important; }
 @keyframes rx-pop { from { transform: scale(0.3); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* 2. aim preview beside the cursor */

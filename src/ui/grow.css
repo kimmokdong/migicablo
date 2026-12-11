@@ -1,0 +1,79 @@
+/* Evolve / fuse / legendary title card (growthMoment.ts): the spike of a run, centre screen, ≤ 1.4 s / 2.0 s / 2.2 s. */
+
+/* the rest of the HUD steps back while the card plays (the slot bar stays lit: the icon lands there) */
+.hud > * { transition: opacity 220ms ease; }
+.hud.growth-dim > :not(.grow-layer):not(.hud-bl):not(.hud-vignette) { opacity: 0.4; }
+
+.grow-layer { position: absolute; inset: 0; pointer-events: none; z-index: 40; }
+.grow-card { position: absolute; left: 50%; top: 40%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; --dia: 8.6rem; --name: 3.1rem; }
+.grow-card.fuse { --dia: 10rem; --name: 3.6rem; }
+.grow-card.legendary { --dia: 11rem; --name: 4rem; --c1: #ffd36a; }
+/* a dark pool behind the card so it reads over bright spell / world effects */
+.grow-card::before { content: ''; position: absolute; left: 50%; top: 52%; width: 46rem; height: 30rem; translate: -50% -50%; z-index: -1; border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, rgba(6,4,10,0.78) 0%, rgba(6,4,10,0.55) 45%, transparent 100%); animation: gc-pool var(--gt) ease-out both; }
+@keyframes gc-pool { 0% { opacity: 0; } 12% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+.grow-card.out::before { opacity: 0; transition: opacity 240ms ease; }
+
+.gc-stage { position: relative; width: calc(var(--dia) * 2.4); height: calc(var(--dia) * 1.55); }
+.gc-stage > * { position: absolute; left: 50%; top: 50%; }
+.gc-bg > * { position: absolute; left: 0; top: 0; }
+.gc-bg, .gc-words { transition: opacity 240ms ease; }
+
+/* burst behind: one strong colour for an evolution, the two element colours for a fusion, gold for legendary */
+.gc-burst { width: calc(var(--dia) * 3.6); height: calc(var(--dia) * 3.6); margin: calc(var(--dia) * -1.8) 0 0 calc(var(--dia) * -1.8); border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--c1) 85%, #fff) 0%, color-mix(in srgb, var(--c1) 55%, transparent) 22%, color-mix(in srgb, var(--c1) 18%, transparent) 45%, transparent 68%);
+  animation: gc-burst var(--gt) ease-out both; }
+.grow-card.fuse .gc-burst, .grow-card.legendary .gc-burst {
+  background: radial-gradient(circle, #fff6e0 0%, transparent 30%),
+    conic-gradient(from 90deg, color-mix(in srgb, var(--c1) 70%, transparent), color-mix(in srgb, var(--c2) 70%, transparent), color-mix(in srgb, var(--c1) 70%, transparent));
+  -webkit-mask: radial-gradient(circle, #000 0%, rgba(0,0,0,0.75) 30%, transparent 68%); mask: radial-gradient(circle, #000 0%, rgba(0,0,0,0.75) 30%, transparent 68%); }
+@keyframes gc-burst { 0% { transform: scale(0.15); opacity: 0; } 22% { opacity: 0.5; } 34% { transform: scale(1.12); opacity: 1; } 75% { transform: scale(1); opacity: 0.8; } 100% { transform: scale(1.05); opacity: 0; } }
+.gc-rays { width: calc(var(--dia) * 3.2); height: calc(var(--dia) * 3.2); margin: calc(var(--dia) * -1.6) 0 0 calc(var(--dia) * -1.6); border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--c1) 60%, transparent) 0deg 4deg, transparent 4deg 18deg);
+  -webkit-mask: radial-gradient(circle, transparent 14%, #000 26%, transparent 66%); mask: radial-gradient(circle, transparent 14%, #000 26%, transparent 66%);
+  animation: gc-rays var(--gt) linear both; }
+.grow-card.fuse .gc-rays { background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--c1) 65%, transparent) 0deg 4deg, transparent 4deg 13deg, color-mix(in srgb, var(--c2) 65%, transparent) 13deg 17deg, transparent 17deg 26deg); }
+@keyframes gc-rays { 0%, 20% { transform: rotate(0deg) scale(0.6); opacity: 0; } 35% { opacity: 0.75; transform: rotate(14deg) scale(1); } 100% { transform: rotate(48deg) scale(1.08); opacity: 0; } }
+
+/* diamonds: painted icon cropped to the slot diamond inside a gold rim */
+.gc-dia { width: var(--dia); height: var(--dia); margin: calc(var(--dia) / -2) 0 0 calc(var(--dia) / -2); padding: 0.28rem;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: linear-gradient(135deg, #fff6d0 0%, #ffd36a 35%, #b97a1e 62%, #ffe39a 100%); }
+.grow-card.fuse .gc-new { background: linear-gradient(90deg, #fff6d0 0%, var(--c1) 30%, #fff6d0 50%, var(--c2) 70%, #fff6d0 100%); }
+.gc-ico { width: 100%; height: 100%; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); color: var(--c1);
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c1) 30%, #1c1426) 0%, #120c1a 65%, #08060c 100%);
+  display: flex; align-items: center; justify-content: center; }
+.gc-ico > svg { width: 62%; height: 62%; }
+.gc-ico > .ico-art { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gc-old { opacity: 0; }
+.gc-new { filter: drop-shadow(0 0 1.2rem var(--c1)); animation: gc-new 520ms cubic-bezier(.2,1.6,.4,1) var(--gr) both; }
+@keyframes gc-new { 0% { transform: scale(0.25) rotate(-10deg); opacity: 0; filter: brightness(4) drop-shadow(0 0 2rem #fff); } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: none; filter: brightness(1) drop-shadow(0 0 1.2rem var(--c1)); } }
+.gc-flash { width: calc(var(--dia) * 2); height: calc(var(--dia) * 2); margin: calc(var(--dia) * -1) 0 0 calc(var(--dia) * -1); border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, rgba(255,250,235,0.85) 18%, transparent 60%); opacity: 0;
+  animation: gc-flash 420ms ease-out calc(var(--gr) - 70ms) both; }
+@keyframes gc-flash { 0% { transform: scale(0.3); opacity: 0; } 25% { opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+
+/* words */
+.gc-text { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; margin-top: -0.4rem; text-align: center; white-space: nowrap;
+  animation: gc-text 420ms var(--ease-out, ease-out) calc(var(--gr) + 60ms) both; }
+@keyframes gc-text { from { opacity: 0; transform: translateY(0.8rem) scale(0.96); } to { opacity: 1; transform: none; } }
+.gc-kind { display: flex; align-items: center; gap: 0.8rem; font-family: var(--font-display); font-weight: 700; font-size: max(1.3rem, 16px); letter-spacing: 0.6em; padding-left: 0.6em; color: color-mix(in srgb, var(--c1) 55%, #fff6d8);
+  text-shadow: 0 0 0.6rem var(--c1), 0 1px 0 #000; }
+.gc-name { font-family: var(--font-display); font-weight: 700; font-size: var(--name); letter-spacing: 0.08em; line-height: 1.15;
+  color: #fff3d0; text-shadow: 0 0 1.1rem color-mix(in srgb, var(--c1) 80%, transparent), 0 0 0.3rem rgba(255,230,170,0.7), 0 2px 0 #000; }
+.grow-card.fuse .gc-name { text-shadow: -0.35rem 0 1.2rem color-mix(in srgb, var(--c1) 85%, transparent), 0.35rem 0 1.2rem color-mix(in srgb, var(--c2) 85%, transparent), 0 2px 0 #000; }
+.gc-line { margin-top: 0.25rem; padding: 0.2rem 0.9rem; font-size: max(0.92rem, 13px); color: #e9dfcc; letter-spacing: 0.02em;
+  background: radial-gradient(ellipse 60% 100% at 50% 50%, rgba(6,4,10,0.75), transparent); text-shadow: 0 1px 0 #000; }
+
+/* leaving: words and burst fade while the diamond flies to its slot */
+.grow-card.out .gc-bg, .grow-card.out .gc-words { opacity: 0; }
+.grow-card.out .gc-new { animation: none; filter: drop-shadow(0 0 0.8rem var(--c1)); }
+
+/* reduced motion: a plain card (no slides, no fly) */
+.grow-card.still *, .grow-card.still { animation: none !important; }
+.grow-card.still .gc-old, .grow-card.still .gc-flash, .grow-card.still .gc-rays { display: none; }
+.grow-card.still .gc-burst { opacity: 0.6; }
+
+.gc-kind::before, .gc-kind::after { content: ''; width: 4.5rem; height: 1px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c1) 70%, #fff6d8)); }
+.gc-kind::after { transform: scaleX(-1); margin-left: -0.6em; }
+/* the destination slot waits empty-faced until the icon lands in it */
+.slot.grow-wait .sicon { opacity: 0; }

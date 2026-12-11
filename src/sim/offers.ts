@@ -16,7 +16,7 @@ import { AUTO_CAST_PASSIVE, MAX_PASSIVE_SLOTS, PASSIVES } from '../data/passives
 import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
 import { BASE_SPELL_BY_ELEMENT, CAST_PROFILES, FUSIONS, SPELLS } from '../data/spells';
 import type { Weather } from '../world/types';
-import type { Offer, OfferCard, PassiveView, RelicView } from './api';
+import type { GrowthOption, Offer, OfferCard, PassiveView, RelicView } from './api';
 import type { SimCtx } from './ctx';
 import { hitEnemy } from './combat';
 import { grantPassive, grantRelic, recomputeMods, runCharacter, STAT_KEYS } from './mods';
@@ -449,6 +449,28 @@ export function masteryCandidates(ctx: SimCtx): WeightedCard[] {
     if (def) cards.push(weighted(spellCard(ctx, def, def.tier === 4 ? 'legendary' : 'fuse', 0, [a, b])));
   }
   return allowed(ctx, cards);
+}
+
+/** SimApi.growthOptions (2026-12-12): per owned slot, the evolve / fuse options exactly as masteryCandidates (the
+ *  offer path) sees them; a recipe option the filters drop is reported as `blocked` instead. */
+export function growthOptions(ctx: SimCtx): GrowthOption[] {
+  const slots = ctx.spells.slots;
+  const allowedCards = masteryCandidates(ctx).map(({ card }) => card);
+  const ok = (id: string, consumes: string[]) => allowedCards.some(c => c.id === id && c.consumes?.length === consumes.length && consumes.every(x => c.consumes!.includes(x)));
+  const why = (id: string): GrowthOption['blocked'] => ctx.offers.banished.has(id) ? 'banished' : 'elementPool';
+  const out: GrowthOption[] = slots.map((s, k) => ({ slot: k, spellId: s.id }));
+  const at = (id: string) => slots.findIndex(s => s.id === id);
+  for (const { from, to } of eligibleEvolutions(ctx)) {
+    const o = out[at(from)];
+    if (ok(to, [from])) o.evolve = to; else o.blocked ??= why(to);
+  }
+  for (const { a, b, result } of eligibleFusions(ctx)) {
+    const ka = at(a), kb = at(b);
+    if (!ok(result, [a, b])) { out[ka].blocked ??= why(result); out[kb].blocked ??= why(result); continue; }
+    (out[ka].fuse ??= []).push({ partnerSlot: kb, result });
+    (out[kb].fuse ??= []).push({ partnerSlot: ka, result });
+  }
+  return out;
 }
 
 /** Removes banished cards and cards with an element outside the run pool (weight 0 in §5.3 terms). */

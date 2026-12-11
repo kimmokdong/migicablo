@@ -34,7 +34,7 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
     let recipe = '';
     if (cat.tier === 0) recipe = elementName(els[0]);
     else if (cat.tier === 1) recipe = `${spellName(BASE_BY_ELEMENT[els[0]])} Lv5 →`;
-    else if (cat.tier === 2) recipe = `${spellName(EVOLUTION_CHAIN[els[0]][0])} II-3 →`;
+    else if (cat.tier === 2) recipe = `${spellName(EVOLUTION_CHAIN[els[0]][0])} →`;
     else if (cat.tier === 3) recipe = state === 'unknown' ? t('codex.hint') : els.map((e) => (state === 'discovered' || hintEls.includes(e) ? spellName(BASE_BY_ELEMENT[e]) : '?')).join(' + ');
     else recipe = state === 'discovered' ? els.map((e) => elementName(e)).join(' · ') : '? · ? · ?';
     const desc = has(`spell.${id}.desc`) ? t(`spell.${id}.desc`) : has(`spell.${id}.lv1`) ? t(`spell.${id}.lv1`) : '';
@@ -48,6 +48,11 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
       ledger(t('codex.recipe'), recipe),
       h('div', 'cx-detail-desc', { text: state === 'discovered' ? desc : t('codex.undiscovered') }),
     );
+    // evolved / fused: ONE complete form (no levels, §9.8) — its parts listed as feature lines
+    const feats = state === 'discovered' && cat.tier >= 1 ? h('div', 'cx-detail-feats', null,
+        h('div', 'cx-feat-h caption', { text: t('form.complete') }),
+        ...[1, 2, 3].filter((n) => has(`spell.${id}.lv${n}`)).map((n) => h('div', 'cx-feat', { text: t(`spell.${id}.lv${n}`) }))) : null;
+    if (feats) detail.append(feats);
   };
 
   const cell = (id: string, state: State, svg: string, cls: string, colorEls: ElementId[], hintEls: ElementId[] = [], label?: string) => {

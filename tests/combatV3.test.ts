@@ -41,7 +41,8 @@ test('the rapid cell is fireball + frostLances with a small cost; chainLightning
   assert.equal(cl.input, 'tap'); assert.equal(cl.aim, 'direction');
   assert.ok(cl.mana.every(m => m >= 9 && m <= 11), `chainLightning ${cl.mana}`);
   assert.ok(SPELLS.chainLightning.levels.every(r => r.cd >= 1.1), 'about 1.2 s');
-  assert.deepEqual(SPELLS.chainLightning.levels.map(r => r.chains), [4, 5, 5, 6, 6]);
+  // second pass (2026-12-12): one chain fewer per level (its excess V was control + reaction partner, not damage)
+  assert.deepEqual(SPELLS.chainLightning.levels.map(r => r.chains), [3, 4, 4, 5, 5]);
   // frostLances: one narrow line, pierce 2 → 4
   assert.ok(SPELLS.frostLances.levels.every(r => r.count === 1 && (r.fan ?? 0) <= 0.06));
   assert.deepEqual(SPELLS.frostLances.levels.map(r => r.pierce), [2, 3, 3, 4, 4]);

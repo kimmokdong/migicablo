@@ -107,6 +107,15 @@ spell needs extra values.
 > game and are kept for their mechanics, statuses, level ideas and VFX notes. **Nothing in this section is implemented
 > yet** (the build still runs `src/data/spells/cast.ts`: 4 prototype spells + the generic profile). Numbers are drafts.
 
+> **Combat v3 second pass (2026-12-12).** Base rows retuned so every base spell's Lv5 sits in 0.75–1.3× of the base
+> median on the harness verdict (chainLightning ≈ 1.45×: its excess is Shock control and reaction-partner value, its own
+> damage is at the median). Lv1 → Lv5 damage: 화염구 17→28 · 해일 41.5→63 · 서리 창 9.5→16.5 · 연쇄 번개 11→17.5 (chains 3→5)
+> · 독안개 poison stack cap 24→44 · 바람 칼날 109.5→150 per hit, radius 4.5→5 · 대지 송곳 75→125 · 빛줄기 4.5→5.6 per
+> tick · 그림자 장막 6→10 per tick · 중력 우물 ×2.4→×3.4 (TUNE). Evolutions re-set to 1.65–1.88× their new Lv5 base,
+> fusions to ≥ ≈1.4× the better parent evolution (bands and the per-fusion matrix: `tools/sim/out/spellTable.md`,
+> "Power spikes"). Evolved / fused forms now pay their LAST authored mana entry (the complete form's cost; before, the
+> Lv1 entry). Every spell has a `dpsSustained` stat row (measured reference DPS, FX_CONTRACT §9.10).
+
 **Axes.** Every spell sits in exactly one cell.
 
 > **Combat v3 Stages B + C (2026-12-12).** `arcLash` 뇌격 사슬 dmg 36/38/40 → **30/31/32** (it dealt 90 % of mono

@@ -165,8 +165,10 @@ function emit(ctx: SimCtx, k: number, x: number, y: number, z: number, radius: n
   const sp = ctx.spells;
   const sec = Math.floor(ctx.tick / 60);
   if (sp.reactSec !== sec) { sp.reactSec = sec; sp.reactEvt.fill(0); }
-  if (sp.reactEvt[k]++ >= COMBAT.reactionEventsPerKindPerSecond) return;   // still resolves, no VFX/audio
-  const ev = { t: 'reaction' as const, kind: r.id, x, y, z, radius, elements: els as ElementId[], count: 1 };
+  const minor = r.id === 'evaporate';
+  if (sp.reactEvt[k]++ >= (minor ? COMBAT.minorReactionEventsPerSecond : COMBAT.reactionEventsPerKindPerSecond)) return;   // still resolves, no VFX/audio
+  const ev = minor ? { t: 'reaction' as const, kind: r.id, x, y, z, radius, elements: els as ElementId[], count: 1, minor: true }
+    : { t: 'reaction' as const, kind: r.id, x, y, z, radius, elements: els as ElementId[], count: 1 };
   ctx.events.push(ev);
   if (NEST > 0) EVS[NEST - 1] = ev;
 }
@@ -593,7 +595,8 @@ function reactionMana(ctx: SimCtx, src: HitSpec, aff: number): void {
  *  needs earth). Returns REACTIONS index + 1, or 0 when none fits. Draws one number from `rng`. */
 export function pickWard(pool: readonly ElementId[], rng: { next(): number }): number {
   let n = 0;
-  const ok = (r: ReactionRule) => r.event && (r.element === 'heavy' ? pool.includes('earth') : pool.includes(r.element))
+  // evaporate emits an event since 2026-12-12 (its VFX is ready) but stays out of the ward pool, as before
+  const ok = (r: ReactionRule) => r.event && r.id !== 'evaporate' && (r.element === 'heavy' ? pool.includes('earth') : pool.includes(r.element))
     && REACTION_PRIMERS[r.status].some(el => pool.includes(el));
   for (const r of REACTIONS) if (ok(r)) n++;
   const roll = rng.next();

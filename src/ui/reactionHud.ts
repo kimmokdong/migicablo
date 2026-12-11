@@ -26,7 +26,7 @@ import { t } from '../i18n/index';
 import { saveStore } from './saveStore';
 import {
   reactionInfo, reactionName, reactionDesc, statusShortName, statusNeedName, triggerName, triggerList, readyOn,
-  scanDetonatable, spellStatuses, leaves, triggers, type DetonateScan, type ReactionInfo,
+  scanDetonatable, spellStatuses, leaves, triggers, setReactionReady, type DetonateScan, type ReactionInfo,
 } from './reactionInfo';
 import { elementEmblem, statusEmblem } from './elementArt';
 import './rx.css';
@@ -38,7 +38,7 @@ const LEARN_T = 6;
 const WARDS = 6, WARD_BROKE = 1.1;
 const ALIVE = 1;
 
-interface SlotCue { root: HTMLElement; chip: HTMLElement; lit: boolean; hold: number; id: string; dim: boolean; ward: string }
+interface SlotCue { root: HTMLElement; chip: HTMLElement; num: HTMLElement; lit: boolean; hold: number; id: string; dim: boolean; ward: string; score: number; n: number; top: number; numTxt: string }
 interface WardMark { el: HTMLElement; st: HTMLElement; elm: HTMLElement; i: number; id: number; w: number; broke: number; on: boolean; x: number; y: number; z: number; sig: string }
 interface Label { el: HTMLElement; kind: string; x: number; y: number; z: number; n: number; ev: number; ids: Set<number>; age: number; life: number; on: boolean; text: string }
 interface FeedItem { el: HTMLElement; num: HTMLElement; kind: string; n: number; age: number }
@@ -65,6 +65,8 @@ export class ReactionHud {
   private aimSig = ''; private aimOn = false; private aimHold = 0; private aimT = 0;
   private aimPick: { slot: number; r: ReactionInfo; n: number } | null = null;
   private wards: WardMark[] = [];
+  private readySim: SimApi | null = null;
+  private aimW = 0;
   private flush = false;                   // a reaction just fired: rescan now, drop cues that no longer match (no HOLD)
   private supCache = new Map<string, number>();   // `${spell}|${level}|${rule}` → bit 1 leaves the status, bit 2 sets it off
   /** key labels of the five slots (the HUD's, follows rebinding) */
@@ -74,9 +76,9 @@ export class ReactionHud {
 
   constructor(slotRoots: HTMLElement[]) {
     for (const root of slotRoots) {
-      const chip = h('i', 'rxchip');
-      (root.querySelector('.sd-wrap') ?? root).append(chip);
-      this.cues.push({ root, chip, lit: false, hold: 0, id: '', dim: false, ward: '' });
+      const chip = h('i', 'rxchip'), num = h('span', 'rxnum num');
+      (root.querySelector('.sd-wrap') ?? root).append(chip, num);
+      this.cues.push({ root, chip, num, lit: false, hold: 0, id: '', dim: false, ward: '', score: 0, n: 0, top: -1, numTxt: '' });
     }
     this.layer = h('div', 'rx-labels');
     for (let i = 0; i < LABELS; i++) { const el = h('div', 'rxw'); this.layer.append(el); this.labels.push({ el, kind: '', x: 0, y: 0, z: 0, n: 0, ev: 0, ids: new Set(), age: 0, life: 0, on: false, text: '' }); }
@@ -105,6 +107,7 @@ export class ReactionHud {
     this.seenRun.clear(); this.queue.length = 0; this.learnT = 0; this.learn.replaceChildren(); this.learn.classList.remove('on');
     this.ever = new Set(Object.entries(saveStore.codex.reactions ?? {}).filter(([, n]) => n > 0).map(([id]) => id));
     for (const c of this.cues) this.setCue(c, false, '', false, '');
+    this.rankCues();
     for (const l of this.labels) { l.on = false; l.el.classList.remove('on'); }
     for (const it of this.items) it.el.remove();
     this.items.length = 0; this.held.length = 0; this.showAim(false);
@@ -114,11 +117,12 @@ export class ReactionHud {
 
   // ── per frame ───────────────────────────────────────────────────────────────────────────────────────────────────
   update(dt: number, sim: SimApi, w2s: WorldToScreen | null, hudHidden: boolean): void {
+    if (sim !== this.readySim) { this.readySim = sim; setReactionReady(sim.reactionReady ? sim.reactionReady.bind(sim) : null); }
     if (this.enabled && !sim.pendingOffer) {
       this.scanT -= dt;
       if (this.scanT <= 0 || this.flush) { this.scanT = SCAN; this.scanSlots(sim); this.flush = false; }
       this.updateAim(dt, sim, w2s, hudHidden);
-    } else { if (!this.enabled) for (const c of this.cues) if (c.lit) this.setCue(c, false, '', false, ''); this.showAim(false); }
+    } else { if (!this.enabled) for (const c of this.cues) if (c.lit) this.setCue(c, false, '', false, ''); if (!this.enabled) this.rankCues(); this.showAim(false); }
     this.placeWards(dt, sim.enemies, w2s, hudHidden);
     // labels
     for (const l of this.labels) {
@@ -139,7 +143,9 @@ export class ReactionHud {
       it.el.style.opacity = (it.age < FEED_LIFE - 1 ? 1 : FEED_LIFE - it.age).toFixed(2);
     }
     // first-time card
-    if (this.learnT > 0) { this.learnT -= sim.pendingOffer ? 0 : dt; if (this.learnT <= 0) this.learn.classList.remove('on'); }
+    // an offer opening hides the card (it would sit beside the offer and outlive it); queued ones wait for the next fight
+    if (this.learnT > 0 && sim.pendingOffer) { this.learnT = 0; this.learn.classList.remove('on'); }
+    if (this.learnT > 0) { this.learnT -= dt; if (this.learnT <= 0) this.learn.classList.remove('on'); }
     if (this.learnT <= 0 && this.queue.length && !sim.pendingOffer) this.showLearn(this.queue.shift()!);
   }
 
@@ -161,22 +167,44 @@ export class ReactionHud {
     for (let k = 0; k < SLOTS && k < this.cues.length; k++) {
       const c = this.cues[k], hit = this.res[k], sv = spells[k];
       // a warded elite in reach that this slot can break with ONE hit now (it carries the status) beats a pack cue
-      const ward = sv ? this.wardFor(sv, e, p.x, p.z, req[k]!.r) : null;
-      if (ward && ward.ready && sv) { c.hold = HOLD; this.setCue(c, true, ward.r.id, !castable(sv, p.mana), ward.half); continue; }
+      const ward = sv ? this.wardFor(sv, k, e, p.x, p.z, req[k]!.r) : null;
+      if (ward && ward.ready && sv) { c.hold = HOLD; c.score = 1e6; c.n = 1; this.setCue(c, true, ward.r.id, !castable(sv, p.mana), ward.half); continue; }
       if (hit && sv) {
-        c.hold = HOLD;
+        c.hold = HOLD; c.n = affected(reactionInfo(hit.id)!, hit.count); c.score = rank(reactionInfo(hit.id)!, hit.count);
         // keep the shown reaction while it still qualifies (no flicker between two possible reactions)
-        const id = c.lit && c.id && !c.ward && c.id !== hit.id && this.stillQualifies(sv.id, c.id, e, p.x, p.z, req[k]!.r) ? c.id : hit.id;
+        const id = c.lit && c.id && !c.ward && c.id !== hit.id && this.stillQualifies(sv.id, c.id, e, p.x, p.z, req[k]!.r, k) ? c.id : hit.id;
         this.setCue(c, true, id, !castable(sv, p.mana), '');
         continue;
       }
       // no detonation in reach: can this slot supply a half of a warded elite's breaking reaction?
-      if (ward && sv) { c.hold = HOLD; this.setCue(c, true, ward.r.id, !castable(sv, p.mana), ward.half); continue; }
+      if (ward && sv) { c.hold = HOLD; c.score = 1; c.n = 0; this.setCue(c, true, ward.r.id, !castable(sv, p.mana), ward.half); continue; }
       if (c.lit) {
         c.hold -= SCAN;
         if (c.hold <= 0 || flush) this.setCue(c, false, '', false, '');
         else if (sv) this.setCue(c, true, c.id, !castable(sv, p.mana), c.ward);
       }
+    }
+    this.rankCues();
+  }
+  /** "Which slot do I press now": among the lit, castable slots the best one (a ward it can break now, else a reaction
+   *  with its own effect on the most enemies) is the bright one with "×n"; the others stay lit but quieter. */
+  private rankCues(): void {
+    let top = -1, lit = 0;
+    for (let k = 0; k < this.cues.length; k++) {
+      const c = this.cues[k]; if (!c.lit) continue; lit++;
+      if (!c.dim && (top < 0 || c.score > this.cues[top].score)) top = k;
+    }
+    // the aim preview looks at the actual area under the cursor: when it names a slot, that slot is the bright one
+    // (the slot cue and the label never disagree about which button to press)
+    const ap = this.aimPick;
+    if (ap && this.cues[ap.slot]?.lit && !this.cues[ap.slot].dim) { top = ap.slot; this.cues[top].n = affected(ap.r, ap.n); }
+    for (let k = 0; k < this.cues.length; k++) {
+      const c = this.cues[k];
+      // 2 top among several · 1 the only lit one · 0 secondary · -1 not lit
+      const st = !c.lit ? -1 : k === top ? (lit > 1 ? 2 : 1) : lit > 1 ? 0 : -1;
+      if (st !== c.top) { c.top = st; c.root.classList.toggle('rx-top', st === 2); c.root.classList.toggle('rx-sub', st === 0); }
+      const txt = st >= 1 && c.n > 1 ? t('rx.count', { n: c.n }) : '';
+      if (txt !== c.numTxt) { c.numTxt = txt; c.num.textContent = txt; }
     }
   }
   /** bit 1: spell (at its level) leaves the reaction's status · bit 2: its hits set the reaction off. */
@@ -191,7 +219,7 @@ export class ReactionHud {
   }
   /** The warded elite in reach whose ward this slot helps break: the element half when the elite already carries the
    *  status (one hit breaks it), else the status half, else the element half. */
-  private wardFor(sv: SpellSlotView, e: EnemyStore, x: number, z: number, r: number): { r: ReactionInfo; half: 'status' | 'element'; ready: boolean } | null {
+  private wardFor(sv: SpellSlotView, slot: number, e: EnemyStore, x: number, z: number, r: number): { r: ReactionInfo; half: 'status' | 'element'; ready: boolean } | null {
     if (!e.ward) return null;
     let best: { r: ReactionInfo; half: 'status' | 'element'; ready: boolean } | null = null;
     for (const w of this.wards) {
@@ -201,20 +229,20 @@ export class ReactionHud {
       const info = wardInfo(w.w); if (!info) continue;
       const sup = this.supplies(sv, info);
       if (!sup) continue;
-      if (sup & 2 && readyOn(e, w.i, info)) return { r: info, half: 'element', ready: true };
+      if (sup & 2 && readyOn(e, w.i, info, slot)) return { r: info, half: 'element', ready: true };
       if (!best) best = { r: info, half: sup & 1 ? 'status' : 'element', ready: false };
     }
     return best;
   }
 
-  private stillQualifies(spell: string, rid: string, e: EnemyStore, x: number, z: number, r: number): boolean {
+  private stillQualifies(spell: string, rid: string, e: EnemyStore, x: number, z: number, r: number, slot: number): boolean {
     const info = reactionInfo(rid); if (!info) return false;
     const l = triggerList(spell); if (!l.includes(info)) return false;
     const N = Math.min(e.count, 600), r2 = r * r;
     for (let i = 0; i < N; i++) {
       if (e.state[i] !== ALIVE || e.ally?.[i]) continue;
       const dx = e.x[i] - x, dz = e.z[i] - z;
-      if (dx * dx + dz * dz <= r2 && readyOn(e, i, info)) return true;
+      if (dx * dx + dz * dz <= r2 && readyOn(e, i, info, slot)) return true;
     }
     return false;
   }
@@ -285,7 +313,13 @@ export class ReactionHud {
       w2s(w.x, w.y, w.z, this.tmp);
       if (!this.tmp.visible) { w.el.style.opacity = '0'; continue; }
       w.el.style.opacity = '';
-      w.el.style.transform = `translate(${this.tmp.x.toFixed(1)}px, ${this.tmp.y.toFixed(1)}px)`;
+      // yield to the aim label: a badge whose box would sit under it moves up above the label (both stay readable)
+      let ty = this.tmp.y;
+      if (this.aimOn) {
+        const ax = this.mouse.x + 22, ay = this.mouse.y - 34, aw = this.aimW || 160, ah = 30, bw = 76, bh = 34;
+        if (this.tmp.x + bw / 2 > ax && this.tmp.x - bw / 2 < ax + aw && ty > ay && ty - bh < ay + ah) ty = ay - 4;
+      }
+      w.el.style.transform = `translate(${this.tmp.x.toFixed(1)}px, ${ty.toFixed(1)}px)`;
     }
   }
   /** `wardBreak` at an elite → its marker plays the break moment (or one appears there if it was not shown). */
@@ -322,11 +356,12 @@ export class ReactionHud {
         for (const k of cand) {
           const sv = spells[k];
           if (!sv || sv.auto) continue;
-          const res = this.aimHits(sv, sim);
+          const res = this.aimHits(sv, k, sim);
           // a reaction with its own effect (has an event: 전도 방전, 과부하 …) beats a quiet hit modifier (증발); then more enemies
           if (res && (!this.aimPick || rank(res.r, res.n) > rank(this.aimPick.r, this.aimPick.n))) this.aimPick = { slot: k, r: res.r, n: res.n };
         }
       }
+      this.rankCues();
     }
     const pick = this.aimPick;
     if (pick) {
@@ -339,11 +374,13 @@ export class ReactionHud {
           h('span', 'rxa-key key', { text: this.keys[pick.slot] ?? '' }),
           h('span', 'rxa-ico', { html: em.icon, style: `color:${em.color}` }),
           h('span', 'rxa-t', { text: t('rx.aim', { status: statusShortName(pick.r.status), name: reactionName(pick.r.id) }) }),
-          h('span', 'rxa-n num', { text: pick.n > 1 ? t('rx.count', { n: pick.n }) : '' }),
+          h('span', 'rxa-n num', { text: affected(pick.r, pick.n) > 1 ? t('rx.count', { n: affected(pick.r, pick.n) }) : '' }),
         );
         this.aim.style.setProperty('--rxc', em.color);
+        this.aimW = 0;
       }
       this.showAim(true);
+      if (!this.aimW) this.aimW = this.aim.offsetWidth;
     } else if (this.aimOn) {
       this.aimHold -= dt;
       if (this.aimHold <= 0) this.showAim(false);
@@ -353,7 +390,7 @@ export class ReactionHud {
   private showAim(on: boolean): void { if (on !== this.aimOn) { this.aimOn = on; this.aim.classList.toggle('on', on); if (!on) this.aimSig = ''; } }
 
   /** Enemies the held spell would hit (approximate area) that it would react with: best reaction + how many. */
-  private aimHits(sv: SpellSlotView, sim: SimApi): { r: ReactionInfo; n: number } | null {
+  private aimHits(sv: SpellSlotView, slot: number, sim: SimApi): { r: ReactionInfo; n: number } | null {
     const p = sim.player, e = sim.enemies;
     const l = triggerList(sv.id); if (!l.length) return null;
     const range = sv.range ?? SPELLS[sv.id]?.range ?? 10;
@@ -380,7 +417,7 @@ export class ReactionHud {
         else if (Math.abs(ux * dz - uz * dx) > halfW + e.radius[i]) continue;
       }
       for (let j = 0; j < l.length && j <= best; j++) {
-        if (!readyOn(e, i, l[j])) continue;
+        if (!readyOn(e, i, l[j], slot)) continue;
         if (j < best) { best = j; n = 0; }
         n++; break;
       }
@@ -498,7 +535,14 @@ export class ReactionHud {
 const NO_IDS: number[] = [];
 /** REACTIONS index + 1 → the reaction that breaks the ward. */
 const wardInfo = (w: number): ReactionInfo | undefined => (w > 0 && REACTIONS[w - 1] ? reactionInfo(REACTIONS[w - 1].id) : undefined);
-const rank = (r: ReactionInfo, n: number): number => (r.rule >= 0 && !REACTIONS[r.rule].event ? 0 : 1000) + n;
+/** Enemies a reaction is expected to affect when `n` enemies in reach qualify: crowd reactions (§9.6) detonate the
+ *  whole statused crowd; the others reach at most their maxTargets (evaporate / crystalConduct … = 1). */
+const affected = (r: ReactionInfo, n: number): number => {
+  const rule = r.rule >= 0 ? REACTIONS[r.rule] : undefined;
+  return !rule || (rule as { crowd?: boolean }).crowd ? n : Math.min(n, Math.max(1, rule.maxTargets));
+};
+/** "Which press is best": more enemies affected first; a reaction with its own effect beats a quiet modifier. */
+const rank = (r: ReactionInfo, n: number): number => affected(r, n) * 10 + (r.rule >= 0 && !REACTIONS[r.rule].event ? 0 : 5);
 
 /** Could this slot be cast right now (not on cooldown, enough mana for its start cost)? */
 function castable(sv: SpellSlotView, mana: number | undefined): boolean {

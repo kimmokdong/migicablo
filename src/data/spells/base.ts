@@ -31,6 +31,8 @@ const deg = (d: number) => d * Math.PI / 180;
  *  per-spell pack-DPS targets (§1 summary table; Lv2/Lv4 = geometric interpolation). The doc's own numbers are
  *  design-time assumptions that "the headless sim must re-derive" (§0.4); mechanics are unchanged. Keeps every base
  *  spell within 0.6–1.6× of the median pack DPS at equal level (director balance rule). */
+// combat v3 second pass (2026-12-12): only gravityWell's damage still comes from these rows (every other base spell's
+// damage is set in cast.ts MANUAL_LEVELS / REPLACE_LEVELS); gravityWell ×2.39 → ×3.44 over Lv1 → Lv5 (was 0.57 → 1.16).
 export const TUNE: Readonly<Record<string, readonly number[]>> = {
   fireball: [0.44, 0.44, 0.48, 0.26, 0.3],
   tidalWave: [2.55, 1.46, 1.86, 1.3, 0.92],
@@ -41,7 +43,7 @@ export const TUNE: Readonly<Record<string, readonly number[]>> = {
   stoneSpires: [0.72, 0.66, 0.85, 0.47, 0.4],
   prismRay: [1.09, 1.16, 1.61, 1.09, 0.73],
   umbralField: [0.43, 0.47, 0.54, 0.49, 0.65],
-  gravityWell: [0.57, 0.83, 1.09, 0.99, 1.16],
+  gravityWell: [2.39, 3.19, 3.85, 3.21, 3.44],
 };
 
 /** Build 5 absolute rows: `base` (Lv1) + per-level overrides; keys in `scaled` are multiplied by LDM × tune. */

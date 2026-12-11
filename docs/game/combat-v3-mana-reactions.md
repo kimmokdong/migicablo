@@ -51,6 +51,18 @@ Status: user decisions of 2026-12-11 + draft numbers. Numbers are starting point
    within ≈ 0.8–1.3× of its median. Expected windows for the fire character on normal (measured with
    `tools/sim/combatV3.ts --spikes`): first spike by T1 ≈ 6 min, second by T2 ≈ 10 min; a build that never spikes falls
    behind after them (mid-enemy time-to-kill ≈ 2–3×) without dying on normal.
+12. **Second pass (2026-12-12): foundation first, then the spikes.** Harness honesty fixes: the arena player could DIE
+   (the 1e6 HP was undone by the per-step stat refresh), which ended weak spells' runs early and made the
+   sanctumPrisms "cliff" (1.29 → 2.18 between dmg 17.5 and 18 was dead vs alive, not the spell); enemies ×8 → ×24 HP
+   (at ×8 the fused tier saturated: ×3 damage measured +40 %); T is now the team total next to TWO fixed partners
+   (화염구 and 연쇄 번개; never a partner of the set's own line); a second arena at real minute-10 HP with a faster 20-pack
+   is reported beside it (it saturates for every evolved / fused form, so it only flags spells that need deaths, e.g.
+   역병 노예). Bases into 0.75–1.3× of their median (연쇄 번개 ≈ 1.45×: control + reaction partner), evolutions 1.65–1.9×,
+   fusions ≥ ≈ 1.4× the better parent evolution (priority a > b > c > d; matrix in `tools/sim/out/spellTable.md`).
+   Reactions trimmed where pairs ran away (conductiveSurge, purgingFlare, flashFreeze, refraction, thermalCrack,
+   overload's flat part) and fire's weak ones lifted (wildfire, toxicDetonation). The full runs (combatV3, 4–10 seeds)
+   decide where the harness and play disagree: hellfire kept above its band (mono fire is one spell all game) and the
+   lightning line kept above its V band (it carries mixed builds' boss damage).
 
 ## 3. Stage A — mana and the rapid cell (draft numbers)
 

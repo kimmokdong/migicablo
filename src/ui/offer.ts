@@ -13,8 +13,9 @@ import type { UiHooks } from './types';
 import { installGlossary, markTerms, statTerm, enemyTagTip } from './glossary';
 import { setTip, tooltip } from './tooltip';
 import { StatusPanel } from './statusPanel';
-import { markPlayerRows, statApi, changedRows, headlineRows, rowLabel, fmtVal, breakdownTip, diffListTip, levelTableTip } from './statView';
-import type { CardPreview, StatRow } from '../sim/api';
+import { markPlayerRows, statApi, changedRows, headlineRows, rowLabel, fmtVal, breakdownTip, diffListTip, levelTableTip, rowDir, betterFirst, lowerIsBetter } from './statView';
+import type { CardPreview, StatRow, SpellStats } from '../sim/api';
+import { isCompleteForm, fusionPartners, nextStepText } from './growthInfo';
 import { installReactionTips, ownedSpells, reactionRow, newReactions, newReactionBadge, spellReactionTip } from './reactionView';
 
 /** Glossary term behind a stat-row key (the label on the card face gets that term's tooltip). */
@@ -28,6 +29,13 @@ const ROW_TERM: Record<string, string> = {
 };
 const FACE_ROWS = 4;                    // visible stat rows on a card face; the rest go to the "+N 더" tooltip
 type Diff = { row: StatRow; before: StatRow | null };
+/** Status params that are a length in seconds (the control forms' headline: "정지 2.5초", "공포 1.5초"). */
+const CONTROL_SECONDS = new Set(['stasis', 'fear', 'root', 'blind', 'freeze']);
+/** ▲ / ▼ after a changed number (shape as well as colour); marks the host up / down for the colour. */
+function dirMark(host: HTMLElement, dir: number): HTMLElement {
+  if (dir) host.classList.add(dir > 0 ? 'up' : 'down');
+  return h('span', 'sv-dir', { text: dir > 0 ? '▲' : dir < 0 ? '▼' : '', 'aria-label': dir ? t(dir > 0 ? 'card.dir.up' : 'card.dir.down') : '' });
+}
 
 const REASON_ICON: Record<Offer['reason'], () => string> = {
   levelUp: () => uiIcon('xp'),
@@ -203,6 +211,10 @@ export class OfferView {
     const pv: CardPreview | null = statApi()?.previewCard?.(c.key) ?? null;
     const tipEl = <T extends HTMLElement>(el: T, spec: string): T => { el.dataset.tip = spec; el.tabIndex = -1; return el; };
     card.append(h('div', 'c-kind', null, tipEl(h('span', 'c-kind-t', { text: t(`offer.kind.${c.kind}`) }), `kind:${c.kind}`)));
+    // evolve / fuse / legendary = the run's power spike into a complete form (no levels, §9.8): an event, not a level-up
+    const isEvent = c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary';
+    const complete = isSpell && isCompleteForm(c.id);
+    if (isEvent) card.classList.add('c-event');
     if (c.kind === 'relic') card.append(h('div', 'c-rarity', null, tipEl(h('span', null, { text: t(`offer.rarity.${c.rarity}`) }), `rarity:${c.rarity}`)));
 
     // medallion
@@ -262,19 +274,25 @@ export class OfferView {
     // level row
     const lvRow = h('div', 'c-lv');
     const max = this.maxLevelFor(c);
-    if (c.kind === 'newSpell' || c.kind === 'newPassive' || c.kind === 'fuse' || c.kind === 'legendary' || c.kind === 'evolve' || c.kind === 'replaceSpell') {
+    if (isEvent || complete) {
+      // one complete form: "<the spell it replaces> → 완성형" (evolve), "→ 완성형" (fuse); no level, no pips, no table
+      lvRow.classList.add('form');
+      if (c.kind === 'evolve' && c.consumes?.[0]) lvRow.append(h('span', 'from', { text: `${spellName(c.consumes[0])} Lv.${c.fromLevel}` }), h('span', 'arrow', { text: '→' }));
+      else if (c.kind === 'newSpell') lvRow.append(h('span', 'new', { text: t('offer.new') }));
+      lvRow.append(tipEl(h('span', 'complete', { text: t('form.complete') }), 'term:completeForm'));
+    } else if (c.kind === 'newSpell' || c.kind === 'newPassive' || c.kind === 'replaceSpell') {
       lvRow.append(h('span', 'new', { text: c.kind === 'newSpell' || c.kind === 'newPassive' ? t('offer.new') : `Lv.${c.toLevel}` }));
     } else if (c.kind === 'spellLevel' || c.kind === 'passiveLevel') {
       lvRow.classList.add('up');
       lvRow.append(h('span', 'from num', { text: `Lv.${c.fromLevel}` }), h('span', 'arrow', { text: '→' }), h('span', 'to num', { text: c.toLevel >= max ? 'MAX' : `Lv.${c.toLevel}` }));
     }
-    if (max > 0 && c.kind !== 'relic' && c.kind !== 'special') {
+    if (max > 0 && c.kind !== 'relic' && c.kind !== 'special' && !isEvent && !complete) {
       const pips = h('div', 'pips');
       for (let i = 0; i < max; i++) pips.append(h('i', i < c.fromLevel && c.kind !== 'evolve' ? 'pip on' : i < c.toLevel ? 'pip next' : 'pip'));
       lvRow.append(pips);
     }
     const tab = SPELL_KINDS.has(c.kind) ? statApi()?.spellLevelTable?.(c.id) ?? null : null;
-    if (tab && tab.levels.length > 1) {
+    if (tab && tab.levels.length > 1 && !complete) {
       lvRow.classList.add('has-table');
       lvRow.tabIndex = -1;
       lvRow.setAttribute('aria-label', t('stat.lvHint'));
@@ -294,14 +312,30 @@ export class OfferView {
     // with a sim preview the stat lines come from the real before → after rows (statBlock); the card's own stat lines
     // are only the fallback (UI sandbox mock, or a card the preview says nothing about)
     const block = pv ? this.statBlock(c, pv, seen, tipEl) : null;
-    const lines = block ? c.lines.filter((raw) => { const k = raw.split('|')[0]; return !k.startsWith('stat.') && !k.startsWith('bonus.'); }) : c.lines;
+    const lines = (block ? c.lines.filter((raw) => { const k = raw.split('|')[0]; return !k.startsWith('stat.') && !k.startsWith('bonus.'); }) : c.lines)
+      // a fusion with the "내주는 것" block already names both parents
+      .filter((raw) => !(block && (c.kind === 'fuse' || c.kind === 'legendary') && raw.startsWith('card.fuse.consumes')));
     const descN = lines.findIndex((raw) => raw.split('|')[0].startsWith('card.'));
     const insertAt = descN < 0 ? lines.length : descN;
-    lines.forEach((raw, idx) => {
-      if (block && idx === insertAt) ul.append(...block);
-      lineOut(raw);
-    });
-    if (block && insertAt >= lines.length) ul.append(...block);
+    if (isEvent) {
+      if (block) ul.append(...block);
+      // the headline already says the form's first feature clause: its line keeps only the rest
+      const clause = block?.find((e) => e.dataset.clause)?.dataset.clause;
+      for (const raw of lines) {
+        if (clause && raw.split('|')[0] === clause) {
+          const rest = formatLine(raw).split(' · ').slice(1).join(' · ');
+          if (rest) ul.append(h('li', 'feat', null, markTerms(rest, seen)));
+          continue;
+        }
+        lineOut(raw);
+      }
+    } else {
+      lines.forEach((raw, idx) => {
+        if (block && idx === insertAt) ul.append(...block);
+        lineOut(raw);
+      });
+      if (block && insertAt >= lines.length) ul.append(...block);
+    }
     function lineOut(raw: string): void {
       const s = formatLine(raw);
       const key = raw.split('|')[0];
@@ -319,7 +353,8 @@ export class OfferView {
         } else li.append(markTerms(s, seen));
       } else {
         li.append(markTerms(s, seen));
-        if (!lead && !key.startsWith('card.')) { lead = true; li.classList.add('lead'); }
+        if (isEvent && /\.lv\d$/.test(key)) li.classList.add('feat');                   // a part of the complete form
+        else if (!lead && !key.startsWith('card.')) { lead = true; li.classList.add('lead'); }
         if (key === 'card.mastery') li.classList.add('mastery');
         else if (key.startsWith('card.curse')) li.classList.add('curse');
         else if (key === 'card.fuse.consumes' || key === 'card.evolve.from') li.classList.add('consumes');
@@ -333,12 +368,32 @@ export class OfferView {
       : (c.kind === 'fuse' || c.kind === 'legendary') && !!c.consumes?.some((id) => CAST_PROFILES[id]?.input === 'rapid') && CAST_PROFILES[c.id]?.input !== 'rapid'
         && !this.player?.spells.some((s) => !c.consumes?.includes(s.id) && CAST_PROFILES[s.id]?.input === 'rapid');
     if (losesRapid) ul.append(h('li', 'note', null, markTerms(t('card.fuse.loseRapid'), seen)));
+    // fusion: one spell slot is freed (sim preview), said plainly
+    if ((c.kind === 'fuse' || c.kind === 'legendary') && !pv) ul.append(h('li', 'consumes slot', { text: t('card.fuse.freesSlot') }));
+    // evolution: its one honest cost — the evolved spell can no longer fuse (said on the face when a fusion was still
+    // reachable in this run; the partners are in the tooltip)
+    if (c.kind === 'evolve' && c.consumes?.[0]) {
+      const base = c.consumes[0];
+      const partners = fusionPartners(base, statApi()?.elementPool, ownedSpells(this.player, [base]));
+      const li = h('li', 'note nofuse', { text: t('card.evolve.noFuse'), tabindex: '-1' });
+      setTip(li, () => ({ kicker: t('form.complete'), title: t('card.evolve.noFuse'), body: [t('card.evolve.noFuse.d', { name: spellName(base) })],
+        rows: partners.slice(0, 6).map((f) => ({ label: spellName(f.partner), value: spellName(f.result), icon: spellIcon(f.result), cls: f.ready ? 'hi' : undefined })),
+        foot: partners.length > 6 ? t('stat.more', { n: partners.length - 6 }) : undefined }));
+      if (partners.length) ul.append(li);
+    }
+    // a base spell reaching its last level: what comes next (진화 가능 / 융합 가능: …)
+    if (c.kind === 'spellLevel' && !complete && c.toLevel >= max) {
+      const nx = nextStepText(c.id, statApi()?.elementPool, ownedSpells(this.player).map((o) => (o.id === c.id ? { ...o, level: c.toLevel } : o)));
+      if (nx) ul.append(h('li', 'next-step', { text: nx }));
+    }
     card.append(ul);
 
     // footer: pattern · partners · environment · matchups
     const foot = h('div', 'c-foot');
     let rows = 0;
-    if (isSpell && SPELLS[c.id]) {
+    // event cards (evolve / fuse) keep the face for the jump: footer = the reactions only (pattern, weather and enemy
+    // matchups stay on ordinary spell cards; the spell's own tooltip still has them)
+    if (isSpell && SPELLS[c.id] && !isEvent) {
       const pid = spellPatternId(c.id);
       foot.append(h('div', 'row', null, frag(patternIcon(pid, { color: '#cbbfa8' })), tipEl(h('span', 'lbl tipped', { text: t(`pattern.${pid}`) }), `pattern:${pid}`)));
       rows++;
@@ -355,14 +410,14 @@ export class OfferView {
       const rr = reactionRow(c.id, c.toLevel || 1, ownedSpells(this.player, [c.id, ...(c.consumes ?? [])]));
       if (rr) { foot.append(rr); rows++; }
     }
-    if (syn?.env) {
+    if (syn?.env && !isEvent) {
       const wkey = syn.env.split('|')[0].split('.')[1];
       const icon = syn.env.startsWith('env.resonance') ? elementIcon((/element=(\w+)/.exec(syn.env)?.[1] ?? els[0] ?? 'fire') as ElementId) : weatherIcon(wkey, { color: '#cfe6ff' });
       const envSpec = syn.env.startsWith('env.resonance') ? `res:${/element=(\w+)/.exec(syn.env)?.[1] ?? els[0] ?? 'fire'}` : `weather:${wkey}`;
       foot.append(h('div', 'row env', null, frag(icon), tipEl(h('span', 'tipped', { text: formatLine(syn.env) }), envSpec)));
       rows++;
     }
-    if (syn?.favoured?.length || syn?.unfavoured?.length) {
+    if ((syn?.favoured?.length || syn?.unfavoured?.length) && !isEvent) {
       const tags = h('div', 'tags');
       for (const id of syn.favoured ?? []) { const tg = h('span', 'tag fav', { tabindex: '-1' }, frag(uiIcon('weak', { color: 'var(--weak)' })), anyName(id)); tags.append(setTip(tg, () => enemyTagTip(id, els, true))); }
       for (const id of syn.unfavoured ?? []) { const tg = h('span', 'tag unf', { tabindex: '-1' }, frag(uiIcon('resist', { color: 'var(--resist)' })), anyName(id)); tags.append(setTip(tg, () => enemyTagTip(id, els, false))); }
@@ -395,7 +450,7 @@ export class OfferView {
       const to = h('b', `sv-to num${d.row.mods.length ? ' modded' : ''}`, { text: fmtVal(d.row, d.row.value) });
       to.tabIndex = -1;
       setTip(to, () => breakdownTip(d.row, { before: d.before, spell }));
-      li.append(lab, h('span', 'sv-from num', { text: d.before ? fmtVal(d.row, d.before.value) : '' }), h('span', 'sv-arr', { text: d.before ? '→' : '' }), to);
+      li.append(lab, h('span', 'sv-from num', { text: d.before ? fmtVal(d.row, d.before.value) : '' }), h('span', 'sv-arr', { text: d.before ? '→' : '' }), to, dirMark(li, rowDir(d.row, d.before?.value)));
       return li;
     };
     const moreLi = (rest: Diff[], title: string, spell: boolean): HTMLElement => {
@@ -406,11 +461,66 @@ export class OfferView {
     };
     const face = (list: Diff[], cap: number, title: string, spell: boolean) => {
       // the card face shows labelled rows only (fallback-labelled params stay in the tooltip); flags never on the face
+      list = betterFirst(list);
       const shown = list.filter((d) => !rowLabel(d.row).fallback && d.row.kind !== 'flag').slice(0, cap);
       for (const d of shown) out.push(rowLi(d, spell));
       const rest = list.filter((d) => !shown.includes(d));
       if (rest.length) out.push(moreLi(rest, title, spell));
     };
+    if (pv.spell && (c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary')) {
+      // what jumps: per-cast damage, size (radius / count …), cooldown, mana — the form next to what it replaces
+      // (evolve: the consumed base spell at its level; fuse: each parent shown on its own "내주는 것" row)
+      const after = pv.spell.after;
+      const parents = pv.consumed ?? [];
+      const prev = c.kind === 'evolve' && parents[0] ? new Map(parents[0].rows.map((r) => [r.key, r] as const)) : null;
+      const GROUPS = [['dmgPerCast', 'dmg'], ['radius', 'aoe', 'count', 'chains', 'width', 'reach'], ['cooldown'], ['manaCost', 'manaPerSec']];
+      const pickIn = (s: SpellStats, keys: string[]) => { for (const k of keys) { const r = s.rows.find((x) => x.key === k); if (r && r.value) return r; } return undefined; };
+      const pick = (keys: string[]) => pickIn(after, keys);
+      const rows = GROUPS.map(pick).filter((r): r is StatRow => !!r);
+      if (!rows.length) return null;
+      const hl = this.jumpHeadline(c, after, parents, pickIn(after, GROUPS[0]), parents.map((p) => pickIn(p, GROUPS[0])));
+      if (hl) out.push(hl);
+      if (c.kind !== 'evolve' && parents.length >= 2) {
+        // fusion: the two parents side by side against the result on the same rows (damage / area / cooldown / mana);
+        // damage and mana compare with the parents' SUM (both casts), area and cooldown with the better parent
+        out.push(this.fuseTable(after, parents, GROUPS, pickIn));
+        const shown = new Set(rows.map((r) => r.key));
+        const rest = changedRows(parents[0].rows, after.rows).filter((d) => !shown.has(d.row.key));
+        const tail = h('li', 'ev-more ev-tail');
+        if (pv.freesSlot !== false) tail.append(h('span', 'give-slot', { text: t('card.fuse.freesSlot') }));
+        if (rest.length) {
+          const more = h('span', 'ev-n num', { text: t('stat.more', { n: rest.length }), tabindex: '-1' });
+          setTip(more, () => diffListTip(this.nameFor(c), rest, t('stat.moreHint'), true));
+          tail.append(more);
+        }
+        if (tail.childElementCount) out.push(tail);
+        return out;
+      }
+      if (c.kind !== 'evolve' && pv.consumed?.length) {
+        // "내주는 것": both parents on ONE line (icon · name Lv · per-cast damage in the tooltip)
+        const give = h('li', 'give', { tabindex: '-1' }, h('span', 'give-l', { text: t('card.giveUp') }));
+        for (const p of pv.consumed) give.append(h('span', 'give-it', { style: `--c:${elUi((p.elements[0] ?? 'fire') as ElementId)}` },
+          h('span', 'give-ico', { html: spellIcon(p.id) }), h('span', null, { text: `${spellName(p.id)} Lv.${p.level}` })));
+        setTip(give, () => ({ title: t('card.giveUp'), rows: pv.consumed!.map((p) => {
+          const r = p.rows.find((x) => x.key === 'dmgPerCast') ?? p.rows.find((x) => x.key === 'dmg');
+          return { label: `${spellName(p.id)} Lv.${p.level}`, icon: spellIcon(p.id), value: r ? `${rowLabel(r).text} ${fmtVal(r, r.value)}` : '' };
+        }) }));
+        if (pv.freesSlot !== false) give.append(h('span', 'give-slot', { text: t('card.fuse.freesSlot') }));
+        out.push(give);
+      }
+      // the damage jump is already the headline: the rows under it are the rest (area, cooldown, mana)
+      const dmgInHl = !!hl && !hl.classList.contains('hl-feat') ? pick(GROUPS[0]) : undefined;
+      const evRows = betterFirst(rows.filter((r) => r !== dmgInHl).map((r) => ({ row: r, before: prev?.get(r.key) ?? (r.key === 'dmgPerCast' ? prev?.get('dmg') ?? null : null) })));
+      for (const d of evRows) out.push(rowLi(d, true));
+      // every other number of the form: on the "+N" at the end of the last jump row (keeps the event face short)
+      const rest = changedRows(pv.consumed?.[0]?.rows ?? [], after.rows).filter((d) => !rows.includes(d.row));
+      if (rest.length) {
+        const more = h('li', 'ev-more num', { text: t('stat.more', { n: rest.length }), tabindex: '-1' });
+        setTip(more, () => diffListTip(this.nameFor(c), rest, t('stat.moreHint'), true));
+        out.push(more);
+      }
+      return out;
+    }
     if (pv.spell) {
       const after = pv.spell.after;
       let list: Diff[];
@@ -445,7 +555,7 @@ export class OfferView {
         li.tabIndex = -1;
         li.append(h('span', 'aff-ico', { html: spellIcon(a.id) }), h('span', 'aff-name', { text: spellName(a.id) }));
         if (d0) li.append(h('span', 'aff-row', null, h('span', 'aff-l', { text: rowLabel(d0.row).text }),
-          h('span', 'num aff-v', { text: `${d0.before ? fmtVal(d0.row, d0.before.value) + ' → ' : ''}${fmtVal(d0.row, d0.row.value)}` })));
+          h('span', 'num aff-v', { text: `${d0.before ? fmtVal(d0.row, d0.before.value) + ' → ' : ''}${fmtVal(d0.row, d0.row.value)}` }), dirMark(li, rowDir(d0.row, d0.before?.value))));
         if (diffs.length > 1) li.append(h('span', 'aff-more num', { text: `+${diffs.length - 1}` }));
         setTip(li, () => ({ ...diffListTip(spellName(a.id), diffs, t('stat.spellsChange')), icon: spellIcon(a.id) }));
         out.push(li);
@@ -459,6 +569,78 @@ export class OfferView {
       }
     }
     return out;
+  }
+
+  /** The one large line above an evolve / fuse card's rows. Damage forms: per-cast damage before → after and the ratio
+   *  (evolve: the base spell at its level; fuse: the two parents ADDED, so the ratio is never flattered). Control forms
+   *  (tag 'control', or no fair damage comparison): the form's headline feature instead of a ratio. */
+  private jumpHeadline(c: OfferCard, after: SpellStats, parents: SpellStats[], aD: StatRow | undefined, pD: Array<StatRow | undefined>): HTMLElement | null {
+    const def = SPELLS[c.id];
+    const control = !!def?.tags?.includes('control');
+    const li = h('li', 'hl');
+    if (!control && aD && parents.length && pD.every((r) => r && r.value > 0)) {
+      const base = pD.reduce((s, r) => s + (r?.value ?? 0), 0);
+      const x = aD.value / base;
+      if (x >= 1.05) {
+        const fuse = c.kind !== 'evolve' && parents.length >= 2;
+        const vs = fuse ? t('card.hl.vsSum') : t('card.hl.vsBase', { name: spellName(parents[0].id), lv: parents[0].level });
+        li.append(h('span', 'hl-k', { text: `${t('card.hl.perCast')} · ${vs}` }),
+          h('span', 'hl-v num', null, h('span', 'hl-from', { text: fmtVal(aD, base) }), h('span', 'hl-arr', { text: '→' }),
+            h('b', 'hl-to', { text: fmtVal(aD, aD.value) }), h('span', 'hl-x', { text: t('card.hl.times', { x: (Math.floor(x * 10) / 10).toFixed(1) }) })));
+        li.tabIndex = -1;
+        setTip(li, () => ({ title: t('card.hl.perCast'), rows: [
+          ...parents.map((p, i) => ({ label: `${spellName(p.id)} Lv.${p.level}`, icon: spellIcon(p.id), value: pD[i] ? fmtVal(pD[i]!, pD[i]!.value) : '' })),
+          { label: spellName(c.id), icon: spellIcon(c.id), value: fmtVal(aD, aD.value), cls: 'hi' }] }));
+        return li;
+      }
+    }
+    // a control form: its status at full length, said big ("정지 2.5초"), with the form's first feature under it
+    const stName = (k: string) => (has(`status.${k}`) ? t(`status.${k}`) : has(`term.${k}`) ? t(`term.${k}`) : null);
+    const st = after.rows.find((r) => CONTROL_SECONDS.has(r.key) && r.value > 0 && stName(r.key));
+    const raw = def?.levelLines?.[0]?.[0];
+    const feat = raw ? formatLine(raw).split(' · ')[0] : '';
+    if (!st && !feat) return null;
+    li.classList.add('hl-feat');
+    if (st) li.append(h('span', 'hl-v', null, h('b', 'hl-to', { text: `${stName(st.key)} ${fmtVal({ unit: 's', kind: 'duration' }, st.value)}` })));
+    if (feat) { li.append(h('span', st ? 'hl-k' : 'hl-v hl-line', { text: feat })); li.dataset.clause = raw; }
+    return li;
+  }
+
+  /** Fusion: "parent A | parent B | → result" on the same few rows, each result cell marked ▲ / ▼, improving rows first. */
+  private fuseTable(after: SpellStats, parents: SpellStats[], groups: string[][], pickIn: (s: SpellStats, k: string[]) => StatRow | undefined): HTMLElement {
+    const LABEL = ['card.fz.dmg', 'card.fz.area', 'card.fz.cd', 'card.fz.mana'];
+    const SUM = [true, false, false, true];
+    const grid = h('div', 'fz-grid');
+    const head = (p: SpellStats) => h('span', 'fz-h fz-p', { style: `--c:${elUi((p.elements[0] ?? 'fire') as ElementId)}` },
+      h('span', 'fz-top', null, h('span', 'fz-ico', { html: spellIcon(p.id) }), h('span', 'fz-lv num', { text: `Lv.${p.level}` })), h('span', 'fz-n', { text: spellName(p.id) }));
+    grid.append(h('span', 'fz-h fz-give', { text: t('card.giveUp') }), ...parents.slice(0, 2).map(head),
+      h('span', 'fz-h fz-r', null, h('span', 'fz-arr', { text: '→' }), h('span', 'fz-ico', { html: spellIcon(after.id) })));
+    const lines: Array<{ dir: number; i: number; cells: HTMLElement[] }> = [];
+    groups.forEach((keys, gi) => {
+      const r = pickIn(after, keys);
+      if (!r) return;
+      const ps = parents.slice(0, 2).map((p) => pickIn(p, keys));
+      // compare with the sum (damage, mana) or with the better parent on the same key (area, cooldown)
+      // (damage rows mix per-cast and per-hit keys honestly — both are one cast; mana only sums the same kind of cost)
+      const same = ps.filter((x): x is StatRow => !!x && (gi === 0 || x.key === r.key));
+      const ref = !same.length ? null : SUM[gi] ? (same.length === ps.length ? same.reduce((s, x) => s + x.value, 0) : null)
+        : lowerIsBetter(r) ? Math.min(...same.map((x) => x.value)) : Math.max(...same.map((x) => x.value));
+      const dir = rowDir(r, ref);
+      const lab = h('span', 'fz-l', { text: t(LABEL[gi]), tabindex: '-1' });
+      setTip(lab, () => ({ title: t(LABEL[gi]), rows: [
+        ...parents.slice(0, 2).map((p, i) => ({ label: `${spellName(p.id)} Lv.${p.level}`, icon: spellIcon(p.id), value: ps[i] ? `${rowLabel(ps[i]!).text} ${fmtVal(ps[i]!, ps[i]!.value)}` : '—' })),
+        { label: spellName(after.id), icon: spellIcon(after.id), value: `${rowLabel(r).text} ${fmtVal(r, r.value)}`, cls: 'hi' }],
+        foot: ref != null ? t(SUM[gi] ? 'card.fz.cmpSum' : 'card.fz.cmpBest') : undefined }));
+      const to = h('b', `fz-to num${r.mods.length ? ' modded' : ''}`, { text: fmtVal(r, r.value), tabindex: '-1' });
+      setTip(to, () => breakdownTip(r, { before: null, spell: true }));
+      const res = h('span', 'fz-c fz-res', null, to);
+      const cell = (x: StatRow | undefined) => h('span', `fz-c num${x && gi > 0 && x.key !== r.key ? ' alt' : ''}`, { text: x ? fmtVal(x, x.value) : '—' });
+      res.append(dirMark(res, dir));
+      lines.push({ dir, i: gi, cells: [lab, ...ps.map(cell), res] });
+    });
+    lines.sort((a, z) => z.dir - a.dir || a.i - z.i);
+    for (const l of lines) { const row = h('span', `fz-row${l.dir > 0 ? ' up' : l.dir < 0 ? ' down' : ''}`); row.append(...l.cells); grid.append(row); }
+    return h('li', 'fz', null, grid);
   }
 
   private iconFor(c: OfferCard): string {

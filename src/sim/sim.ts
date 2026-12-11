@@ -2,7 +2,7 @@
 // `cfg.dev.timeScale` is a presentation concern (how many steps the host runs per frame) and is ignored here.
 import { SIM_DT, EnemyState } from './api';
 import type { RunConfig, InputState, SimApi, PlayerState, EnemyStore, PickupStore, FxEntity, Offer, RunStats, SimEvent, SpellSlotView,
-  OfferCard, SpellStats, SpellLevelTable, CardPreview, StatRow, RunRecord, PoiView } from './api';
+  OfferCard, GrowthOption, SpellStats, SpellLevelTable, CardPreview, StatRow, RunRecord, PoiView } from './api';
 import type { SimCtx, SimRngs, Progress, Hooks } from './ctx';
 import type { CharacterDef } from '../data/defs';
 import { RngStreams } from '../core/rng';
@@ -181,6 +181,7 @@ export class Sim implements SimApi {
     if (!s) return false;
     return reactionReadyOn(this.ctx, s.id, s.def.elements, spellMakesHeavy(s.id), reaction, enemy);
   }
+  growthOptions(): GrowthOption[] { return offers.growthOptions(this.ctx); }
   spellLevelTable(id: string): SpellLevelTable | null { return statRows.spellLevelTable(this.ctx, id); }
   previewCard(card: string | OfferCard): CardPreview | null { return statRows.previewCard(this.ctx, card); }
   playerStats(): StatRow[] { return statRows.playerStats(this.ctx); }
