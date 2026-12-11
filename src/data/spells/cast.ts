@@ -211,11 +211,21 @@ const BASE: Record<string, ProfileRow> = {
   infernoTornado: { input: 'sustained', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [32, 34, 36], anchor: 'infernoTornado' }, // high: a lasting summon, 가끔
   emSingularity: { input: 'sustained', aim: 'point', shape: 'circle', range: 14, aoe: 8, mana: [22, 23, 24], anchor: 'emSingularity' },   // mid: eats the lightning rapid
   thermalShock: { input: 'tap', aim: 'point', shape: 'circle', range: 12, aoe: 4, mana: [18, 20, 22] },                                 // mid: 자주, eats the ice rapid
+  // ---- milestone M5a (2026-12-11): Tier S batch A (reasons in each behaviour file header)
+  whiteout: { input: 'sustained', aim: 'direction', shape: 'line', range: 22, aoe: 0, mana: [22, 23, 24], anchor: 'whiteoutFront' },     // mid: eats the ice rapid, control
+  plagueFlood: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [20, 21, 22], anchor: 'plagueFlood' },      // mid: slow area denial
+  magmaEruption: { input: 'sustained', aim: 'point', shape: 'circle', range: 14, aoe: 8, mana: [30, 32, 34], anchor: 'magmaVent' },     // high: artillery that reshapes ground
+  crystalGlacier: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 7, mana: [22, 23, 24], anchor: 'glacierWall' },  // mid: defensive wall, eats the ice rapid
+  artificialSun: { input: 'sustained', aim: 'none', shape: 'self', range: 12, aoe: 0, mana: [32, 34, 36], anchor: 'artificialSun' },     // high: long autonomous uptime
+  eventHorizon: { input: 'sustained', aim: 'point', shape: 'circle', range: 14, aoe: 8, mana: [30, 31, 32], anchor: 'eventHorizon' },   // high: erases enemies
+  venomHurricane: { input: 'sustained', aim: 'none', shape: 'self', range: 12, aoe: 0, mana: [24, 25, 26], anchor: 'venomHurricane' }, // mid: no-aim tax
+  eclipse: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [20, 21, 22], anchor: 'eclipse' },              // mid: slow debuff zone
 };
 /** Spells whose authored level rows are already manual-casting numbers (no auto → manual cooldown conversion). */
 export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge',
   'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity',
-  'infernoTornado', 'emSingularity', 'thermalShock']);
+  'infernoTornado', 'emSingularity', 'thermalShock',
+  'whiteout', 'plagueFlood', 'magmaEruption', 'crystalGlacier', 'artificialSun', 'eventHorizon', 'venomHurricane', 'eclipse']);
 /** Spells whose level `radius` is the hit radius at the aim point (reticle). */
 const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil', 'thermalShock']);
 

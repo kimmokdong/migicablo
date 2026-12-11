@@ -1288,6 +1288,64 @@ the cell of the SPELL_DATABASE §0.6 fusion index. All numbers are placeholders.
 Float32 0..1 in the same convention as `wet` / `curse`: 1 while more than 0.4 s remain, fading linearly to 0 at expiry
 (`spore` = 역병 포자 plagueSpores, `blind` = 공허의 장막 voidVeil). **`miasmaMini` burst flag:** plagueSpores burst
 clouds carry `data[2] = 1` (trail clouds and miasma contagion clouds 0).
+
+#### 9.2.4 M5a — Tier S batch A: eight new fusions (2026-12-11)
+
+All sustained (anchor = the kind marked *anchor*; the cooldown starts when it is gone). Rows are designed
+(`DESIGNED_ROWS`), numbers placeholders. `spellId` = the fusion id. "[G]" = ground-only damage. Every spawned thing is
+capped (listed). The fallback renders kinds without a dedicated visual as a zone ring unless the name matches the
+projectile / beam patterns (§9.2.2).
+
+| id | 이름 | cell | mana | kinds | events |
+|---|---|---|---|---|---|
+| whiteout | 백색 폭풍 | sustained × direction | mid 22→24 | *whiteoutFront*, snowdrift | whiteoutSquall, whiteoutPin |
+| plagueFlood | 역병의 홍수 | sustained × point | mid 20→22 | *plagueFlood*, floodCell | floodRise |
+| magmaEruption | 용암 분출 | sustained × point | high 30→34 | *magmaVent*, lavaBomb, lavaPool, basaltMound, lavaRiver | magmaEruption, lavaImpact, pyroclasm, moundSmash |
+| crystalGlacier | 수정 빙하 | sustained × point | mid 22→24 | *glacierWall*, glacierSegment | glacierEncase, glacierShatter, chain glacierSpike |
+| artificialSun | 인공 태양 | sustained × none | high 32→36 | *artificialSun*, sunPlanet, sunCorona | solarFlare, chain solarRay |
+| eventHorizon | 사건의 지평선 | sustained × point | high 30→32 | *eventHorizon* | horizonErase, hawkingRadiation |
+| venomHurricane | 맹독 허리케인 | sustained × none | mid 24→26 | *venomHurricane*, venomArm | hurricaneDisperse |
+| eclipse | 일식 | sustained × point | mid 20→22 | *eclipse* (×2 at F3) | eclipseTotality, chain eclipseFlare |
+
+Layouts (all new kinds):
+- **whiteoutFront**: x,z = band centre, dx,dz = travel direction, radius = half width (9 → 11 m), length = depth (4 m;
+  F3 back front half size); data[0] = metres travelled, data[1] = travel length (22 m, ×1.3 in a gale), data[2] = 1 for
+  the F3 back front. Moves 5 m/s. **snowdrift** [G] (F2, ≤ 12 alive): x,z, dx,dz = travel direction, radius = half
+  width, length 2, life 3 s. **whiteoutSquall** burst r6 at the end (F3); **whiteoutPin** r1 at a pinned enemy.
+- **plagueFlood** (Source): x,z, radius = cell r (2.5), dx,dz = current direction; data[0] = cells spawned, data[1] =
+  1 after the F3 rise. **floodCell** [G]: x,z, radius 2.5 (+1 after the rise), life = the Source's remaining life,
+  data[0] = spawn order; ≤ 12 / 16 (+1 per absorbed puddle, max +4). Each cell is also a dynamic `puddle` world object
+  (follows the cell). **floodRise** burst at the Source.
+- **magmaVent**: x,z, radius 2, phase 0 telegraph (0.5 s) → 1 lobbing (2 s); data[0] = bombs left. 2 / 3 vents (+1 heat
+  vent). **lavaBomb**: flies from the vent to its target over 0.7 s; x,z interpolated, y offset = arc (peak 3 m),
+  radius 1.8; removed on impact. **lavaPool** [G]: x,z, r1.8, 3 s (≤ 12). **basaltMound** (obstacle, pushes enemies
+  out; an elite smashes it → burst **moundSmash**): x,z, r1, 6 s (≤ 10). **lavaRiver** [G] (F3): capsule from x,z along
+  dx,dz, length = vent distance, radius 0.6, 3.5 s. Bursts **magmaEruption** (r2), **lavaImpact** (r1.8), **pyroclasm**
+  (r2.5, F3 mound burst).
+- **glacierWall**: x,z = centre (cursor), dx,dz = wall normal (away from the player), radius = half length; data[0] =
+  segments grown, data[1] = total (7 / 9), data[2] = 1 for the F3 back wall. **glacierSegment** (obstacle; blocks enemy
+  projectiles): x,z, radius 1 (2 m wide), length 3 (height), dx,dz = its normal (arc walls: radial), life = the wall's;
+  data[0] = spike flash 1 → 0 (F3). F2 segments form a 120° arc at r5 around the player's position at cast. Bursts
+  **glacierEncase** (r0.9 per encased enemy), **glacierShatter** (x,z centre, radius 6); chain **glacierSpike** (segment
+  → 2.5 m out).
+- **artificialSun**: x,z = player, y offset 4, radius 8; data[0] = flare flash 1 → 0, data[1] = flare count.
+  **sunPlanet** (3 / 4): x,z orbiting (r5 every 3 s, r8 every 5 s), y offset 1, radius 0.8, dx,dz = tangent;
+  data[0] = ring radius, data[1] = angle. **sunCorona** [G] (F3, every 3rd flare): x,z, radius 8 (outer), length 6
+  (inner), 3 s. Chain **solarRay** (sun → target, every 0.5 s); burst **solarFlare** (r8, every 6 s).
+- **eventHorizon**: x,z (drifts 1 m/s), y offset 0.1, radius = dilation r8, length = horizon r2.5; data[0] = current
+  erase threshold 0..1, data[1] = erases. Burst **horizonErase** (r1 at the erased enemy — the enemy is removed that
+  step without death effects), **hawkingRadiation** (F2, r8 on expiry).
+- **venomHurricane**: x,z = player, radius 12; data[0] = rotation (rad), data[1] = extra arm width from absorbed clouds
+  (0..2 m), data[2] = arm count. **venomArm** (3 / 4): x,z = arm midpoint, radius = half width, data[0] = base angle,
+  data[1..10] = 5 polyline points (x,z pairs, absolute, r2 → r12). Burst **hurricaneDisperse** (F3 end; 3 world
+  poison clouds per arm, `toxicSmoke` kind, 8 s).
+- **eclipse**: x,z = disc centre, y offset 2, radius = corona outer r (6), length = current umbra r (1.5 ↔ 4.5),
+  data[0] = breathing 0..1 (1 = totality), data[1] = totality flash 1 → 0, data[2] = disc index (F3: two discs orbiting
+  a shared centre 1.5 m out, opposite breathing). Burst **eclipseTotality** (r = corona); chain **eclipseFlare** (disc
+  → each flared enemy).
+
+Other M5a sim changes: `killEnemy(…, { erased: true })` (no death effects; XP / drops as usual);
+`REACTION_EXCLUSIONS.eclipse = ['purgingFlare']`; `RunStats.manaGained` (total mana restored by recovery sources).
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

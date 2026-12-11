@@ -116,6 +116,7 @@ export interface MasteryLog {
   offersWithFuse: Array<{ time: number; reason: string; picked: string }>;   // offers that showed a fuse card, and what was picked
   offersWithEvolve: number;
   evolvedBeforeFusable: string[];                                      // evolved base spells that were part of an owned recipe pair
+  evolveDodged?: { rerolls: number; skips: number };                  // no-evolve bot: evolve-only offers rerolled / skipped
 }
 
 export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, minutes: number, character = 'emberPilgrim', difficulty: 0 | 1 | 2 = 0): RunResult {
@@ -232,7 +233,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     levelAtMinute, hpAtMinute, aliveAvg: r2(allSum / Math.max(1, allN)), aliveMax: allMax, alivePerMinute,
     seals, bossStart, bossEnd, spellTimeline, dps, step: roundStep(timer.summary()),
     eventsDropped: sim.ctx.events.dropped, hash: simHash(sim), offers, catalystsUsed, lastHits,
-    lowManaShare: r3(lowMana / Math.max(1, manaN)), castFails, mastery: mlog,
+    lowManaShare: r3(lowMana / Math.max(1, manaN)), castFails, mastery: { ...mlog, evolveDodged: { ...cb.evolveDodged } },
   };
 }
 function roundStep(s: { avg: number; p95: number; max: number; n: number }) { return { avg: r3(s.avg), p95: r3(s.p95), max: r3(s.max), n: s.n }; }
@@ -254,7 +255,7 @@ function printRun(r: RunResult, quiet: boolean): void {
   if (!quiet) console.log(`spell timeline: ${r.spellTimeline.map(e => `${mmss(e.time)} ${e.change}:${e.spellId}`).join(', ')}`);
   console.log(`DPS per spell: ${Object.entries(r.dps).sort((a, b) => b[1].dps - a[1].dps).map(([id, d]) => `${id}=${d.dps} (${d.damage} over ${Math.round(d.owned)}s)`).join(', ')}`);
   const m = r.mastery;
-  console.log(`mastery: mastered ${m.masteredAt.map(x => `${mmss(x.time)} ${x.id}`).join(', ') || 'none'}; recipe pair owned from ${m.recipePairAt === null ? '-' : mmss(m.recipePairAt)}; fuse eligible ${m.fuseEligibleSeconds}s (first ${m.firstFuseEligible === null ? '-' : mmss(m.firstFuseEligible)}); offers with evolve ${m.offersWithEvolve}, with fuse ${m.offersWithFuse.length}${m.offersWithFuse.length ? ' [' + m.offersWithFuse.map(o => `${mmss(o.time)} ${o.reason} → ${o.picked}`).join('; ') + ']' : ''}; evolved a recipe parent: ${m.evolvedBeforeFusable.join(', ') || 'none'}`);
+  console.log(`mastery: mastered ${m.masteredAt.map(x => `${mmss(x.time)} ${x.id}`).join(', ') || 'none'}; recipe pair owned from ${m.recipePairAt === null ? '-' : mmss(m.recipePairAt)}; fuse eligible ${m.fuseEligibleSeconds}s (first ${m.firstFuseEligible === null ? '-' : mmss(m.firstFuseEligible)}); offers with evolve ${m.offersWithEvolve}, with fuse ${m.offersWithFuse.length}${m.offersWithFuse.length ? ' [' + m.offersWithFuse.map(o => `${mmss(o.time)} ${o.reason} → ${o.picked}`).join('; ') + ']' : ''}; evolved a recipe parent: ${m.evolvedBeforeFusable.join(', ') || 'none'}; evolve-only offers rerolled ${m.evolveDodged?.rerolls ?? 0} / skipped ${m.evolveDodged?.skips ?? 0}`);
   console.log(`step ms avg=${r.step.avg} p95=${r.step.p95} max=${r.step.max} (n=${r.step.n}); events dropped=${r.eventsDropped}; offers=${r.offers}; catalysts used=${r.catalystsUsed}`);
   if (r.cause === 'death' && !quiet) console.log(`last hits: ${r.lastHits.map(h => `${mmss(h.time)} ${h.amount}${h.element ? ' ' + h.element : ''}`).join(', ')}`);
   console.log(`hash=${r.hash}`);

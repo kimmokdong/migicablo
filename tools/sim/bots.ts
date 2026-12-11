@@ -9,9 +9,9 @@ import { FUSIONS, SPELLS } from '../../src/data/spells/index';
 import { Rng } from '../../src/core/rng';
 
 export type MovementPolicy = 'kite' | 'idle' | 'objective';
-export type CardPolicy = 'fire-first' | 'lightning-chain' | 'ice-control' | 'random' | 'fusion-greedy' | 'evolve-greedy' | 'balanced';
+export type CardPolicy = 'fire-first' | 'lightning-chain' | 'ice-control' | 'random' | 'fusion-greedy' | 'evolve-greedy' | 'balanced' | 'no-evolve';
 export const MOVEMENT_POLICIES: MovementPolicy[] = ['kite', 'idle', 'objective'];
-export const CARD_POLICIES: CardPolicy[] = ['fire-first', 'lightning-chain', 'ice-control', 'random', 'fusion-greedy', 'evolve-greedy', 'balanced'];
+export const CARD_POLICIES: CardPolicy[] = ['fire-first', 'lightning-chain', 'ice-control', 'random', 'fusion-greedy', 'evolve-greedy', 'balanced', 'no-evolve'];
 
 const KITE = {
   enemyRange: 14, hostilePad: 3, hostileWeight: 12, gemRange: 18, gemWeight: 0.35,
@@ -511,8 +511,8 @@ function dodge(sim: SimApi, w: WorldData, px: number, pz: number, out: { x: numb
 
 // =================================================================================================================
 // Cards
-export interface CardBot { policy: CardPolicy; rng: Rng; }
-export function createCardBot(policy: CardPolicy, seed: string): CardBot { return { policy, rng: new Rng(`${seed}/cards`) }; }
+export interface CardBot { policy: CardPolicy; rng: Rng; evolveDodged: { rerolls: number; skips: number }; }
+export function createCardBot(policy: CardPolicy, seed: string): CardBot { return { policy, rng: new Rng(`${seed}/cards`), evolveDodged: { rerolls: 0, skips: 0 } }; }
 
 const PREF: Partial<Record<CardPolicy, ElementId[]>> = {
   'fire-first': ['fire', 'wind', 'earth'],
@@ -550,11 +550,37 @@ export function fusePartner(sim: SimApi, id: string): { id: string; level: numbe
 export function wantsCatalyst(cb: CardBot, sim: SimApi): boolean {
   const m = sim.player.spells.filter(v => v.mastered && v.tier === 0);
   if (m.length === 0) return false;
+  if (cb.policy === 'no-evolve') {        // M5: catalysts only for a fusion
+    for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) if (recipeOf(m[i].elements[0], m[j].elements[0])) return true;
+    return false;
+  }
   if (cb.policy === 'evolve-greedy' || sim.time >= FUSE_PLAN.until) return true;
   for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) {
     if (m[i].elements[0] !== m[j].elements[0] && FUSIONS[pairKey(m[i].elements[0], m[j].elements[0])]) return true;
   }
   return m.some(v => !fusePartner(sim, v.id));
+}
+
+/** A registered fusion result for two base elements (null: no recipe or not implemented). */
+function recipeOf(a: ElementId, b: ElementId): string | null {
+  if (a === b) return null;
+  const r = FUSIONS[pairKey(a, b)];
+  return r && Object.hasOwn(SPELLS, r.result) ? r.result : null;
+}
+
+/** M5 `no-evolve`: level bonus for an owned base spell that is one half of a registered recipe with another owned,
+ *  un-evolved base spell — larger for the parent that lags behind its partner, so the pair reaches Lv5 together. */
+function pairLevelBonus(sim: SimApi, id: string): number {
+  const me = sim.player.spells.find(v => v.id === id);
+  if (!me || me.tier !== 0) return 0;
+  let best = 0;
+  for (const v of sim.player.spells) {
+    if (v.id === id || v.tier !== 0) continue;
+    const res = recipeOf(me.elements[0], v.elements[0]);
+    if (!res || sim.player.spells.some(o => o.id === res)) continue;
+    best = Math.max(best, 14 + Math.max(0, v.level - me.level) * 3);
+  }
+  return best;
 }
 
 function completesRecipe(sim: SimApi, c: OfferCard): boolean {
@@ -572,6 +598,7 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
   const pref = PREF[pol];
   const prefHit = pref ? c.elements.reduce((s, el) => s + (pref.indexOf(el) === 0 ? 3 : pref.includes(el) ? 1.5 : 0), 0) : 0;
   let s = 0;
+  if (pol === 'no-evolve') return scoreNoEvolve(sim, c, s);
   switch (c.kind) {
     case 'legendary': s = 100; break;
     // M4: a fuse card frees a slot and gives a tier-3 spell — worth more than an evolution unless the bot is evolve-greedy
@@ -610,6 +637,29 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
   return s;
 }
 
+/** M5 `no-evolve` (fusion test bot): never evolves (resolveOffer filters evolve cards), fuse cards first, recipe parents
+ *  levelled in pairs, new spells that complete a registered recipe preferred; passives / relics as `balanced`. */
+function scoreNoEvolve(sim: SimApi, c: OfferCard, s: number): number {
+  const p = sim.player;
+  switch (c.kind) {
+    case 'legendary': return 99;
+    case 'fuse': return 100;
+    case 'evolve': return -Infinity;
+    case 'spellLevel': return 40 + c.toLevel * 2 + pairLevelBonus(sim, c.id);
+    case 'replaceSpell': return 22 + c.toLevel * 3;
+    case 'newSpell': {
+      const owned = p.spells.length;
+      s = owned < 3 ? 46 : owned < 5 ? 43 : 0;
+      return s + (completesRecipe(sim, c) ? 14 : 0);
+    }
+    case 'passiveLevel': return 24 + (GOOD_PASSIVES[c.id] ?? 1) * 3;
+    case 'newPassive': return 18 + (GOOD_PASSIVES[c.id] ?? 1) * 3;
+    case 'relic': return 35 + c.rarity * 8;
+    case 'special': return c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'catalyst' ? 30 : 12;
+  }
+  return s;
+}
+
 export const REROLL_THRESHOLD = 25;
 
 /** Resolve the pending offer with the policy. `movement === 'idle'` bots pick the first card (no thinking). */
@@ -622,6 +672,14 @@ export function resolveOffer(cb: CardBot, sim: SimApi, idle: boolean): void {
   for (let attempt = 0; attempt < 3; attempt++) {
     const cur = sim.pendingOffer;
     if (!cur) return;
+    // M5 no-evolve: an offer with nothing but evolve cards is rerolled (while rerolls last), else skipped (all offers can
+    // be skipped — offers.ts canSkip: true — so the offer rules never force an evolution).
+    if (cb.policy === 'no-evolve' && cur.cards.every(c => c.kind === 'evolve')) {
+      if (cur.canReroll && sim.player.rerolls > 0) { const before = sim.player.rerolls; sim.rerollOffer(); if (sim.player.rerolls < before) { cb.evolveDodged.rerolls++; continue; } }
+      cb.evolveDodged.skips++;
+      if (cur.canSkip) sim.skipOffer();
+      return;
+    }
     let best = cur.cards[0], bestS = -Infinity;
     for (const c of cur.cards) { const s = scoreCard(cb, sim, c); if (s > bestS) { bestS = s; best = c; } }
     if (bestS < REROLL_THRESHOLD && cur.canReroll && sim.player.rerolls > 0 && attempt < 2) {

@@ -119,4 +119,6 @@ export const REACTION_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = 
   // generic Magnetize (Shock + gravity hit → pull ×2, Grounded, arcs) would fire on every 0.25 s tether tick of its own
   // gravity share and double the mechanic.
   emSingularity: ['magnetize'],
+  // M5a: the totality Eclipse Flare is this spell's own fixed version of Purging Flare (SPELL_DATABASE §3.1 #12).
+  eclipse: ['purgingFlare'],
 };

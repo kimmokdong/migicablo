@@ -79,8 +79,68 @@ export const FUSED_SPELLS = [
     [{}, { pit: 1, pitR: 3, pitLife: 4, pitDps: 16, burn: 6, heat: 1, combustAt: 5, combust: 40, combustHp: 0.04, maxPits: 2 },
       { cd: 1.4, radius: 4.5, chainFracture: 6 }],
   ), { fxKind: 'thermalShock', tags: ['zone', 'reaction'] }),
-];
 
+  // ---- CASTING MODEL v2 M5a (2026-12-11): Tier S batch A (§3.1). Rows are manual numbers (DESIGNED_ROWS); every level
+  // changes behaviour as §3.1 lists; cell / mana class reasons are in each behaviour file header. ALL NUMBERS ARE
+  // PLACEHOLDERS. `split` = share of the FIRST element.
+
+  // 3 whiteout (Ice 60 / Wind 40) — sustained × direction: a Blizzard Front launched along the aim.
+  spell('whiteout', '백색 폭풍', ['ice', 'wind'], 3, 'aim', 22, ['chill', 'freeze', 'airborne'], rows(
+    { cd: 9, dmg: 10, split: 0.6, width: 18, depth: 4, start: 4, travel: 22, speed: 5, elitePush: 1.5, pinned: 25, blind: 3, blindAhead: 8 },
+    ['dmg', 'pinned', 'squall'],
+    [{}, { width: 22, drift: 1, driftSlow: 0.4 }, { cd: 8.5, squall: 70, backFront: 1 }],
+  ), { fxKind: 'whiteoutFront', tags: ['zone', 'knockback'] }),
+
+  // 4 plagueFlood (Water 40 / Poison 60) — sustained × point: a spreading poisoned flood from a Source at the cursor.
+  spell('plagueFlood', '역병의 홍수', ['water', 'poison'], 3, 'aim', 12, ['wet', 'poison'], rows(
+    { cd: 9, dmg: 6, split: 0.4, cellR: 2.5, cells: 12, life: 7, drift: 1.2, stackCap: 12 },
+    ['dmg'],
+    [{}, { cells: 16, deathStacks: 2 }, { cd: 8.5, riseAt: 5 }],
+  ), { groundOnly: true, fxKind: 'plagueFlood', tags: ['zone', 'dot'] }),
+
+  // 5 magmaEruption (Fire 55 / Earth 45) — sustained × point: vents at the cursor and nearby packs, lava bombs, pools
+  // that cool into basalt mounds.
+  spell('magmaEruption', '용암 분출', ['fire', 'earth'], 3, 'aim', 14, ['burn', 'stagger', 'airborne'], rows(
+    { cd: 8, dmg: 60, split: 0.55, vents: 2, bombs: 5, bombDmg: 30, poolDps: 18 },
+    ['dmg', 'bombDmg', 'poolDps', 'pyro', 'riverDps'],
+    [{}, { vents: 3, bombs: 6 }, { cd: 7.5, pyro: 45, river: 1, riverDps: 20 }],
+  ), { fxKind: 'magmaVent', tags: ['zone', 'heavy'] }),
+
+  // 7 crystalGlacier (Ice 50 / Earth 50) — sustained × point: a growing crystal wall at the cursor that shatters.
+  spell('crystalGlacier', '수정 빙하', ['ice', 'earth'], 3, 'aim', 12, ['chill', 'freeze', 'stagger'], rows(
+    { cd: 9, dmg: 40, split: 0.5, segments: 7, life: 6, growDmg: 40, encase: 1.5, smash: 30, shatter: 50 },
+    ['dmg', 'growDmg', 'smash', 'shatter', 'spike'],
+    [{}, { segments: 9, arcR: 5, encaseBonus: 1 }, { cd: 8.5, backWall: 1, spike: 30 }],
+  ), { fxKind: 'glacierWall', tags: ['wall', 'control'] }),
+
+  // 8 artificialSun (Light 70 / Gravity 30) — sustained × none: a Sun over the player with orbiting planets, rays, flares.
+  spell('artificialSun', '인공 태양', ['light', 'gravity'], 3, 'self', 12, ['purge', 'pull'], rows(
+    { cd: 6, dmg: 30, split: 0.7, life: 12, planets: 3, planetDmg: 30, rayDmg: 45, flare: 60, flareEvery: 6 },
+    ['dmg', 'planetDmg', 'rayDmg', 'flare', 'coronaDps'],
+    [{}, { planets: 4, ground: 1 }, { life: 14, orbitPull: 0.8, corona: 1, coronaDps: 20 }],
+  ), { fxKind: 'artificialSun', tags: ['summon', 'orbit'] }),
+
+  // 9 eventHorizon (Dark 60 / Gravity 40) — sustained × point: a drifting disc that dilates time and erases the weak.
+  spell('eventHorizon', '사건의 지평선', ['dark', 'gravity'], 3, 'aim', 14, ['curse', 'pull'], rows(
+    { cd: 9, dmg: 30, split: 0.6, life: 6, dilation: 8, horizon: 2.5, threshold: 0.35 },
+    ['dmg', 'hawking'],
+    [{}, { hawking: 80 }, { cd: 8.5, threshold: 0.45 }],
+  ), { fxKind: 'eventHorizon', tags: ['zone', 'execute'] }),
+
+  // 10 venomHurricane (Poison 60 / Wind 40) — sustained × none: spiral gas arms rotating around the player.
+  spell('venomHurricane', '맹독 허리케인', ['poison', 'wind'], 3, 'self', 12, ['poison', 'airborne'], rows(
+    { cd: 10, dmg: 16, split: 0.6, life: 6, arms: 3, spin: 90, armW: 2, stacks: 2 },
+    ['dmg'],
+    [{}, { arms: 4, spin: 120, lift: 1 }, { life: 8, disperse: 1 }],
+  ), { fxKind: 'venomHurricane', tags: ['zone', 'knockback'] }),
+
+  // 12 eclipse (Light 50 / Dark 50) — sustained × point (see eclipse.ts): a breathing annulus at the cursor, totality flares.
+  spell('eclipse', '일식', ['light', 'dark'], 3, 'aim', 12, ['curse', 'purge'], rows(
+    { cd: 8, dmg: 20, split: 0.5, life: 8, corona: 6, umbraDmg: 20, coronaDmg: 14, flare: 40 },
+    ['dmg', 'umbraDmg', 'coronaDmg', 'flare'],
+    [{}, { drift: 1.5 }, { cd: 7.5, twin: 1 }],
+  ), { fxKind: 'eclipse', tags: ['zone', 'debuff'] }),
+];
 /** Sim-derived balance factor per tier level (`pw`, multiplied into every hit/DoT this spell deals; reactions excluded).
  *  Fitted so the benchmark (tests/spells.test.ts, SPELL_DATABASE §0.4) lands on the doc's power-unit targets
  *  (F1/F2/F3 = 2.0/2.5/3.0 PU ≈ 560/700/840 pack DPS); clamped to 0.2–2.0. */
@@ -97,4 +157,13 @@ export const FUSION_RECIPES: FusionDef[] = [
   { a: 'water', b: 'lightning', result: 'stormDeluge' },
   { a: 'lightning', b: 'gravity', result: 'emSingularity' },
   { a: 'fire', b: 'ice', result: 'thermalShock' },
+  // M5a (2026-12-11): Tier S batch A
+  { a: 'ice', b: 'wind', result: 'whiteout' },
+  { a: 'water', b: 'poison', result: 'plagueFlood' },
+  { a: 'fire', b: 'earth', result: 'magmaEruption' },
+  { a: 'ice', b: 'earth', result: 'crystalGlacier' },
+  { a: 'light', b: 'gravity', result: 'artificialSun' },
+  { a: 'dark', b: 'gravity', result: 'eventHorizon' },
+  { a: 'poison', b: 'wind', result: 'venomHurricane' },
+  { a: 'light', b: 'dark', result: 'eclipse' },
 ];

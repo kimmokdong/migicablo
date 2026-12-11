@@ -40,7 +40,13 @@ const CELLS: Record<string, { input: string; aim: string; mana: string; parents:
 };
 
 test('M4: every fusion has its authored v2 cell and mana class; none is left on the generic classification', () => {
-  assert.deepEqual(FUSED_SPELLS.map(d => d.id).sort(), Object.keys(CELLS).sort());
+  // M5: more fusions are registered; the four M4 ones keep their cells, and EVERY fused spell is designed + has a recipe
+  for (const id of Object.keys(CELLS)) assert.ok(FUSED_SPELLS.some(d => d.id === id), id);
+  for (const d of FUSED_SPELLS) {
+    assert.ok(DESIGNED_ROWS.has(d.id), `${d.id} designed rows`);
+    assert.ok(Object.values(FUSIONS).some(f => f.result === d.id), `${d.id} recipe`);
+    if (CAST_PROFILES[d.id].input === 'sustained') assert.ok(CAST_PROFILES[d.id].anchor, `${d.id} anchor`);
+  }
   assert.deepEqual(Object.keys(GENERIC_CAST), [], 'no classified-only spells left');
   for (const [id, c] of Object.entries(CELLS)) {
     const p = CAST_PROFILES[id];
@@ -66,57 +72,7 @@ test('M4: fusions that eat a rapid parent carry the 연사형 소실 rule', () =
   assert.ok(card && fuseLosesRapid(card.consumes!, card.id));
 });
 
-// Forced path for all four: two Lv5 base parents with a recipe → crucible (catalyst) → fuse → play the fused spell for
-// two minutes against waves; it must deal damage, spend mana as its class says and free a slot.
-for (const [id, c] of Object.entries(CELLS)) {
-  test(`forced fusion → ${id}: frees a slot, deals damage, spends its mana class`, () => {
-    // a seed whose 7-element pool holds both parents' elements (cards outside the pool are never offered)
-    let sim!: Sim;
-    for (let n = 0; n < 40; n++) {
-      sim = mk(`m4-force-${id}-${n}`, [{ id: c.parents[0], level: 5 }, { id: c.parents[1], level: 5 }]);
-      if (c.parents.every(pid => sim.ctx.offers.pool.includes(SPELLS[pid].elements[0]))) break;
-    }
-    run(sim, inp(0), 1);
-    const before = sim.player.spells.length;
-    sim.ctx.player.catalysts = 1;
-    assert.ok(sim.useCatalyst(), 'crucible opens');
-    const card = sim.pendingOffer!.cards.find(k => k.kind === 'fuse' && k.id === id);
-    assert.ok(card, `fuse card for ${id}`);
-    sim.chooseOffer(card.key);
-    assert.equal(sim.pendingOffer, null);
-    assert.equal(sim.player.spells.length, before - 1, 'a slot is freed');
-    const k = slotOf(sim, id);
-    assert.ok(k >= 0 && c.parents.every(pid => slotOf(sim, pid) < 0), 'both parents consumed');
-    const view = sim.player.spells[k];
-    assert.equal(view.input, c.input); assert.equal(view.aim, c.aim);
-    assert.equal(manaClass(view.manaCost ?? 0), c.mana, `${id} slot mana ${view.manaCost}`);
-    const p = sim.ctx.player;
-    const drops: number[] = [];
-    let near = -1;
-    const each = () => {
-      if (sim.ctx.tick % 300 === 0) for (let q = 0; q < 8; q++) spawn(sim, p.x + (q % 4) * 1.2 - 1.8, p.z + 7 + Math.floor(q / 4) * 1.2);
-      const e = sim.enemies;
-      near = -1; let bd = Infinity;
-      for (let i = 0; i < e.count; i++) { if (e.state[i] !== 1) continue; const d = Math.hypot(e.x[i] - p.x, e.z[i] - p.z); if (d < bd) { bd = d; near = i; } }
-    };
-    for (let s = 0; s < 120 * 60; s++) {
-      each();
-      const m0 = p.mana;
-      const tx = near >= 0 ? sim.enemies.x[near] : p.x, tz = near >= 0 ? sim.enemies.z[near] : p.z + 6;
-      sim.step(inp(1 << k, tx, tz));
-      while (sim.pendingOffer) sim.skipOffer();
-      const ev = sim.drainEvents();
-      // mana spent on the cast step (reaction / kill refunds of the same step may only lower the drop)
-      if (ev.some(e => e.t === 'cast' && (e as { spellId?: string }).spellId === id)) drops.push(m0 - p.mana);
-    }
-    assert.ok((sim.stats.damageBySpell[id] ?? 0) > 0, `${id} dealt damage`);
-    assert.ok(drops.length >= 2, `${id} cast ${drops.length} times`);
-    const cost = sim.player.spells[slotOf(sim, id)].manaCost!;
-    for (const d of drops) assert.ok(d < cost * 1.05, `${id} spent ${d.toFixed(1)} on a cast (cost ${cost})`);
-    const med = [...drops].sort((a, b) => a - b)[Math.floor(drops.length / 2)];
-    assert.ok(med > cost * 0.9, `${id} median spend ${med.toFixed(1)} per cast (cost ${cost}, class ${c.mana})`);
-  });
-}
+// The forced fuse path for every fusion moved to tests/fusions.test.ts (data-driven, M5).
 
 test('infernoTornado: launched along the aim; it runs the lane straight and holds at its end (Lv1 does not feed)', () => {
   const sim = mk('m4-tornado', [{ id: 'infernoTornado', level: 1 }]);

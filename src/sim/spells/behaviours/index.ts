@@ -24,12 +24,21 @@ import { infernoTornado } from './infernoTornado';
 import { stormDeluge } from './stormDeluge';
 import { emSingularity } from './emSingularity';
 import { thermalShock } from './thermalShock';
+import { whiteout } from './whiteout';
+import { plagueFlood } from './plagueFlood';
+import { magmaEruption } from './magmaEruption';
+import { crystalGlacier } from './crystalGlacier';
+import { artificialSun } from './artificialSun';
+import { eventHorizon } from './eventHorizon';
+import { venomHurricane } from './venomHurricane';
+import { eclipse } from './eclipse';
 
 const LIST: SpellBehaviour[] = [
   fireball, tidalWave, frostLances, chainLightning, miasma, galeBlades, stoneSpires, prismRay, umbralField, gravityWell,
   hellfire, glacierLances, arcLash,
   greatTsunami, plagueSpores, eyeOfStorm, tectonicShift, sanctumPrisms, voidVeil, singularity,
   infernoTornado, stormDeluge, emSingularity, thermalShock,
+  whiteout, plagueFlood, magmaEruption, crystalGlacier, artificialSun, eventHorizon, venomHurricane, eclipse,
 ];
 
 // Parked (not registered, not obtainable): ../parked/meteorPits.ts (old hellfire), ../parked/frostNova.ts (old

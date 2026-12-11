@@ -199,6 +199,7 @@ export interface RunStats {
   statusCounts: Record<string, number>; reactionCounts: Record<string, number>;
   timeline: Array<{ time: number; type: string; id: string }>;
   sealsActivated: number; chestsOpened: number; exploredPct: number; level: number;
+  manaGained?: number;                 // M5: total mana restored by recovery sources (rapid hits, reactions, kills)
 }
 
 /** What the presentation layer may call. Implemented by src/sim/sim.ts */

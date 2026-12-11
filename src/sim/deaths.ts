@@ -27,7 +27,8 @@ import { gainMana } from './player';
 import { MANA } from '../data/spells/cast';
 import { isWalkable } from './worldQuery';
 
-export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opts?: { noDrop?: boolean; fell?: boolean }): void {
+/** `erased` (M5a eventHorizon): the body is erased — drops and XP as usual, but no death effects (no split, no volatile). */
+export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opts?: { noDrop?: boolean; fell?: boolean; erased?: boolean }): void {
   const e = enemyColumns(ctx.enemies);
   if (i < 0 || i >= e.count || e.state[i] === EnemyState.Dying) return;
   const def = ENEMY_TYPES[e.type[i]];
@@ -68,8 +69,8 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
     if (pi >= 0 && e.summonCount[pi] > 0) e.summonCount[pi]--;
   }
 
-  // ---- death effects (positions at the corpse; skipped when the body fell into the void)
-  if (!fell) {
+  // ---- death effects (positions at the corpse; skipped when the body fell into the void or was erased)
+  if (!fell && !opts?.erased) {
     const dm = e.dmgMul[i];
     if (mut & MutationFlag.volatile) {
       const m = MUTATION_PARAMS.volatile;

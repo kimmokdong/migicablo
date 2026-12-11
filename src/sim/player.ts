@@ -269,5 +269,7 @@ export function addXp(ctx: SimCtx, amount: number): void {
 export function gainMana(ctx: SimCtx, amount: number): void {
   const p = ctx.player;
   if (!p || !p.alive || !(amount > 0) || p.mana === undefined) return;
+  const before = p.mana;
   p.mana = Math.min(p.maxMana, p.mana + amount);
+  ctx.stats.manaGained = (ctx.stats.manaGained ?? 0) + (p.mana - before);
 }
