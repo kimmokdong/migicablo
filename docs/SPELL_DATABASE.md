@@ -122,6 +122,15 @@ spell needs extra values.
 | **지점** point | happens at the cursor's ground point (reticle circle) | `ground` |
 | **조준 없음** none | centred on / around the player, cursor irrelevant | `self` |
 
+| Cadence | How often it is pressed | Limiter that sets it |
+|---|---|---|
+| **수시** | < 1 s | cooldown only (rapid) |
+| **자주** | every 1–3 s | mana |
+| **가끔** | every 6–12 s | cooldown |
+
+Channels have no cadence of their own (held as long as mana lasts). **All numbers below are placeholders** — costs,
+cooldowns and passive values are tuned after the identities are settled (user, 2026-12-11).
+
 `target` (자동 조준) is removed. Mana classes per cast: **0** · **low** ≤ 13 · **mid** 15–24 · **high** ≥ 28; channels are
 rated in mana per second (regen 6/s keeps running while channelling).
 
@@ -130,9 +139,9 @@ rated in mana per second (regen 6/s keeps running while channelling).
    (cost ≈ ×1.25 / ×1.5). They add scale and behaviour, never a different way of pressing the button.
 2. *Fusion may change cells.* The result's cell is authored per fusion (index below). A fusion that consumes a rapid
    parent and is not itself rapid shows "연사형 소실" on its card.
-3. *Held-button safety* (replaces the auto-cast guards, applies to manual holding too): a 조준 없음 sustained spell cannot
-   be re-cast while active; 지점 / 방향 sustained spells have an instance cap (oldest replaced); a channel needs ≈10 mana
-   to start.
+3. *Held-button safety* (replaces the auto-cast guards, applies to manual holding too): **a sustained spell's cooldown
+   starts when its effect ends**, so it can neither be re-cast while active nor be made permanent by cooldown reduction;
+   a channel needs ≈10 mana to start. **Channelling does not block other casts.**
 4. *No-aim tax.* 지속 × 조준 없음 spells deal ≈60–70 % of the damage per mana of an aimed spell of the same tier.
 5. *No separate starter spell.* A character starts with its element's base spell, whatever its cell (화염구 / 서리 창 /
    연쇄 번개); that spell levels, evolves and fuses normally. `emberBolt` is removed.
@@ -151,13 +160,23 @@ rated in mana per second (regen 6/s keeps running while channelling).
 | `tidalWave` 해일 | tap, cone, 13, cd 1.3 s (generic) | 단발 × 방향 | low 13, **cooldown 7 s** (draft) | **Redesign (user):** a long-cooldown launched wave — a wide wall of water travels far along the aim and sweeps enemies away with it (off ledges where possible), leaving puddles in its wake. The one tap spell limited by cooldown, not mana. Levels: width → carry distance → puddles → a second wave → wall height (hits floaters) |
 | `stoneSpires` 대지 송곳 | tap, point, 28→32 | 단발 × 지점 | high 28→32 | — |
 | `prismRay` 프리즘 광선 | tap, beam sweep, 19 (generic) | **집중 × 방향** | 16/s (draft) | **Redesign:** continuous beam while held; follows the cursor with a turn-rate cap; move ×0.5 while channelling; purge + ×2 vs shields kept. Levels: width → reach → refraction on first hit → twin beam |
-| `galeBlades` 바람 칼날 | tap, direction boomerang, 10 (generic) | **지속 × 조준 없음** | mid-high 26 (draft), 5 → 8 s | **Redesign:** blades whirl around the player for N s — continuous damage and knockback inside the radius. Levels: duration, damage, blade count; Lv3 lift (airborne); Lv5 leaves a cyclone where it ends. The spell that makes "walk into the pack" a play style |
-| `miasma` 독안개 | tap at a point, cloud 5 s, 18 (generic) | 지속 × 지점 | mid 18 | Instance cap (2 → 3); manual design pass |
-| `umbralField` 저주의 장 | tap at a point, field 4 s, 21 (generic) | 지속 × 지점 | mid 21 | Instance cap; manual design pass |
-| `gravityWell` 중력장 | tap at a point, 2.5 s pull → implode, 24 (generic) | 지속 × 지점 | mid 24 | Instance cap; manual design pass |
+| `galeBlades` 바람 칼날 | tap, direction boomerang, 10 (generic) | **지속 × 조준 없음** · 가끔 | 26, 6 s of blades, cd 12 s | **Redesign:** blades whirl around the player for N s — continuous damage and knockback inside the radius. Levels: duration, damage, blade count; Lv3 lift (airborne); Lv5 leaves a cyclone where it ends. The spell that makes "walk into the pack" a play style |
+| `miasma` 독안개 | tap at a point, cloud 5 s, 18 (generic) | **지속 × 조준 없음 (trail)** · 가끔 | 18, 5 s of trail, cd ≥ 10 s | **Redesign:** for N s after the cast the player leaves poison cloud along the path walked; the clouds linger and drift with the wind. Moving is the aiming — lure, loop, cut off. A trail is a fuse: fire ignites it segment by segment (`gasExplosion`). Levels: trail width → cloud life → contagion → clouds creep toward enemies → merged clouds |
+| `umbralField` 저주의 장 | tap at a point, field 4 s, 21 (generic) | **집중 × 지점** | 12/s | **Redesign:** while held, a dark field stays at the cursor point (follows the cursor with a speed cap); enemies inside are cursed (+damage taken) and drained — the player heals, capped per second. Other slots can be cast while it is held. Levels: radius → slow inside → dark bolts from cursed deaths → drain efficiency → a second smaller field |
+| `gravityWell` 중력장 | tap at a point, 2.5 s pull → implode, 24 (generic) | 지속 × 지점 · 가끔 | 24, 3 s, cd 8 s | Long cooldown: each cast is a set-up decision for the other spells (grouping, Grounded, crushing spire) |
 
-Count: 연사 2 · 단발 3 · 집중 1 · 지속 4 (3 point + 1 none). A run offers 7 of 10 elements, so a run can lack the single
-channel spell (light) — accepted for now, to check in the playtest.
+Count: 연사 2 · 단발 3 · 집중 2 · 지속 3. Aim: 방향 5 · 지점 3 · 조준 없음 2. Cadence: 수시 2 · 자주 2 (화염구, 대지 송곳) ·
+가끔 4 (해일, 바람 칼날, 독안개, 중력장) · channel 2.
+
+| | 방향 | 지점 | 조준 없음 |
+|---|---|---|---|
+| **연사** | 서리 창 (lines) · 연쇄 번개 (clusters) | | |
+| **단발** | 화염구 (자주) · 해일 (가끔) | 대지 송곳 (자주, expensive) | |
+| **집중** | 프리즘 광선 | 저주의 장 | |
+| **지속** | | 중력장 | 바람 칼날 · 독안개 |
+
+`stoneSpires` 대지 송곳 deliberately stays an aimed point nuke (a self-centred shockwave was proposed and rejected): it
+is the base spell that rewards prediction, and gravity → spire, freeze → shatter and the shield bypass depend on it.
 
 #### Evolution lines (10 × Tier II + Apex) against rule 1
 
@@ -170,15 +189,15 @@ names are kept unless noted.
 | Water | 단발 × 방향 | 대해일 | 심연의 소용돌이 | crescents → water walls in pincer → **whirlpool orbiting the player** | II keeps. **Redesign Apex:** a giant wave along the aim that curls into a whirlpool at its far end and traps what it carried |
 | Ice | 연사 × 방향 | 절대 영도 → rename **빙하 창** (가칭) | 영원한 빙하 | lances → **self-centred novas** → contracting tomb ring | **Redesign both:** still a rapid lance. II: thicker lances that turn frozen enemies into ice statues which shatter into shards. Apex: every Nth cast a glacier lance that leaves a permafrost lane |
 | Lightning | 연사 × 방향 | 천둥 폭풍 → rename **뇌격 사슬** (가칭) | 신벌 | chains → **following storm cloud** → mark 6 + net | **Redesign II:** still a rapid chain — more jumps, forks, re-strikes on shocked targets. Apex keeps its idea on the rapid cast: hits mark enemies, every Nth cast fires the lightning net between the marks |
-| Poison | 지속 × 지점 | 역병 포자 | 부패의 정원 | clouds → host clouds that jump on death → corpse-flower turrets | Keeps (both are placed, lasting) |
+| Poison | 지속 × 조준 없음 (trail) | 역병 포자 | 부패의 정원 | clouds → host clouds that jump on death → corpse-flower turrets | **Redesign on the trail:** II — enemies crossing the trail are seeded; a seeded enemy that dies bursts into a new cloud (the host jump, kept). Apex — corpse-flowers sprout along the trail and lash what comes near |
 | Wind | 지속 × 조준 없음 | 폭풍의 눈 | 하늘 가르기 | boomerangs → permanent blade ring → **screen-wide crescent** | II keeps once the base is the whirl (make it N s, not permanent). **Redesign Apex:** the storm grows to screen range and throws crescents outward on a timer while it lasts |
 | Earth | 단발 × 지점 | 지각 변동 | 거신의 등뼈 | spire lines → fault lines → ring fortress | Keeps (author both from the aimed point) |
 | Light | 집중 × 방향 | 성광의 프리즘 | 창세의 빛 | sweeping beam → **planted prism turrets** → colossal sky-beam | **Redesign II:** the channelled beam passes a prism and splits into three; first hit refracts. Apex keeps as a channelled colossal beam |
-| Dark | 지속 × 지점 | 공허의 장막 | 영원한 밤 | fields → **aura around the player** → world-darkening pulse | **Redesign both as placed zones:** II a veil at a point that blinds enemies inside and raises shades; Apex a large night zone with execution pulses |
+| Dark | 집중 × 지점 | 공허의 장막 | 영원한 밤 | fields → **aura around the player** → world-darkening pulse | **Redesign on the held field:** II — the held field blinds enemies inside (they lose their target) and raises shades from those who die in it. Apex — the field grows the longer it is held and pulses executions on low-HP enemies |
 | Gravity | 지속 × 지점 | 특이점 | 중력 붕괴 | thrown wells → roaming singularity → screen-wide crunch | Keeps (placed; Apex is a very large placed crunch) |
 
-Keep as written: poison, earth, gravity. Apex only to re-author: water, wind. Re-author Tier II and Apex: fire, ice,
-lightning, light, dark.
+Keep as written: earth, gravity. Apex only to re-author: water, wind. Re-author Tier II and Apex: fire, ice, lightning,
+light, dark, poison.
 
 **Implemented behaviours that land in the wrong cell.** `hellfire` (meteors at a point), `thunderstorm` (cloud following
 the player), `absoluteZero` (self nova) exist in code with behaviours and partial VFX. They are not thrown away:

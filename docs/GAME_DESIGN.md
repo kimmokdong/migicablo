@@ -87,6 +87,24 @@
 > 11. **Wards (4th / 5th seal): on hold.** They keep removing boss HP (−15 % each); "a ward removes a boss pattern" is
 >    shelved, not rejected.
 >
+> 12. **A third axis: cadence.** Spells are also spread over how often they are pressed — **수시** (rapid, < 1 s) ·
+>    **자주** (every 1–3 s, mana-limited) · **가끔** (every 6–12 s, cooldown-limited) — so a five-slot build is not five
+>    buttons on the same beat. (From a second external review; the user took Claude's recommended subset.)
+> 13. **Base spells re-cut so that no three share a cell** (per-spell table: `SPELL_DATABASE.md` §0.6):
+>    - **독안개 → 지속 × 조준 없음, movement trail.** After the cast the player leaves poison cloud along the path walked
+>      for N s; moving is the aiming. A laid trail is a fuse for fire (gas explosion). 가끔.
+>    - **저주의 장 → 집중 × 지점.** While held, a dark field stays at the cursor point, curses what is inside and drains
+>      life (heal capped). The second channel base spell, unlike 프리즘 광선 (a line).
+>    - **중력장** stays 지속 × 지점 but becomes 가끔 (pull ≈3 s, then implode); **바람 칼날** is 가끔 (≈6 s of blades).
+>    - **대지 송곳 is NOT changed** (proposal to make it a self-centred shockwave rejected): it stays the expensive aimed
+>      point nuke — the one base spell that rewards predicting where enemies will be, and the anchor of the gravity →
+>      spire, freeze → shatter and shield-bypass interactions. No-aim base spells stay at two.
+>    - Rules that come with it: **a sustained spell's cooldown starts when its effect ends** (cooldown reduction can never
+>      make it permanent); **channelling does not block other casts** (hold the dark field with one button and shoot
+>      into it with another).
+> 14. **Numbers come later.** Mana costs, cooldowns and passive values are tuned only after the spell identities are
+>    settled; every number in this box and in §0.6 is a placeholder.
+>
 > **Proposed by Claude in that discussion, not contradicted by the user (treat as the working design, confirm in playtest)**
 > - Auto slots unlock from the last slot backwards (`R` → `E` → `Q`); the two mouse buttons are always manual.
 > - Number keys keep toggling an auto slot off / on (needed once the guards are gone, e.g. to save mana for the boss).
@@ -100,7 +118,6 @@
 >
 > **Open — to check in the playtest**
 > - 재의 순례자 opens with a mana spell and no rapid spell: is the first minute too slow even with 9(d)?
-> - Only one channel base spell (light): a run without light has no channel spell.
 
 > Korean title: **아케인 어센션: 부서진 세계의 메아리** · Working world name: **황혼의 부유 유적 (The Shattered Sanctuary)**
 > Status: living document. Director-level decisions live here; per-system detail lives in

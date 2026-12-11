@@ -1,6 +1,6 @@
 # NEXT TASKS
 
-Last update: 2026-12-11 08:40. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
+Last update: 2026-12-11 09:00. Current state and verified numbers: `docs/CURRENT_STATE.md`. QA findings: `docs/QA_REPORT.md`.
 
 > **User decisions that gate the plan**
 > - 2026-12-11 — control redesign (box at the top of `docs/GAME_DESIGN.md`): manual casting on LMB / RMB / Q / E / R, mana,
@@ -51,7 +51,10 @@ playtest should answer:
    "slot 0 must be a 0-mana rapid spell" rule in `src/data/defs.ts`.
 10. Mana economy: +mana on a rapid cast that hits, on a reaction (≤ 3/s), on a kill (to confirm); mana stats in
     `ModValues`; a mana passive. `tidalWave`: long-cooldown sweeping wave (carry enemies, puddles in its wake).
-On hold (user): wards removing boss patterns.
+11. Base-spell re-cut (§0.6 grid): `miasma` → movement trail (sustained, no aim); `umbralField` → channel at the cursor
+    point with capped drain; `gravityWell` / `galeBlades` on long cooldowns; sustained cooldown starts at effect end;
+    channelling does not block other casts. `stoneSpires` unchanged. Then re-author the poison and dark evolution lines.
+On hold (user): wards removing boss patterns. **Balance (mana, cooldowns, passives) only after identities are settled.**
 Known text / data mismatches found while reviewing the manual (2026-12-11): character unlocks are never granted (no code
 writes `unlockedCharacters`); `emSingularity` is missing from `REACTION_EXCLUSIONS` (magnetize); the "연사" card tag is
 cooldown-based, not mana-based; shards have no sink.
