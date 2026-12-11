@@ -449,6 +449,11 @@ export class ReactionHud {
     const kind = e.kind;
     if (kind === 'wardBreak') { this.wardBroke(e, store); return; }
     this.flush = true; this.aimT = 0;          // statuses were consumed: the cue / aim must not keep showing them
+    // minor (§9.9: evaporate, up to 4 a second): no crowd label, no feed line; only its first discovery teaches
+    if (e.minor) {
+      if (!this.seenRun.has(kind)) { this.seenRun.add(kind); if (reactionInfo(kind) && !this.ever.has(kind)) this.queue.push(kind); }
+      return;
+    }
     // enemies affected: the sim's count (struck + crowd + spread); without it, a radius estimate
     const cnt = typeof e.count === 'number' && e.count > 0 ? e.count : 0;
     const reached = cnt ? NO_IDS : this.reached(e, store);

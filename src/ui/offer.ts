@@ -25,7 +25,7 @@ const ROW_TERM: Record<string, string> = {
   projectiles: 'projectile', critChance: 'crit', critDamage: 'crit', armor: 'armor', lifesteal: 'lifesteal', luck: 'luck',
   shieldOnKill: 'shieldOnKill', maxMana: 'mana', manaRegen: 'mana', manaCostReduction: 'mana', statusPotency: 'statusPotency',
   statusDuration: 'statusDuration', reactionPotency: 'reaction', offerCards: 'offerCards', rerolls: 'reroll', banishes: 'banish',
-  catalysts: 'catalyst', autoSlots: 'autoSlot', shield: 'shield', maxShield: 'shield',
+  catalysts: 'catalyst', autoSlots: 'autoSlot', shield: 'shield', maxShield: 'shield', dpsSustained: 'dpsSustained',
 };
 const FACE_ROWS = 4;                    // visible stat rows on a card face; the rest go to the "+N 더" tooltip
 type Diff = { row: StatRow; before: StatRow | null };
@@ -478,13 +478,15 @@ export class OfferView {
       const pick = (keys: string[]) => pickIn(after, keys);
       const rows = GROUPS.map(pick).filter((r): r is StatRow => !!r);
       if (!rows.length) return null;
-      const hl = this.jumpHeadline(c, after, parents, pickIn(after, GROUPS[0]), parents.map((p) => pickIn(p, GROUPS[0])));
+      // the big number is sustained damage per second (cadence, mana and reach included — §9.10), never per cast
+      const DPS = ['dpsSustained'];
+      const hl = this.jumpHeadline(c, after, parents, pickIn(after, DPS), parents.map((p) => pickIn(p, DPS)));
       if (hl) out.push(hl);
       if (c.kind !== 'evolve' && parents.length >= 2) {
         // fusion: the two parents side by side against the result on the same rows (damage / area / cooldown / mana);
         // damage and mana compare with the parents' SUM (both casts), area and cooldown with the better parent
-        out.push(this.fuseTable(after, parents, GROUPS, pickIn));
-        const shown = new Set(rows.map((r) => r.key));
+        out.push(this.fuseTable(after, parents, [DPS, ...GROUPS], pickIn));
+        const shown = new Set([...rows.map((r) => r.key), ...DPS]);
         const rest = changedRows(parents[0].rows, after.rows).filter((d) => !shown.has(d.row.key));
         const tail = h('li', 'ev-more ev-tail');
         if (pv.freesSlot !== false) tail.append(h('span', 'give-slot', { text: t('card.fuse.freesSlot') }));
@@ -509,11 +511,10 @@ export class OfferView {
         out.push(give);
       }
       // the damage jump is already the headline: the rows under it are the rest (area, cooldown, mana)
-      const dmgInHl = !!hl && !hl.classList.contains('hl-feat') ? pick(GROUPS[0]) : undefined;
-      const evRows = betterFirst(rows.filter((r) => r !== dmgInHl).map((r) => ({ row: r, before: prev?.get(r.key) ?? (r.key === 'dmgPerCast' ? prev?.get('dmg') ?? null : null) })));
+      const evRows = betterFirst(rows.map((r) => ({ row: r, before: prev?.get(r.key) ?? (r.key === 'dmgPerCast' ? prev?.get('dmg') ?? null : null) })));
       for (const d of evRows) out.push(rowLi(d, true));
       // every other number of the form: on the "+N" at the end of the last jump row (keeps the event face short)
-      const rest = changedRows(pv.consumed?.[0]?.rows ?? [], after.rows).filter((d) => !rows.includes(d.row));
+      const rest = changedRows(pv.consumed?.[0]?.rows ?? [], after.rows).filter((d) => !rows.includes(d.row) && !(hl && !hl.classList.contains('hl-feat') && DPS.includes(d.row.key)));
       if (rest.length) {
         const more = h('li', 'ev-more num', { text: t('stat.more', { n: rest.length }), tabindex: '-1' });
         setTip(more, () => diffListTip(this.nameFor(c), rest, t('stat.moreHint'), true));
@@ -535,6 +536,9 @@ export class OfferView {
       // total (stat row dmgPerCast, combat v3) when that is the case
       const dmgD = list.find((d) => d.row.key === 'dmg'), perCast = list.find((d) => d.row.key === 'dmgPerCast');
       if (perCast && dmgD?.before && dmgD.row.value < dmgD.before.value) list = [perCast, ...list.filter((d) => d !== perCast)];
+      // a level that changes the cadence or the count: sustained damage per second (§9.10) says the real gain — it leads
+      const sus = list.find((d) => d.row.key === 'dpsSustained');
+      if (sus?.before && list.some((d) => d.before && (d.row.kind === 'cooldown' || d.row.kind === 'interval' || d.row.kind === 'count'))) list = [sus, ...list.filter((d) => d !== sus)];
       face(list, FACE_ROWS, this.nameFor(c), true);
       return out;
     }
@@ -571,9 +575,9 @@ export class OfferView {
     return out;
   }
 
-  /** The one large line above an evolve / fuse card's rows. Damage forms: per-cast damage before → after and the ratio
-   *  (evolve: the base spell at its level; fuse: the two parents ADDED, so the ratio is never flattered). Control forms
-   *  (tag 'control', or no fair damage comparison): the form's headline feature instead of a ratio. */
+  /** The one large line above an evolve / fuse card's rows. Damage forms: sustained damage per second (`dpsSustained`,
+   *  §9.10) before → after and the ratio (evolve: the base spell at its level; fuse: the two parents ADDED). No row
+   *  (control forms) or no real gain: the form's headline feature — never a per-cast number. */
   private jumpHeadline(c: OfferCard, after: SpellStats, parents: SpellStats[], aD: StatRow | undefined, pD: Array<StatRow | undefined>): HTMLElement | null {
     const def = SPELLS[c.id];
     const control = !!def?.tags?.includes('control');
@@ -584,11 +588,11 @@ export class OfferView {
       if (x >= 1.05) {
         const fuse = c.kind !== 'evolve' && parents.length >= 2;
         const vs = fuse ? t('card.hl.vsSum') : t('card.hl.vsBase', { name: spellName(parents[0].id), lv: parents[0].level });
-        li.append(h('span', 'hl-k', { text: `${t('card.hl.perCast')} · ${vs}` }),
+        li.append(h('span', 'hl-k', { text: `${t('card.hl.dps')} · ${vs}` }),
           h('span', 'hl-v num', null, h('span', 'hl-from', { text: fmtVal(aD, base) }), h('span', 'hl-arr', { text: '→' }),
             h('b', 'hl-to', { text: fmtVal(aD, aD.value) }), h('span', 'hl-x', { text: t('card.hl.times', { x: (Math.floor(x * 10) / 10).toFixed(1) }) })));
         li.tabIndex = -1;
-        setTip(li, () => ({ title: t('card.hl.perCast'), rows: [
+        setTip(li, () => ({ title: t('card.hl.dps'), foot: t('term.dpsSustained.d'), rows: [
           ...parents.map((p, i) => ({ label: `${spellName(p.id)} Lv.${p.level}`, icon: spellIcon(p.id), value: pD[i] ? fmtVal(pD[i]!, pD[i]!.value) : '' })),
           { label: spellName(c.id), icon: spellIcon(c.id), value: fmtVal(aD, aD.value), cls: 'hi' }] }));
         return li;
@@ -608,8 +612,10 @@ export class OfferView {
 
   /** Fusion: "parent A | parent B | → result" on the same few rows, each result cell marked ▲ / ▼, improving rows first. */
   private fuseTable(after: SpellStats, parents: SpellStats[], groups: string[][], pickIn: (s: SpellStats, k: string[]) => StatRow | undefined): HTMLElement {
-    const LABEL = ['card.fz.dmg', 'card.fz.area', 'card.fz.cd', 'card.fz.mana'];
-    const SUM = [true, false, false, true];
+    // groups: [dpsSustained], [per-cast damage], [area], [cooldown], [mana]; the 초당 피해 row always stays first
+    const LABEL = ['card.fz.dps', 'card.fz.dmg', 'card.fz.area', 'card.fz.cd', 'card.fz.mana'];
+    const SUM = [true, true, false, false, true];
+    const MIX = [false, true, false, false, false];
     const grid = h('div', 'fz-grid');
     const head = (p: SpellStats) => h('span', 'fz-h fz-p', { style: `--c:${elUi((p.elements[0] ?? 'fire') as ElementId)}` },
       h('span', 'fz-top', null, h('span', 'fz-ico', { html: spellIcon(p.id) }), h('span', 'fz-lv num', { text: `Lv.${p.level}` })), h('span', 'fz-n', { text: spellName(p.id) }));
@@ -622,7 +628,7 @@ export class OfferView {
       const ps = parents.slice(0, 2).map((p) => pickIn(p, keys));
       // compare with the sum (damage, mana) or with the better parent on the same key (area, cooldown)
       // (damage rows mix per-cast and per-hit keys honestly — both are one cast; mana only sums the same kind of cost)
-      const same = ps.filter((x): x is StatRow => !!x && (gi === 0 || x.key === r.key));
+      const same = ps.filter((x): x is StatRow => !!x && (MIX[gi] || x.key === r.key));
       const ref = !same.length ? null : SUM[gi] ? (same.length === ps.length ? same.reduce((s, x) => s + x.value, 0) : null)
         : lowerIsBetter(r) ? Math.min(...same.map((x) => x.value)) : Math.max(...same.map((x) => x.value));
       const dir = rowDir(r, ref);
@@ -634,11 +640,11 @@ export class OfferView {
       const to = h('b', `fz-to num${r.mods.length ? ' modded' : ''}`, { text: fmtVal(r, r.value), tabindex: '-1' });
       setTip(to, () => breakdownTip(r, { before: null, spell: true }));
       const res = h('span', 'fz-c fz-res', null, to);
-      const cell = (x: StatRow | undefined) => h('span', `fz-c num${x && gi > 0 && x.key !== r.key ? ' alt' : ''}`, { text: x ? fmtVal(x, x.value) : '—' });
+      const cell = (x: StatRow | undefined) => h('span', `fz-c num${x && !MIX[gi] && x.key !== r.key ? ' alt' : ''}`, { text: x ? fmtVal(x, x.value) : '—' });
       res.append(dirMark(res, dir));
       lines.push({ dir, i: gi, cells: [lab, ...ps.map(cell), res] });
     });
-    lines.sort((a, z) => z.dir - a.dir || a.i - z.i);
+    lines.sort((a, z) => (a.i === 0 ? -1 : z.i === 0 ? 1 : 0) || z.dir - a.dir || a.i - z.i);
     for (const l of lines) { const row = h('span', `fz-row${l.dir > 0 ? ' up' : l.dir < 0 ? ' down' : ''}`); row.append(...l.cells); grid.append(row); }
     return h('li', 'fz', null, grid);
   }

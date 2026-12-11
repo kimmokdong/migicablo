@@ -612,7 +612,7 @@ export class Hud {
         if (e.change === 'master') this.banner_(t('announce.mastered', { id: spellName(e.spellId) }), undefined, 'minor');
         else if (e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary') {
           // the spike: a centre title card, then the icon flies into its slot and the slot transforms (growthMoment.ts)
-          this.growthCard.enqueue(e.change, e.spellId);
+          this.growthCard.enqueue(e.change, e.spellId, e.slot, e.removedSlot);
         }
         break;
       default: break;

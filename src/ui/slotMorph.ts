@@ -64,24 +64,29 @@ export class SlotMorph {
   /** Slot ids just before the change that produced `id` (`cur` if the slots have not re-rendered yet). */
   snapshot(id: string): string[] { return (this.cur.includes(id) ? this.before : this.cur).slice(); }
   /** Root of the slot that holds `id` now (the title card flies its icon there). */
-  slotOf(id: string): HTMLElement | null { const k = this.cur.indexOf(id); return k >= 0 ? this.roots[k] ?? null : null; }
+  slotOf(id: string, slot?: number): HTMLElement | null {
+    const k = slot !== undefined && slot >= 0 ? slot : this.cur.indexOf(id);
+    return k >= 0 ? this.roots[k] ?? null : null;
+  }
 
   /** The slot-side flourish once the new form lands: frame pop + ring, and for a fusion the consumed spell flying in
    *  from its old slot and the freed position flashing as it empties. */
-  land(id: string, kind: 'evolve' | 'fuse', before: string[]): void {
-    const k = this.cur.indexOf(id);
-    if (k >= 0) this.play(k, kind, before);
+  land(id: string, kind: 'evolve' | 'fuse', before: string[], slot?: number, removed?: number): void {
+    const k = slot !== undefined && slot >= 0 ? slot : this.cur.indexOf(id);
+    if (k >= 0) this.play(k, kind, before, removed);
   }
 
-  private play(k: number, kind: 'evolve' | 'fuse', before: string[]): void {
+  private play(k: number, kind: 'evolve' | 'fuse', before: string[], removed?: number): void {
     const root = this.roots[k]; if (!root) return;
     root.classList.remove('morph-evolve', 'morph-fuse'); void root.offsetWidth;
     root.classList.add(kind === 'evolve' ? 'morph-evolve' : 'morph-fuse');
     setTimeout(() => root.classList.remove('morph-evolve', 'morph-fuse'), (DUR + 50) * growSlow());
     const hostR = this.host.getBoundingClientRect(), dst = root.getBoundingClientRect();
     if (kind !== 'fuse') return;
-    // consumed spells = ids that were in the slots before and are gone now, other than the one that became the result
-    const gone = before.map((id, i) => ({ id, i })).filter((x) => x.id && !this.cur.includes(x.id));
+    // the consumed second parent: its old slot is `removed` (sim, §9.9) — else inferred from the slot ids before / now
+    const gone = removed !== undefined && removed >= 0
+      ? (before[removed] ? [{ id: before[removed], i: removed }] : [])
+      : before.map((id, i) => ({ id, i })).filter((x) => x.id && !this.cur.includes(x.id));
     for (const g of gone) {
       if (g.i === k) continue;                         // the result took this one's place
       const src = this.roots[g.i]?.getBoundingClientRect(); if (!src) continue;
@@ -96,7 +101,10 @@ export class SlotMorph {
       ], { duration: 650, easing: 'cubic-bezier(.5,0,.6,1)', fill: 'forwards' }).onfinish = () => ghost.remove();
     }
     // the position that is empty now (the fusion frees one slot; later spells shift left) shows it emptying
-    const freed = this.cur.length < before.length ? this.cur.length : this.cur.findIndex((id, i) => !id && before[i]);
+    // later spells shift down by one, so the position that empties is the last one that was filled
+    const filled = this.cur.filter(Boolean).length;
+    const freed = removed !== undefined && removed >= 0 ? filled
+      : this.cur.length < before.length ? this.cur.length : this.cur.findIndex((id, i) => !id && before[i]);
     const fr = freed >= 0 ? this.roots[freed] : null;
     if (fr) { fr.classList.remove('morph-freed'); void fr.offsetWidth; fr.classList.add('morph-freed'); setTimeout(() => fr.classList.remove('morph-freed'), (DUR + 50) * growSlow()); }
   }

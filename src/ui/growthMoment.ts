@@ -17,7 +17,7 @@ import './grow.css';
 import type { SlotMorph } from './slotMorph';
 
 export type GrowthKind = 'evolve' | 'fuse' | 'legendary';
-interface Job { kind: GrowthKind; id: string; before: string[] }
+interface Job { kind: GrowthKind; id: string; before: string[]; slot?: number; removed?: number }
 
 /** Capture tooling only: a dev page may set `window.__growSlow` (with CSS animations slowed to match) to film the card
  *  frame by frame. 1 in play. */
@@ -41,7 +41,7 @@ export function headline(id: string): string {
 export class GrowthMoment {
   readonly el: HTMLElement;
   private queue: Job[] = [];
-  private playing: { job: Job; timers: number[]; anims: Animation[]; landed: boolean; dest: HTMLElement | null } | null = null;
+  private playing: { job: Job; timers: number[]; anims: Animation[]; landed: boolean; dest: HTMLElement | null; t0: number; hurry: () => void } | null = null;
 
   constructor(private hud: HTMLElement, private morph: SlotMorph) {
     this.el = h('div', 'grow-layer');
@@ -49,9 +49,15 @@ export class GrowthMoment {
 
   reset(): void { this.queue.length = 0; this.cut(false); }
 
-  /** `spellChange` evolve / fuse / legendary (call before the slots re-render if possible: the snapshot is the before). */
-  enqueue(kind: GrowthKind, id: string): void {
-    this.queue.push({ kind, id, before: this.morph.snapshot(id) });
+  /** `spellChange` evolve / fuse / legendary. `slot` = the slot the result occupies, `removed` = (fuse) the second
+   *  parent's slot before the shift (§9.9); the slot snapshot is the fallback for both and gives the consumed ids.
+   *  At most ONE card waits: a further change while one waits just pops its slot (no card), and a waiting card makes the
+   *  playing one hurry to its landing once its name has been on screen. */
+  enqueue(kind: GrowthKind, id: string, slot?: number, removed?: number): void {
+    const job: Job = { kind, id, before: this.morph.snapshot(id), slot, removed };
+    if (this.queue.length >= (this.playing ? 1 : 2)) { this.morph.land(id, kind === 'evolve' ? 'evolve' : 'fuse', job.before, slot, removed); return; }
+    this.queue.push(job);
+    this.playing?.hurry();
   }
 
   /** Per frame: start the next job when no offer is open; cut the card short when one opens. */
@@ -89,9 +95,9 @@ export class GrowthMoment {
     const card = h('div', `grow-card ${job.kind}${reduced ? ' still' : ''}`, { style: `--c1:${c1};--c2:${c2};--gt:${tm.total}ms;--gr:${tm.reveal}ms` }, stage, text);
     this.el.replaceChildren(card);
     this.hud.classList.add('growth-dim');
-    const dest = this.morph.slotOf(job.id);
+    const dest = this.morph.slotOf(job.id, job.slot);
     dest?.classList.add('grow-wait');
-    const p = { job, timers: [] as number[], anims: [] as Animation[], landed: false, dest };
+    const p = { job, timers: [] as number[], anims: [] as Animation[], landed: false, dest, t0: performance.now(), hurry: (): void => {} };
     this.playing = p;
 
     if (!reduced) {
@@ -108,7 +114,7 @@ export class GrowthMoment {
     }
     // fly: the new diamond shrinks into its slot, then the slot pops (SlotMorph)
     const fly = (): void => {
-      const slot = this.morph.slotOf(job.id);
+      const slot = this.morph.slotOf(job.id, job.slot);
       card.classList.add('out');
       if (!slot || reduced) { this.land(); return; }
       const a = dia.getBoundingClientRect(), b = slot.querySelector('.sd-wrap')?.getBoundingClientRect() ?? slot.getBoundingClientRect();
@@ -122,7 +128,16 @@ export class GrowthMoment {
       p.anims.push(an);
       an.onfinish = () => this.land();
     };
-    p.timers.push(window.setTimeout(fly, (reduced ? 900 : tm.total - tm.fly) * growSlow()));
+    let flown = false;
+    const flyOnce = (): void => { if (!flown) { flown = true; fly(); } };
+    p.timers.push(window.setTimeout(flyOnce, (reduced ? 900 : tm.total - tm.fly) * growSlow()));
+    // another card is waiting: fly as soon as the name has been readable for a moment (≈ reveal + 0.45 s)
+    p.hurry = (): void => {
+      if (flown || reduced) return;
+      const left = (tm.reveal + 450) * growSlow() - (performance.now() - p.t0);
+      p.timers.push(window.setTimeout(flyOnce, Math.max(0, left)));
+    };
+    if (this.queue.length) p.hurry();   // the next card is already waiting
   }
 
   /** The icon reached its slot (or the card was cut): slot flourish, card gone, HUD back. */
@@ -130,7 +145,7 @@ export class GrowthMoment {
     const p = this.playing; if (!p || p.landed) return;
     p.landed = true;
     p.dest?.classList.remove('grow-wait');
-    this.morph.land(p.job.id, p.job.kind === 'evolve' ? 'evolve' : 'fuse', p.job.before);
+    this.morph.land(p.job.id, p.job.kind === 'evolve' ? 'evolve' : 'fuse', p.job.before, p.job.slot, p.job.removed);
     this.finish();
   }
   private finish(): void {

@@ -512,13 +512,13 @@ html.ui-art .c-medal .m-inner { inset: 1rem; }
 .card .c-lines li.aff .aff-row .sv-dir { margin-left: 0.1rem; }
 
 /* ── the jump headline (evolve / fuse): one large line ── */
-.card .c-lines li.hl { display: flex; flex-direction: column; align-items: center; gap: 0.05rem; padding: 0.15rem 0 0.3rem; margin-bottom: 0.1rem; border-bottom: 1px solid rgba(212, 176, 106, 0.22); text-align: center; cursor: help; outline: none; }
+.card .c-lines li.hl { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 0 0 0.2rem; margin-bottom: 0; border-bottom: 1px solid rgba(212, 176, 106, 0.22); text-align: center; cursor: help; outline: none; }
 .card .c-lines li.hl::before { display: none; }
 .card .c-lines li.hl .hl-k { color: var(--text-3); font-size: max(var(--fs-xs), 11px); letter-spacing: 0.04em; }
 .card .c-lines li.hl .hl-v { display: flex; align-items: baseline; justify-content: center; gap: 0.35rem; white-space: nowrap; }
 .card .c-lines li.hl .hl-from { color: var(--text-3); font-size: 1rem; }
 .card .c-lines li.hl .hl-arr { color: var(--gold-mid); font-size: 0.95rem; }
-.card .c-lines li.hl .hl-to { color: #fff3d2; font-size: 1.6rem; font-weight: 700; line-height: 1.05; text-shadow: 0 0 0.8rem color-mix(in srgb, var(--c) 70%, transparent); }
+.card .c-lines li.hl .hl-to { color: #fff3d2; font-size: 1.5rem; font-weight: 700; line-height: 1.05; text-shadow: 0 0 0.8rem color-mix(in srgb, var(--c) 70%, transparent); }
 .card .c-lines li.hl .hl-x { color: var(--dir-up); font-size: 1.05rem; font-weight: 700; }
 .card .c-lines li.hl.hl-feat .hl-to { font-size: 1.45rem; }
 .card .c-lines li.hl.hl-feat .hl-k { color: var(--text-2); line-height: 1.3; }
@@ -527,7 +527,7 @@ html.ui-art .c-medal .m-inner { inset: 1rem; }
 /* ── fusion: parent A | parent B | → result ── */
 .card .c-lines li.fz { padding-left: 0; }
 .card .c-lines li.fz::before { display: none; }
-.card .fz-grid { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 0.18rem 0.3rem; font-size: max(var(--fs-xs), 11px); }
+.card .fz-grid { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 0.1rem 0.3rem; font-size: max(var(--fs-xs), 11px); line-height: 1.25; }
 .card .fz-row { display: contents; }
 .card .fz-h { min-width: 0; color: var(--text-3); font-size: max(var(--fs-xs), 10.5px); }
 .card .fz-give { letter-spacing: 0.06em; align-self: end; }

@@ -79,7 +79,7 @@ export const TERM_IDS: readonly string[] = Object.freeze([
   ...TERM_MATCH.map(([id]) => id),
   'tap', 'channel', 'sustained', 'aimDirection', 'aimPoint', 'aimNone', 'costFree', 'costCast', 'costPerSec', 'sameCell',
   'reroll', 'banish', 'skip', 'replace', 'newSpell', 'spellLevel', 'newPassive', 'passiveLevel', 'special',
-  'partners', 'favoured', 'unfavoured', 'weather', 'rarity', 'lifesteal', 'armor', 'luck', 'offerCards',
+  'partners', 'favoured', 'unfavoured', 'weather', 'rarity', 'lifesteal', 'armor', 'luck', 'offerCards', 'dpsSustained',
 ].filter((v, i, a) => a.indexOf(v) === i));
 
 /** One colour + one icon per term, used everywhere the term appears (card underline, tooltip head, panel chips).
