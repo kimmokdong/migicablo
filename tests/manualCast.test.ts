@@ -163,7 +163,7 @@ test('auto slot = held button: fires with no enemy and spends mana down', () => 
   const ev = run(sim, inp(0, sim.player.x, sim.player.z + 6), 60 * 4, () => { low = Math.min(low, mana(sim)); });
   assert.ok(casts(ev, 'stoneSpires') >= 3, `auto casts ${casts(ev, 'stoneSpires')}`);
   assert.equal(casts(ev) - casts(ev, 'stoneSpires'), 0, 'only the auto slot casts');
-  assert.ok(low < 28, `mana spent down (${low})`);
+  assert.ok(low < 75, `mana spent down (${low})`);   // third pass: stoneSpires costs 16 (was 28) per 1.3 s
   assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'auto slots never emit castFail');
   // switched off → stops
   sim.setAutoCast(4, false);

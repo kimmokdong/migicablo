@@ -3,6 +3,10 @@
 // Policies (movement: kite; cards: the `balanced` scores with an element filter):
 //   mono-<el>   the character of that element; only spells of that one element are ever taken (so only they are cast)
 //   mixed-<el>  that character + up to 2 partner elements chosen for reactions with it; casting is reaction-aware
+//   fuse-<el> (fuse-seeking: two parents to Lv5, then fuse; fills up to 4 spells) · nospike-<el> · late-<el> ·
+//   noplan-<el> (a new player: always the FIRST offered card, no reroll) · pair-<partner>
+// Boss option overrides (measurement only): --boss-hp × · --enrage s · --enrage-dmg /min · --p1-dmg × (phase 1) · --adds −N
+// CV_TRACE=1 prints every pick, when a fusion first becomes eligible and per-spell casts / hits / damage per cast.
 //               (bots.ts CAST_OPTS.reacts: aim mana spells where they would react, those spells go first)
 // Columns: survival, kills, mana spent, kills per 100 mana, time < 20 % mana, held-rapid fire share (steps where a held
 // rapid slot was off cooldown and actually cast — i.e. mana was not the blocker; cadence = casts ÷ (held seconds ÷
@@ -16,7 +20,8 @@ import { CHARACTERS } from '../../src/data/characters';
 import { ENEMY_TYPES } from '../../src/data/enemies';
 import { DIRECTOR, CALAMITY } from '../../src/data/director';
 import { REACTIONS, REACTION_PARAMS } from '../../src/data/reactions';
-import { SPELLS } from '../../src/data/spells/index';
+import { SPELLS, FUSIONS, CAST_PROFILES } from '../../src/data/spells/index';
+import { pairKey } from '../../src/data/elements';
 import type { ElementId } from '../../src/data/elements';
 import { statusColumns } from '../../src/sim/statuses';
 import { createBot, botInput, botObserve, createCardBot, scoreCard, wantsCatalyst, CAST_OPTS, REROLL_THRESHOLD } from './bots';
@@ -38,6 +43,12 @@ const LATE = Number(arg('--late', '11'));                         // late-<el>: 
 const BOSS_AT = Number(arg('--boss', '0'));                       // trigger the Calamity at this minute (0 = never)
 const T1 = Number(arg('--t1', '7')), T2 = Number(arg('--t2', '13'));   // expected spike windows (minutes) for --spikes
 const INVINCIBLE = CAPACITY;
+// boss option overrides (measurement only, the game data is untouched): --boss-hp ×max HP · --enrage s · --enrage-dmg
+// per minute (CALAMITY.enrageDamage) · --p1-dmg × pattern damage in phase 1 only · --adds −N adds per summon
+const BOSS_HP = Number(arg('--boss-hp', '1')), BOSS_P1 = Number(arg('--p1-dmg', '1')), BOSS_ADDS = Number(arg('--adds', '0'));
+if (argv.includes('--enrage')) CALAMITY.enrageAfter = Number(arg('--enrage', '240'));
+if (argv.includes('--enrage-dmg')) CALAMITY.enrageDamage = Number(arg('--enrage-dmg', '0.6'));
+if (BOSS_ADDS) CALAMITY.summonBase = Math.max(1, CALAMITY.summonBase - BOSS_ADDS);
 if (CAPACITY) { const a = DIRECTOR.alive as unknown as number[]; for (let k = 0; k < a.length; k++) a[k] = Math.round(a[k] * 2.5); }
 const HURT_BY: Record<string, number> = {};
 
@@ -93,8 +104,10 @@ function run(policy0: string, seed: string): Row {
   // left it out — measurement only); otherwise mono-<el> / mixed-<el> as before
   // fuse-<el>: like mixed, but it plays for a fusion — two spells to Lv5, never evolves, takes the fuse card first
   // nospike-<el>: mixed, never takes an evolve / fuse card · late-<el>: mixed, refuses them before --late minutes
+  // noplan-<el>: a new player without a plan — always the FIRST offered card (no reroll, no banish), casting as mixed
   const fuseSeek = policy.startsWith('fuse-'), noSpike = policy.startsWith('nospike-'), late = policy.startsWith('late-');
-  if (fuseSeek || noSpike || late) policy = 'mixed-' + policy.slice(policy.indexOf('-') + 1);
+  const noPlan = policy.startsWith('noplan-');
+  if (fuseSeek || noSpike || late || noPlan) policy = 'mixed-' + policy.slice(policy.indexOf('-') + 1);
   const [mode0, el0] = policy.split('-') as ['mono' | 'mixed' | 'pair', ElementId];
   const pairWith = mode0 === 'pair' ? el0 : null;
   const mode: 'mono' | 'mixed' = mode0 === 'pair' ? 'mixed' : mode0;
@@ -109,8 +122,17 @@ function run(policy0: string, seed: string): Row {
   // the two best partners the run offers (a third partner element would only spread the level-ups thinner)
   if (pairWith && !pool.includes(pairWith)) pool.push(pairWith);
   const partners = pairWith ? [pairWith] : mode === 'mixed' ? PARTNERS[el].filter(p => pool.includes(p)).slice(0, 2) : [];
+  // fuse-seek: the parents are the two highest-level spells of different elements whose pair has a fusion
+  // (third pass) the parents are fixed: the first two base spells in slot order (the starter + the first partner taken)
+  const fuseParents = (): string[] => {
+    const sp = sim.player.spells.filter(v => v.tier === 0);
+    for (let j = 1; j < sp.length; j++) if (sp[j].elements[0] !== sp[0].elements[0] && FUSIONS[pairKey(sp[0].elements[0], sp[j].elements[0])]) return [sp[0].id, sp[j].id];
+    return sp.slice(0, 2).map(v => v.id);
+  };
   const elementsOk = (els: readonly ElementId[]): boolean => {
     if (mode === 'mono') return els.every(x => x === el);
+    // fuse-seek: the second spell (the other fusion parent) is a reaction partner as for mixed; fillers after it may be any element
+    if (fuseSeek && sim.player.spells.length >= 2) return els.every(x => pool.includes(x));
     for (const x of els) if (!allowed.has(x)) {
       if (allowed.size >= 3 || !partners.includes(x)) return false;
     }
@@ -121,9 +143,16 @@ function run(policy0: string, seed: string): Row {
     if (spellCard(c) && !elementsOk(c.elements)) return -Infinity;
     let s = scoreCard(cb, sim, c);
     // mixed: a new partner spell is the point of the policy (first partners preferred)
-    if (mode === 'mixed' && c.kind === 'newSpell' && c.elements.some(x => !allowed.has(x))) s += 30 - partners.indexOf(c.elements[0]) * 3;
-    // mixed, like a sensible player: the starter + one primer + one detonator — no 4th spell; level-ups go into those
-    if (mode === 'mixed' && c.kind === 'newSpell' && sim.player.spells.length >= 3) return -Infinity;
+    if (mode === 'mixed' && c.kind === 'newSpell' && c.elements.some(x => !allowed.has(x)) && partners.includes(c.elements[0])) s += 30 - partners.indexOf(c.elements[0]) * 3;
+    // mixed, like a sensible player: the starter + one primer + one detonator — no 4th spell; level-ups go into those.
+    // fuse-seek (third pass): the two fusion parents get the level-ups, but the player keeps up to 4 spells — it fills
+    // the other slots (any element) so the fusion, which merges two slots, never leaves it with one Lv1 spell
+    if (mode === 'mixed' && c.kind === 'newSpell' && sim.player.spells.length >= (fuseSeek ? 4 : 3)) return -Infinity;
+    if (fuseSeek && c.kind === 'spellLevel') {
+      // parents first; a filler's level-up only once both parents are mastered (before that a passive beats it)
+      const par = fuseParents(), done = par.length === 2 && par.every(id => sim.player.spells.find(v => v.id === id)?.mastered);
+      s += par.includes(c.id) ? 25 : done ? -5 : -50;
+    }
     if (mode === 'mixed' && (c.kind === 'spellLevel' || c.kind === 'evolve' || c.kind === 'fuse')) s += 15;
     const spike = c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary';
     if (spike && (noSpike || (late && sim.time < LATE * 60))) return -Infinity;
@@ -135,11 +164,13 @@ function run(policy0: string, seed: string): Row {
       const o = sim.pendingOffer;
       if (attempt === 0) offerLog.push({ t: sim.time, lv: sim.player.level, reason: o.reason, kinds: o.cards.map(c => c.kind === 'special' ? `special:${c.id}` : c.kind) });
       let best: OfferCard | null = null, bs = -Infinity;
-      for (const c of o.cards) { const s = score(c); if (s > bs) { bs = s; best = c; } }
-      if ((bs < REROLL_THRESHOLD || !best) && o.canReroll && sim.player.rerolls > 0 && attempt < 2) { const r0 = sim.player.rerolls; sim.rerollOffer(); if (sim.player.rerolls < r0) continue; }
+      if (noPlan) { best = o.cards[0] ?? null; bs = best ? 0 : -Infinity; }
+      else for (const c of o.cards) { const s = score(c); if (s > bs) { bs = s; best = c; } }
+      if (!noPlan && (bs < REROLL_THRESHOLD || !best) && o.canReroll && sim.player.rerolls > 0 && attempt < 2) { const r0 = sim.player.rerolls; sim.rerollOffer(); if (sim.player.rerolls < r0) continue; }
       if (!best || bs === -Infinity) { sim.skipOffer(); return; }
       if (spellCard(best)) for (const x of best.elements) allowed.add(x);
       picks.push({ t: sim.time, reason: o.reason, kind: best.kind === 'special' ? `special:${best.id}` : best.kind });
+      if (process.env.CV_TRACE) console.log(`  [${(sim.time / 60).toFixed(1)}m Lv${sim.player.level}] ${o.reason} pick ${best.kind}:${best.id} of [${o.cards.map(c => `${c.kind}:${c.id}=${score(c) === -Infinity ? 'x' : Math.round(score(c))}`).join(' ')}] | ${sim.player.spells.map(v => v.id + v.level).join(' ')}`);
       sim.chooseOffer(best.key);
       if (sim.pendingOffer === o) sim.skipOffer();
       return;
@@ -156,13 +187,15 @@ function run(policy0: string, seed: string): Row {
   const ttk = { trash: [] as number[], mid: [] as number[], elite: [] as number[] };
   const elems = [0, 0, 0, 0];
   const ttkT: Array<[number, string, number]> = [];
-  let bossT0 = -1, bossTtk = NaN, bossPhase = 1;
+  let bossT0 = -1, bossTtk = NaN, bossPhase = 1, bossDmgMul0 = -1;
   const bossHurt: Record<string, number> = {};
   const bossDmg: Record<string, number> = {};
+  const hitsBy: Record<string, { n: number; d: number; casts: number }> = {};
   const bossRecent: Array<[number, string, number]> = [];
   const ctx = sim.ctx;
   (ctx.hooks.onHit ??= []).push((c, i, spec, amount) => {
     if (spec.world || !(amount > 0)) return;
+    if (spec.spellId && !spec.reaction && !spec.dot) { const h = (hitsBy[spec.spellId] ??= { n: 0, d: 0, casts: 0 }); h.n++; h.d += amount; }
     if (bossT0 >= 0 && c.enemies.elite[i] === 3) {     // damage to the boss by source (spell, or the reaction)
       const k = spec.reaction ? `rx:${REACTIONS[spec.fromReaction ?? 0]?.id ?? '?'}` : spec.dot ? `dot:${spec.spellId ?? '?'}` : (spec.spellId ?? '?');
       bossDmg[k] = (bossDmg[k] ?? 0) + amount;
@@ -190,11 +223,23 @@ function run(policy0: string, seed: string): Row {
 
   const input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
   const steps = Math.round(MINUTES * 3600);
+  let fuseSeen = false;
   let low = 0, n = 0, heldReady = 0, heldFired = 0, heldSec = 0, heldCasts = 0, crowdN = 0, crowdSum = 0;
   for (let k = 0; k < steps; k++) {
+    if (process.env.CV_TRACE && k % 60 === 0 && !fuseSeen && sim.growthOptions!().some(g => g.fuse?.length)) { fuseSeen = true; console.log(`  [${(sim.time / 60).toFixed(1)}m] fusion eligible: ${sim.growthOptions!().flatMap(g => g.fuse ?? []).map(f => f.result).join(',')}`); }
     if (sim.pendingOffer) resolve();
-    if (BOSS_AT > 0 && bossT0 < 0 && sim.time >= BOSS_AT * 60) { sim.dev.triggerBoss(); bossT0 = sim.time; }
-    if (sim.player.catalysts > 0 && !sim.pendingOffer && wantsCatalyst(cb, sim)) sim.useCatalyst();
+    if (BOSS_AT > 0 && bossT0 < 0 && sim.time >= BOSS_AT * 60) {
+      sim.dev.triggerBoss(); bossT0 = sim.time;
+    }
+    if (bossT0 >= 0 && sim.ctx.boss.active) {
+      if (bossDmgMul0 < 0) {         // first step with the boss spawned (startBoss may be deferred): apply the overrides once
+        bossDmgMul0 = sim.ctx.boss.dmgMul;
+        const e = sim.ctx.enemies;
+        if (BOSS_HP !== 1) for (let i = 0; i < e.count; i++) if (e.elite[i] === 3) { e.maxHp[i] *= BOSS_HP; e.hp[i] *= BOSS_HP; }
+      }
+      if (BOSS_P1 !== 1) sim.ctx.boss.dmgMul = bossDmgMul0 * (sim.ctx.boss.phase === 1 ? BOSS_P1 : 1);
+    }
+    if (sim.player.catalysts > 0 && !sim.pendingOffer && (noPlan || wantsCatalyst(cb, sim))) sim.useCatalyst();
     if (sim.ctx.progress.runOver || !sim.player.alive) break;
     botInput(mb, sim, input);
     // held rapid slots: seconds held and casts made (cadence share = casts / (held seconds / cooldown))
@@ -238,6 +283,10 @@ function run(policy0: string, seed: string): Row {
   }
   CAST_OPTS.reacts = null;
   const st = sim.stats;
+  if (process.env.CV_TRACE) for (const sl of sim.ctx.spells.slots) {
+    const h = hitsBy[sl.id] ?? { n: 0, d: 0, casts: 0 };
+    console.log(`  [end] ${sl.id}${sl.level}: casts ${sl.castCount} hits ${h.n} (${(h.n / Math.max(1, sl.castCount)).toFixed(2)}/cast) dmg ${Math.round(sl.damageDealt)} (${Math.round(sl.damageDealt / Math.max(1, sl.castCount))}/cast) mana ${CAST_PROFILES[sl.id]?.mana.at(-1)}`);
+  }
   let total = 0, top = '', topD = 0;
   for (const [k, v] of Object.entries(st.damageBySpell)) { total += v; if (k !== 'dot' && k !== 'world' && k !== 'reaction' && v > topD) { topD = v; top = k; } }
   const spent = st.manaSpent ?? 0;

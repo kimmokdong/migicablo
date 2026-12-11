@@ -34,8 +34,8 @@ export const FUSED_SPELLS = [
   // torrent: in the last 1 s every Wet enemy inside takes `torrent` + Shock, 6 puddles (8 s) electrified.
   // ALL NUMBERS ARE PLACEHOLDERS.
   spell('stormDeluge', '전격 폭우', ['water', 'lightning'], 3, 'self', 9, ['wet', 'shock'], form(
-    { cd: 9, dmg: 232, split: 0.3, radius: 10, life: 7, lag: 0.6, wet: 4, interval: 0.4, bolts: 2, arc: 0.5, arcR: 3,
-      arcMax: 6, puddleEvery: 1.5, puddleR: 1.5, puddleLife: 6, torrent: 409 },
+    { cd: 9, dmg: 301, split: 0.3, radius: 10, life: 7, lag: 0.6, wet: 4, interval: 0.4, bolts: 2, arc: 0.5, arcR: 3,
+      arcMax: 6, puddleEvery: 1.5, puddleR: 1.5, puddleLife: 6, torrent: 532 },
     ['dmg', 'torrent'],
   ), { fxKind: 'stormDeluge', tags: ['zone', 'chain'] }),
 
@@ -48,8 +48,8 @@ export const FUSED_SPELLS = [
   // II-2 `second`: tethered enemies tether a neighbour ≤ 4 m (a net through the pack, max 16) · II-3 `magnetar`: the core
   // stays N s after the discharge, pulling r`reach` and swallowing enemy projectiles within 3 m. ALL NUMBERS ARE PLACEHOLDERS.
   spell('emSingularity', '전자기 특이점', ['lightning', 'gravity'], 3, 'aim', 14, ['shock', 'pull', 'stagger'], form(
-    { cd: 8.5, dmg: 229, dr: 5, split: 0.7, tethers: 8, reach: 8, reel: 2, lineDmg: 229, flip: 3, discharge: 456,
-      perTether: 137, perCap: 1373, snap: 344, second: 1, magnetar: 2 },
+    { cd: 8.5, dmg: 352, dr: 5, split: 0.7, tethers: 8, reach: 8, reel: 2, lineDmg: 352, flip: 3, discharge: 701,
+      perTether: 210, perCap: 2112, snap: 529, second: 1, magnetar: 2 },
     ['dmg', 'lineDmg', 'discharge', 'perTether', 'perCap', 'snap'],
   ), { fxKind: 'emSingularity', tags: ['zone', 'pull', 'chain'] }),
 
@@ -76,8 +76,8 @@ export const FUSED_SPELLS = [
 
   // 3 whiteout (Ice 60 / Wind 40) — sustained × direction: a Blizzard Front launched along the aim.
   spell('whiteout', '백색 폭풍', ['ice', 'wind'], 3, 'aim', 22, ['chill', 'freeze', 'airborne'], form(
-    { cd: 8.5, dmg: 965, split: 0.6, width: 22, depth: 4, start: 4, travel: 22, speed: 5, elitePush: 1.5, pinned: 2405,
-      blind: 3, blindAhead: 8, drift: 1, driftSlow: 0.4, squall: 6765, backFront: 1 },
+    { cd: 8.5, dmg: 1178, split: 0.6, width: 22, depth: 4, start: 4, travel: 22, speed: 5, elitePush: 1.5, pinned: 2933,
+      blind: 3, blindAhead: 8, drift: 1, driftSlow: 0.4, squall: 8252, backFront: 1 },
     ['dmg', 'pinned', 'squall'],
   ), { fxKind: 'whiteoutFront', tags: ['zone', 'knockback'] }),
 
@@ -91,15 +91,15 @@ export const FUSED_SPELLS = [
   // 5 magmaEruption (Fire 55 / Earth 45) — sustained × point: vents at the cursor and nearby packs, lava bombs, pools
   // that cool into basalt mounds.
   spell('magmaEruption', '용암 분출', ['fire', 'earth'], 3, 'aim', 14, ['burn', 'stagger', 'airborne'], form(
-    { cd: 7.5, dmg: 499, split: 0.55, vents: 3, bombs: 6, bombDmg: 248, poolDps: 149, pyro: 374, river: 1,
-      riverDps: 167 },
+    { cd: 7.5, dmg: 539, split: 0.55, vents: 3, bombs: 6, bombDmg: 268, poolDps: 161, pyro: 404, river: 1,
+      riverDps: 180 },
     ['dmg', 'bombDmg', 'poolDps', 'pyro', 'riverDps'],
   ), { fxKind: 'magmaVent', tags: ['zone', 'heavy'] }),
 
   // 7 crystalGlacier (Ice 50 / Earth 50) — sustained × point: a growing crystal wall at the cursor that shatters.
   spell('crystalGlacier', '수정 빙하', ['ice', 'earth'], 3, 'aim', 12, ['chill', 'freeze', 'stagger'], form(
-    { cd: 8.5, dmg: 1704, split: 0.5, segments: 9, life: 6, growDmg: 1704, encase: 1.5, smash: 1280, shatter: 2131, arcR: 5,
-      encaseBonus: 1, backWall: 1, spike: 1280 },
+    { cd: 8.5, dmg: 1772, split: 0.5, segments: 9, life: 6, growDmg: 1772, encase: 1.5, smash: 1331, shatter: 2216, arcR: 5,
+      encaseBonus: 1, backWall: 1, spike: 1331 },
     ['dmg', 'growDmg', 'smash', 'shatter', 'spike'],
   ), { fxKind: 'glacierWall', tags: ['wall', 'control'] }),
 
@@ -118,13 +118,13 @@ export const FUSED_SPELLS = [
 
   // 10 venomHurricane (Poison 60 / Wind 40) — sustained × none: spiral gas arms rotating around the player.
   spell('venomHurricane', '맹독 허리케인', ['poison', 'wind'], 3, 'self', 12, ['poison', 'airborne'], form(
-    { cd: 10, dmg: 197, split: 0.6, life: 8, arms: 4, spin: 120, armW: 2, stacks: 2, lift: 1, disperse: 1 },
+    { cd: 10, dmg: 189, split: 0.6, life: 8, arms: 4, spin: 120, armW: 2, stacks: 2, lift: 1, disperse: 1 },
     ['dmg'],
   ), { fxKind: 'venomHurricane', tags: ['zone', 'knockback'] }),
 
   // 12 eclipse (Light 50 / Dark 50) — sustained × point (see eclipse.ts): a breathing annulus at the cursor, totality flares.
   spell('eclipse', '일식', ['light', 'dark'], 3, 'aim', 12, ['curse', 'purge'], form(
-    { cd: 7.5, dmg: 503, split: 0.5, life: 8, corona: 6, umbraDmg: 503, coronaDmg: 353, flare: 1007, drift: 1.5, twin: 1 },
+    { cd: 7.5, dmg: 280, split: 0.5, life: 8, corona: 6, umbraDmg: 280, coronaDmg: 196, flare: 560, drift: 1.5, twin: 1 },
     ['dmg', 'umbraDmg', 'coronaDmg', 'flare'],
   ), { fxKind: 'eclipse', tags: ['zone', 'debuff'] }),
   // ---- M5b (2026-12-11): Tier A, SPELL_DATABASE §3.2 #13–27. Cells / mana classes / mechanics: each behaviour file header.
@@ -132,24 +132,24 @@ export const FUSED_SPELLS = [
   // Channel rows: `cd` unused (mana per second). ALL NUMBERS ARE PLACEHOLDERS.
   // 13 plasmaOrb (Fire 50 / Lightning 50) — tap × direction: ricocheting, charging orb → Overload.
   spell('plasmaOrb', '플라스마 구체', ['fire', 'lightning'], 3, 'aim', 12, ['burn', 'shock'], form(
-    { cd: 3, dmg: 43.3, split: 0.5, count: 2, speed: 16, bounces: 12, burn: 5, arc: 0.3, over: 61.7, overPer: 8,
-      pair: 1, pool: 1, poolDps: 38.6 },
+    { cd: 3, dmg: 54.6, split: 0.5, count: 2, speed: 16, bounces: 12, burn: 5, arc: 0.3, over: 77.7, overPer: 10.1,
+      pair: 1, pool: 1, poolDps: 48.6 },
     ['dmg', 'over', 'overPer', 'poolDps'],
   ), { fxKind: 'plasmaOrb', tags: ['projectile', 'chain'] }),
   // 14 steamGeyser (Water 50 / Fire 50) — sustained × point: geyser-rune minefield.
   spell('steamGeyser', '증기 간헐천', ['water', 'fire'], 3, 'aim', 12, ['wet', 'burn', 'airborne'], form(
-    { cd: 2, dmg: 370, split: 0.5, runes: 6, life: 10, burn: 6, colDps: 81.8, chainRunes: 1, splash: 206 },
+    { cd: 2, dmg: 425, split: 0.5, runes: 6, life: 10, burn: 6, colDps: 94.1, chainRunes: 1, splash: 237 },
     ['dmg', 'colDps', 'splash'],
   ), { fxKind: 'geyserRune', tags: ['trap', 'zone'] }),
   // 15 meteorFall (Fire 60 / Gravity 40) — tap × point: lens pull, meteor, burning crater (parked meteor reused).
   spell('meteorFall', '유성 낙하', ['fire', 'gravity'], 3, 'aim', 16, ['burn', 'stagger', 'pull'], form(
-    { cd: 6, dmg: 97.1, split: 0.6, radius: 5.5, tele: 1.2, pull: 3, burn: 10, pitLife: 5, pitDps: 11.7, frags: 3,
-      frag: 36.6, yank: 1 },
+    { cd: 4.5, dmg: 119, split: 0.6, radius: 5.5, tele: 1.2, pull: 3, burn: 10, pitLife: 5, pitDps: 14.2, frags: 3,
+      frag: 44.7, yank: 1 },
     ['dmg', 'pitDps', 'frag'],
   ), { fxKind: 'meteorLens', tags: ['aoe', 'pull'] }),
   // 16 solarFocus (Fire 50 / Light 50) — channel × point: mirrors converge on a wandering focal point.
   spell('solarFocus', '태양 초점', ['fire', 'light'], 3, 'aim', 14, ['burn', 'purge'], form(
-    { cd: 0.2, dmg: 52.4, split: 0.5, mirrors: 6, speed: 6, rayDmg: 52.4, burn: 8, purge: 1, heat: 524 },
+    { cd: 0.2, dmg: 54.5, split: 0.5, mirrors: 6, speed: 6, rayDmg: 54.5, burn: 8, purge: 1, heat: 545 },
     ['dmg', 'rayDmg', 'heat'],
   ), { fxKind: 'solarFocus', tags: ['beam', 'zone'] }),
   // 17 blackFlame (Fire 50 / Dark 50) — tap × direction: contagious, snowballing black fire.
@@ -165,12 +165,12 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'bileBreath', tags: ['cone', 'dot'] }),
   // 19 abyssGate (Water 50 / Dark 50) — sustained × point: intake gate → outfall in the player's zones.
   spell('abyssGate', '심연의 문', ['water', 'dark'], 3, 'aim', 12, ['wet', 'curse', 'pull'], form(
-    { cd: 2, dmg: 1309, split: 0.5, life: 5, current: 4, pull: 3, cap: 12, throw: 1, collide: 653, geyser: 981 },
+    { cd: 2, dmg: 1217, split: 0.5, life: 5, current: 4, pull: 3, cap: 12, throw: 1, collide: 607, geyser: 912 },
     ['dmg', 'collide', 'geyser'],
   ), { fxKind: 'abyssGateA', tags: ['zone', 'control'] }),
   // 20 crystalConductor (Ice 45 / Lightning 55) — rapid × direction: crystal shots plant pylons, arc fence.
   spell('crystalConductor', '결정 전도체', ['ice', 'lightning'], 3, 'aim', 12, ['chill', 'freeze', 'shock'], form(
-    { cd: 0.45, dmg: 42.7, split: 0.45, pylons: 5, pylonLife: 8, plantEvery: 0.8, fence: 71.4, pulse: 125, shatter: 179,
+    { cd: 0.45, dmg: 58.7, split: 0.45, pylons: 5, pylonLife: 8, plantEvery: 0.8, fence: 98.1, pulse: 172, shatter: 246,
       web: 1 },
     ['dmg', 'fence', 'pulse', 'shatter'],
   ), { fxKind: 'crystalShard', tags: ['projectile', 'construct'] }),
@@ -186,50 +186,50 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'auroraVeil', tags: ['barrier', 'zone'] }),
   // 23 thunderDiscs (Lightning 60 / Wind 40) — tap × direction: boomerang discs strung with arcs.
   spell('thunderDiscs', '뇌풍 원반', ['lightning', 'wind'], 3, 'aim', 10, ['shock'], form(
-    { cd: 2.5, dmg: 81.1, split: 0.6, discs: 4, out: 10, arcDmg: 54.4, orbit: 1, splitDisc: 1 },
+    { cd: 2.5, dmg: 124, split: 0.6, discs: 4, out: 10, arcDmg: 83.6, orbit: 1, splitDisc: 1 },
     ['dmg', 'arcDmg'],
   ), { fxKind: 'thunderDisc', tags: ['projectile', 'chain', 'knockback'] }),
   // 24 flashRail (Lightning 50 / Light 50) — tap × direction: charged instant rail + perpendicular forks.
   spell('flashRail', '섬광 레일', ['lightning', 'light'], 3, 'aim', 30, ['shock', 'purge'], form(
-    { cd: 3, dmg: 774, split: 0.5, charge: 0.4, length: 30, width: 2, fork: 0.4, rails: 2, ion: 1 },
+    { cd: 3, dmg: 1084, split: 0.5, charge: 0.4, length: 30, width: 2, fork: 0.4, rails: 2, ion: 1 },
     ['dmg'],
   ), { fxKind: 'flashRail', tags: ['beam', 'chain'] }),
   // 25 thunderRavens (Lightning 60 / Dark 40) — tap × direction: a released flock diving on marked targets.
   spell('thunderRavens', '뇌조 떼', ['lightning', 'dark'], 3, 'aim', 14, ['shock', 'curse'], form(
-    { cd: 7, dmg: 67.7, split: 0.6, ravens: 8, life: 6, storm: 202, spawn: 1, cascade: 1 },
+    { cd: 7, dmg: 103, split: 0.6, ravens: 8, life: 6, storm: 308, spawn: 1, cascade: 1 },
     ['dmg', 'storm'],
   ), { fxKind: 'thunderRaven', tags: ['summon', 'chain'] }),
   // 26 fungalColony (Poison 70 / Earth 30) — sustained × point: self-replicating mushroom colony.
   spell('fungalColony', '독버섯 군락', ['poison', 'earth'], 3, 'aim', 12, ['poison'], form(
-    { cd: 2, dmg: 326, split: 0.7, life: 12, seeds: 3, sprout: 0.25, mycelium: 1, burst: 14.3 },
+    { cd: 2, dmg: 657, split: 0.7, life: 12, seeds: 5, sprout: 0.25, mycelium: 1, burst: 28.8 },
     ['dmg'],
   ), { fxKind: 'fungalMushroom', tags: ['construct', 'zone', 'dot'] }),
   // 27 sinkhole (Earth 60 / Gravity 40) — sustained × point: pit trap removing a pack, ejection, heavy close.
   spell('sinkhole', '지반 함몰', ['earth', 'gravity'], 3, 'aim', 12, ['stagger', 'pull'], form(
-    { cd: 2.5, dmg: 850, split: 0.6, radius: 4, life: 4, pull: 2, fallR: 2, fall: 1.2, eject: 850, close: 1704, pits: 2,
-      thrown: 427 },
+    { cd: 2.5, dmg: 1255, split: 0.6, radius: 4, life: 4, pull: 2, fallR: 2, fall: 1.2, eject: 1255, close: 2515, pits: 2,
+      thrown: 630 },
     ['dmg', 'eject', 'close', 'thrown'],
   ), { fxKind: 'sinkhole', tags: ['zone', 'control'] }),
   // ---- M5c (2026-12-11): Tier B, SPELL_DATABASE §3.3 #28–45 (cells / mana / mechanics: each behaviour file header).
   // Sustained rows: `cd` is the cooldown AFTER the effect ends. Channel rows: `cd` unused. ALL NUMBERS ARE PLACEHOLDERS.
   // 28 frozenTide — sustained × direction: a wave that freezes into a slick ice sheet.
   spell('frozenTide', '결빙 해류', ['water', 'ice'], 3, 'aim', 12, ['wet', 'chill', 'freeze'], form(
-    { cd: 2, dmg: 754, split: 0.5, reach: 11, angle: 140, life: 6, coll: 754, edgeChill: 1, crack: 1885 },
+    { cd: 2, dmg: 782, split: 0.5, reach: 11, angle: 140, life: 6, coll: 782, edgeChill: 1, crack: 1955 },
     ['dmg', 'coll', 'crack'],
   ), { fxKind: 'iceSheet', tags: ['zone', 'control'] }),
   // 29 waterspout — sustained × point: lift-and-juggle column, slam scaled by the held count.
   spell('waterspout', '물기둥 회오리', ['water', 'wind'], 3, 'aim', 12, ['airborne', 'wet'], form(
-    { cd: 3, dmg: 40.3, split: 0.5, radius: 3, life: 3, slam: 136, perHeld: 34.3, columns: 2, pull: 1, bounce: 1 },
+    { cd: 3, dmg: 45.1, split: 0.5, radius: 3, life: 3, slam: 152, perHeld: 38.4, columns: 2, pull: 1, bounce: 1 },
     ['dmg', 'slam', 'perHeld'],
   ), { fxKind: 'waterspout', tags: ['zone', 'control'] }),
   // 30 mudGolem — sustained × point: a taunting tank ally (sim/allies.ts).
   spell('mudGolem', '진흙 골렘', ['water', 'earth'], 3, 'aim', 12, ['wet', 'stagger'], form(
-    { cd: 2, dmg: 348, split: 0.4, hp: 2776, hpMin: 40, life: 12, puddleGrow: 1, mudlings: 1 },
+    { cd: 2, dmg: 562, split: 0.4, hp: 4481, hpMin: 40, life: 12, puddleGrow: 1, mudlings: 1 },
     ['dmg', 'hp'],
   ), { fxKind: 'mudGolem', tags: ['summon', 'ally'] }),
   // 31 rainbowLens — channel × direction: a wiping fan of rays, Dazzle.
   spell('rainbowLens', '무지개 렌즈', ['water', 'light'], 3, 'aim', 12, ['wet', 'purge'], form(
-    { cd: 0.2, dmg: 20.5, split: 0.4, rays: 9, reach: 16, hop: 1, refract: 1 },
+    { cd: 0.2, dmg: 19.3, split: 0.4, rays: 9, reach: 16, hop: 1, refract: 1 },
     ['dmg'],
   ), { fxKind: 'rainbowLens', tags: ['beam'] }),
   // 32 tidalLock — sustained × point: flow / ebb field, collisions and crests.
@@ -239,7 +239,7 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'tidalLock', tags: ['zone', 'pull'] }),
   // 33 rimeSkimmer — tap × direction: zig-zag ground skimmers, frost-venom trail, Crystallize.
   spell('rimeSkimmer', '서리독 활강체', ['ice', 'poison'], 3, 'aim', 12, ['chill', 'freeze', 'poison'], form(
-    { cd: 3, dmg: 84.6, split: 0.5, skimmers: 3, passes: 10, trail: 6, fork: 1 },
+    { cd: 2.5, dmg: 84.6, split: 0.5, skimmers: 3, passes: 10, trail: 6, fork: 1 },
     ['dmg'],
   ), { fxKind: 'rimeSkimmer', tags: ['projectile', 'dot'] }),
   // 34 cometOrbit — sustained × none: a Kepler-orbit comet around the player.
@@ -249,17 +249,17 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'iceComet', tags: ['orbit', 'zone'] }),
   // 35 toxicCurrent — tap × direction: a chain that only jumps between poisoned enemies, Corrode.
   spell('toxicCurrent', '독전류', ['lightning', 'poison'], 3, 'aim', 12, ['shock', 'poison'], form(
-    { cd: 1.6, dmg: 530, split: 0.5, seed: 5, cap: 20, bolts: 2, nova: 1 },
+    { cd: 1.6, dmg: 702, split: 0.5, seed: 5, cap: 20, bolts: 2, nova: 1 },
     ['dmg'],
   ), { fxKind: 'toxicCurrent', tags: ['chain'] }),
   // 36 telluricSurge — tap × direction: a forking ground crack (ground-only).
   spell('telluricSurge', '지전류', ['lightning', 'earth'], 3, 'aim', 12, ['shock', 'stagger'], form(
-    { cd: 2.6, dmg: 373, split: 0.5, heads: 9, crackDps: 126, relay: 623, spire: 623 },
+    { cd: 2.6, dmg: 453, split: 0.5, heads: 9, crackDps: 153, relay: 757, spire: 757 },
     ['dmg', 'crackDps', 'relay', 'spire'],
   ), { fxKind: 'telluricHead', tags: ['chain', 'ground'] }),
   // 37 toxicRadiance — sustained × none: alternating light / poison novas, Irradiate.
   spell('toxicRadiance', '독광 맥동', ['poison', 'light'], 3, 'self', 12, ['poison', 'purge'], form(
-    { cd: 2, dmg: 336, split: 0.5, radius: 8.5, life: 8, mini: 268, amp: 0.1, melt: 1072 },
+    { cd: 2, dmg: 319, split: 0.5, radius: 8.5, life: 8, mini: 255, amp: 0.1, melt: 1018 },
     ['dmg', 'mini', 'melt'],
   ), { fxKind: 'toxicRadiance', tags: ['nova', 'dot'] }),
   // 38 plagueThralls — tap × point: Hex; hexed deaths rise as allied thralls.
@@ -269,12 +269,12 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'plagueThrall', tags: ['summon', 'ally', 'dot'] }),
   // 39 toxicCondensate — sustained × point: inhale stacks and clouds, fire them at another pack.
   spell('toxicCondensate', '맹독 응축핵', ['poison', 'gravity'], 3, 'aim', 12, ['poison', 'pull'], form(
-    { cd: 4.5, dmg: 270, split: 0.6, life: 2.5, minStore: 20, coreDmg: 407, splitCore: 1, well: 1 },
+    { cd: 4.5, dmg: 235, split: 0.6, life: 2.5, minStore: 20, coreDmg: 354, splitCore: 1, well: 1 },
     ['dmg', 'coreDmg'],
   ), { fxKind: 'condenser', tags: ['zone', 'pull', 'dot'] }),
   // 40 duneWake — sustained × none: dunes dropped by movement fire synchronized gusts.
   spell('duneWake', '모래 물결', ['wind', 'earth'], 3, 'self', 12, ['stagger'], form(
-    { cd: 2, dmg: 221, split: 0.5, life: 10, absorb: 1, storm: 175 },
+    { cd: 2, dmg: 301, split: 0.5, life: 10, absorb: 1, storm: 238 },
     ['dmg', 'storm'],
   ), { fxKind: 'duneWake', tags: ['zone', 'knockback'] }),
   // 41 mirage — sustained × point: decoy allies that draw aggro and flash.
@@ -284,12 +284,12 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'mirageDecoy', tags: ['summon', 'ally'] }),
   // 42 wailingGale — tap × direction: a fear cone, panic collisions.
   spell('wailingGale', '통곡의 바람', ['wind', 'dark'], 3, 'aim', 12, ['curse', 'stagger'], form(
-    { cd: 3, dmg: 667, split: 0.5, angle: 120, reach: 12, fear: 1.5, coll: 996, spread: 1, back: 1 },
+    { cd: 3, dmg: 634, split: 0.5, angle: 120, reach: 12, fear: 1.5, coll: 946, spread: 1, back: 1 },
     ['dmg', 'coll'],
   ), { fxKind: 'wailingGale', tags: ['cone', 'control'] }),
   // 43 vacuumCorridor — tap × direction: a line pull, then a sonic boom down the line.
   spell('vacuumCorridor', '진공 회랑', ['wind', 'gravity'], 3, 'aim', 12, ['airborne', 'pull'], form(
-    { cd: 4.5, dmg: 887, split: 0.5, length: 18, corridors: 2, wakeDps: 196 },
+    { cd: 4.5, dmg: 940, split: 0.5, length: 18, corridors: 2, wakeDps: 208 },
     ['dmg', 'wakeDps'],
   ), { fxKind: 'vacuumCorridor', tags: ['beam', 'pull', 'knockback'] }),
   // 44 sanctuaryMonolith — sustained × point: a defensive zone construct that topples at the end.
@@ -299,7 +299,7 @@ export const FUSED_SPELLS = [
   ), { fxKind: 'sanctuaryMonolith', tags: ['zone', 'defense'] }),
   // 45 graveGrasp — sustained × point: snaring hands that drag the weak under.
   spell('graveGrasp', '무덤의 손아귀', ['earth', 'dark'], 3, 'aim', 12, ['curse'], form(
-    { cd: 2.5, dmg: 1108, split: 0.5, hands: 14, root: 1.5, drag: 1847, exec: 0.3, share: 1, graves: 1 },
+    { cd: 1.8, dmg: 1991, split: 0.5, hands: 20, root: 1.5, drag: 3319, exec: 0.3, share: 1, graves: 1 },
     ['dmg', 'drag'],
   ), { fxKind: 'graveHand', tags: ['zone', 'control'] }),
 ];

@@ -66,7 +66,7 @@ export const EVOLVED_SPELLS = [
   // tectonicShift 지각 변동 — tap × point (stoneSpires' cell), high mana. Centre spire + FAULT LINE through the aim point
   // (lineLen m each way, spacing, lineR, lineDmg); rubble at the line ends · II-2 ring · II-3 cross line + aftershock.
   spell('tectonicShift', '지각 변동', ['earth'], 1, 'aim', 13, ['stagger'], [
-    { cd: 0.95, dmg: 417, radius: 3, delay: 0.42, lineLen: 7, spacing: 1.3, lineR: 1.1, lineDmg: 193, rubble: 1, ring: 8, ringR: 1.1, ringDmg: 193,
+    { cd: 1.3, dmg: 417, radius: 3, delay: 0.42, lineLen: 7, spacing: 1.3, lineR: 1.1, lineDmg: 193, rubble: 1, ring: 8, ringR: 1.1, ringDmg: 193,
       cross: 1, aftershock: 0.5 },
   ], { groundOnly: true, fxKind: 'stoneSpires', tags: ['line', 'heavy'] }),
 

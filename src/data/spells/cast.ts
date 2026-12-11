@@ -127,11 +127,11 @@ export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
     { cd: 0.46, dmg: 28, count: 1, radius: 2.0, speed: 24, burn: 4.5, spread: 1.6, kindling: 1, kindleDmg: 12, pool: 2, poolDps: 6, greatEvery: 8, greatDmg: 70, greatR: 3.5, ring: 3, ringDps: 10 },
   ],
   stoneSpires: [
-    { cd: 0.9, dmg: 75, radius: 2.6, delay: 0.45, ring: 0 },
-    { cd: 0.9, dmg: 82.5, radius: 2.8, delay: 0.45, ring: 6, ringR: 1, ringDmg: 37.5 },
-    { cd: 0.85, dmg: 100, radius: 3.0, delay: 0.42, ring: 6, ringR: 1, ringDmg: 42.5, pillar: 4 },
-    { cd: 0.85, dmg: 110.5, radius: 3.0, delay: 0.42, ring: 8, ringR: 1, ringDmg: 47.5, pillar: 4, aftershock: 0.5 },
-    { cd: 0.8, dmg: 125, radius: 3.2, delay: 0.4, ring: 8, ringR: 1, ringDmg: 60, pillar: 4, aftershock: 0.5, starEvery: 4, pillarBlast: 37.5 },
+    { cd: 1.3, dmg: 75, radius: 2.6, delay: 0.45, ring: 0 },
+    { cd: 1.3, dmg: 82.5, radius: 2.8, delay: 0.45, ring: 6, ringR: 1, ringDmg: 37.5 },
+    { cd: 1.25, dmg: 100, radius: 3.0, delay: 0.42, ring: 6, ringR: 1, ringDmg: 42.5, pillar: 4 },
+    { cd: 1.2, dmg: 110.5, radius: 3.0, delay: 0.42, ring: 8, ringR: 1, ringDmg: 47.5, pillar: 4, aftershock: 0.5 },
+    { cd: 1.2, dmg: 125, radius: 3.2, delay: 0.4, ring: 8, ringR: 1, ringDmg: 60, pillar: 4, aftershock: 0.5, starEvery: 4, pillarBlast: 37.5 },
   ],
   // gravityWell keeps its authored behaviour rows; v2 only changes the cadence (long cooldown after the effect, 3 s pull)
   gravityWell: [
@@ -201,7 +201,8 @@ const BASE: Record<string, ProfileRow> = {
   chainLightning: { input: 'tap', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [9, 9, 10, 10, 11] },
   fireball: { input: 'rapid', aim: 'direction', shape: 'line', range: 16, aoe: 1.8, mana: [4, 4, 4, 4, 4] },
   tidalWave: { input: 'tap', aim: 'direction', shape: 'beam', range: 18, aoe: 0, mana: [8, 8, 9, 9, 10] },
-  stoneSpires: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 2.6, mana: [28, 29, 30, 31, 32] },
+  // third pass: 28→32 mana per 0.8–0.9 s was ~35 mana/s held — it starved the starter (pair-earth died at 2.4 min)
+  stoneSpires: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 2.6, mana: [16, 17, 18, 19, 20] },
   // combat v3 Stage A: channels re-tuned for the income without hit / kill refunds (see the header table)
   prismRay: { input: 'channel', aim: 'direction', shape: 'beam', range: 12, aoe: 0, mana: [11, 11, 12, 12, 13] },
   umbralField: { input: 'channel', aim: 'point', shape: 'circle', range: 12, aoe: 3, mana: [9, 9, 10, 10, 10] },
@@ -218,7 +219,7 @@ const BASE: Record<string, ProfileRow> = {
   greatTsunami: { input: 'tap', aim: 'direction', shape: 'beam', range: 24, aoe: 0, mana: [13] },              // = tidalWave (cd-limited)
   plagueSpores: { input: 'sustained', aim: 'none', shape: 'self', range: 2, aoe: 0, mana: [24], anchor: 'miasmaTrail' },
   eyeOfStorm: { input: 'sustained', aim: 'none', shape: 'self', range: 3.6, aoe: 0, mana: [34], anchor: 'galeStorm' },
-  tectonicShift: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 6, mana: [40] },                // = stoneSpires
+  tectonicShift: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 6, mana: [24] },                // = stoneSpires
   sanctumPrisms: { input: 'channel', aim: 'direction', shape: 'beam', range: 14, aoe: 0, mana: [13] },         // per second (v3: was 20–22)
   voidVeil: { input: 'channel', aim: 'point', shape: 'circle', range: 12, aoe: 3.6, mana: [12] },               // per second (v3: was 15–17)
   singularity: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [27], anchor: 'gravityWell' },

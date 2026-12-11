@@ -116,6 +116,12 @@ spell needs extra values.
 > "Power spikes"). Evolved / fused forms now pay their LAST authored mana entry (the complete form's cost; before, the
 > Lv1 entry). Every spell has a `dpsSustained` stat row (measured reference DPS, FX_CONTRACT §9.10).
 
+> **Third pass (2026-12-12).** 대지 송곳 mana 28→32 → **16→20** per cast and cooldown 0.9→0.8 s → **1.3→1.2 s** (held, it
+> drained ~35 mana / s and starved the starter: fire + earth died at 2.4 min); 지각 변동 mana 40 → **24**, cooldown 0.95 →
+> **1.3 s**. Fusions: the lightning column (폭풍우 · 전자기 특이점 · 플라스마 구체 · 결정 도체 · 뇌전 원반 · 섬광 레일 · 뇌조 까마귀 ·
+> 독류 · 지전류) lifted ≈ +15–40 % into "≥ 1.4 × the better evolution"; 일식 −30 % (spread); cadence, not damage, limited
+> 서리독 활강체 (cd 3 → 2.5), 유성 낙하 (cd 6 → 4.5), 무덤의 손아귀 (cooldown 2.5 → 1.8, hands 14 → 20), 균사 군락 (seeds 3 → 5).
+
 **Axes.** Every spell sits in exactly one cell.
 
 > **Combat v3 Stages B + C (2026-12-12).** `arcLash` 뇌격 사슬 dmg 36/38/40 → **30/31/32** (it dealt 90 % of mono
