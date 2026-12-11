@@ -35,7 +35,9 @@ export const prismRay: SpellBehaviour = {
     const pl = ctx.player;
     const aim = Math.atan2(t.dx, t.dz);
     const len = (p.reach ?? 12) * Math.sqrt(CAST.area) * weatherMul(ctx, 'beamLength');
-    const offs = p.twin ? [-p.twin, p.twin] : [0];
+    // M3 sanctumPrisms: `prism` = half-spread (rad) of `beams` beams fanning out of a prism `prismAt` m ahead
+    const nb = p.prism ? Math.max(2, p.beams ?? 3) : 0;
+    const offs = nb ? Array.from({ length: nb }, (_, k) => -p.prism + (2 * p.prism * k) / (nb - 1)) : p.twin ? [-p.twin, p.twin] : [0];
     for (const off of offs) {
       const a = aim + off;
       const f = spawnSpellFx(ctx, slot, {
@@ -46,6 +48,11 @@ export const prismRay: SpellBehaviour = {
       f.n[0] = a; f.n[1] = 0; f.data[6] = off;
       steered(ctx, f);
       CHANNEL_OUT.push(f);
+      if (p.prismAt && off === offs[0]) {          // one prism node per cast (follows the first beam, which owns the stalk)
+        f.n[2] = 1;
+        const node = spawnSpellFx(ctx, slot, { kind: 'sanctumPrism', x: pl.x, y: 1.3, z: pl.z, radius: 0.5, life: Infinity, dmg: 0, phase: 1 });
+        if (node) { node.targetId = f.id; node.n[Y_OFF] = 1.3; }
+      }
     }
   },
   steer(_ctx, _slot, f, t) {
@@ -88,6 +95,11 @@ registerSpellFx('prismRay', (ctx, f) => {
   const pl = ctx.player;
   const p = f.params;
   f.x = pl.x; f.z = pl.z;
+  if (p?.prismAt) {
+    // M3 sanctumPrisms: the beam starts at the prism `prismAt` m ahead along the CENTRE direction (yaw − own offset)
+    const c = Math.atan2(f.dx, f.dz) - f.data[6];
+    f.x += Math.sin(c) * p.prismAt; f.z += Math.cos(c) * p.prismAt;
+  }
   f.n[Y_OFF] = 1.3;
   f.power = envelope(f.age, f.life, 0.05, 0.15);
   if (channelReleased(ctx, f)) return;
@@ -123,6 +135,26 @@ registerSpellFx('prismRay', (ctx, f) => {
     else if (crystalTouched(ctx, x0, z0, x1, z1, f.radius, CP)) refract(ctx, f, CP.x, CP.z);
   }
   worldReactionLine(ctx, x0, z0, x1, z1, f.radius, 'light', f.depth);
+  // M3 sanctumPrisms: the stalk player → prism (owned by the first beam, n[2] = 1) burns too
+  if (p?.prismAt && f.n[2] === 1) {
+    const m = queryCapsule(ctx, pl.x, pl.z, f.x, f.z, f.radius * 1.5, Q);
+    const s = fxSpec(f);
+    s.purge = true; s.status = 'purge'; s.noCrit = true;
+    for (let j = 0; j < m; j++) if (e.state[Q[j]] === EnemyState.Alive) hitEnemy(ctx, Q[j], s);
+  }
+});
+
+/** M3 sanctumPrisms: the prism node (visual) sits where the beams fan out; it dies with its beam. */
+registerSpellFx('sanctumPrism', (ctx, f) => {
+  const a = ctx.fx.active;
+  let beam: FxRt | null = null;
+  for (let k = 0; k < a.length; k++) if (a[k].alive && a[k].id === f.targetId) { beam = a[k]; break; }
+  if (!beam || beam.phase === 2) { ctx.fx.kill(f); return; }
+  const c = Math.atan2(beam.dx, beam.dz) - beam.data[6];
+  f.dx = Math.sin(c); f.dz = Math.cos(c);
+  f.x = beam.x; f.z = beam.z;
+  f.n[Y_OFF] = 1.3;
+  f.power = beam.power;
 });
 
 // ---- death rule: Lv5-era prism shards (params.shards, unused by v2 levels), light-resonance refraction ray

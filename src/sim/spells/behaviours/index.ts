@@ -13,6 +13,13 @@ import { gravityWell } from './gravityWell';
 import { hellfire } from './hellfire';
 import { glacierLances } from './glacierLances';
 import { arcLash } from './arcLash';
+import { greatTsunami } from './greatTsunami';
+import { plagueSpores } from './plagueSpores';
+import { eyeOfStorm } from './eyeOfStorm';
+import { tectonicShift } from './tectonicShift';
+import { sanctumPrisms } from './sanctumPrisms';
+import { voidVeil } from './voidVeil';
+import { singularity } from './singularity';
 import { infernoTornado } from './infernoTornado';
 import { stormDeluge } from './stormDeluge';
 import { emSingularity } from './emSingularity';
@@ -21,6 +28,7 @@ import { thermalShock } from './thermalShock';
 const LIST: SpellBehaviour[] = [
   fireball, tidalWave, frostLances, chainLightning, miasma, galeBlades, stoneSpires, prismRay, umbralField, gravityWell,
   hellfire, glacierLances, arcLash,
+  greatTsunami, plagueSpores, eyeOfStorm, tectonicShift, sanctumPrisms, voidVeil, singularity,
   infernoTornado, stormDeluge, emSingularity, thermalShock,
 ];
 

@@ -14,7 +14,7 @@
 // fx 'debrisShard': projectile outward (dx,dz), radius 0.35, pierce = remaining extra targets.
 // fx 'wellTether': capsule between two wells: x,z = well A, dx,dz unit dir to well B, length = distance, radius 1.
 import type { SimCtx } from '../../ctx';
-import { type FxRt } from '../../fx';
+import { fxCanHit, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { EF } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
@@ -32,6 +32,7 @@ const SECOND_MIN = 6;
 const Q = new Int32Array(2048);
 const QC = new Int32Array(2048);
 const DP = { x: 0, z: 0 };
+const ORBIT_SPIN = 3, ORBIT_REHIT = 0.5;
 
 function densestAway(ctx: SimCtx, px: number, pz: number, range: number, r: number, ax: number, az: number, minD: number, out: { x: number; z: number }): boolean {
   const e = ctx.enemies;
@@ -74,6 +75,14 @@ export const gravityWell: SpellBehaviour = {
       f.data[0] = ir; f.data[1] = p.repulse ? p.repulse * CAST.area : 0;
       f.tickT = 0.5;
       wells.push(f);
+      // M3 singularity: `orbit` debris pieces circle the well (r `orbitR`) while it pulls, hitting what they pass
+      for (let o = 0; o < (p.orbit ?? 0); o++) {
+        const d = spawnChildFx(ctx, f, {
+          kind: 'debrisShard', beh: 'orbitDebris', x: pl.x, y: 1, z: pl.z, radius: 0.45, life: f.life, dmg: p.orbitDmg ?? 8,
+          hitEvery: ORBIT_REHIT, pierce: DEBRIS_PIERCE,
+        });
+        if (d) { d.targetId = f.id; d.data[0] = o * (Math.PI * 2 / p.orbit!); d.data[1] = (p.orbitR ?? 3.5) * CAST.area; }
+      }
     }
     // Lv4 tethers between wells ≤ 10 m apart (active while pulling)
     if (p.tether && wells.length >= 2) {
@@ -208,6 +217,40 @@ registerSpellFx('debrisShard', (ctx, f) => {
     if (e.state[i] !== EnemyState.Alive || !onceHit(f, e.id[i])) continue;
     hitEnemy(ctx, i, s);
     if (f.pierce-- <= 0) { ctx.fx.kill(f); return; }
+  }
+});
+
+/** M3 singularity orbiting debris. data[0] = angle (rad), data[1] = orbit radius. Rides the thrown well, circles it while
+ *  it pulls (hits each enemy at most every 0.5 s); when the well implodes it is flung outward as a 'debrisShard'
+ *  projectile (Lv3 `fling`) or vanishes. */
+registerSpellFx('orbitDebris', (ctx, f) => {
+  const a = ctx.fx.active;
+  let w: FxRt | null = null;
+  for (let k = 0; k < a.length; k++) if (a[k].alive && a[k].id === f.targetId) { w = a[k]; break; }
+  if (!w || w.phase >= 2) {
+    if (w && f.params?.fling) {
+      const dx = Math.sin(f.data[0]), dz = Math.cos(f.data[0]);
+      f.beh = 'debrisShard'; f.dx = dx; f.dz = dz; f.vx = dx * DEBRIS_SPEED; f.vz = dz * DEBRIS_SPEED;
+      f.life = f.age + DEBRIS_RANGE / DEBRIS_SPEED; f.hitN = 0; f.dmg = f.params.debrisDmg ?? f.dmg;
+      return;
+    }
+    ctx.fx.kill(f); return;
+  }
+  f.power = w.power;
+  if (w.phase === 0) { f.x = w.x; f.z = w.z; f.n[Y_OFF] = 1.2; return; }
+  f.data[0] += ORBIT_SPIN * ctx.dt;
+  const x0 = f.x, z0 = f.z;
+  f.x = w.x + Math.sin(f.data[0]) * f.data[1]; f.z = w.z + Math.cos(f.data[0]) * f.data[1];
+  f.dx = Math.cos(f.data[0]); f.dz = -Math.sin(f.data[0]);
+  f.n[Y_OFF] = 1;
+  const e = ctx.enemies;
+  const n = queryCapsule(ctx, x0, z0, f.x, f.z, f.radius, Q);
+  if (n === 0) return;
+  const s = fxSpec(f);
+  s.noCrit = true; s.knock = 1; s.knockX = f.dx; s.knockZ = f.dz;
+  for (let j = 0; j < n; j++) {
+    const i = Q[j];
+    if (e.state[i] === EnemyState.Alive && fxCanHit(f, e.id[i], ctx.time)) hitEnemy(ctx, i, s);
   }
 });
 

@@ -68,6 +68,7 @@ export function playerSlowMul(ctx: SimCtx): number {
   return ctx.director.playerChillT > 0 ? 1 - HOSTILE.playerChillSlow : 1;
 }
 
+const BLIND_DRIFT = 0.35;          // M3: blinded enemies drift at this fraction of their speed
 function setWant(e: EnemyW2, i: number, vx: number, vz: number): void { e.wantVx[i] = vx; e.wantVz[i] = vz; }
 
 /** Seek the player: ground enemies follow the flow field when available, floating ones (or fallback) go direct. */
@@ -104,6 +105,9 @@ export function updateEnemyAI(ctx: SimCtx): void {
   if (dir.playerChillT > 0) dir.playerChillT -= dt;
   let contactChecked = !ctx.player.alive;
   const n = e.count;
+  // M3 voidVeil: blinded enemies (status column blindT = expiry time) lose the player — slow drift along their facing,
+  // no wind-ups, no contact damage. Bosses ignore it.
+  const blindT = (ctx.enemies as unknown as { blindT?: Float32Array }).blindT;
 
   for (let i = 0; i < n; i++) {
     const st = e.state[i];
@@ -130,6 +134,14 @@ export function updateEnemyAI(ctx: SimCtx): void {
     const disabled = e.frozenT[i] > 0 || e.staggerT[i] > 0;
     if (disabled) {
       if (beh !== B_BOSS) setWant(e, i, 0, 0);
+      cancelWindup(e, i, beh);
+      if (beh === B_DEFEND && p.frontalShield) e.flags[i] &= ~EF.Shielded;
+      continue;
+    }
+
+    if (blindT && blindT[i] > now && beh !== B_BOSS) {
+      const a = e.yaw[i] + Math.sin(now * 1.7 + i) * 0.8;
+      setWant(e, i, Math.sin(a) * spd * BLIND_DRIFT, Math.cos(a) * spd * BLIND_DRIFT);
       cancelWindup(e, i, beh);
       if (beh === B_DEFEND && p.frontalShield) e.flags[i] &= ~EF.Shielded;
       continue;

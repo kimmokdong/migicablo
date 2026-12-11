@@ -3,7 +3,7 @@
 // game icon" look. Colours: `o.color` = main (default currentColor), `o.accent` = secondary (elements default to
 // their ELEMENTS colour). Functions return SVG strings; nothing here touches the DOM except iconImage().
 import type { ElementId } from '../data/elements';
-import { SPELLS } from '../data/spells/index';
+import { SPELLS, EVOLUTIONS } from '../data/spells/index';
 import { elUi } from './dom';
 import { spellArtUrl } from './art';
 
@@ -558,11 +558,13 @@ export function patternIcon(p: PatternId, o?: IconOpts): string {
 /** Attack-pattern glyph for a spell id (derived from SpellDef.tags / targeting). */
 /** What the spell does NOW (casting model v2 / sim M2), where the authored tags still describe the old behaviour. */
 const PATTERN_OF: Record<string, PatternId> = {
-  frostLances: 'projectile', glacierLances: 'projectile', chainLightning: 'chain', arcLash: 'chain',
-  fireball: 'projectile', hellfire: 'projectile', tidalWave: 'wave', stoneSpires: 'aoe',
+  frostLances: 'projectile', chainLightning: 'chain',
+  fireball: 'projectile', tidalWave: 'wave', stoneSpires: 'aoe',
   prismRay: 'beam', umbralField: 'zone', galeBlades: 'orbit', miasma: 'zone', gravityWell: 'aoe',
   stormDeluge: 'aura',
 };
+// every evolution keeps its base spell's cell and shape (sim M2/M3), so it shows the base spell's pattern
+for (const r of EVOLUTIONS) if (!PATTERN_OF[r.to] && PATTERN_OF[r.from]) PATTERN_OF[r.to] = PATTERN_OF[r.from];
 export function spellPatternId(id: string): PatternId {
   if (PATTERN_OF[id]) return PATTERN_OF[id];
   const def = SPELLS[id];

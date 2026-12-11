@@ -11,12 +11,12 @@
 //   tangent; radius 0.6; data[0] = blade index, data[1] = blade count; same life as the storm.
 // fx 'cyclone': radius = hit radius; data[0] spin angle. n[0..1] roam target, n[2] retarget timer.
 import type { SimCtx } from '../../ctx';
-import { FX_HIT_MEMORY, type FxRt } from '../../fx';
+import { FX_HIT_MEMORY, fxCanHit, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { EF } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
 import { applyPull } from '../../statuses';
-import { densestPoint, queryCircle } from '../../spatial';
+import { densestPoint, queryCapsule, queryCircle } from '../../spatial';
 import { windDrift, worldReaction } from '../../environment';
 import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx } from '../common';
 
@@ -53,7 +53,7 @@ export const galeBlades: SpellBehaviour = {
       hitEvery: p.rehit ?? 0.5, phase: 1,
     });
     if (!f) return;
-    f.data[1] = count; f.n[0] = 0; f.n[1] = 0;
+    f.data[1] = count; f.n[0] = 0; f.n[1] = 0; f.n[3] = r; f.n[4] = (p.throwEvery ?? 0) * 0.5;
     for (let k = 0; k < count; k++) {
       const b = spawnChildFx(ctx, f, { kind: 'galeBlade', beh: 'galeOrbit', x: pl.x, y: 1, z: pl.z, radius: 0.6, life, dmg: 0 });
       if (b) { b.data[0] = k; b.data[1] = count; b.targetId = f.id; }
@@ -67,6 +67,13 @@ registerSpellFx('galeStorm', (ctx, f) => {
   f.x = pl.x; f.z = pl.z;
   f.data[0] += SPIN * ctx.dt;
   f.power = envelope(f.age, f.life, 0.2, 0.3);
+  // M3 eyeOfStorm: the storm grows over its life (`grow` = extra radius fraction at the end) and throws `throwN` blades
+  // outward in all directions every `throwEvery` s. Base galeBlades rows have neither key.
+  if (p?.grow && f.n[3] > 0) f.radius = f.n[3] * (1 + p.grow * Math.min(1, f.age / f.life));
+  if (p?.throwEvery) {
+    f.n[4] -= ctx.dt;
+    if (f.n[4] <= 0) { f.n[4] += p.throwEvery; throwBlades(ctx, f, p); }
+  }
   // Lv5: a cyclone stays where the storm ends
   if (f.age + ctx.dt >= f.life && p?.cyclone && f.n[2] === 0) {
     f.n[2] = 1;
@@ -93,6 +100,40 @@ registerSpellFx('galeStorm', (ctx, f) => {
     s.status = undefined;
     if (p?.lift && (e.flags[i] & EF.Boss) === 0 && liftOk(f, e.id[i], ctx.time)) { s.status = 'airborne'; s.statusPower = 1; s.statusDur = p.lift; }
     hitEnemy(ctx, i, s);
+  }
+});
+
+const BLADE_SPEED = 14;
+function throwBlades(ctx: SimCtx, f: FxRt, p: Readonly<Record<string, number>>): void {
+  const n = (p.throwN ?? 6) + CAST.extra;
+  const off = f.data[0];
+  const range = p.throwRange ?? 9;
+  for (let k = 0; k < n; k++) {
+    const a = off + k * (Math.PI * 2 / n);
+    const dx = Math.sin(a), dz = Math.cos(a);
+    const b = spawnChildFx(ctx, f, {
+      kind: 'stormBlade', beh: 'stormBlade', x: f.x + dx * f.radius * 0.8, y: 1, z: f.z + dz * f.radius * 0.8, dx, dz,
+      radius: 0.5, length: 1.2, life: range / BLADE_SPEED, dmg: p.throwDmg ?? 10, pierce: p.throwPierce ?? 2, hitEvery: 0,
+    });
+    if (b) b.n[0] = BLADE_SPEED;
+  }
+}
+
+/** M3 thrown storm blade: flies straight out, hits each enemy once (pierce), knocks it outward, wind world reaction. */
+registerSpellFx('stormBlade', (ctx, f) => {
+  const x0 = f.x, z0 = f.z;
+  f.x += f.dx * f.n[0] * ctx.dt; f.z += f.dz * f.n[0] * ctx.dt;
+  f.power = envelope(f.age, f.life, 0, 0.1);
+  const e = ctx.enemies;
+  const n = queryCapsule(ctx, x0, z0, f.x, f.z, f.radius, Q);
+  if (n === 0) return;
+  const s = fxSpec(f);
+  s.knock = KNOCK_K; s.knockX = f.dx; s.knockZ = f.dz;
+  for (let j = 0; j < n; j++) {
+    const i = Q[j];
+    if (e.state[i] !== EnemyState.Alive || !fxCanHit(f, e.id[i], ctx.time)) continue;
+    hitEnemy(ctx, i, s);
+    if (f.pierce-- <= 0) { worldReaction(ctx, f.x, f.z, 1, 'wind', f.depth); ctx.fx.kill(f); return; }
   }
 });
 

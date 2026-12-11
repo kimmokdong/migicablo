@@ -8,6 +8,11 @@
 // streaks, a few leaves · GROUND glow ring at the radius · LIGHT dim mint. Blade layers: MESH crescent (additive) +
 // RIBBON trail + sparkles. Enemies hit by the storm get an outward gust puff (wind hit events near a live storm).
 // Cyclone: MESH funnel (additive streaks) + dusty skin (alpha) · PARTICLES orbiting dust / leaves · GROUND ring.
+// eyeOfStorm 폭풍의 눈 (spellId): the storm grown up — its radius GROWS over its life (every layer reads s.radius each
+// frame), more and wider wind arcs crowd the rim (dense rim), dust and streaks stay in the outer band, and a calm EYE
+// around the player: a faint mint eye-wall ring at ~1.3 m with slow motes and nothing inside it.
+//   'stormBlade' (new): thrown blade, x,z position (y 1), dx,dz flight, 14 m/s, radius 0.5, ~0.65 s. A THIN mint crescent
+//   (smaller and slimmer than a galeBlade) with a short trail; 6–8 at once, so no lights and no particles per frame.
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -73,30 +78,40 @@ const BURST: PSpec = {
 
 /** live storms, for the gust hook */
 const STORMS: GaleStormVisual[] = [];
-const ARC_MAX = 8, ARC_PTS = 16;
+const ARC_MAX = 11, ARC_PTS = 16;
+const EYE_R = 1.3;
+const EYE_MOTE: PSpec = {
+  life: [0.9, 1.3], size: [0.05, 0.08], sprite: SPRG.sparkle, ramp: RAMP.wind, ramp0: 0.9, ramp1: 0.8, intensity: [1.2, 1.7],
+  fadeIn: 0.25, fadeOut: 0.6, priority: 3,
+};
+const STORM_BLADE: SurfacePreset = { ...BLADE, intensity: 1.2, erode: [-0.05, 0.3, 0.04, 0.15] };
 
 export class GaleStormVisual extends EntityVisual {
   private ring!: MeshFx; private glow!: Decal; private gring!: Decal; private lamp!: VLight;
   private arcs: Ribbon[] = []; private arcR: number[] = []; private arcH: number[] = []; private arcPh: number[] = []; private arcSpan: number[] = []; private arcW: number[] = [];
   private lv = 0; private fade = 1; private spin = 0;
+  private eye = false; private eyeRing: Decal | null = null;
   cx = 0; cz = 0; R = 1; act = 0;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.5;
-    this.lv = clamp01((s.level - 1) / 4); this.fade = 1; this.spin = s.dataLen > 0 ? s.data[0] : 0;
+    this.eye = s.spellId === 'eyeOfStorm';
+    this.lv = this.eye ? 1 : clamp01((s.level - 1) / 4); this.fade = 1; this.spin = s.dataLen > 0 ? s.data[0] : 0;
     this.ring = this.mesh(Geo.beam(48, 6), RING, 'alpha');   // alpha: the teal film also reads over bright ground
     this.ring.seed = this.rng.next() * 10;
     this.gring = this.decal(DecalType.GlowRing); this.gring.p2 = 0.035; this.gring.color = [0.45, 0.85, 0.7]; this.gring.fadeIn = 0.2;
     this.glow = this.decal(DecalType.Glow); this.glow.color = [0.06, 0.16, 0.12]; this.glow.fadeIn = 0.2;
     this.lamp = this.light(s.x, s.y + 1, s.z, 0.6, 1, 0.85, 0, s.radius * 2.2, 0.2, 2);
-    const n = 5 + Math.round(3 * this.lv);
+    this.eyeRing = null;
+    if (this.eye) { const e = this.eyeRing = this.decal(DecalType.GlowRing); e.p2 = 0.06; e.color = [0.35, 0.75, 0.6]; e.fadeIn = 0.3; }
+    const n = this.eye ? 11 : 5 + Math.round(3 * this.lv);
     this.arcs.length = this.arcR.length = this.arcH.length = this.arcPh.length = this.arcSpan.length = this.arcW.length = 0;
     for (let i = 0; i < Math.min(ARC_MAX, n); i++) {
       const r = this.ribbon(2);
       r.tex = RibbonTex.Wind; r.noise = 0.8; r.scroll = 2.5; r.uvScale = 0.6; r.seed = this.rng.next(); r.tipSoft = 0.1;
       r.halo = [0.3, 0.8, 0.6]; r.core = [0.65, 1.0, 0.9]; r.coreWidth = 0.25; r.taper0 = 1; r.taper1 = 0.1;
       this.arcs.push(r);
-      this.arcR.push(this.rng.range(0.6, 1.02)); this.arcH.push(this.rng.range(0.25, 1.7)); this.arcPh.push((i / n) * TAU + this.rng.sym(0.4));
+      this.arcR.push(this.eye ? this.rng.range(0.72, 1.04) : this.rng.range(0.6, 1.02)); this.arcH.push(this.rng.range(0.25, 1.7)); this.arcPh.push((i / n) * TAU + this.rng.sym(0.4));
       this.arcSpan.push(this.rng.range(1.2, 2.2)); this.arcW.push(this.rng.range(0.09, 0.17));
     }
     STORMS.push(this);
@@ -124,6 +139,8 @@ export class GaleStormVisual extends EntityVisual {
     const gr = this.gring; gr.x = s.x; gr.z = s.z; gr.size(R * grow); gr.alpha = 0.6 * pw; gr.commit();
     const gl = this.glow; gl.x = s.x; gl.z = s.z; gl.size(R * 1.1 * grow); gl.alpha = 0.5 * pw; gl.commit();
     this.lamp.set(s.x, gy + 1.2, s.z); this.lamp.intensity = 7 * pw;
+    const er = this.eyeRing;
+    if (er) { er.x = s.x; er.z = s.z; er.size(EYE_R * grow); er.alpha = (0.32 + 0.08 * Math.sin(this.age * 3)) * pw; er.commit(); }
     // wind arcs: heads lead in the spin direction (the blades' orbit angle increases)
     const spin = this.spin;
     for (let i = 0; i < this.arcs.length; i++) {
@@ -139,11 +156,13 @@ export class GaleStormVisual extends EntityVisual {
     const P = sys.particles, em = this.em;
     em.groundY = gy; em.vx = em.vy = em.vz = 0;
     // dust lifted at the rim, spun outward
+    const eye = this.eye, rIn = eye ? 0.75 : 0.55;           // the eye keeps the inner band clear
     em.at(s.x, gy + 0.1, s.z);
-    P.orbit(DUST, (4 + 3 * R) * dt * pw, em, R * 0.75, R * 1.05, [3, 4.5], [0.3, 0.9], [0.3, 0.8], 0, 0.2);
+    P.orbit(DUST, (4 + 3 * R) * dt * pw * (eye ? 1.5 : 1), em, R * 0.75, R * 1.05, [3, 4.5], [0.3, 0.9], [0.3, 0.8], 0, 0.2);
     em.at(s.x, gy, s.z);
-    P.orbit(STREAK, (14 + 10 * lv) * dt * pw, em, R * 0.55, R * 1.0, [5.5, 7.5], [0, 0.4], [-0.2, 0.4], 0.3, 1.7);
-    P.orbit(LEAF, 3 * dt * pw, em, R * 0.6, R * 1.0, [4, 6], [0.2, 0.8], [0.5, 1.5], 0.2, 1.2);
+    P.orbit(STREAK, (14 + 10 * lv) * dt * pw * (eye ? 1.3 : 1), em, R * rIn, R * 1.0, [5.5, 7.5], [0, 0.4], [-0.2, 0.4], 0.3, 1.7);
+    P.orbit(LEAF, 3 * dt * pw, em, R * (rIn + 0.05), R * 1.0, [4, 6], [0.2, 0.8], [0.5, 1.5], 0.2, 1.2);
+    if (eye) { em.at(s.x, gy + 0.3, s.z); P.orbit(EYE_MOTE, 7 * dt * pw, em, EYE_R * 0.9, EYE_R * 1.05, [1.2, 1.8], [0, 0.6], [0, 0.15], 0, 0.1); }
   }
 
   protected override onEnd(s: FxState): void {
@@ -190,6 +209,32 @@ export class GaleBladeVisual extends EntityVisual {
   }
   protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.2); }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
+}
+
+/** eyeOfStorm thrown blade: a thin, small mint crescent with a short trail (no light, no per-frame particles). */
+export class StormBladeVisual extends EntityVisual {
+  private blade!: MeshFx; private trail!: Ribbon; private fade = 1;
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.15; this.fade = 1;
+    this.blade = this.mesh(Geo.crescent(2.0, 0.2, 24, 3), STORM_BLADE, 'add');
+    this.blade.seed = this.rng.next() * 10;
+    const t = this.trail = this.ribbon(2);
+    t.tex = RibbonTex.Wind; t.noise = 0.4; t.scroll = 3; t.uvScale = 0.8; t.seed = this.rng.next();
+    t.halo = [0.4, 0.85, 0.7]; t.core = [0.8, 1.1, 1.0]; t.coreWidth = 0.3; t.taper0 = 1; t.taper1 = 0; t.width = 0.12;
+    this.pose(s);
+  }
+  protected onUpdate(s: FxState): void { this.pose(s); }
+  private pose(s: FxState): void {
+    const pw = clamp01(s.power) * this.fade, sc = 0.62;
+    const m = this.blade.mesh;
+    m.position.set(s.x - s.dx * sc * 0.95, s.y, s.z - s.dz * sc * 0.95);
+    m.rotation.set(0.15 * Math.sin(this.age * 9 + s.seed * 6), Math.atan2(s.dx, s.dz), 0);
+    m.scale.setScalar(sc);
+    this.blade.alpha = pw;
+    if (!this.ending) { const t = this.trail; t.trailPush(s.x, s.y, s.z, 0.1, 8); t.alpha = 0.7 * pw; t.commit(); }
+  }
+  protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.12); }
+  protected override onEndUpdate(s: FxState, _dt: number, t: number): void { this.fade = 1 - t; this.pose(s); }
 }
 
 export class CycloneVisual extends EntityVisual {
@@ -251,6 +296,7 @@ function windHit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
 export function registerGaleBlades(sys: VfxSystem): void {
   sys.register('galeStorm', () => new GaleStormVisual());
   sys.register('galeBlade', () => new GaleBladeVisual());
+  sys.register('stormBlade', () => new StormBladeVisual());
   sys.register('cyclone', () => new CycloneVisual());
   sys.on('hit', 'wind', windHit);
 }

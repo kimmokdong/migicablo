@@ -4,7 +4,7 @@ import type { SimApi, SimEvent, PlayerState, EnemyStore, PickupStore, FxEntity, 
 import type { WorldData, Poi, PoiKind } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
-import { SPELLS, CAST_PROFILES } from '../data/spells/index';
+import { SPELLS, CAST_PROFILES, EVOLUTIONS, FUSIONS } from '../data/spells/index';
 import type { EndInfo } from './screens/types';
 
 const CELLS = 384;
@@ -69,10 +69,10 @@ export function makeMockWorld(seed = 'ASH-4471'): WorldData {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────────────
+const FUSION_IDS = new Set(Object.values(FUSIONS).map(r => r.result));
 const slot = (id: string, level: number, cd = 1.6): SpellSlotView => {
   const d = SPELLS[id];
-  const tierFromId: Record<string, number> = { hellfire: 1, arcLash: 1, glacierLances: 1, infernoTornado: 3, stormDeluge: 3, emSingularity: 3, thermalShock: 3 };
-  const tier = d?.tier ?? tierFromId[id] ?? 0;
+  const tier = d?.tier ?? (EVOLUTIONS.some(r => r.to === id) ? 1 : FUSION_IDS.has(id) ? 3 : 0);
   const maxLevel = d?.maxLevel ?? (tier === 0 ? 5 : 3);
   const pr = CAST_PROFILES[id];
   const mana = pr ? pr.mana[Math.min(level, pr.mana.length) - 1] ?? 0 : 0;

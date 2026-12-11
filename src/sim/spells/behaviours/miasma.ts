@@ -25,6 +25,8 @@ const MERGE_MAX_R = 5, MERGE_MAX_LIFE = 10;
 const MINI_R = 1.5, MINI_LIFE = 2.5, MINI_CAP = 8;
 const PULSE_STACKS = 2, BURST_KEEP = 0.7;
 const QM = new Int32Array(2048);
+/** M3 plagueSpores: called on every cloud tick whose params carry `spores`, with the enemies inside (buf[0..n)). */
+export const CLOUD_HOOK: { fn: ((ctx: SimCtx, f: FxRt, buf: Int32Array, n: number) => void) | null } = { fn: null };
 
 export const miasma: SpellBehaviour = {
   kind: 'miasma',
@@ -160,6 +162,7 @@ registerSpellFx('miasmaCloud', (ctx, f) => {
   for (let j = 0; j < n; j++) applyStatus(ctx, QM[j], 'poison', p?.stacks ?? 1, 5, f.depth);
   setStatusSource(prev);
   STATUS_OVR.poisonCap = 0;
+  if (p?.spores && CLOUD_HOOK.fn) CLOUD_HOOK.fn(ctx, f, QM, n);
   if (p?.merge && !mini) tryMerge(ctx, f);
 });
 

@@ -7,18 +7,27 @@
 // PARTICLES dark wisps rising, violet motes spiralling inward · LIGHT a dim violet light ·
 // DRAIN thin wisps of life drawn out of each enemy the field hits (dark hit events inside a live field) and arcing
 // into the player. A sustained effect: kept dim, the ground and the player stay readable through it.
+// voidVeil 공허의 장막 (spellId): the field grown darker — a deeper pool and swirl, and a VEIL: a low dark dome over the
+// field (alpha, rim-weighted: the centre stays clear so silhouettes inside read) whose streaked curtain hangs at the
+// rim, plus a slow band of dark fog drifting at head height inside ("those inside cannot see"). No hostile magenta.
+//   'voidShade' (new, allied): x,z position (7 m/s), y = ground + 0.9, dx,dz heading, data[0] strike flash 1 → 0. A small
+//   hooded wisp: a dark-violet hood (alpha cone, leaning into its heading) with a PALE lavender rim, a smoky tail ribbon
+//   trailing behind, shedding dark wisps. Lower contrast than enemies, no light. A strike flares the rim and throws a
+//   small dark-violet slash forward. Bursts: 'shadeRise' (dark wisps and pale motes rising from the corpse, small ring)
+//   and 'shadeBurst' (Lv3 fade: dark puff + violet motes outward + a dim violet shock ring at r2).
 import { EntityVisual, type FxState } from '../core/visual';
+import * as THREE from 'three';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
-import { RAMP, SPR } from '../core/textures';
+import { RAMP, SPR, SPRG } from '../core/textures';
 import { Emitter, Orient, type PSpec } from '../core/particles';
 import { DecalType, type Decal } from '../core/decals';
-import { RibbonTex } from '../core/ribbons';
+import { RibbonTex, type Ribbon } from '../core/ribbons';
 import type { VLight } from '../core/lights';
 import type { VfxSystem } from '../system';
 import type { SimEvent } from '../../sim/api';
 import { hit as defaultHit } from './generic';
-import { clamp01, smooth } from './common';
+import { clamp01, easeOut, smooth } from './common';
 
 const SWIRL: SurfacePreset = {
   ramp: RAMP.dark, rampLo: 0.02, rampHi: 0.32, rampGain: 1.4, intensity: 0.9, dark: 0.92, alpha: 0.75,
@@ -30,6 +39,48 @@ const TENDRIL: SurfacePreset = {
   noiseA: [6, 0.9, 0, 0.45], chanA: 'ridged', noiseB: [3, 0.8, -0.05, 0.25], chanB: 'perlin', mix: 0.5, twist: 0.7, distort: 0.3,
   erode: [0.4, 0.16, 0.04, 0.2], maskV: [0.25, 0.6, 0.93, 1.0],
 };
+
+const VEIL: SurfacePreset = {       // low dark dome: streaks falling down a curtain that is densest at the rim
+  ramp: RAMP.dark, rampLo: 0.03, rampHi: 0.3, rampGain: 1.3, intensity: 0.8, dark: 0.95, alpha: 0.55,
+  noiseA: [10, 1.5, 0.02, 0.35], chanA: 'streaks', noiseB: [4, 1.2, -0.03, 0.2], chanB: 'perlin', mix: 0.5, distort: 0.3,
+  erode: [-0.04, 0.38, 0.04, 0], fresnel: [1.2, 0.3, 0, 0.75], maskV: [0.0, 0.04, 0.5, 0.95], side: 'double',
+};
+const HOOD: SurfacePreset = {        // near-black smoky violet (NOT a crystal: soft, matte, desaturated)
+  ramp: RAMP.void, rampLo: 0.0, rampHi: 0.08, rampGain: 1.0, intensity: 0.5, dark: 0.95, alpha: 0.95,
+  noiseA: [5, 3, 0.1, 0.9], chanA: 'perlin', noiseB: [3, 2, -0.1, 1.2], chanB: 'swirl', mix: 0.5, distort: 0.5,
+  erode: [0.02, 0.32, 0.04, 0], side: 'front',
+};
+const TAIL: SurfacePreset = {        // the smoky tail under the hood, frayed toward its tip
+  ...HOOD, alpha: 0.85, noiseA: [4, 2, 0.05, 1.2], erode: [0.0, 0.35, 0.04, 0], maskV: [-1, 0, 0.55, 1.0], side: 'double',
+};
+const HOOD_RIM: SurfacePreset = {   // pale lavender rim light (lower contrast than the enemies' rims)
+  ramp: RAMP.dark, rampLo: 0.86, rampHi: 0.97, rampGain: 1.5, intensity: 0.7,
+  noiseA: [3, 2, 0.1, 0.6], chanA: 'perlin', mix: 0, erode: [-0.05, 0.3, 0.02, 0], fresnel: [2.2, 0.3, 0, 1], side: 'front',
+};
+const BLIND_FOG: PSpec = {
+  blend: 'alpha', life: [1.8, 2.6], size: [1.3, 2.0], sizeEnd: 1.4, speed: [0.05, 0.2], drag: 0.5, sprite: SPR.smoke_wisp, spin: [0.1, 0.4],
+  ramp: RAMP.dark, ramp0: 0.1, ramp1: 0.05, rampTex: 0.5, intensity: 1, alpha: [0.14, 0.22], turb: 0.12, fadeIn: 0.4, fadeOut: 0.5, priority: 2,
+};
+const SHED: PSpec = {
+  blend: 'alpha', life: [0.5, 0.8], size: [0.3, 0.5], sizeEnd: 1.6, speed: [0.1, 0.4], gravity: -0.3, drag: 1, sprite: SPR.smoke_wisp, spin: [0.5, 1.5],
+  ramp: RAMP.dark, ramp0: 0.14, ramp1: 0.06, rampTex: 0.5, intensity: 1, alpha: [0.35, 0.5], fadeIn: 0.15, fadeOut: 0.6, priority: 2,
+};
+const SLASH: PSpec = {
+  life: [0.16, 0.22], size: [0.9, 1.1], sizeEnd: 1.3, sprite: SPRG.crescent, orient: Orient.Billboard, rot: [0, 6.28],
+  ramp: RAMP.dark, ramp0: 0.8, ramp1: 0.65, intensity: [1.1, 1.4], fadeIn: 0.05, fadeOut: 0.6, priority: 1,
+};
+const RISE_WISP: PSpec = { ...WISP_BASE(), life: [0.7, 1.1], size: [0.5, 0.8], speed: [1.0, 2.0], gravity: -1.2, alpha: [0.4, 0.55], priority: 1 };
+const PALE_MOTE: PSpec = {
+  life: [0.6, 1.0], size: [0.06, 0.1], speed: [1, 3], drag: 1.5, gravity: -0.8, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04,
+  ramp: RAMP.dark, ramp0: [0.85, 0.92], ramp1: 0.7, intensity: [1.3, 1.8], fadeOut: 0.6, priority: 2,
+};
+const BURST_PUFF: PSpec = { ...WISP_BASE(), life: [0.5, 0.8], size: [0.8, 1.2], sizeEnd: 2.2, speed: [2.5, 4.5], drag: 3, alpha: [0.4, 0.55], priority: 1 };
+function WISP_BASE(): PSpec {
+  return {
+    blend: 'alpha', life: [1.0, 1.6], size: [0.6, 1.1], sizeEnd: 1.6, speed: [0.4, 0.9], drag: 0.6, sprite: SPR.smoke_wisp, spin: [0.3, 1],
+    ramp: RAMP.dark, ramp0: 0.12, ramp1: 0.04, rampTex: 0.5, intensity: 1, alpha: [0.35, 0.55], turb: 0.2, fadeIn: 0.2, fadeOut: 0.5, priority: 2,
+  };
+}
 
 const WISP: PSpec = {
   blend: 'alpha', life: [1.0, 1.6], size: [0.6, 1.1], sizeEnd: 1.6, speed: [0.4, 0.9], drag: 0.6, sprite: SPR.smoke_wisp, spin: [0.3, 1],
@@ -64,6 +115,7 @@ export class UmbralFieldVisual extends EntityVisual {
   private pool!: Decal; private rim!: Decal; private sigil!: Decal;
   private swirl!: MeshFx; private tendril!: MeshFx; private lamp!: VLight;
   private second = false; private fade = 1; private rotA = 0; private rotB = 0;
+  private veil = false; private dome: MeshFx | null = null;
   cx = 0; cz = 0; R = 1; act = 0;
 
   protected onInit(s: FxState): void {
@@ -78,6 +130,11 @@ export class UmbralFieldVisual extends EntityVisual {
     this.tendril = this.mesh(Geo.disc(48, 8), TENDRIL, 'add', 2);
     this.swirl.seed = this.rng.next() * 10; this.tendril.seed = this.rng.next() * 10;
     this.lamp = this.light(s.x, s.y + 1, s.z, 0.55, 0.2, 1, 0, s.radius * 2, 0.2, 2);
+    this.veil = s.spellId === 'voidVeil'; this.dome = null;
+    if (this.veil) {
+      this.pool.color = [0.006, 0.0, 0.014]; this.rim.color = [0.5, 0.16, 1.05]; this.sigil.color = [0.4, 0.12, 0.8];
+      this.dome = this.mesh(Geo.dome(40, 10), VEIL, 'alpha'); this.dome.seed = this.rng.next() * 10;
+    }
     LIVE.push(this);
     this.pose(s, 0);
   }
@@ -95,8 +152,15 @@ export class UmbralFieldVisual extends EntityVisual {
     this.rotA += dt * 0.35; this.rotB -= dt * 0.6;
     this.swirl.mesh.position.set(s.x, gy + 0.06, s.z); this.swirl.mesh.scale.set(R * 0.98, 1, R * 0.98); this.swirl.mesh.rotation.set(0, this.rotA, 0);
     this.tendril.mesh.position.set(s.x, gy + 0.09, s.z); this.tendril.mesh.scale.set(R, 1, R); this.tendril.mesh.rotation.set(0, this.rotB, 0);
-    this.swirl.alpha = 0.75 * pw * k2; this.tendril.alpha = pw;
-    this.lamp.set(s.x, gy + 1.2, s.z); this.lamp.intensity = 9 * pw * k2;
+    const vk = this.veil ? 1.18 : 1;                                       // voidVeil: darker pool / swirl
+    this.swirl.alpha = Math.min(1, 0.75 * vk) * pw * k2; this.tendril.alpha = pw * (this.veil ? 0.8 : 1);
+    this.lamp.set(s.x, gy + 1.2, s.z); this.lamp.intensity = (this.veil ? 6 : 9) * pw * k2;
+    const d = this.dome;
+    if (d) {
+      const rise = easeOut(this.age / 0.4);
+      d.mesh.position.set(s.x, gy - 0.05, s.z); d.mesh.scale.set(R * 1.02, 1.5 * rise + 0.01, R * 1.02); d.mesh.rotation.set(0, -this.rotA * 0.5, 0);
+      d.alpha = 0.55 * pw;
+    }
     if (dt <= 0 || pw < 0.05) return;
     const P = sys.particles, em = this.em;
     em.groundY = gy; em.vx = em.vy = em.vz = 0;
@@ -104,6 +168,7 @@ export class UmbralFieldVisual extends EntityVisual {
     P.disc(WISP, (3 + R * 1.6) * dt * pw * k2, em, R * 0.85);
     em.at(s.x, gy + 0.15, s.z);
     P.orbit(MOTE_IN, (6 + R * 3) * dt * pw, em, R * 0.85, R * 1.0, [1.0, 1.8], [-R * 0.75, -R * 0.6], [0.05, 0.3], 0, 0.5);
+    if (this.veil) { em.at(s.x, gy + 1.1, s.z); P.disc(BLIND_FOG, (1.5 + R * 0.5) * dt * pw, em, R * 0.75); }
   }
 
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - smooth(0, 1, t); this.pose(s, dt); }
@@ -111,6 +176,78 @@ export class UmbralFieldVisual extends EntityVisual {
     const i = LIVE.indexOf(this); if (i >= 0) { LIVE[i] = LIVE[LIVE.length - 1]; LIVE.pop(); }
     super.release();
   }
+}
+
+const EUL = new THREE.Euler();
+/** voidVeil allied shade: a small hooded wisp hunting enemies. */
+export class VoidShadeVisual extends EntityVisual {
+  private hood!: MeshFx; private rim!: MeshFx; private body!: MeshFx; private tail!: Ribbon;
+  private fade = 1; private flash = 0; private lean = 0; private yaw = 0;
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.35; this.fade = 1; this.flash = 0; this.lean = 0; this.yaw = Math.atan2(s.dx, s.dz);
+    this.hood = this.mesh(Geo.dome(16, 6), HOOD, 'alpha');                   // rounded hood
+    this.body = this.mesh(Geo.cone(14, 6, false), TAIL, 'alpha');            // tapering smoky body below it
+    this.rim = this.mesh(Geo.dome(16, 6), HOOD_RIM, 'add', 2);
+    this.hood.seed = this.rng.next() * 10; this.rim.seed = this.hood.seed; this.body.seed = this.hood.seed + 3;
+    const t = this.tail = this.ribbon(2, 'alpha');
+    t.tex = RibbonTex.Flame; t.noise = 0.7; t.scroll = 2; t.uvScale = 0.7; t.seed = this.rng.next();
+    t.halo = [0.02, 0.01, 0.035]; t.core = [0.05, 0.03, 0.08]; t.coreWidth = 0.4; t.taper0 = 1; t.taper1 = 0;
+    this.pose(s, 0);
+  }
+  protected onUpdate(s: FxState, dt: number): void {
+    const f = s.dataLen > 0 ? s.data[0] : 0;
+    if (f > this.flash + 0.4) this.strike(s);
+    this.flash = f;
+    this.pose(s, dt);
+  }
+  private strike(s: FxState): void {
+    const P = this.sys.particles, em = this.em, gy = this.sys.ground(s.x, s.z);
+    em.groundY = gy; em.vx = em.vy = em.vz = 0;
+    em.at(s.x + s.dx * 0.7, s.y, s.z + s.dz * 0.7); P.point(SLASH, 1, em);
+    em.vx = s.dx * 2; em.vz = s.dz * 2; P.sphere(PALE_MOTE, 5, em, 0.2, 0.3);
+    em.vx = em.vz = 0;
+  }
+  private pose(s: FxState, dt: number): void {
+    const pw = clamp01(s.power) * this.fade, rise = easeOut(this.age / 0.3);
+    const want = Math.atan2(s.dx, s.dz);
+    let dy = want - this.yaw; dy -= Math.round(dy / (Math.PI * 2)) * Math.PI * 2;
+    this.yaw += dy * Math.min(1, dt * 10);
+    const sp = Math.hypot(s.vx, s.vz); this.lean += (Math.min(0.45, sp * 0.06) - this.lean) * Math.min(1, dt * 6);
+    const y = s.y - 0.55 + 0.08 * Math.sin(this.age * 4 + s.seed * 6), sc = (0.6 + 0.4 * rise) * (this.ending ? 1 - 0.5 * (1 - this.fade) : 1);
+    const hm = this.hood.mesh, rm = this.rim.mesh, bm = this.body.mesh;
+    // body: inverted cone (point at the bottom), 0.75 m tall; the hood dome sits on top of it, both leaning into the heading
+    bm.quaternion.setFromEuler(EUL.set(this.lean, this.yaw, 0, 'YXZ'));
+    bm.position.set(s.x, y - 0.3, s.z); bm.scale.set(0.24 * sc, 0.9 * sc, 0.24 * sc);
+    hm.quaternion.copy(bm.quaternion); rm.quaternion.copy(bm.quaternion);
+    const tx = Math.sin(this.yaw) * Math.sin(this.lean) * 0.6 * sc, tz = Math.cos(this.yaw) * Math.sin(this.lean) * 0.6 * sc;
+    hm.position.set(s.x + tx, y - 0.3 + 0.82 * sc, s.z + tz); hm.scale.set(0.24 * sc, 0.4 * sc, 0.24 * sc);
+    rm.position.copy(hm.position); rm.scale.set(0.255 * sc, 0.42 * sc, 0.255 * sc);
+    this.hood.alpha = 0.82 * pw; this.body.alpha = 0.75 * pw; this.rim.alpha = (0.7 + 1.0 * this.flash) * pw;
+    if (!this.ending) { const t = this.tail; t.trailPush(s.x, y + 0.3, s.z, 0.35, 10); t.width = 0.22 * sc; t.alpha = 0.6 * pw; t.commit(); }
+    if (dt <= 0 || pw < 0.1) return;
+    const P = this.sys.particles, em = this.em, gy = this.sys.ground(s.x, s.z);
+    em.groundY = gy; em.vx = em.vy = em.vz = 0; em.at(s.x, y + 0.2, s.z);
+    P.sphere(SHED, 14 * dt * pw, em, 0.22, -0.3);
+  }
+  protected override onEnd(): void { this.tail.fadeAway(this.sys.time, 0.3); }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
+}
+
+const bem = new Emitter();
+function shadeRise(sys: VfxSystem, x: number, y: number, z: number): void {
+  const P = sys.particles, gy = sys.ground(x, z);
+  bem.reset(); bem.groundY = gy; bem.at(x, gy + 0.2, z);
+  P.disc(RISE_WISP, 6, bem, 0.5);
+  bem.y = Math.max(y, gy + 0.4); P.sphere(PALE_MOTE, 8, bem, 0.4, 0.7);
+  const sh = sys.decals.alloc(DecalType.Shock); sh.x = x; sh.z = z; sh.size(1.1); sh.color = [0.22, 0.07, 0.42]; sh.p2 = 0.2; sh.p3 = 0.08; sh.spawn = sys.time; sh.life = 0.35; sh.commit();
+}
+function shadeBurst(sys: VfxSystem, x: number, y: number, z: number, r: number): void {
+  const P = sys.particles, gy = sys.ground(x, z);
+  bem.reset(); bem.groundY = gy; bem.at(x, Math.max(y, gy + 0.5), z);
+  P.sphere(BURST_PUFF, 7, bem, 0.3, 0.2);
+  P.sphere(PALE_MOTE, 14, bem, 0.3, 0.3);
+  const sh = sys.decals.alloc(DecalType.Shock); sh.x = x; sh.z = z; sh.size(r); sh.color = [0.32, 0.1, 0.65]; sh.p2 = 0.15; sh.p3 = 0.08; sh.spawn = sys.time; sh.life = 0.4; sh.commit();
+  sys.lights.pulse(x, gy + 0.8, z, 0.55, 0.2, 1, 14, r * 2.5, 0.02, 0.05, 0.3, 2);
 }
 
 const em = new Emitter();
@@ -153,5 +290,8 @@ function darkHit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
 
 export function registerUmbralField(sys: VfxSystem): void {
   sys.register('umbralField', () => new UmbralFieldVisual());
+  sys.register('voidShade', () => new VoidShadeVisual());
+  sys.on('burst', 'shadeRise', (s, ev) => { if (ev.t === 'burst') shadeRise(s, ev.x, ev.y, ev.z); });
+  sys.on('burst', 'shadeBurst', (s, ev) => { if (ev.t === 'burst') shadeBurst(s, ev.x, ev.y, ev.z, ev.radius); });
   sys.on('hit', 'dark', darkHit);
 }

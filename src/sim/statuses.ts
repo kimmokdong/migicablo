@@ -27,6 +27,8 @@ export interface StatusColumns {
   groundedT: Float32Array; crushT: Float32Array; markT: Float32Array; blightT: Float32Array; magnetT: Float32Array;
   tenImmT: Float32Array; statueT: Float32Array; poisonCap: Float32Array; collideN: Float32Array;
   slowT: Float32Array; slowAmt: Float32Array;   // generic zone slow (umbral field, well tethers)
+  sporeT: Float32Array;        // M3 plagueSpores: spored until this ctx.time (0 = never)
+  blindT: Float32Array;        // M3 voidVeil: blinded until this ctx.time (enemyAI: loses its target)
   rIcd: Float32Array[];        // per-reaction ICD columns (index = REACTIONS index)
 }
 type ERt = EnemyRt & StatusColumns;
@@ -38,7 +40,7 @@ export function statusColumns(store: EnemyRt): ERt {
   const cols: Record<string, unknown> = {
     burnSrc: new Uint8Array(c), poisonSrc: new Uint8Array(c), curseSrc: new Uint8Array(c),
     heat: f(), pitHeat: f(), freezeImmT: f(), stunIcd: f(), airIcd: f(), staggerIcd: f(), groundedT: f(), crushT: f(),
-    markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(), slowT: f(), slowAmt: f(),
+    markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(), slowT: f(), slowAmt: f(), sporeT: f(), blindT: f(),
   };
   const rIcd: Float32Array[] = [];
   for (let r = 0; r < REACTION_COUNT; r++) { const a = f(); rIcd.push(a); cols['rIcd' + r] = a; }  // named → swap-removed
@@ -424,6 +426,11 @@ export function updateStatuses(ctx: SimCtx): void {
 
 export type DeathRule = (ctx: SimCtx, i: number, cause: 'kill' | 'burn' | 'poison' | 'curse', params: Readonly<Record<string, number>>, depth: number) => void;
 const DEATH_RULES = new Map<string, DeathRule>();
+/** M3: effects that look at EVERY death whatever killed it (spores, shades). Called from onKillSpread with the depth
+ *  of the killing instance + 1. Registered by behaviour modules at import. */
+export type DeathWatch = (ctx: SimCtx, i: number, depth: number) => void;
+const DEATH_WATCHES: DeathWatch[] = [];
+export function registerDeathWatch(fn: DeathWatch): void { if (!DEATH_WATCHES.includes(fn)) DEATH_WATCHES.push(fn); }
 /** Behaviour modules register spell-specific death effects (kindling, contagion clouds, wraiths, prism shards …). */
 export function registerDeathRule(spellId: string, fn: DeathRule): void { DEATH_RULES.set(spellId, fn); }
 
@@ -515,6 +522,7 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
   }
   // ---- killing spell's own death rule
   if (KILL.spellId) runRule(ctx, i, KILL.spellId, 'kill', depth);
+  for (let k = 0; k < DEATH_WATCHES.length; k++) DEATH_WATCHES[k](ctx, i, depth);
   curSrc = prevSrc;
   void MutationFlag;
 }

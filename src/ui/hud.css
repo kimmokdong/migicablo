@@ -158,8 +158,11 @@
 .slot.evolved .face { inset: 3px; }
 .slot.evolved::before {
   content: ''; position: absolute; top: -0.55rem; left: 50%; width: 0.7rem; height: 0.7rem; transform: translateX(-50%) rotate(45deg);
-  background: linear-gradient(135deg, #fff6d0, var(--c)); box-shadow: 0 0 0.5rem var(--c); z-index: 2;
+  background: linear-gradient(135deg, #fff6d0, var(--c)); box-shadow: 0 0 0.5rem var(--c); z-index: 0;
 }
+/* the tier jewel sits under the key label; z 0 keeps it there even when a channel scales .sd-wrap (own stacking context).
+   With the painted frame the tinted rim + 'Lv.II' already mark the tier, so the jewel is dropped */
+html.ui-art .slot.evolved::before { display: none; }
 .slot.fused .edge { background: linear-gradient(90deg, var(--c) 0%, var(--c) 49%, var(--c2) 51%, var(--c2) 100%); }
 .slot.fused .face { inset: 3px; background: radial-gradient(circle at 30% 45%, color-mix(in srgb, var(--c) 30%, #140e1c), transparent 60%), radial-gradient(circle at 70% 45%, color-mix(in srgb, var(--c2) 30%, #140e1c), #0c0812 70%); }
 .slot.fused .sd-wrap::after {

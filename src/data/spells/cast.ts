@@ -79,6 +79,14 @@ export function legacyCastType(aim: AimType, shape: Shape): CastType {
 //   glacierLances  rapid × direction  cd 0.42→0.40  0 mana   16→18 per lance (1 → 2 lances), statues shatter 4→6 shards
 //   arcLash        rapid × direction  cd 0.50→0.45  0 mana   10→11 first hit, 5→7 jumps, fork 30→50 %, re-strike
 //   stormDeluge    sustained × none   cd 9 after    30→34    6→7 s of rain r9→10 around the player, bolts on wet enemies
+// M3 (rows in evolutions.ts, DESIGNED_ROWS):
+//   greatTsunami   tap × direction    cd 7→6.5      11→13    wall hw 4.5, 24 m + backwash 10 m
+//   plagueSpores   sustained × none   cd 11→10 after 22→24   trail 6 s, spores → burst clouds (cap 4→6)
+//   eyeOfStorm     sustained × none   cd 12 after   30→34    7→7.5 s storm growing +40 %, 6→8 blades thrown every 1.5→1 s
+//   tectonicShift  tap × point        cd 1→0.95     36→40    centre 120→140 + fault line(s) 55→65, rubble at the ends
+//   sanctumPrisms  channel × direction  20→22 /s   3→5 beams from a prism 2.5 m ahead, 5→6 per 0.1 s
+//   voidVeil       channel × point      15→17 /s   field r3.6→4.2, blind 1 s, shades 2→4
+//   singularity    sustained × point  cd 9→8.5 after 26→27  pull 4 s, implosion r3.5→4, 4→6 orbiting debris
 export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
   frostLances: [
     { cd: 0.40, dmg: 9, count: 1, fan: 0, pierce: 2, speed: 28, reach: 16, width: 0.3, chill: 1 },
@@ -187,11 +195,20 @@ const BASE: Record<string, ProfileRow> = {
   glacierLances: { input: 'rapid', aim: 'direction', shape: 'line', range: 18, aoe: 0, mana: [0, 0, 0] },       // = frostLances
   arcLash: { input: 'rapid', aim: 'direction', shape: 'line', range: 15, aoe: 0, mana: [0, 0, 0] },             // = chainLightning
   stormDeluge: { input: 'sustained', aim: 'none', shape: 'self', range: 9, aoe: 0, mana: [30, 32, 34], anchor: 'stormDeluge' },
+  // ---- milestone M3 (2026-12-11): the other seven evolutions, each in its base spell's cell and mana class
+  greatTsunami: { input: 'tap', aim: 'direction', shape: 'beam', range: 24, aoe: 0, mana: [11, 12, 13] },              // = tidalWave (cd-limited)
+  plagueSpores: { input: 'sustained', aim: 'none', shape: 'self', range: 2, aoe: 0, mana: [22, 23, 24], anchor: 'miasmaTrail' },
+  eyeOfStorm: { input: 'sustained', aim: 'none', shape: 'self', range: 3.6, aoe: 0, mana: [30, 32, 34], anchor: 'galeStorm' },
+  tectonicShift: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 6, mana: [36, 38, 40] },                // = stoneSpires
+  sanctumPrisms: { input: 'channel', aim: 'direction', shape: 'beam', range: 14, aoe: 0, mana: [20, 21, 22] },         // per second
+  voidVeil: { input: 'channel', aim: 'point', shape: 'circle', range: 12, aoe: 3.6, mana: [15, 16, 17] },               // per second
+  singularity: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [26, 27, 27], anchor: 'gravityWell' },
 };
 /** Spells whose authored level rows are already manual-casting numbers (no auto → manual cooldown conversion). */
-export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge']);
+export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge',
+  'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity']);
 /** Spells whose level `radius` is the hit radius at the aim point (reticle). */
-const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire']);
+const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil']);
 
 /** Fused spells not redesigned yet: classified into the cell their CURRENT behaviour already has.
  *  Mana / cooldown stay on the generic formula (genericProfile / genericCooldown). */

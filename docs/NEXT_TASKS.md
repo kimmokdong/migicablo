@@ -57,26 +57,34 @@ Open after M1:
 - Card footer pattern label for `galeBlades` still says '투사체' (`spellPatternId` in `src/ui/icons.ts`).
 - Echo-cast relic does not apply to sustained effects. Gamepad untested.
 
-## Casting model v2 — M2 sim built 2026-12-11 (visuals not done)
-- Evolutions re-authored in their base cell (sim + data + tests): `hellfire` tap × direction (heavy orb → blast →
-  burning ground, Lv2 path bursts, Lv3 eruption), `glacierLances` 빙하 창 rapid × direction (statues shatter into shards),
-  `arcLash` 뇌격 사슬 rapid × direction (more jumps, forks, re-strike). `stormDeluge` is sustained × none (rain around the
-  player). Old behaviours parked in `src/sim/spells/parked/` (meteor pits, frost nova, storm cloud) — not obtainable.
-- Fusion accessibility: partner weight from Lv3; altar `replaceSpell` card with five full slots. `emSingularity`
-  excludes Magnetize. Contract: `FX_CONTRACT.md` §9.2.1. All numbers placeholders.
-- Presentation still to do: `glacierStatue` / `glacierShatter` / `hellfireTrail` / `hellfireErupt` / `arcLash` chain
-  visuals, the replace card UI, codex / icon tables still naming `absoluteZero` / `thunderstorm`.
+## Casting model v2 — M2 + M3 built 2026-12-11 (sim, visuals, UI, icons)
+- M2: evolutions re-authored in their base cell — `hellfire`, `glacierLances` 빙하 창, `arcLash` 뇌격 사슬; `stormDeluge`
+  is sustained × none; old behaviours parked in `src/sim/spells/parked/`. Fusion accessibility: partner weight from Lv3,
+  altar `replaceSpell` card with five full slots. Contract `FX_CONTRACT.md` §9.2.1.
+- M3: tier-1 evolutions for the other seven elements, all in their base cell — `greatTsunami` 대해일 (backwash),
+  `plagueSpores` 역병 포자 (spored enemies burst into clouds), `eyeOfStorm` 폭풍의 눈 (growing storm throws blades),
+  `tectonicShift` 지각 변동 (fault line, ring, X), `sanctumPrisms` 성광의 프리즘 (beam splits at a prism), `voidVeil`
+  공허의 장막 (blind + allied shades), `singularity` 특이점 (orbiting debris, fling). Contract §9.2.2.
+- Presentation done for all of the above (bespoke VFX, cards, codex, painted icons for all 24 obtainable spells).
+  Enemy hit flash / status tints reworked in `src/render/enemies.ts` (no more white blobs). Lightning frame spikes fixed
+  (ribbon pool uploads dirty slots only).
+- Open: no fusion ever happened in a bot run (bots evolve first) — `stormDeluge` and the replace card are verified by
+  unit tests and forced offers only; `voidVeil` / `singularity` never picked by a bot. No per-enemy marker for spored /
+  blinded enemies (needs a snapshot field). Weak visuals: tsunami backwash on bright ground, tectonicShift Lv3 density,
+  singularity ring brightness, stormDeluge rain on bright ground, hellfire pit light washing out enemies.
+  All numbers placeholders; damage share is very uneven (hellfire ≫ eyeOfStorm / plagueSpores).
 
 ## Next milestones (in this order unless the user says otherwise)
-1. Re-author the evolution lines (§0.6 table), then continue with fusions (전격 폭우 → sustained × none).
-2. Fusion accessibility: `weightFusePartner` from Lv3 (`src/sim/offers.ts`); altar "replace" option when slots are full.
+1. (done) Evolution lines tier 1 for all ten elements. Apex tier (III) is not designed in detail yet.
+2. (done) Fusion accessibility. Next for fusions: re-author the three classified-only fusions (infernoTornado,
+   emSingularity, thermalShock) and add fusions that reuse the parked behaviours; make bots able to reach a fusion.
 3. World as spell material: first make the existing `WORLD_REACTIONS` visible (briefing / HUD / card lines name the
    phenomenon; VFX pass on every env state — **their on-screen readability has not been checked**), then one signature
    phenomenon per weather.
 4. World laws: data table of laws, seal offer of 1-of-3 (reuses the offer screen), env / reaction hooks per law.
 On hold (user): wards removing boss patterns. **Balance (mana, cooldowns, passives) only after identities are settled.**
 Known text / data mismatches: character unlocks are never granted (no code writes `unlockedCharacters`);
-`emSingularity` is missing from `REACTION_EXCLUSIONS` (magnetize); shards have no sink.
+shards have no sink.
 
 ## UI art (user decision 2026-12-11: Codex image generation is allowed for UI quality)
 Direction chosen by the user from three candidates: **A frames (thin gold filigree) + B icons (rich painted)**.

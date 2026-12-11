@@ -11,6 +11,10 @@
 // the wave (dries over ~1.6 s) · PARTICLES spray thrown forward off the crest, forward streaks, churn at the foot,
 // mist, launch splash, crash burst at the end · GROUND cyan underglow · LIGHT one cool light over the roller.
 // Lv1 → Lv5: wider (2.5 → 3.5 half-width), 0.95 → 1.1 m high ("tall" 1.5 m at Lv5), denser spray; Lv5 second wave.
+// greatTsunami 대해일 (spellId): the same roller grown up — 4.5 m half-width, 1.45 m high (2.0 m "tall" at Lv3), heavier
+// spray and churn. data[2] = 2 is the BACKWASH running back toward the caster: a LOW (0.45 m), lacy sheet of foam with
+// a translucent body, no spray thrown ahead, foam bubbling over its whole top and a long wet sheet behind — water
+// being pulled back, not another breaking wall.
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo, waveEnd } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -56,6 +60,15 @@ const CRASH_RING: PSpec = {
   ramp: RAMP.water, ramp0: 0.88, ramp1: 0.7, intensity: 1.1, fadeIn: 0.02, fadeOut: 0.3, priority: 1,
 };
 
+// backwash: a low, lacy sheet of foam (the foam covers the whole top; the body is thin and translucent)
+const BW_BODY: SurfacePreset = {
+  ...BODY, rampLo: 0.25, rampHi: 0.8, alpha: 0.7, erode: [0.12, 0.3, 0.05, 0.05], noiseA: [6, 3, 0.05, -1.4], noiseB: [4, 2, -0.05, -0.8],
+};
+const BW_FOAM: SurfacePreset = {
+  ...FOAM, rampLo: 0.84, intensity: 0.85, noiseA: [14, 3, 0.05, -1.6], noiseB: [8, 2, -0.05, -1.0], erode: [0.3, 0.28, 0.05, 0.0],
+  maskV: [0.05, 0.3, 0.95, 1.0],
+};
+
 const STREAK: PSpec = {            // water streaks racing ahead along the travel direction
   life: [0.25, 0.4], size: [0.1, 0.18], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.05,
   ramp: RAMP.water, ramp0: [0.86, 0.95], ramp1: 0.75, intensity: [1.3, 1.9], fadeIn: 0.1, fadeOut: 0.5, priority: 2,
@@ -69,16 +82,21 @@ export class TidalWaveVisual extends EntityVisual {
   private line!: Ribbon; private sheet!: Ribbon; private glow!: Decal; private lamp!: VLight;
   private wet: Ribbon | null = null; private sheen: Ribbon | null = null;
   private H = 1.6; private lv = 0; private crash = -1; private ox = 0; private oz = 0;
+  /** 0 tidalWave · 1 greatTsunami wall · 2 greatTsunami backwash */
+  private mode = 0;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.5;
-    this.lv = clamp01((s.level - 1) / 4);
-    this.H = s.level >= 5 ? 1.5 : 0.95 + 0.05 * (s.level - 1);
+    const great = s.spellId === 'greatTsunami';
+    this.mode = great ? (s.dataLen > 2 && s.data[2] > 1.5 ? 2 : 1) : 0;
+    this.lv = great ? 1 : clamp01((s.level - 1) / 4);
+    this.H = this.mode === 2 ? 0.45 : this.mode === 1 ? (s.level >= 3 ? 2.0 : 1.45 + 0.05 * (s.level - 1)) : s.level >= 5 ? 1.5 : 0.95 + 0.05 * (s.level - 1);
     this.crash = -1;
+    const bw = this.mode === 2;
     const d0 = s.dataLen > 0 ? s.data[0] : 1;
     this.ox = s.x - s.dx * d0; this.oz = s.z - s.dz * d0;
-    this.body = this.mesh(Geo.wave(48, 28), BODY, 'alpha');
-    this.foam = this.mesh(Geo.wave(48, 28), FOAM, 'alpha', 1);
+    this.body = this.mesh(Geo.wave(48, 28), bw ? BW_BODY : BODY, 'alpha');
+    this.foam = this.mesh(Geo.wave(48, 28), bw ? BW_FOAM : FOAM, 'alpha', 1);
     this.body.seed = this.rng.next() * 10; this.foam.seed = this.rng.next() * 10;
     this.foam.mesh.renderOrder = 22;                                       // white water over the body
     // (no tipSoft on these ribbons: a zero-width end vertex is culled together with its segment — taper per point)
@@ -98,11 +116,13 @@ export class TidalWaveVisual extends EntityVisual {
     const g = this.sheen = sys.ribbons.alloc(3, 'add');
     g.spawn = sys.time; g.facing = Facing.Ground; g.tex = RibbonTex.Flame; g.noise = 0.9; g.scroll = 0.25; g.uvScale = 0.6; g.seed = this.rng.next();
     g.halo = [0.035, 0.12, 0.16]; g.alpha = 1; g.coreWidth = 0; g.fadeIn = 0.15;
-    // launch splash at the wall's start
-    const P = sys.particles, em = this.em, gy = sys.ground(s.x, s.z);
-    em.groundY = gy; em.vx = s.dx * 4; em.vz = s.dz * 4; em.vy = 2;
-    P.line(SPLASH_DROP, 14 + 10 * this.lv, em.at(s.x - s.dz * s.radius, gy + 0.3, s.z + s.dx * s.radius), s.x + s.dz * s.radius, gy + 0.3, s.z - s.dx * s.radius);
-    em.vx = em.vy = em.vz = 0;
+    // launch splash at the wall's start (the backwash starts in the crash of its wall: no splash of its own)
+    if (!bw) {
+      const P = sys.particles, em = this.em, gy = sys.ground(s.x, s.z);
+      em.groundY = gy; em.vx = s.dx * 4; em.vz = s.dz * 4; em.vy = 2;
+      P.line(SPLASH_DROP, (14 + 10 * this.lv) * (this.mode ? 1.4 : 1), em.at(s.x - s.dz * s.radius, gy + 0.3, s.z + s.dx * s.radius), s.x + s.dz * s.radius, gy + 0.3, s.z - s.dx * s.radius);
+      em.vx = em.vy = em.vz = 0;
+    }
     this.pose(s, 0, 1);
   }
 
@@ -128,8 +148,9 @@ export class TidalWaveVisual extends EntityVisual {
     this.foam.mesh.position.set(s.x, gy, s.z); this.foam.mesh.rotation.set(0, yaw, 0);
     this.body.mesh.scale.set(2 * R, h, depth);
     this.foam.mesh.scale.set(2 * R * 1.004, h * 1.02, depth * 1.01);
-    this.body.alpha = 0.88 * pw; this.foam.alpha = pw * (1 - 0.3 * col);
-    this.body.erode = -0.02 + 0.6 * (1 - live) + 0.15 * col; this.foam.erode = 0.2 + 0.6 * (1 - live) + 0.1 * col;
+    const bw = this.mode === 2;
+    this.body.alpha = (bw ? 0.6 : 0.88) * pw; this.foam.alpha = pw * (1 - 0.3 * col);
+    this.body.erode = (bw ? 0.12 : -0.02) + 0.6 * (1 - live) + 0.15 * col; this.foam.erode = (bw ? 0.3 : 0.2) + 0.6 * (1 - live) + 0.1 * col;
     const fz = 0.5 * depth, cz0 = 0.3 * depth;                             // front foot, crest (Geo.wave profile)
     if (!this.ending) {
       // foam line racing on the ground just ahead of the front foot (follows the crescent bow)
@@ -142,13 +163,13 @@ export class TidalWaveVisual extends EntityVisual {
       }
       L.n = FOAM_N; L.alpha = 0.8 * pw; L.width = 0.4 + 0.3 * col; L.commit();
       // thinning sheet of water dragged behind the wall
-      const sh = this.sheet, back = -0.5 * depth, tail = Math.min(3.5 + lv, Math.max(0.5, (s.dataLen > 0 ? s.data[0] : 1) - depth));
+      const sh = this.sheet, back = -0.5 * depth, tail = Math.min((bw ? 6 : 3.5) + lv, Math.max(0.5, (s.dataLen > 0 ? s.data[0] : 1) - depth));
       for (let i = 0; i < SHEET_N; i++) {
         const t = i / (SHEET_N - 1), d = back + 0.2 - tail * t;
         const x = s.x + dx * d, z = s.z + dz * d;
         sh.setPoint(i, x, sys.ground(x, z) + 0.03, z);
       }
-      sh.n = SHEET_N; sh.width = R * 0.9; sh.alpha = 0.6 * pw; sh.commit();
+      sh.n = SHEET_N; sh.width = R * 0.9; sh.alpha = (bw ? 0.75 : 0.6) * pw; sh.commit();
     }
     // wet trail: from the start to the back of the sheet
     const back = (s.dataLen > 0 ? s.data[0] : 1) - depth * 0.45;
@@ -172,10 +193,12 @@ export class TidalWaveVisual extends EntityVisual {
     const moveK = this.crash >= 0 ? 0.25 : 1;
     em.groundY = gy;
     const rr = R * 0.88, ch = h * 0.95;
+    if (bw) { this.backwashFx(s, dt, h, depth, moveK); return; }
+    const big = this.mode === 1 ? 0.75 : 1;                 // the great wall is wider: per-metre rates a little lower
     // spray thrown FORWARD off the crest
     em.vx = dx * sp * 1.05; em.vy = 1.8 + lv; em.vz = dz * sp * 1.05;
     em.at(s.x - px * rr + dx * cz0, gy + ch, s.z - pz * rr + dz * cz0);
-    P.line(DROP, (40 + 30 * lv) * R * dt * moveK, em, s.x + px * rr + dx * cz0, gy + ch, s.z + pz * rr + dz * cz0);
+    P.line(DROP, (40 + 30 * lv) * R * dt * moveK * big, em, s.x + px * rr + dx * cz0, gy + ch, s.z + pz * rr + dz * cz0);
     // streaks racing ahead along the travel direction (crest and foot)
     em.vx = dx * sp * 1.25; em.vy = 0; em.vz = dz * sp * 1.25;
     P.line(STREAK, (16 + 10 * lv) * R * dt * moveK, em, s.x + px * rr + dx * cz0, gy + ch, s.z + pz * rr + dz * cz0);
@@ -192,7 +215,7 @@ export class TidalWaveVisual extends EntityVisual {
     const cr = (0.35 + 0.15 * lv) * depth;
     em.vx = dx * sp * 0.95; em.vy = 0.6; em.vz = dz * sp * 0.95;
     em.at(s.x - px * rr + dx * cr, gy + h * 0.97, s.z - pz * rr + dz * cr);
-    P.line(CHURN, (20 + 6 * lv) * R * dt * moveK, em, s.x + px * rr + dx * cr, gy + h * 0.97, s.z + pz * rr + dz * cr);
+    P.line(CHURN, (20 + 6 * lv) * R * dt * moveK * big, em, s.x + px * rr + dx * cr, gy + h * 0.97, s.z + pz * rr + dz * cr);
     for (let k = -1; k <= 1; k += 2) {
       const ex = R * 0.92 * k, ez = cr - 0.35 * depth;
       em.at(s.x + px * ex + dx * ez, gy + h * 0.45, s.z + pz * ex + dz * ez);
@@ -201,8 +224,31 @@ export class TidalWaveVisual extends EntityVisual {
     em.vx = em.vy = em.vz = 0;
   }
 
+  /** Backwash particles: foam fizzing over the whole low sheet, water sliding along the ground (no spray thrown ahead). */
+  private backwashFx(s: FxState, dt: number, h: number, depth: number, moveK: number): void {
+    const sys = this.sys, P = sys.particles, em = this.em, R = s.radius, dx = s.dx, dz = s.dz, px = dz, pz = -dx;
+    const gy = sys.ground(s.x, s.z), rr = R * 0.85, sp = 13;
+    // foam fizz over the top, carried along at the sheet's speed
+    for (let k = 0; k < 2; k++) {
+      const oz = (k === 0 ? 0.25 : -0.15) * depth;
+      em.vx = dx * sp * 0.9; em.vy = 0.2; em.vz = dz * sp * 0.9;
+      em.at(s.x - px * rr + dx * oz, gy + h * 0.8, s.z - pz * rr + dz * oz);
+      P.line(FOAM_POP, 7 * R * dt * moveK, em, s.x + px * rr + dx * oz, gy + h * 0.8, s.z + pz * rr + dz * oz);
+    }
+    // water sliding over the ground at the front edge and dragging behind
+    em.vx = dx * sp * 1.1; em.vy = 0; em.vz = dz * sp * 1.1;
+    const fz = 0.5 * depth;
+    em.at(s.x - px * rr + dx * fz, gy + 0.1, s.z - pz * rr + dz * fz);
+    P.line(STREAK, 12 * R * dt * moveK, em, s.x + px * rr + dx * fz, gy + 0.1, s.z + pz * rr + dz * fz);
+    em.vx = dx * sp * 0.5; em.vz = dz * sp * 0.5;
+    em.at(s.x - px * rr - dx * fz, gy + 0.1, s.z - pz * rr - dz * fz);
+    P.line(STREAK, 8 * R * dt * moveK, em, s.x + px * rr - dx * fz, gy + 0.1, s.z + pz * rr - dz * fz);
+    em.vx = em.vy = em.vz = 0;
+  }
+
   /** The wall reaches its end: it slams down and throws a sheet of spray forward. */
   private crashBurst(s: FxState): void {
+    if (this.mode === 2) return;                                // the backwash just runs out
     const sys = this.sys, P = sys.particles, em = this.em, R = s.radius, dx = s.dx, dz = s.dz, px = dz, pz = -dx;
     const gy = sys.ground(s.x, s.z), fz = 0.5 * s.length;
     em.groundY = gy; em.vx = dx * 6; em.vy = 3.5; em.vz = dz * 6;

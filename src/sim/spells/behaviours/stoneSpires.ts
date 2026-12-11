@@ -16,7 +16,7 @@ import { hitEnemy } from '../../combat';
 import { isVoid } from '../../worldQuery';
 import { queryCircle } from '../../spatial';
 import { RESONANCE } from '../../../data/environment';
-import { resonanceFactor, weatherMul, worldReaction } from '../../environment';
+import { resonanceFactor, spawnRubble, weatherMul, worldReaction } from '../../environment';
 import { CAST, fxSpec, rot, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx } from '../common';
 // MANUAL CASTING (2026-12-11): the line-from-the-player design below is replaced by a ground-targeted eruption at the
 // aim point (see `cast`). The spire/pillar/aftershock fx machinery is unchanged.
@@ -37,7 +37,7 @@ function markBits(f: FxRt, id: number, bit: number): number {
 }
 
 /** One spire fx. `leader` null → this spire leads (owns the hit memory). Returns the fx. */
-function spire(ctx: SimCtx, slot: Parameters<SpellBehaviour['cast']>[1], x: number, z: number, dx: number, dz: number,
+export function spire(ctx: SimCtx, slot: Parameters<SpellBehaviour['cast']>[1], x: number, z: number, dx: number, dz: number,
   r: number, dmg: number, delay: number, after: number, life: number, last: boolean, idx: number, leader: FxRt | null, leaderIdx: number): FxRt | null {
   const f = spawnSpellFx(ctx, slot, { kind: 'stoneSpire', x, y: 0, z, dx, dz, radius: r, life, dmg, phase: 0 });
   if (!f) return null;
@@ -174,6 +174,7 @@ registerSpellFx('stoneSpire', (ctx, f) => {
     f.phase = 1;
     erupt(ctx, f, 1, 1);
     if (f.data[2]) spawnPillar(ctx, f);
+    if (f.data[3]) spawnRubble(ctx, f.x, f.z);             // M3 tectonicShift: fault-line ends leave rubble (env cap 6)
   }
   if (f.phase === 1 && f.n[1] > 0 && f.age >= f.n[1]) {
     f.phase = 3;

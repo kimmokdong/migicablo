@@ -4,15 +4,22 @@
 // debris spiralling inward (orbit mode, alpha rocks + pink sparks), inward dust streaks · GROUND eye sigil at R,
 // glow ring at R, soft dark well · SCREEN gravitational lens (radial pull + swirl) · LIGHT magenta.
 // Implosion: inward streaks from R → centre, core collapses, then a sharp shock ring decal + distortion + flash.
+// singularity 특이점 (spellId): the well grown up — a bigger, darker core (the bright horizon shell thins), a camera-facing
+// photon ring around it, a darker ground well and stronger lensing.
+//   'debrisShard' (base Lv3 fling, singularity orbit + Lv3 fling): a tumbling faceted rock shard (alpha earth body + faint
+//   violet rim) with a faint violet trail; orbiting pieces crumble into chips when they vanish at the implosion.
+//   burst 'gravityRepulse' (base Lv5, singularity Lv3): an OUTWARD wave — expanding pink-violet shock ring, outward
+//   screen shock, a ring of dust thrown out.
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
 import { RAMP, SPR, SPRG } from '../core/textures';
-import { Orient, type PSpec } from '../core/particles';
+import { Emitter, Orient, type PSpec } from '../core/particles';
 import { DecalType, type Decal } from '../core/decals';
 import type { VLight } from '../core/lights';
 import type { DistortFx } from '../core/screen';
 import type { VfxSystem } from '../system';
+import { RibbonTex, type Ribbon } from '../core/ribbons';
 import { clamp01, easeOut, smooth, TAU } from './common';
 
 const CORE: SurfacePreset = { ramp: RAMP.gravity, rampLo: 0.0, rampHi: 0.06, intensity: 0.4, dark: 1, mix: 0, erode: [-0.5, 0.1, 0.01, 0], fresnel: [2, 0, 0, 0], side: 'front' };
@@ -33,6 +40,7 @@ const SPARK: PSpec = { life: [0.8, 1.4], size: [0.08, 0.14], sprite: SPR.spark_c
 const DUST: PSpec = { blend: 'alpha', life: [1.0, 1.4], size: [1.0, 1.6], sizeEnd: 0.3, sprite: SPRG.smoke, spin: [1, 2], ramp: RAMP.gravity, ramp0: 0.2, ramp1: 0.05, rampTex: 0.5, intensity: 0.9, alpha: [0.25, 0.4], fadeIn: 0.3, fadeOut: 0.8, priority: 3 };
 const STREAK_IN: PSpec = { life: [0.3, 0.36], size: [0.12, 0.2], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.06, ramp: RAMP.gravity, ramp0: 0.82, ramp1: 0.7, intensity: [2.5, 4], fadeIn: 0.2, fadeOut: 0.8, priority: 1 };
 const POP: PSpec = { life: [0.15, 0.22], size: [2.4, 3], sizeEnd: 1.8, sprite: SPR.glow_ring_soft, ramp: RAMP.gravity, ramp0: 0.8, ramp1: 0.6, intensity: [1.6, 2], fadeIn: 0.01, priority: 0 };
+const PHOTON: PSpec = { life: [0.05, 0.07], size: [1, 1], sprite: SPR.glow_ring_soft, ramp: RAMP.gravity, ramp0: 0.86, ramp1: 0.8, intensity: [0.9, 1.0], fadeIn: 0.2, fadeOut: 0.6, priority: 1 };
 const BURST_SPARK: PSpec = { life: [0.4, 0.8], size: [0.08, 0.14], speed: [8, 15], drag: 2.5, gravity: 4, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.gravity, ramp0: 1, ramp1: 0.7, intensity: [5, 8], fadeOut: 0.6, ground: true, priority: 1 };
 
 export class GravityWellVisual extends EntityVisual {
@@ -40,10 +48,12 @@ export class GravityWellVisual extends EntityVisual {
   private sigil!: Decal; private ring!: Decal; private well!: Decal; private grounds: Decal[] = [];
   private lamp!: VLight; private lensFx!: DistortFx;
   private act = 0; private lv = 0; private cx = 0; private cy = 0; private cz = 0; private imploded = false;
+  private sing = false;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.75;
-    this.lv = clamp01((s.level - 1) / 4); this.act = 0; this.imploded = false;
+    this.sing = s.spellId === 'singularity';
+    this.lv = this.sing ? 0.75 : clamp01((s.level - 1) / 4); this.act = 0; this.imploded = false;
     this.core = this.mesh(Geo.sphere(32, 20), CORE, 'alpha');
     this.horizon = this.mesh(Geo.sphere(40, 24), HORIZON);
     this.disc = this.mesh(Geo.ring(0.3, 64, 4), DISC);
@@ -55,6 +65,7 @@ export class GravityWellVisual extends EntityVisual {
     this.grounds.length = 0; this.grounds.push(this.well, this.ring, this.sigil);
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.35, 0.9, 25, R * 2.5, 0.1, 1, 0.15);
     this.lensFx = this.lens(s.x, s.y, s.z, 1, 0, 0.5, 1);
+    if (this.sing) { this.horizon.intensity = 2.4; this.well.size(R * 0.95); }
   }
   protected onUpdate(s: FxState, dt: number): void {
     this.cx = s.x; this.cy = s.y; this.cz = s.z;
@@ -63,8 +74,9 @@ export class GravityWellVisual extends EntityVisual {
   }
   private pose(s: FxState, dt: number, live: number): void {
     const R = s.radius, a = this.act, t = this.sys.time, lv = this.lv;
-    const cr = (0.35 + 0.35 * a + 0.15 * lv) * live;           // core radius
-    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(cr * 0.82 + 0.001);
+    const sing = this.sing;
+    const cr = (0.35 + 0.35 * a + 0.15 * lv) * live * (sing ? 1.3 : 1);    // core radius
+    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(cr * (sing ? 0.93 : 0.82) + 0.001);
     this.horizon.mesh.position.set(s.x, s.y, s.z); this.horizon.mesh.scale.setScalar(cr + 0.001);
     const dr = (cr * 2.8 + a * 0.6) * live;
     this.disc.mesh.position.set(s.x, s.y, s.z); this.disc.mesh.scale.set(dr, 1, dr); this.disc.mesh.rotation.set(0.38, t * 0.4, 0.12);
@@ -75,7 +87,12 @@ export class GravityWellVisual extends EntityVisual {
     this.well.alpha = 0.85 * a * live; this.ring.alpha = a * live; this.sigil.alpha = 0.9 * a * live; this.sigil.p0 = a;
     for (const d of this.grounds) d.commit();
     this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (25 + 60 * a) * live;
-    this.lensFx.at(s.x, s.y, s.z); this.lensFx.u.uSize.value.set(R * 1.3, R * 1.3); this.lensFx.u.uStrength.value = (0.012 + 0.05 * a) * live;
+    const lk = sing ? 1.25 : 1;
+    this.lensFx.at(s.x, s.y, s.z); this.lensFx.u.uSize.value.set(R * 1.3, R * 1.3); this.lensFx.u.uStrength.value = (0.012 + 0.05 * a) * live * lk;
+    if (sing && dt > 0 && live > 0.05) {                       // photon ring hugging the core (camera-facing)
+      const em = this.em; em.at(s.x, s.y, s.z); em.vx = em.vy = em.vz = 0; em.size = cr * 3.4; em.intensity = 0.4 + 0.6 * a;
+      this.sys.particles.point(PHOTON, 1, em); em.size = 1; em.intensity = 1;
+    }
     if (a > 0 && live > 0.5 && !this.ending) {
       const P = this.sys.particles, em = this.em;
       em.at(s.x, gy, s.z); em.groundY = gy; em.vx = em.vy = em.vz = 0;
@@ -118,6 +135,71 @@ export class GravityWellVisual extends EntityVisual {
   }
 }
 
+const DEBRIS_ROCK: SurfacePreset = {
+  ramp: RAMP.earth, rampLo: 0.18, rampHi: 0.58, rampGain: 1.0, intensity: 1.0, dark: 0.9, alpha: 1,
+  noiseA: [1.5, 1.2, 0, 0], chanA: 'cracks', noiseB: [2, 2, 0, 0], chanB: 'worley', mix: 0.45,
+  erode: [-0.3, 0.1, 0.01, 0], fresnel: [2.2, 0.3, 0, 0], side: 'front',
+};
+const DEBRIS_RIM: SurfacePreset = {
+  ramp: RAMP.gravity, rampLo: 0.6, rampHi: 0.9, rampGain: 1.4, intensity: 0.8,
+  noiseA: [2, 2, 0.2, 0.3], chanA: 'perlin', mix: 0, erode: [-0.3, 0.1, 0.01, 0], fresnel: [2.6, 0.4, 0, 1], side: 'front',
+};
+const CHIP: PSpec = { blend: 'alpha', life: [0.4, 0.7], size: [0.1, 0.2], speed: [1.5, 4], gravity: 12, drag: 0.6, sprite: SPRG.rock, spin: [4, 12], ramp: RAMP.earth, ramp0: 0.35, ramp1: 0.25, rampTex: 0.6, intensity: 0.9, fadeOut: 0.7, ground: true, priority: 2 };
+
+/** A tumbling rock shard (orbiting a singularity, or flung out by an implosion). */
+export class DebrisShardVisual extends EntityVisual {
+  private rock!: MeshFx; private rim!: MeshFx; private trail!: Ribbon;
+  private fade = 1; private ax = 0; private ay = 0; private az = 0; private px = 0; private pz = 0; private spd = 0;
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.15; this.fade = 1;
+    this.ax = this.rng.range(2, 5); this.ay = this.rng.range(1, 3); this.az = this.rng.range(2, 4);
+    this.rock = this.mesh(Geo.shard(0.34, 5, 0.4), DEBRIS_ROCK, 'alpha');
+    this.rim = this.mesh(Geo.shard(0.34, 5, 0.4), DEBRIS_RIM, 'add', 2);
+    this.rock.seed = this.rng.next() * 10; this.rim.seed = this.rock.seed;
+    const t = this.trail = this.ribbon(2);
+    t.tex = RibbonTex.Plain; t.noise = 0.5; t.scroll = 2; t.uvScale = 0.6; t.seed = this.rng.next();
+    t.halo = [0.32, 0.07, 0.4]; t.core = [0.6, 0.25, 0.75]; t.coreWidth = 0.3; t.taper0 = 1; t.taper1 = 0;
+    this.px = s.x; this.pz = s.z; this.spd = 0;
+    this.pose(s, 0);
+  }
+  protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
+  private pose(s: FxState, dt: number): void {
+    if (dt > 0) { const v = Math.hypot(s.x - this.px, s.z - this.pz) / dt; this.spd += (v - this.spd) * Math.min(1, dt * 10); }
+    this.px = s.x; this.pz = s.z;
+    const pw = clamp01(s.power + 0.3) * this.fade, a = this.age, sc = Math.max(0.45, s.radius * 2.2) * (0.4 + 0.6 * this.fade);
+    const rm = this.rock.mesh, im = this.rim.mesh;
+    rm.position.set(s.x, s.y, s.z); rm.rotation.set(a * this.ax, a * this.ay, a * this.az); rm.scale.set(sc, sc, sc * 1.2);
+    im.position.copy(rm.position); im.quaternion.copy(rm.quaternion); im.scale.set(sc * 1.06, sc * 1.06, sc * 1.26);
+    this.rock.alpha = this.fade; this.rim.alpha = 0;
+    if (!this.ending) {
+      const fast = this.spd > 9;
+      const t = this.trail; t.trailPush(s.x, s.y, s.z, fast ? 0.12 : 0.3, 10); t.width = fast ? 0.12 : 0.1; t.alpha = (fast ? 0.7 : 0.45) * pw; t.commit();
+    }
+  }
+  protected override onEnd(s: FxState): void {
+    this.trail.fadeAway(this.sys.time, 0.15);
+    const em = this.em; em.at(s.x, s.y, s.z); em.groundY = this.sys.ground(s.x, s.z); em.vx = em.vy = em.vz = 0;
+    this.sys.particles.sphere(CHIP, 5, em, 0.2, 0.3);
+  }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
+}
+
+const RING_DUST: PSpec = { ...DUST, life: [0.5, 0.8], size: [0.6, 1.0], sizeEnd: 2.2, speed: [7, 11], drag: 3, alpha: [0.22, 0.32], fadeIn: 0.05, ground: true, priority: 1 };
+const OUT_STREAK: PSpec = { life: [0.25, 0.35], size: [0.12, 0.2], speed: [12, 18], drag: 2, sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.gravity, ramp0: 0.85, ramp1: 0.7, intensity: [2, 3], fadeOut: 0.6, priority: 1 };
+function repulseWave(sys: VfxSystem, x: number, y: number, z: number, r: number): void {
+  const gy = sys.ground(x, z), P = sys.particles, em = REM;
+  em.reset(); em.groundY = gy; em.at(x, gy + 0.2, z);
+  P.ring(RING_DUST, 22 + 2 * r, em, 0.8, 1, 0.1, 0);
+  em.y = Math.max(y, gy + 0.8); P.ring(OUT_STREAK, 26, em, 0.5, 1, 0.05, 0);
+  const sh = sys.decals.alloc(DecalType.Shock); sh.x = x; sh.z = z; sh.size(r); sh.color = [1.3, 0.25, 1.1]; sh.p2 = 0.1; sh.p3 = 0.06; sh.spawn = sys.time; sh.life = 0.45; sh.commit();
+  sys.screen.shock(x, gy, z, r * 1.1, 0.05, 0.45, 0.1);
+  sys.lights.pulse(x, gy + 1, z, 1, 0.3, 0.8, 30, r * 2, 0.01, 0.05, 0.35, 1);
+  sys.feedback.shake(0.12);
+}
+const REM = new Emitter();
+
 export function registerGravityWell(sys: VfxSystem): void {
   sys.register('gravityWell', () => new GravityWellVisual());
+  sys.register('debrisShard', () => new DebrisShardVisual());
+  sys.on('burst', 'gravityRepulse', (s, ev) => { if (ev.t === 'burst') repulseWave(s, ev.x, ev.y, ev.z, ev.radius); });
 }

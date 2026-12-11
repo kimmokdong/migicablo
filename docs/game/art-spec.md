@@ -38,6 +38,13 @@ UI: 제목은 명조 계열 세리프, 본문은 산세리프(이미지에 글�
 | ico-infernoTornado | public/assets/ui/spell_infernoTornado.webp | tools/ui/raw/final/icons2/spell_infernoTornado.png | 256 × 256 | opaque | WebP | verified |
 | ico-emSingularity | public/assets/ui/spell_emSingularity.webp | tools/ui/raw/final/icons2/spell_emSingularity.png | 256 × 256 | opaque | WebP | verified |
 | ico-thermalShock | public/assets/ui/spell_thermalShock.webp | tools/ui/raw/final/icons2/spell_thermalShock.png | 256 × 256 | opaque | WebP | verified |
+| ico-greatTsunami | public/assets/ui/spell_greatTsunami.webp | tools/ui/raw/final/icons3/spell_greatTsunami.png | 256 × 256 | opaque | WebP | verified |
+| ico-plagueSpores | public/assets/ui/spell_plagueSpores.webp | tools/ui/raw/final/icons3/spell_plagueSpores.png | 256 × 256 | opaque | WebP | verified |
+| ico-eyeOfStorm | public/assets/ui/spell_eyeOfStorm.webp | tools/ui/raw/final/icons3/spell_eyeOfStorm.png | 256 × 256 | opaque | WebP | verified |
+| ico-tectonicShift | public/assets/ui/spell_tectonicShift.webp | tools/ui/raw/final/icons3/spell_tectonicShift.png | 256 × 256 | opaque | WebP | verified |
+| ico-sanctumPrisms | public/assets/ui/spell_sanctumPrisms.webp | tools/ui/raw/final/icons3/spell_sanctumPrisms.png | 256 × 256 | opaque | WebP | verified |
+| ico-voidVeil | public/assets/ui/spell_voidVeil.webp | tools/ui/raw/final/icons3/spell_voidVeil.png | 256 × 256 | opaque | WebP | verified |
+| ico-singularity | public/assets/ui/spell_singularity.webp | tools/ui/raw/final/icons3/spell_singularity.png | 256 × 256 | opaque | WebP | verified |
 
 ## 나중 묶음 (이번에 만들지 않음)
 진화·융합 마법 아이콘(재설계 뒤), 각인 12종·유물 19종 아이콘, 순례자 초상화 3장(3D 모델과 맞춰야 함), 원소 문장 10종, 타이틀 화면 그림.
@@ -57,4 +64,5 @@ UI: 제목은 명조 계열 세리프, 본문은 산세리프(이미지에 글�
 적용 코드: `src/ui/art.ts`(아이콘이 있는 마법 id 목록 `SPELL_ART`, 미리 불러오기, 실패 시 예전 CSS/SVG로 대체).
 생성 브리프: docs/game/codex-brief-ui-art-pilot.md (시험), codex-brief-ui-art-candidates.md (후보 3종), codex-brief-ui-art.md (본 묶음)
 진화·융합 7종(브리프 `codex-brief-ui-art-evolved.md`): 원본 실측 0.86~0.89로 모두 마름모 안, 보정 도구가 5~24% 키워 0.90에 맞춤. `captures/ui_icon_evo_sheet.png`, 게임 화면 `captures/my_m2_hud_slots.png`.
+M3 진화 7종(브리프 `codex-brief-ui-art-evolved2.md`): 원본 실측 0.79~0.87로 모두 마름모 안, 10~19% 키워 0.90에 맞춤. 원래 마법과 나란히 본 시트 `captures/ui_icon_evo2_sheet.png`. 공허의 장막·특이점은 그림이 어두워 48px에서 약함.
 남은 문제: 각인, 유물, 초상화는 아직 도형 아이콘. 재사용 대기 중 어두워진 그림 아이콘은 예전 도형보다 덜 또렷함. `ui-noart` 대체 경로는 일부러 실패시켜 시험하지 않음. Codex는 백그라운드에서 `codex exec "<지시문>" < /dev/null`로 실행해야 한다(입력 대기로 멈춤).

@@ -33,7 +33,12 @@ function pin(sim: Sim, id: number, x: number, z: number): void {
 function manaClass(m: number): string { return m <= 0 ? '0' : m < 14 ? 'low' : m < 28 ? 'mid' : 'high'; }
 
 test('every evolution stays in its base spell\'s cell (input × aim) and mana class', () => {
-  assert.deepEqual(EVOLUTIONS.map(e => `${e.from}>${e.to}`).sort(), ['chainLightning>arcLash', 'fireball>hellfire', 'frostLances>glacierLances']);
+  assert.deepEqual(EVOLUTIONS.map(e => `${e.from}>${e.to}`).sort(), [
+    'chainLightning>arcLash', 'fireball>hellfire', 'frostLances>glacierLances', 'galeBlades>eyeOfStorm',
+    'gravityWell>singularity', 'miasma>plagueSpores', 'prismRay>sanctumPrisms', 'stoneSpires>tectonicShift',
+    'tidalWave>greatTsunami', 'umbralField>voidVeil',
+  ]);
+  assert.equal(EVOLUTIONS.length, 10, 'one evolution per base spell');
   for (const { from, to } of EVOLUTIONS) {
     const a = CAST_PROFILES[from], b = CAST_PROFILES[to];
     assert.ok(a && b, `${from} / ${to} profiles`);
@@ -42,6 +47,8 @@ test('every evolution stays in its base spell\'s cell (input × aim) and mana cl
     const baseClasses = new Set(a.mana.map(manaClass));
     for (const m of b.mana) assert.ok(baseClasses.has(manaClass(m)), `${to} mana ${m} outside ${[...baseClasses]}`);
     if (a.input === 'rapid') assert.ok(b.mana.every(m => m === 0), `${to}: rapid stays 0 mana`);
+    assert.equal(b.anchor, a.anchor, `${to}: same sustained anchor`);
+    if (from === 'tidalWave') assert.ok(SPELLS[to].levels.every(l => l.cd >= 6), 'greatTsunami stays cooldown-limited');
     assert.equal(SPELLS[to].maxLevel, 3);
     assert.equal(SPELLS[to].elements[0], SPELLS[from].elements[0]);
   }

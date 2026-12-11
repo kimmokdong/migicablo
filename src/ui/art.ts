@@ -20,6 +20,8 @@ export const SPELL_ART: ReadonlySet<string> = new Set([
   'fireball', 'frostLances', 'chainLightning', 'tidalWave', 'miasma', 'galeBlades', 'stoneSpires', 'prismRay', 'umbralField', 'gravityWell',
   // evolutions (sim M2) and the implemented fusions
   'hellfire', 'glacierLances', 'arcLash', 'stormDeluge', 'infernoTornado', 'emSingularity', 'thermalShock',
+  // M3 evolutions
+  'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity',
 ]);
 const hasArt = (id: string): boolean => SPELL_ART.has(id) && PRESENT.has(`spell_${id}.webp`);
 const FRAMES = {

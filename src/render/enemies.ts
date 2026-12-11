@@ -96,14 +96,22 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         vec3 aaCol = vTint * (aaCry ? 1.0 : mix(0.55, 1.5, aaDet));
         // elemental mutation tint recolours crystals/cores
         if (vSurf.z > 0.5) aaCol = mix(aaCol, vITint.rgb * (0.4 + 0.6 * dot(aaCol, vec3(0.333))), vITint.a);
-        // statuses
+        // statuses: restrained casts that keep the albedo's light/dark structure (facets and parts stay readable);
+        // frozen is the one strong look (desaturated pale ice), still shaded — never a flat repaint
         float aaFrozen = vFx.z;
-        aaCol = mix(aaCol, vec3(0.50, 0.72, 0.95), max(aaFrozen * 0.6, vStatus2.y * 0.3));
-        aaCol = mix(aaCol, vec3(0.34, 0.62, 0.12), vStatus.z * 0.45);
-        aaCol = mix(aaCol, vec3(0.16, 0.05, 0.26), vStatus.w * 0.5);
-        aaCol *= mix(1.0, 0.65, vStatus2.x);
-        diffuseColor.rgb *= aaCol;`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.28, max(vFx.z, vStatus2.x * 0.8)), 0.04, 1.0);`)
+        float aaLum = dot(aaCol, vec3(0.299, 0.587, 0.114));
+        aaCol = mix(aaCol, vec3(aaLum) * vec3(0.80, 0.95, 1.18) + vec3(0.02, 0.04, 0.07), aaFrozen * 0.8);
+        // chill: cool cast + frost patches that spread as chill builds toward a freeze
+        float aaFrost = smoothstep(0.0, 0.06, aaNoise3(vObj * 5.0 + vSeed * 5.0) - 0.78 + vStatus2.y * 0.32) * step(0.01, vStatus2.y);
+        aaCol *= mix(vec3(1.0), vec3(0.86, 0.97, 1.12), vStatus2.y * (1.0 - aaFrozen));
+        aaCol = mix(aaCol, vec3(0.58, 0.72, 0.84) * (0.6 + aaLum), aaFrost * 0.7 * (1.0 - aaFrozen));
+        aaCol *= mix(vec3(1.0), vec3(0.88, 1.04, 0.70), vStatus.z);     // poison: olive cast
+        aaCol *= mix(vec3(1.0), vec3(0.62, 0.50, 0.78) * (1.0 - 0.45 * smoothstep(0.58, 0.7, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.6, 0.0) + vSeed * 13.0))), vStatus.w);   // curse: darker, violet-shifted, drifting shadow wisps
+        aaCol *= mix(vec3(1.0), vec3(0.98, 0.80, 0.66), vStatus.x);    // burn: warm, slightly charred
+        aaCol *= mix(vec3(1.0), vec3(0.74, 0.80, 0.90), vStatus2.x);    // wet: darker, cooler (wet stone)
+        // hit flash: a brief brightness lift that keeps albedo and shading (iFx.x is the render-side flash, see sync)
+        diffuseColor.rgb *= aaCol * (1.0 + vFx.x * 0.35);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.42, max(vFx.z * 0.8, vStatus2.x * 0.5)), 0.04, 1.0);`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y * (1.0 - vFx.z);`)
       .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
       .replace('#include <emissivemap_fragment>', `
@@ -118,18 +126,44 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7);
           // readable cool rim on every enemy
           rad += vec3(0.20, 0.16, 0.42) * fr * 0.55;
-          // burn: flickering orange rim; shock: white-violet flicker; frozen: icy rim; elite: crimson-gold aura rim
-          float fl = aaNoise3(vObj * 4.0 + vec3(0.0, -uTime * 3.0, 0.0));
-          rad += vec3(2.6, 0.9, 0.2) * vStatus.x * (fr * 1.2 + smoothstep(0.55, 0.8, fl) * 0.9);
-          rad += vec3(1.6, 1.4, 3.2) * vStatus.y * step(0.55, fract(uTime * 17.0 + vSeed * 9.0)) * (0.3 + fr);
-          rad += vec3(0.5, 0.9, 1.6) * vFx.z * fr * 0.9;
-          rad += vec3(0.35, 1.2, 0.2) * vStatus.z * fr * 0.8;
+          // statuses: each element's colour as a rim (sr) + a small animated surface detail (sd), never a body fill.
+          // Both sums are capped, so any number of stacked statuses stays one rim and a few flecks; the body keeps its colours.
+          float st = uTime; vec3 sr = vec3(0.0), sd = vec3(0.0);
+          if (vStatus.x > 0.001) {        // burn: ember rim + a few rising ember flecks
+            float n = aaNoise3(vObj * 8.0 + vec3(0.0, -st * 2.6, 0.0) + vSeed * 11.0);
+            sr += vec3(1.0, 0.34, 0.07) * vStatus.x * (0.85 + 0.15 * sin(st * 9.0 + vSeed * 30.0));
+            sd += vec3(1.6, 0.5, 0.08) * vStatus.x * smoothstep(0.75, 0.86, n);
+          }
+          if (vStatus.y > 0.001) {        // shock: flickering violet rim + thin crawling arc lines
+            float n = aaNoise3(vObj * 4.0 + vec3(st * 5.0, -st * 3.0, st * 4.0) + vSeed * 7.0);
+            float fk = 0.6 + 0.4 * step(0.45, fract(st * 11.0 + vSeed * 9.0));
+            sr += vec3(0.50, 0.42, 1.0) * vStatus.y * fk;
+            sd += vec3(0.70, 0.58, 1.6) * vStatus.y * fk * (1.0 - smoothstep(0.0, 0.03, abs(n - 0.5)));
+          }
+          if (vStatus.z > 0.001) {        // poison: green rim + slow bubbling spots
+            float n = aaNoise3(vObj * 7.0 + vec3(0.0, st * 0.8, 0.0) + vSeed * 3.0);
+            sr += vec3(0.40, 0.82, 0.14) * vStatus.z * 0.8;
+            sd += vec3(0.45, 0.9, 0.12) * vStatus.z * smoothstep(0.72, 0.8, n) * 0.6;
+          }
+          if (vStatus.w > 0.001) {        // curse: pulsing violet rim + slow dark-violet wisps
+            float n = aaNoise3(vObj * 3.0 + vec3(0.0, st * 0.6, 0.0) + vSeed * 13.0);
+            sr += vec3(0.62, 0.26, 0.90) * vStatus.w * (0.75 + 0.25 * sin(st * 2.2 + vSeed * 20.0)) * 1.3;
+            sd += vec3(0.62, 0.18, 0.90) * vStatus.w * smoothstep(0.7, 0.74, n) * (1.0 - smoothstep(0.74, 0.8, n)) * 0.9;
+          }
+          if (vStatus2.x > 0.001) {       // wet: water-blue rim + glints running down
+            float n = aaNoise3(vec3(vObj.x * 9.0, vObj.y * 2.5 + st * 1.8, vObj.z * 9.0) + vSeed * 5.0);
+            sr += vec3(0.28, 0.72, 1.0) * vStatus2.x * 0.6;
+            sd += vec3(0.35, 0.8, 1.1) * vStatus2.x * smoothstep(0.8, 0.88, n) * 0.5;
+          }
+          sr += vec3(0.68, 0.88, 1.0) * max(vStatus2.y * 0.45, vFx.z * 0.6);   // chill / frozen: pale ice rim
+          sr /= max(1.0, max(sr.r, max(sr.g, sr.b)));
+          sd /= max(1.0, max(sd.r, max(sd.g, sd.b)) * 0.625);
+          rad += sr * (fr * 1.1 + fr * fr * 0.4) + sd * (1.0 - vFx.z * 0.6);
+          // elite: crimson-gold aura rim
           rad += vec3(1.8, 0.5, 0.25) * step(0.5, vFx.w) * fr * (0.9 + 0.3 * sin(uTime * 2.3));
-          // hit flash
-          // rim-weighted so an enemy that is hit continuously (DoT, beams) keeps its shape instead of turning into a white blob
-          // hit flash: mostly on the rim and below the bloom threshold — under continuous damage (DoT zones, rapid casts)
-          // the flash never decays, and a stronger one turned whole packs and the boss into white blobs
-          rad += vec3(1.0, 0.95, 1.15) * vFx.x * vFx.x * (0.1 + fr * 0.75);
+          // hit flash: warm-white rim + a faint lift (the albedo lift is in map_fragment). iFx.x is a short render-side
+          // pulse (≈0.12 s) with a refractory period, so rapid hits blink instead of holding the pack white
+          rad += vec3(1.0, 0.93, 0.84) * vFx.x * (0.03 + fr * 0.75);
           // death dissolve edge burns in the colour of the killing element
           if (aaDis > 0.001) { float edge = smoothstep(aaDis * 1.15 + 0.1, aaDis * 1.15 - 0.06, aaDn); rad += vITint.rgb * edge * 7.0; }
           totalEmissiveRadiance = rad;
@@ -163,6 +197,11 @@ export const ENEMY_PACKS = ['enemies', 'enemies2'];
 const VIS: Record<string, number> = { shardling: 1.3, dartling: 1.2, geode: 1.2, splitter: 1.25, splitterling: 1.6, wisp: 1.0, ringOrb: 1.0, sentinel: 0.62, warden: 1.25, shatteredGuardian: 1.5 };
 const BIG = new Set(['sentinel', 'warden', 'shatteredGuardian']);
 
+// Hit flash: the sim sets hitFlash = 1 on every hit and decays it slowly, so under rapid hits it never falls. The renderer
+// turns each NEW hit into a short pulse (FLASH_LEN) and ignores hits during FLASH_GAP after a pulse started, so a pack
+// under fire blinks instead of staying lit.
+const FLASH_MASK = 8191, FLASH_LEN = 0.12, FLASH_GAP = 0.3;
+
 export interface EnemyVisualInfo { id: string; radius: number; height: number; hover: number; }
 
 export class EnemyRenderer {
@@ -170,6 +209,9 @@ export class EnemyRenderer {
   readonly info = new Map<string, EnemyVisualInfo>();
   private types: (TypeRender | null)[] = [];
   private deathColors = ELEMENT_IDS.map((e) => new THREE.Color(ELEMENTS[e].core));
+  /** render-side hit flash per enemy id (& FLASH_MASK): last seen sim hitFlash, and when the current flash pulse started */
+  private flashSeen = new Float32Array(FLASH_MASK + 1);
+  private flashStart = new Float32Array(FLASH_MASK + 1).fill(-1e4);
   /** mutation bit → tint colour (rgb) + amount; set by the game from data */
   mutationTint: (mutation: number) => [number, number, number, number] | null = () => null;
 
@@ -247,6 +289,8 @@ export class EnemyRenderer {
   /** Copy the sim's SoA state into instance buffers. Call once per rendered frame. */
   sync(e: EnemyStore): void {
     for (const t of this.types) if (t) t.count = 0;
+    const now = performance.now() * 0.001;
+    const seen = this.flashSeen, start = this.flashStart;
     for (let i = 0; i < e.count; i++) {
       const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
       const k = t.count++;
@@ -260,10 +304,17 @@ export class EnemyRenderer {
       const speed = Math.hypot(e.vx[i], e.vz[i]);
       const st = e.state[i], stT = e.stateTime[i];
       const dying = st === 2, spawning = st === 0;
-      (t.iAnim.array as Float32Array).set([e.anim[i], Math.min(1.5, speed / 2.5 + 0.1), e.attack[i], ((e.id[i] * 0.6180339887) % 1)], a);
-      (t.iFx.array as Float32Array).set([e.hitFlash[i], dying ? Math.min(1, stT / 0.7) : 0, e.frozen[i], e.elite[i]], a);
-      (t.iStatus.array as Float32Array).set([e.burn[i], e.shock[i], e.poison[i], e.curse[i]], a);
-      (t.iStatus2.array as Float32Array).set([e.wet[i], e.chill[i], e.airborne[i], spawning ? Math.max(0, 1 - stT / 0.5) : 0], a);
+      const ia = t.iAnim.array as Float32Array;
+      ia[a] = e.anim[i]; ia[a + 1] = Math.min(1.5, speed / 2.5 + 0.1); ia[a + 2] = e.attack[i]; ia[a + 3] = (e.id[i] * 0.6180339887) % 1;
+      const fk = e.id[i] & FLASH_MASK, hf = e.hitFlash[i];
+      if (hf > seen[fk] + 0.05 && now - start[fk] > FLASH_GAP) start[fk] = now;
+      seen[fk] = hf;
+      const fAge = now - start[fk], flash = fAge < FLASH_LEN ? 1 - fAge / FLASH_LEN : 0;
+      const fx = t.iFx.array as Float32Array;
+      fx[a] = dying ? 0 : flash * flash; fx[a + 1] = dying ? Math.min(1, stT / 0.7) : 0; fx[a + 2] = e.frozen[i]; fx[a + 3] = e.elite[i];
+      const s1 = t.iStatus.array as Float32Array, s2 = t.iStatus2.array as Float32Array;
+      s1[a] = e.burn[i]; s1[a + 1] = e.shock[i]; s1[a + 2] = e.poison[i]; s1[a + 3] = e.curse[i];
+      s2[a] = e.wet[i]; s2[a + 1] = e.chill[i]; s2[a + 2] = e.airborne[i]; s2[a + 3] = spawning ? Math.max(0, 1 - stT / 0.5) : 0;
       const ti = t.iTint.array as Float32Array;
       if (dying) { const dc = this.deathColors[e.deathElement[i] % 10]; ti[a] = dc.r; ti[a + 1] = dc.g; ti[a + 2] = dc.b; ti[a + 3] = 0; }
       else { const mt = e.mutation[i] ? this.mutationTint(e.mutation[i]) : null; if (mt) { ti[a] = mt[0]; ti[a + 1] = mt[1]; ti[a + 2] = mt[2]; ti[a + 3] = mt[3]; } else { ti[a] = 1; ti[a + 1] = 1; ti[a + 2] = 1; ti[a + 3] = 0; } }

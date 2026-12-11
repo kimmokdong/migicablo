@@ -23,7 +23,7 @@ import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour
 const Q = new Int32Array(2048);
 const START = 1;                 // the wall starts 1 m in front of the player
 
-function wave(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, dx: number, dz: number, second: boolean): FxRt | null {
+export function wave(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, dx: number, dz: number, second: boolean): FxRt | null {
   const pl = ctx.player;
   const size = CAST.area * weatherMul(ctx, 'waterSize');
   const reach = p.reach ?? 18;
@@ -66,6 +66,9 @@ registerSpellFx('tidalWave', (ctx, f) => {
   }
   const d = Math.min(reach, START + speed * f.age);
   f.data[0] = d;
+  // M3 greatTsunami: when the primary wall reaches its end, a BACKWASH wave runs back toward the origin for `backwash` m
+  // (dmg × backDmg, drags what it meets back along the path; data[2] = 2). Base tidalWave rows have no `backwash`.
+  if (p.backwash && f.data[2] === 0 && f.n[10] === 0 && d >= reach - 1e-6) { f.n[10] = 1; backwash(ctx, f, p); }
   f.x = f.n[0] + f.dx * d; f.z = f.n[1] + f.dz * d;
   f.power = envelope(f.age, f.life, 0.08, 0.2);
   const moving = d < reach - 1e-6;
@@ -109,6 +112,21 @@ registerSpellFx('tidalWave', (ctx, f) => {
     worldReaction(ctx, f.x, f.z, Math.max(1.5, hw), 'water', f.depth);
   }
 });
+
+function backwash(ctx: SimCtx, f: FxRt, p: Readonly<Record<string, number>>): void {
+  const reach = f.n[3], speed = f.n[2];
+  const ex = f.n[0] + f.dx * reach, ez = f.n[1] + f.dz * reach;
+  const len = p.backwash ?? 8;
+  const g = spawnChildFx(ctx, f, {
+    kind: 'tidalWave', beh: 'tidalWave', x: ex, z: ez, dx: -f.dx, dz: -f.dz, radius: f.radius, length: f.length,
+    life: (len - START) / speed + 0.2, dmg: f.dmg * (p.backDmg ?? 0.5), hitEvery: 0,
+  });
+  if (!g) return;
+  g.n[0] = ex + f.dx * START; g.n[1] = ez + f.dz * START; g.n[2] = speed; g.n[3] = len; g.n[4] = p.backCarry ?? 4;
+  g.n[5] = p.backPuddles ? Math.min(len, (p.puddleEvery ?? 6) * 0.5) : 1e9; g.n[6] = 1; g.n[7] = f.n[7]; g.n[8] = 0; g.n[9] = f.n[9];
+  g.n[10] = 1;
+  g.data[0] = START; g.data[1] = len; g.data[2] = 2;
+}
 
 /** Seconds since the first contact with enemy `id` (hit memory written by fxCanHit; Infinity if unknown). */
 function contactAge(f: FxRt, id: number, now: number): number {

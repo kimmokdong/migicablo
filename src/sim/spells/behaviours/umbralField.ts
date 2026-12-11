@@ -15,7 +15,7 @@ import { type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { resolveEnemy } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
-import { registerDeathRule } from '../../statuses';
+import { registerDeathRule, statusColumns } from '../../statuses';
 import { nearestEnemy, queryCircle } from '../../spatial';
 import { weatherMul, worldReaction } from '../../environment';
 import { CAST, CHANNEL_OUT, fxSpec, spawnSpellFx, envelope, channelReleased, steered, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
@@ -73,6 +73,12 @@ registerSpellFx('umbralField', (ctx, f) => {
   s.lifesteal = p?.drain ?? 0;
   if (p?.slow) { s.status2 = 'slow'; s.status2Power = p.slow; s.status2Dur = tick + 0.1; }
   for (let j = 0; j < n; j++) if (e.state[Q[j]] === EnemyState.Alive) hitEnemy(ctx, Q[j], s);
+  // M3 voidVeil: enemies inside are BLINDED for `blind` s after each tick (enemyAI: they lose the player; not bosses)
+  if (p?.blind) {
+    const c = statusColumns(e);
+    const until = ctx.time + p.blind;
+    for (let j = 0; j < n; j++) { const i = Q[j]; if (c.state[i] === EnemyState.Alive && c.blindT[i] < until) c.blindT[i] = until; }
+  }
 });
 
 // ---- Lv3 wraiths: enemies dying inside a field (any cause) release a homing wraith

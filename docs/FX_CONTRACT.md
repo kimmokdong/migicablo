@@ -1194,6 +1194,66 @@ fusePartnerFromLevel`); the fuse card still needs both parents at Lv5. `REACTION
 **Removed from the obtainable set**: `thunderstorm`, `absoluteZero` (no SpellDef, profile or behaviour; kinds
 `stormCloud`, `absoluteZeroNova`, `coldAura`, `hellfireMeteor`, `fireWall`, chain `thunderstorm` / `iceShards`, bursts
 `thunderStrike`, `thunderclap`, `statueShatter` are no longer emitted). Their code is parked in `src/sim/spells/parked/`.
+
+#### 9.2.2 M3 — first-tier evolutions for the other seven base spells (2026-12-11)
+
+Every base spell now has exactly one tier-1 evolution (`EVOLUTION_RECIPES`), each in its base spell's cell, mana class
+and (for sustained) anchor kind; rows are manual numbers (`DESIGNED_ROWS`). All numbers are placeholders. None of them
+has a built-in reaction, so no `REACTION_EXCLUSIONS` were added. `spellId` on every fx below is the evolution id.
+
+| id | 이름 | cell (= base) | mana | fx kinds (new **bold**) | events (new **bold**) |
+|---|---|---|---|---|---|
+| greatTsunami | 대해일 | tap × direction, cd 7→6.5 | 11→13 | tidalWave (data[2] = **2** backwash), puddle | as tidalWave |
+| plagueSpores | 역병 포자 | sustained × none, anchor miasmaTrail | 22→24 | miasmaTrail, miasmaCloud, miasmaMini (n[6] = 1 burst cloud) | **sporeBurst** |
+| eyeOfStorm | 폭풍의 눈 | sustained × none, anchor galeStorm | 30→34 | galeStorm (radius grows), galeBlade, **stormBlade**, cyclone (Lv3) | as galeBlades |
+| tectonicShift | 지각 변동 | tap × point | 36→40 | spireTelegraph, stoneSpire (data[3] = 1 leaves rubble) | as stoneSpires + env `rubbleSpawn` |
+| sanctumPrisms | 성광의 프리즘 | channel × direction (per s) | 20→22 | prismRay × 3/5 (from the prism), **sanctumPrism** | as prismRay |
+| voidVeil | 공허의 장막 | channel × point (per s) | 15→17 | umbralField, **voidShade** | **shadeRise**, **shadeBurst** |
+| singularity | 특이점 | sustained × point, anchor gravityWell | 26→27 | gravityWell, debrisShard (beh **orbitDebris** while orbiting), wellTether | as gravityWell |
+
+Per kind / event (layouts; unchanged fields as in the base spell's section):
+
+- **tidalWave backwash** (greatTsunami): when the primary wall (data[2] = 0) reaches its end it spawns a child
+  `tidalWave` with data[2] = 2 that runs BACK toward the caster: x,z start at the old end, dx,dz = reversed, data[1] =
+  backwash length (10 m), dmg × 0.5, drags enemies along its own direction (back toward the caster). Lv2: it leaves
+  puddles; Lv3: the second wall (data[2] = 1) as tidalWave, no backwash of its own. Render: same wall, flipped
+  direction (a foamier / lower look for data[2] = 2 would read well).
+- **plagueSpores burst cloud**: fx `miasmaMini` (beh `miasmaCloud`), n[5] = 1 (mini), **n[6] = 1** (burst cloud), radius
+  2 → 2.5, life 3 s; also an env `poisonCloud` object (fire → gas explosion, wind pushes it). At most 4 (Lv1) / 6
+  (Lv2+) burst clouds alive. **`sporeBurst`** burst event: x, y = ground + 0.5, z, radius = burst radius, power 0.7,
+  elements ['poison']. Spored state is the sim column `sporeT` (expiry time); not sent to render — a "spored" mark on
+  enemies would need a new snapshot field (not added).
+- **eyeOfStorm**: `galeStorm` radius grows from 3.6 to ×1.4 over its life (read `radius` every frame). **`stormBlade`**
+  (new): thrown blade, x,z position (y 1), dx,dz flight direction, 14 m/s, radius 0.5, length 1.2, life = range / 14
+  (≈ 0.65 s), pierce 2 → 4; 6 (Lv1) / 8 (Lv2+) thrown at once, evenly spread, every 1.5 s (Lv3 1.0 s). The fallback
+  renders it as a projectile (name matches `blade`).
+- **tectonicShift**: one `spireTelegraph` (radius = fault-line half length 6 → 7, data[0] = delay, data[1] = centre
+  radius, dx,dz = aim), then `stoneSpire`s: the centre (r 3), a line of r 1.1 spires along dx,dz both ways
+  (Lv3: + a second line across → an X), Lv2+ a ring of 8 around the centre; erupting 0.05 s apart outward. Each
+  line's END spire has **data[3] = 1**: when it erupts the env `rubble` object appears there (env event `rubbleSpawn`;
+  dynamic rubble cap 6 alive, 30 s). Lv3 aftershock as stoneSpires.
+- **sanctumPrisms**: 3 (Lv3: 5) `prismRay` beams; their **x,z is the prism point** 2.5 m ahead of the player along the
+  centre aim (not the player), dx,dz each beam's own direction, data[6] = its offset (−0.3 … +0.3 rad, Lv3 ±0.35),
+  radius 0.6 (thinner). The first beam also burns the short stalk player → prism (no extra kind; draw a beam from the
+  player to the prism). **`sanctumPrism`** (new): the prism node, x,z = prism point, y offset 1.3, dx,dz = centre
+  direction, radius 0.5, power = beam power, life ∞ (dies with the beam on release). The fallback draws a zone ring.
+- **voidVeil**: `umbralField` as umbralField (radius 3.6 → 4.2). Enemies inside are blinded (sim column `blindT`;
+  enemyAI: non-boss enemies drift slowly along their facing, cancel wind-ups, deal no contact damage) — not in the
+  snapshot (a "blind" mark would need a new field). **`voidShade`** (new): x,z position (moves at 7 m/s), y offset
+  0.9, radius 0.5, dx,dz heading, life 4 s, data[0] = strike flash 1 → 0 (strikes every 0.5 s), at most 2 (Lv1) / 4
+  (Lv2+) alive. **`shadeRise`** (x, ground + 0.5, z, radius 1, power 0.6) when one rises from a corpse;
+  **`shadeBurst`** (x, y, z of the shade, radius 2, power 0.8) when a Lv3 shade fades. The fallback draws `voidShade`
+  as a zone ring (name matches no projectile pattern).
+- **singularity**: `gravityWell` as gravityWell (pull 4 s, implosion r 3.5 → 4). `orbit` (4 → 6) **`debrisShard`** fx
+  with beh **`orbitDebris`** ride the thrown well, then circle it at data[1] = 3.5 m (data[0] = angle, 3 rad/s), dx,dz
+  = tangent, y offset 1, radius 0.45, power = the well's. At the implosion they vanish (Lv1–2) or (Lv3) keep their id
+  and fly straight out as ordinary `debrisShard` projectiles (16 m/s, 6 m). Render: the existing `debrisShard` visual
+  follows x,z each frame.
+
+**Other M3 sim changes**: `registerDeathWatch` in `src/sim/statuses.ts` (called on every death); status columns
+`sporeT`, `blindT`; enemyAI blind branch; small optional hooks in the base behaviours (tidalWave `backwash`, miasma
+`CLOUD_HOOK`, galeBlades `grow` / `throwEvery`, stoneSpires data[3] rubble, prismRay `prism` / `prismAt`, umbralField
+`blind`, gravityWell `orbit` / `fling`) — base rows do not carry these keys, so the base spells are unchanged.
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)
