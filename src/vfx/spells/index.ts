@@ -17,6 +17,8 @@ import { registerPuddle } from './puddle';
 import { registerHellfire } from './hellfire';
 import { registerGlacier } from './glacier';
 import { registerStormDeluge } from './stormDeluge';
+import { registerEmSingularity } from './emSingularity';
+import { registerThermalShock } from './thermalShock';
 
 export function registerAllVfx(sys: VfxSystem): void {
   registerFallbacks(sys);   // first: bespoke modules below override the '*' handlers they care about
@@ -36,4 +38,6 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerHellfire(sys);
   registerGlacier(sys);
   registerStormDeluge(sys);
+  registerEmSingularity(sys);
+  registerThermalShock(sys);
 }

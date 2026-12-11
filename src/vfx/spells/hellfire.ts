@@ -101,6 +101,7 @@ export class HellfireTrailBurst extends OneShotVisual {
 
 export function registerHellfire(sys: VfxSystem): void {
   sys.register('hellfirePit', () => new HellfirePitVisual());
+  sys.register('meteorPit', () => new HellfirePitVisual());   // thermalShock Lv2 burning ground (same look, low light)
   sys.registerOneShot('hellfireTrail', () => new HellfireTrailBurst());
   sys.on('burst', 'hellfireTrail', (s, ev) => {
     const v = s.oneShot<HellfireTrailBurst>('hellfireTrail'); if (!v) return;

@@ -10,6 +10,12 @@
 // GROUND scorch (lingers), hot inner contact ring, fire ring at R (hit radius), glowing cracks, fake-light glow.
 // LIGHT  strong flickering orange point light.  SCREEN heat-haze column, ignition shock.
 // Phases: ignition (column rises in 0.4 s) → sustain (breathing) → end 1.2 s (collapses upward into smoke + sparks).
+// v2 (M4): the tornado runs a 12 m lane along the aim, then holds (Lv2: grows by feeding, then chases). The column
+// LEANS with its motion (top trailing behind the travel direction, measured from the position change) and settles to a
+// slow precession when it holds; the radius is read every frame (growth scales the waist / flare / height / ground).
+// Light kept moderate (a strong point light washes the enemies out).
+//   'tornadoTrail' [G]: a scorched strip segment with low flames; data[0] = 1 flaring (Lv3 expiry) → taller flames.
+//   'emberBolt' (Lv3, 8 on expiry): a glowing ember with a short flame trail and sparks; no light.
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -104,6 +110,7 @@ export class InfernoTornadoVisual extends EntityVisual {
   private ring!: Decal; private contact!: Decal; private scorch!: Decal; private glow!: Decal; private cracks!: Decal; private grounds: Decal[] = [];
   private lamp!: VLight; private hazeFx!: DistortFx;
   private R = 3; private H = 9; private rb = 1; private rt = 3; private lv = 0; private leanA = 0;
+  private px = 0; private pz = 0; private vx = 0; private vz = 0; private lx = 0; private lz = 0;
 
   protected onInit(s: FxState): void {
     this.endDuration = 1.2;
@@ -152,7 +159,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     this.grounds.length = 0; this.grounds.push(this.scorch, this.glow, this.cracks, this.contact, this.ring);
     for (const d of this.grounds) { d.x = s.x; d.z = s.z; d.commit(); }
     const gy = this.em.groundY;
-    this.lamp = this.light(s.x, gy + 2.5, s.z, 1, 0.32, 0.07, 55 * R, R * 4.5, 0.25, 0, 0.8);
+    this.lamp = this.light(s.x, gy + 2.5, s.z, 1, 0.32, 0.07, 22 * R, R * 3.2, 0.25, 0, 0.8);
     this.hazeFx = this.haze(s.x, gy, s.z, rt * 2.6, this.H * 1.15, 0, 2);
     // ignition burst
     this.sys.screen.shock(s.x, gy, s.z, R * 1.8, 0.03, 0.5, 0.1);
@@ -161,6 +168,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     this.em.size = 1;
     this.sys.feedback.shake(0.1 + 0.08 * lv);
     this.leanA = this.rng.next() * TAU;
+    this.px = s.x; this.pz = s.z; this.vx = this.vz = this.lx = this.lz = 0;
   }
 
   protected onUpdate(s: FxState, dt: number): void { this.animate(s, dt); }
@@ -181,6 +189,18 @@ export class InfernoTornadoVisual extends EntityVisual {
   protected override onEndUpdate(s: FxState, dt: number): void { this.animate(s, dt); }
 
   private animate(s: FxState, dt: number): void {
+    // live radius (feeding growth): the column and the ground follow it smoothly
+    if (!this.ending && s.radius > 0) {
+      const R0 = this.R + (Math.max(1, s.radius) - this.R) * Math.min(1, dt * 3);
+      this.R = R0; this.H = Math.min(10.5, 6.5 + 0.6 * R0); this.rb = 0.45 + 0.1 * R0; this.rt = 1.1 + 0.36 * R0;
+      this.scorch.size(R0 * 1.05); this.glow.size(R0 * 1.3); this.cracks.size(R0 * 0.55); this.contact.size(this.rb * 1.6); this.ring.size(R0 * 1.04);
+    }
+    // motion → lean: the top trails behind the travel direction; settles when the tornado holds
+    if (dt > 0) {
+      const k = Math.min(1, dt * 4);
+      this.vx += ((s.x - this.px) / dt - this.vx) * k; this.vz += ((s.z - this.pz) / dt - this.vz) * k;
+    }
+    this.px = s.x; this.pz = s.z;
     const R = this.R, H = this.H, rb = this.rb, rt = this.rt, lv = this.lv, P = this.sys.particles, em = this.em, rng = this.rng, t = this.sys.time;
     const gy = this.sys.ground(s.x, s.z);
     em.groundY = gy;
@@ -190,7 +210,11 @@ export class InfernoTornadoVisual extends EntityVisual {
     const breathe = 1 + 0.035 * Math.sin(t * 3.1) + 0.02 * Math.sin(t * 7.3);
     // lean precesses slowly; wobble travels up the column
     this.leanA += dt * 0.5;
-    const leanX = Math.cos(this.leanA) * 0.22 * rt, leanZ = Math.sin(this.leanA) * 0.22 * rt;
+    const sp = Math.hypot(this.vx, this.vz), mv = Math.min(1, sp / 3);
+    const wantX = Math.cos(this.leanA) * 0.22 * rt * (1 - mv) - (sp > 0.01 ? this.vx / sp : 0) * 0.45 * rt * mv;
+    const wantZ = Math.sin(this.leanA) * 0.22 * rt * (1 - mv) - (sp > 0.01 ? this.vz / sp : 0) * 0.45 * rt * mv;
+    const lk = Math.min(1, dt * 3); this.lx += (wantX - this.lx) * lk; this.lz += (wantZ - this.lz) * lk;
+    const leanX = this.lx, leanZ = this.lz;
     const lift = endT * endT * H * 0.6;                 // end: the column lifts off and stretches upward
     const hh = H * (0.08 + 0.92 * rise) * (1 + endT * 0.35);
     for (let i = 0; i < this.shells.length; i++) {
@@ -231,7 +255,7 @@ export class InfernoTornadoVisual extends EntityVisual {
       this.contact.alpha = 0.85 + 0.15 * Math.sin(t * 11);
       for (const d of this.grounds) { d.x = s.x; d.z = s.z; d.commit(); }
     }
-    this.lamp.set(s.x + leanX * 0.2, gy + 2.5, s.z + leanZ * 0.2); this.lamp.intensity = 55 * R * (0.3 + 0.7 * rise);
+    this.lamp.set(s.x + leanX * 0.2, gy + 2.5, s.z + leanZ * 0.2); this.lamp.intensity = 22 * R * (0.3 + 0.7 * rise);
     this.hazeFx.at(s.x, gy, s.z); this.hazeFx.u.uStrength.value = 0.016 * live * rise;
     // particles (rates per second × dt; P.count() applies quality + budget)
     em.vx = s.vx; em.vz = s.vz; em.vy = 0;
@@ -269,6 +293,67 @@ export class InfernoTornadoVisual extends EntityVisual {
   }
 }
 
+// ---- tornadoTrail: burning strip segment -------------------------------------------------------------------------
+const TRAIL_FLAME: PSpec = {
+  blend: 'alpha', life: [0.35, 0.6], size: [0.4, 0.7], sizeEnd: 0.3, speed: [0.3, 0.8], gravity: -2, drag: 1.5,
+  sprite: SPRG.flame, orient: Orient.Upright, rot: [-0.25, 0.25], ramp: RAMP.fire, ramp0: [0.6, 0.75], ramp1: 0.3, rampTex: 0.85,
+  intensity: [1.3, 1.7], alpha: [0.6, 0.85], additive: 0.3, fadeIn: 0.1, fadeOut: 0.45, priority: 3,
+};
+const TRAIL_FLARE: PSpec = { ...TRAIL_FLAME, size: [0.7, 1.2], speed: [1, 2.5], priority: 2 };
+class TornadoTrailVisual extends EntityVisual {
+  private scorch!: Decal; private glow!: Decal; private fade = 1;
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.6; this.fade = 1;
+    const r = Math.max(0.6, s.radius);
+    const sc = this.scorch = this.decal(DecalType.Scorch); sc.x = s.x; sc.z = s.z; sc.size(r * 1.1); sc.rot = this.rng.next() * TAU;
+    sc.color = [0.03, 0.015, 0.01]; sc.color2 = [1.2, 0.18, 0.02]; sc.seed = this.rng.next(); sc.fadeIn = 0.2;
+    const g = this.glow = this.decal(DecalType.Glow); g.x = s.x; g.z = s.z; g.size(r * 1.4); g.color = [0.45, 0.08, 0.01]; g.fadeIn = 0.1;
+    this.pose(s, 0);
+  }
+  protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
+  private pose(s: FxState, dt: number): void {
+    const pw = clamp01(s.power) * this.fade, flare = s.dataLen > 0 && s.data[0] > 0.5 ? 1 : 0, r = Math.max(0.6, s.radius);
+    this.scorch.p0 = 0.4 + 0.4 * pw + 0.2 * flare; this.scorch.alpha = 0.6 * pw; this.scorch.commit();
+    this.glow.alpha = (0.12 + 0.5 * flare) * pw; this.glow.commit();
+    if (dt <= 0 || pw < 0.1) return;
+    const P = this.sys.particles, em = this.em, gy = this.sys.ground(s.x, s.z);
+    em.at(s.x, gy + 0.05, s.z); em.groundY = gy; em.vx = em.vy = em.vz = 0;
+    P.disc(flare ? TRAIL_FLARE : TRAIL_FLAME, (flare ? 14 : 3) * r * dt * pw, em, r * 0.8);
+  }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
+}
+
+// ---- emberBolt ----------------------------------------------------------------------------------------------------
+const BOLT_CORE: PSpec = { life: [0.05, 0.06], size: [0.55, 0.65], sprite: SPR.glow_soft, ramp: RAMP.fire, ramp0: 0.85, ramp1: 0.8, intensity: [1.6, 1.8], fadeIn: 0.2, fadeOut: 0.5, priority: 1 };
+const BOLT_SPARK: PSpec = {
+  life: [0.2, 0.35], size: [0.05, 0.09], speed: [0.5, 1.5], gravity: 3, sprite: SPR.ember, ramp: RAMP.fire, ramp0: [0.8, 0.92], ramp1: 0.5,
+  intensity: [2, 3], fadeOut: 0.5, priority: 3,
+};
+class EmberBoltVisual extends EntityVisual {
+  private trail!: Ribbon; private fade = 1;
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.15; this.fade = 1;
+    const t = this.trail = this.ribbon(1);
+    t.tex = RibbonTex.Flame; t.noise = 0.6; t.scroll = 3; t.uvScale = 0.7; t.seed = this.rng.next();
+    t.halo = [1.6, 0.3, 0.04]; t.core = [2.4, 1.1, 0.25]; t.coreWidth = 0.3; t.taper0 = 1; t.taper1 = 0; t.width = 0.2;
+    this.pose(s, 0);
+  }
+  protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
+  private pose(s: FxState, dt: number): void {
+    const pw = clamp01(s.power + 0.3) * this.fade;
+    if (!this.ending) { const t = this.trail; t.trailPush(s.x, s.y, s.z, 0.12, 8); t.alpha = 0.9 * pw; t.commit(); }
+    if (dt <= 0) return;
+    const P = this.sys.particles, em = this.em;
+    em.at(s.x, s.y, s.z); em.groundY = this.sys.ground(s.x, s.z); em.vx = em.vy = em.vz = 0; em.intensity = pw;
+    P.point(BOLT_CORE, 1, em); P.point(BOLT_SPARK, 18 * dt, em);
+    em.intensity = 1;
+  }
+  protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.15); }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
+}
+
 export function registerInfernoTornado(sys: VfxSystem): void {
+  sys.register('tornadoTrail', () => new TornadoTrailVisual());
+  sys.register('emberBolt', () => new EmberBoltVisual());
   sys.register('infernoTornado', () => new InfernoTornadoVisual());
 }

@@ -74,7 +74,10 @@ Open after M1:
   singularity ring brightness, stormDeluge rain on bright ground, hellfire pit light washing out enemies.
   All numbers placeholders; damage share is very uneven (hellfire ≫ eyeOfStorm / plagueSpores).
 
-## Fusion reachability — needs a user decision (found 2026-12-11, M4)
+## Fusion reachability — USER DECISION 2026-12-11: conditions stay as they are
+**The user decided: do not change the fusion conditions (two un-evolved Lv5 base spells). Build all 45 fusions and test
+them; for testing, use a bot that never picks evolution (`--cards no-evolve`) so every run can fuse.** The options listed
+below are NOT to be implemented; they are kept only as the record of what was measured.
 Measured (`tools/sim/run.ts` prints a `mastery:` line per run): with a bot that evolves on mastery, a fusion was eligible
 for 0 s in 8 of 8 runs. A fusion needs two un-evolved Lv5 base spells; the evolve card arrives 1 s after mastery and
 spells master 0:30–6 min apart. Also only 4 of 45 recipes exist and off-pool elements are filtered, so 3 of 12 runs never
