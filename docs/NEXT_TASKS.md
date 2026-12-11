@@ -93,15 +93,18 @@ Testing: `npx tsx tools/sim/fusions.ts` (forced fuse → 2 min per fusion at F1 
 `--cards no-evolve` bots. 17 of 45 fusions have appeared in a bot run. Placeholder numbers; several fusions are weak
 (toxicCurrent, toxicCondensate F1 need another poison source), and three `no-evolve` objective runs died at 11–12 min
 after picking weak fusions.
-Presentation status (2026-12-11 evening): VFX done for Tier S (12) and a first pass for Tier A (15; weak on bright
-ground: blackFlame nearly invisible, crystalConductor fence never seen, solarFocus / plasmaOrb / blazingBile cone
-faint, auroraVeil thin arcs instead of a curtain, fungalColony flat lime caps, sinkhole small — polish pass sent).
-Tier B (18) still on fallbacks. Icons: 47 of 65 painted (Tier B 18 missing; thunderRavens to redo — ravens too dark).
-Icon rule (user): the icon must show what the spell does; prompts are written from the in-game description
-(`docs/game/art-spec.md`, briefs `codex-brief-ui-art-fusions-a1/a2.md` as the template).
-Still to do: ally visuals (HP bar, friendly tint), enemy-state markers for fear / root / corrode / irradiate / dazzle /
-hex / black flame / stasis, hiding sunk enemies, snapping teleported enemies (render agent), a look at the new icons
-in the real HUD / cards.
+Presentation status (2026-12-11 night): every one of the 65 spells has bespoke VFX and a painted icon.
+- VFX: Tier S (12) and Tier A (15) polished; Tier B (18) is a first pass (`src/vfx/spells/fusionsC1–C3.ts`). Weak on
+  bright ground: vacuumCorridor (nearly invisible), graveGrasp (hands read as slabs), mirage (small), toxicRadiance
+  (faint until the last ring), cometOrbit (flat disc), mudGolem (orange blob), sanctuaryMonolith dome — polish pass sent.
+- Allies (golem, thralls, decoys) are drawn by the VFX layer from primitives with an HP bar.
+- Enemy renderer draws black flame / stasis / fear / root / corrode / irradiate / dazzle / hex on the body and hides
+  sunk enemies; root / irradiate / dazzle / hex are subtle at play distance. Hovering marks need the enemy store passed
+  to the VFX layer (a `src/scenes` hook).
+- Icons: rule from the user — the icon must show what the spell does (`docs/game/art-spec.md`; briefs
+  `codex-brief-ui-art-fusions-*.md`). Dim at real size: frozenTide, thunderRavens, flashRail, duneWake, wailingGale.
+- Never captured: several end-of-life moments (monolith topple, golem collapse, thrall expiry burst, tidalLock crest).
+- Dev note: `dev.killAll()` on hexed enemies raises no thralls (natural deaths do).
 
 ## Next milestones (in this order unless the user says otherwise)
 1. (done) Evolution lines tier 1 for all ten elements. Apex tier (III) is not designed in detail yet.
