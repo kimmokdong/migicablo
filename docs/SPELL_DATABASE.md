@@ -115,6 +115,9 @@ spell needs extra values.
 > generated: arcLash, chainLightning, crystalGlacier, emSingularity, gravityWell, hellfire, magmaEruption, meteorFall,
 > mudGolem, sanctuaryMonolith, singularity, sinkhole, stoneSpires, tectonicShift, telluricSurge, thermalShock,
 > whiteout). Spells with a per-projectile `dmg` and a level-dependent `count` / `bolts` get a stat row `dmgPerCast`.
+> Survival pass (fire character): `fireball` dmg 15/17/19/21/23 → **19/21/23/25/27**, blast r 1.5/1.5/1.6/1.6/1.7 →
+> **1.8/1.8/1.9/1.9/2.0** (reticle aoe 1.5 → 1.8); `hellfire` dmg 30/33/36 → **34/37/40**, r 2/2.1/2.2 → **2.2/2.3/2.4**.
+> Measured balance table (no tuning from it yet): `tools/sim/out/spellTable.md` (`npx tsx tools/sim/spellTable.ts`).
 
 
 | Input model | Player input | Limiter | Level-ups raise |

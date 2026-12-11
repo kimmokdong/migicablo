@@ -14,6 +14,7 @@ import { EnemyState, type InputState, type OfferCard, type SpellSlotView, type S
 import { makeArenaWorld } from '../../src/world/testWorld';
 import { CHARACTERS } from '../../src/data/characters';
 import { ENEMY_TYPES } from '../../src/data/enemies';
+import { DIRECTOR } from '../../src/data/director';
 import { REACTIONS, REACTION_PARAMS } from '../../src/data/reactions';
 import { SPELLS } from '../../src/data/spells/index';
 import type { ElementId } from '../../src/data/elements';
@@ -28,6 +29,14 @@ const MINUTES = Number(arg('--minutes', '8'));
 const POLICIES = arg('--policies', 'mono-fire,mono-ice,mono-lightning,mixed-fire,mixed-ice,mixed-lightning').split(',');
 const JSON_OUT = arg('--json', '');
 const DIFF = Number(arg('--difficulty', '1')) as 0 | 1 | 2;     // 1 = normal (0 = 순례)
+const HURT = process.argv.includes('--hurt');
+// --capacity: kill CAPACITY instead of survival — the player cannot die and the director's alive target is × 2.5, so
+// kills are not capped by how many enemies spawn (at normal density every build clears the field and kills per mana
+// then only measures thrift)
+const CAPACITY = process.argv.includes('--capacity');
+const INVINCIBLE = CAPACITY;
+if (CAPACITY) { const a = DIRECTOR.alive as unknown as number[]; for (let k = 0; k < a.length; k++) a[k] = Math.round(a[k] * 2.5); }
+const HURT_BY: Record<string, number> = {};
 
 /** Reaction partners per character element, best first (REACTIONS: the partner's hit or status reacts with ours). */
 const PARTNERS: Record<string, ElementId[]> = {
@@ -76,16 +85,22 @@ interface Row {
 function median(a: number[]): number { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
 
 function run(policy: string, seed: string): Row {
-  const [mode, el] = policy.split('-') as ['mono' | 'mixed', ElementId];
+  // pair-<partner>: 재의 순례자 (fire) + exactly that one partner element (put into the run's element pool if the seed
+  // left it out — measurement only); otherwise mono-<el> / mixed-<el> as before
+  const [mode0, el0] = policy.split('-') as ['mono' | 'mixed' | 'pair', ElementId];
+  const pairWith = mode0 === 'pair' ? el0 : null;
+  const mode: 'mono' | 'mixed' = mode0 === 'pair' ? 'mixed' : mode0;
+  const el: ElementId = mode0 === 'pair' ? 'fire' : el0;
   const ch = Object.values(CHARACTERS).find(c => c.element === el);
   if (!ch) throw new Error(`no character for ${el}`);
-  const sim = createSim({ seed, characterId: ch.id, difficulty: DIFF, world: makeArenaWorld(seed) });
+  const sim = createSim({ seed, characterId: ch.id, difficulty: DIFF, world: makeArenaWorld(seed), dev: INVINCIBLE ? { invincible: true } : undefined });
   const mb = createBot(sim, 'kite', seed), cb = createCardBot('balanced', seed);
   CAST_OPTS.reacts = mode === 'mixed' ? reactsNow : null;
   const allowed = new Set<ElementId>([el]);
   const pool = sim.ctx.offers.pool;
   // the two best partners the run offers (a third partner element would only spread the level-ups thinner)
-  const partners = mode === 'mixed' ? PARTNERS[el].filter(p => pool.includes(p)).slice(0, 2) : [];
+  if (pairWith && !pool.includes(pairWith)) pool.push(pairWith);
+  const partners = pairWith ? [pairWith] : mode === 'mixed' ? PARTNERS[el].filter(p => pool.includes(p)).slice(0, 2) : [];
   const elementsOk = (els: readonly ElementId[]): boolean => {
     if (mode === 'mono') return els.every(x => x === el);
     for (const x of els) if (!allowed.has(x)) {
@@ -99,6 +114,9 @@ function run(policy: string, seed: string): Row {
     let s = scoreCard(cb, sim, c);
     // mixed: a new partner spell is the point of the policy (first partners preferred)
     if (mode === 'mixed' && c.kind === 'newSpell' && c.elements.some(x => !allowed.has(x))) s += 30 - partners.indexOf(c.elements[0]) * 3;
+    // mixed, like a sensible player: the starter + one primer + one detonator — no 4th spell; level-ups go into those
+    if (mode === 'mixed' && c.kind === 'newSpell' && sim.player.spells.length >= 3) return -Infinity;
+    if (mode === 'mixed' && (c.kind === 'spellLevel' || c.kind === 'evolve' || c.kind === 'fuse')) s += 15;
     return s;
   };
   const resolve = () => {
@@ -165,6 +183,12 @@ function run(policy: string, seed: string): Row {
     }
     const evs = sim.drainEvents();
     for (const ev of evs) if (ev.t === 'reaction' && ev.kind !== 'wardBreak') { crowdN++; crowdSum += ev.count ?? 1; }
+    if (HURT) for (const ev of evs) if (ev.t === 'playerHit') {       // --hurt: who hurts the player (nearest enemy)
+      const e = ctx.enemies; let best = -1, bd = 1e9;
+      for (let i = 0; i < e.count; i++) { if (e.state[i] !== EnemyState.Alive) continue; const d = Math.hypot(e.x[i] - ev.x, e.z[i] - ev.z); if (d < bd) { bd = d; best = i; } }
+      const key = best < 0 ? '?' : `${e.elite[best] ? 'E:' : ''}${ENEMY_TYPES[e.type[best]].id}${bd > 3 ? '(far)' : ''}`;
+      HURT_BY[key] = (HURT_BY[key] ?? 0) + ev.amount;
+    }
     botObserve(mb, evs);
     const p = sim.player;
     n++; if ((p.mana ?? 0) < (p.maxMana ?? 100) * 0.2) low++;
@@ -189,7 +213,7 @@ const f1 = (v: number) => Number.isFinite(v) ? v.toFixed(1) : '—';
 const rows: Row[] = [];
 for (const pol of POLICIES) for (const seed of SEEDS) { rows.push(run(pol, seed)); }
 const mean = (a: number[]) => { const b = a.filter(Number.isFinite); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : NaN; };
-console.log(`combat v3 measurement — ${MINUTES} min, seeds ${SEEDS.join(',')}, movement kite, difficulty ${DIFF}`);
+console.log(`combat v3 measurement — ${MINUTES} min, seeds ${SEEDS.join(',')}, movement kite, difficulty ${DIFF}${CAPACITY ? ', CAPACITY (invincible, alive ×2.5)' : ''}`);
 console.log('policy           surv  died kills  spent  k/100m  <20%m rapidOK cadence  react  dot  top(spell)            in/s: regen pass  hit kill react | TTK s trash mid elite | elems 1/2/3+  reactions crowd wardBrk');
 for (const pol of POLICIES) {
   const rs = rows.filter(r => r.policy === pol);
@@ -210,6 +234,7 @@ for (const pol of POLICIES) {
     '|', el.map(v => pct(v / elT)).join('/'), '  ', String(Math.round(mean(rs.map(r => r.reactions)))), f1(mean(rs.map(r => r.crowd))), String(Math.round(mean(rs.map(r => r.wardBreaks)))),
   ].join(' '));
 }
+if (HURT) console.log('\ndamage taken by nearest enemy type:', Object.entries(HURT_BY).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => `${k} ${Math.round(v)}`).join(' · '));
 console.log('\nper run: policy seed | spells at the end');
 for (const r of rows) console.log(`  ${r.policy} ${r.seed} ${r.died ? `died ${f1(r.survived / 60)}m` : 'alive'} | ${r.spells.join(' ')}`);
 if (JSON_OUT) (await import('node:fs')).writeFileSync(JSON_OUT, JSON.stringify(rows, null, 1));

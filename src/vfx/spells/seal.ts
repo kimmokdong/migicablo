@@ -105,7 +105,7 @@ class SealFieldVisual extends EntityVisual {
     // ---- device column ---------------------------------------------------------------------------------------------
     // idle: slim slow beacon · running: grows with progress · paused: cold, dim, frozen height · done: short soft teal glow
     let colH: number, colW: number, colA: number;
-    if (done) { lerp3(this.cH, DONE_C, k); lerp3(this.cC, DONE_C, k); colH = 2.5; colW = 0.5; colA = 0.45 * clamp01(this.doneT / 0.8); }
+    if (done) { lerp3(this.cH, DONE_C, k); lerp3(this.cC, DONE_C, k); colH = 5; colW = 0.6; colA = 0.75 * clamp01(this.doneT / 0.8); }   // the permanent "done" marker: a calm teal column readable from far
     else if (paused) { lerp3(this.cH, COLD_H, k); lerp3(this.cC, COLD_C, k); colH = 1.5 + 11 * prog; colW = 0.55 + 0.6 * prog; colA = 0.4 + 0.15 * Math.sin(t * 2.4); }
     else if (running) { lerp3(this.cH, ARC_H, k); lerp3(this.cC, ARC_C, k); colH = 1.5 + 11 * prog; colW = 0.6 + 0.9 * prog; colA = 0.65 + 0.35 * prog; }
     else { lerp3(this.cH, IDLE_H, k); lerp3(this.cC, IDLE_C, k); colH = 6; colW = 0.45; colA = 0.25 + 0.3 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.6), 2); }
@@ -116,7 +116,7 @@ class SealFieldVisual extends EntityVisual {
     this.colA.setPoint(0, s.x, y0, s.z); this.colA.setPoint(1, s.x, y0 + this.colH * 0.85, s.z); this.colA.pw[0] = this.colA.pw[1] = 1; this.colA.n = 2;
     this.colA.width = colW * 1.8; this.colA.alpha = colA * (done ? 0.3 : 0.55); this.colA.commit();
     const b = this.base; b.x = s.x; b.z = s.z;
-    if (done) { b.size(2.4); b.color = DONE_C; b.alpha = 0.5 * clamp01(this.doneT / 0.8); }
+    if (done) { b.size(3.2); b.color = DONE_C; b.alpha = 0.7 * clamp01(this.doneT / 0.8); }
     else { b.size(2 + 2.5 * prog); b.color = paused ? COLD_C : idle ? IDLE_H : ARC_C; b.alpha = idle ? 0.25 : paused ? 0.25 : 0.35 + 0.4 * prog; }
     b.commit();
     this.lamp.set(s.x, gy + 2 + 3 * prog, s.z);

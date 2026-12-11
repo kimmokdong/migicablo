@@ -230,7 +230,8 @@ const WEATHER_HINTS: Partial<Record<Weather, Partial<Record<ElementId, string>>>
   lowGravity: { gravity: 'env.lowGravity.boostsPull', wind: 'env.lowGravity.longAirborne' },
   manaStorm: { lightning: 'env.manaStorm.boostsLightning' },
   crystalResonance: { light: 'env.crystalResonance.boostsLight' },
-  dimensionalRift: { dark: 'env.dimensionalRift.boostsDark', gravity: 'env.dimensionalRift.boostsGravity' },
+  // combat v3: no dark hint — the rift only widens gravity (ENV.dimensionalRift.gravityRadius); nothing boosts dark there
+  dimensionalRift: { gravity: 'env.dimensionalRift.boostsGravity' },
 };
 
 const num = (n: number) => Math.round(n * 1000) / 1000;

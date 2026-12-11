@@ -255,6 +255,14 @@ html.ui-art .slot.evolved::before { display: none; }
 .hud-mana { height: 0.5rem; width: 12.5rem; }
 .hud-mana .fill { background: linear-gradient(180deg, #a9d4ff 0%, #4b8df0 45%, #2a56b8 100%); }
 .hud-manarow .mnum { font-size: var(--fs-xs); font-family: var(--font-display); color: #b9d6ff; letter-spacing: 0.03em; }
+.hud-manarow { position: relative; }
+.hud-manarow .mgain { position: absolute; left: 100%; margin-left: 0.4rem; bottom: 0; opacity: 0; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-display); font-weight: 700; font-size: max(var(--fs-s), 12.5px); color: #cfe6ff; text-shadow: 0 0 0.5rem #4b8df0, 0 1px 0 #000; }
+.hud-manarow .mgain.on { animation: mgain-rise 1.1s ease-out both; }
+@keyframes mgain-rise { 0% { opacity: 0; transform: translateY(0.3rem) scale(0.8); } 15% { opacity: 1; transform: scale(1.15); }
+  70% { opacity: 1; transform: translateY(-0.2rem); } 100% { opacity: 0; transform: translateY(-0.6rem); } }
+.hud-mana.gain { animation: hud-mana-gain 520ms ease-out; }
+@keyframes hud-mana-gain { 0% { box-shadow: 0 0 0 1px #cfe6ff, 0 0 14px #6fb4ff; filter: brightness(1.7); } 100% { box-shadow: none; filter: none; } }
 .hud-mana.hit { animation: hud-bar-hit 260ms ease-out; box-shadow: 0 0 0 1px #6fa8ff, 0 0 10px #4b8df0; }
 .slot .skey { position: absolute; left: 50%; top: -0.75rem; transform: translateX(-50%); z-index: 2; padding: 0 0.3rem; min-width: 1.1rem; text-align: center; white-space: nowrap;
   font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs); letter-spacing: 0.04em; color: #fff6d8;

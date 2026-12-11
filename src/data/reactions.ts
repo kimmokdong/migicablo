@@ -102,16 +102,16 @@ export function reactionIndex(id: string): number { return REACTIONS.findIndex(r
 /** Numbers of individual reactions (docs §2.1). */
 export const REACTION_PARAMS = {
   // combat v3 Stage B: burst reactions about ×2 and scaling with the triggering hit (`hitFrac` × the hit's damage)
-  shatter: { bonus: 3, shards: 6, shardFrac: 0.6 },
+  shatter: { base: 20, bonus: 3, shards: 6, shardFrac: 0.6 },
   toxicDetonation: { minStacks: 3, perStack: 12, splash: 0.6, hitFrac: 0.8 },
   conductiveSurge: { frac: 2.0, base: 20 },
-  flashFreeze: { freeze: 1.5, eliteChill: 4, hitFrac: 1.5 },
+  flashFreeze: { base: 15, freeze: 1.5, eliteChill: 4, hitFrac: 1.5 },
   steamBurst: { base: 40, burnFrac: 3, hitFrac: 1.8, cap: 240, capPerMin: 10, cloudRadius: 3, cloudLife: 2 },
   purgingFlare: { base: 80, maxHp: 0.12, maxHpElite: 0.04, maxHpBoss: 0.01, capHit: 5, healPer: 1, healCap: 5, hitFrac: 0.5 },
   gravitySlam: { base: 60, maxHp: 0.1, splash: 0.6, grounded: 2, hitFrac: 0.5 },
   overload: { base: 60, frac: 1.8 },
-  mudRoot: { root: 1.6, frac: 1.0, slow: 0.4 },
-  refraction: { frac: 1.2, dazzle: 1.5 },
+  mudRoot: { base: 15, root: 1.6, frac: 1.0, slow: 0.4 },
+  refraction: { base: 15, frac: 1.2, dazzle: 1.5 },
   curseDischarge: { base: 40, frac: 1.4, spread: 4 },
   crystalConduct: { jumps: 2 },
   thermalCrack: { wet: 2 },
@@ -124,9 +124,18 @@ export const REACTION_PARAMS = {
   barrierBreak: { stun: 0.6, eliteStun: 0.3, flash: 20 },
   // combat v3 Stage B: elites wear an elemental ward (damage × `mul`) that comes off at once by its matching reaction,
   // or slowly: after `erode` × max HP of (already reduced) damage. Break → stun `stun` s + flash.
-  ward: { mul: 0.35, erode: 0.5, stun: 0.8, flash: 30 },
+  ward: { mul: 0.5, erode: 0.4, stun: 0.8, flash: 30 },
   wideReactions: 1.15,
 } as const;
+
+/** Combat v3 reaction power — ONE formula for every burst / crowd reaction (UI may show it):
+ *    damage = (base × L + frac × H) × (1 + reaction potency)
+ *    L = 1 + perLevel × (player level − 1)          — the flat part grows with the player, not with one spell's level
+ *    H = max(triggering hit, primerFrac × priming hit) — the stronger of the two spells involved (the priming hit is the
+ *        last player-spell hit that put a status on this enemy; it is used once, by the reaction that consumes it)
+ *  `base` / `frac` are each reaction's own REACTION_PARAMS (frac = hitFrac / frac / bonus; toxicDetonation's per-stack
+ *  value is also × L). Modifier reactions (hitMul) multiply the triggering hit only. */
+export const REACTION_SCALE = { perLevel: 0.12, primerFrac: 1 } as const;
 
 /** Combat v3: which elements put each reaction status on an enemy (for elite wards: a ward is only ever a reaction
  *  whose trigger element and one of its primer elements are both in the run's element pool). */

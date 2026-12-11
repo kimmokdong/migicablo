@@ -16,11 +16,11 @@ export const EVOLVED_SPELLS = [
   // heat per tick, combustAt, combust + combustHp × max HP (elite 1 %, boss 0.25 %) · maxPits ·
   // II-2 trailEvery m → path burst r trailR, trailDmg · II-3 erupt: the ground erupts on expiry (eruptDmg, r = pit r).
   spell('hellfire', '지옥불', ['fire'], 1, 'aim', 16, ['burn'], [
-    { cd: 0.6, dmg: 30, radius: 2, speed: 18, burn: 5, pitR: 1.5, pitLife: 2, pitDps: 8, heat: 1, combustAt: 5,
+    { cd: 0.6, dmg: 34, radius: 2.2, speed: 18, burn: 5, pitR: 1.5, pitLife: 2, pitDps: 8, heat: 1, combustAt: 5,
       combust: 24, combustHp: 0.03, maxPits: 4 },
-    { cd: 0.6, dmg: 33, radius: 2.1, speed: 18, burn: 5, pitR: 1.5, pitLife: 2.5, pitDps: 8, heat: 1, combustAt: 5,
+    { cd: 0.6, dmg: 37, radius: 2.3, speed: 18, burn: 5, pitR: 1.5, pitLife: 2.5, pitDps: 8, heat: 1, combustAt: 5,
       combust: 24, combustHp: 0.03, maxPits: 4, trailEvery: 5, trailR: 1, trailDmg: 8 },
-    { cd: 0.58, dmg: 36, radius: 2.2, speed: 19, burn: 6, pitR: 1.6, pitLife: 2.5, pitDps: 10, heat: 1, combustAt: 5,
+    { cd: 0.58, dmg: 40, radius: 2.4, speed: 19, burn: 6, pitR: 1.6, pitLife: 2.5, pitDps: 10, heat: 1, combustAt: 5,
       combust: 24, combustHp: 0.03, maxPits: 4, trailEvery: 5, trailR: 1, trailDmg: 9, erupt: 1, eruptDmg: 24 },
   ], { fxKind: 'hellfire', tags: ['projectile', 'aoe', 'zone'] }),
 

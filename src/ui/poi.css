@@ -12,7 +12,7 @@
 .hud-prompt .pt-ico svg { width: 100%; height: 100%; }
 .hud-prompt .pt-col { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
 .hud-prompt .pt-main { color: #fff4d8; }
-.hud-prompt .pt-sub { font-family: var(--font-body); font-weight: 500; font-size: var(--fs-s); letter-spacing: 0.02em; color: var(--text-2); }
+.hud-prompt .pt-sub { font-family: var(--font-body); font-weight: 500; font-size: max(var(--fs-s), 12px); letter-spacing: 0.02em; color: var(--text-2); }
 .hud-prompt .pt-sub:empty { display: none; }
 .hud-prompt.blocked .pt-main { color: #d9c9a8; }
 .hud-prompt.blocked .pt-ico { filter: grayscale(0.7) brightness(0.8); }

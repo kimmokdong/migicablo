@@ -65,8 +65,8 @@ enemy('hexwisp', '저주 정령', 'wisp', 'ranged', 30, 3.1, 0.48, 5, 4, 90, {
 enemy('bloomwisp', '개화 정령', 'wisp', 'support', 45, 2.35, 0.53, 5, 6, 240, {
   params: { radius: 7, healRate: 0.04, interval: 0.25, range: 7 },
 });
-enemy('sentinel', '파수병', 'guardian', 'charger', 125, 2.45, 0.95, 15, 10, 300, {
-  armor: 0.2, scale: 1.35, mass: 4, params: { ...charge, warning: 0.95, dashSpeed: 14, slamRadius: 3, slamDamage: 14 },
+enemy('sentinel', '파수병', 'guardian', 'charger', 125, 2.45, 0.95, 12, 10, 300, {
+  armor: 0.2, scale: 1.35, mass: 4, params: { ...charge, warning: 0.95, dashSpeed: 14, slamRadius: 3, slamDamage: 10 },
 });
 enemy('bulwark', '방벽 수호자', 'guardian', 'defender', 90, 2.1, 0.82, 10, 7, 300, {
   armor: 0.16, mass: 3, spawnWeight: 2, params: { frontalShield: 1, turnRate: 1.0, bash: 1, bashWarn: 0.45, bashReach: 1.3, bashHalfAngle: 1.0, bashCooldown: 1.1 },   // shield turns ≤ 1 rad/s (~57°/s): circling close or dashing past flanks it
@@ -81,7 +81,7 @@ enemy('broodrift', '균열 산란체', 'rift', 'summoner', 120, 1.95, 0.82, 8, 1
   mass: 2.5, params: { cooldown: 6, warning: 0.85, radius: 3, children: 3, cap: 12, range: 20 },
 });
 enemy('ringOrb', '고리 구체', 'construct', 'turret', 69, 1.35, 0.62, 6, 7, 360, {
-  spawnWeight: 3, params: { cooldown: 5, warning: 1, life: 0.4, length: 22, radius: 0.65, damage: 13, range: 21 },
+  spawnWeight: 3, params: { cooldown: 5, warning: 1, life: 0.4, length: 22, radius: 0.65, damage: 9, range: 21 },
 });
 enemy('prismCore', '프리즘 핵', 'construct', 'support', 93, 1.9, 0.65, 6, 9, 480, {
   params: { radius: 8, shield: 0.25, interval: 8, range: 8 },
@@ -101,7 +101,7 @@ enemy('collapseWraith', '붕괴의 망령', 'collapse', 'chaser', 29, 5.8, 0.41,
 export const TIERS = {
   trash: { hp: 2.0, ids: ['shardling', 'dartling', 'wisp', 'hexwisp', 'blinker', 'splitterling', 'collapseWraith'] },
   mid: { hp: 1.3, ids: ['geode', 'splitter', 'bloomwisp', 'bulwark', 'sentinel', 'devourer', 'broodrift', 'ringOrb', 'prismCore'],
-    unlock: { geode: 60, splitter: 75, bloomwisp: 90, bulwark: 150, sentinel: 180 } as Record<string, number> },
+    unlock: { geode: 60, splitter: 75, bloomwisp: 90, bulwark: 150 } as Record<string, number> },
 } as const;
 for (const def of ENEMY_TYPES) {
   if ((TIERS.trash.ids as readonly string[]).includes(def.id)) { def.tier = 'trash'; def.hp = Math.round(def.hp * TIERS.trash.hp); }

@@ -68,11 +68,12 @@ export class FrostLanceVisual extends EntityVisual {
     P.sphere(SNOW, 14 * dt * Math.min(2, this.w), em, 0.25 * this.w);
     // frost creep along the path every ~1.1 m
     const d = Math.hypot(s.x - this.sx, s.z - this.sz);
-    if (d - this.lastFrost >= 1.2) {
+    // combat v3: 서리 창 is a rapid spell (~3 casts/s) — a sparse, short frost trail so the ground does not fill up
+    if (d - this.lastFrost >= 2.6) {
       this.lastFrost = d;
       const f = this.sys.decals.alloc(DecalType.Frost);
       f.x = s.x + this.rng.sym(0.15); f.z = s.z + this.rng.sym(0.15); f.hx = (0.45 + this.lv * 0.15) * Math.min(1.6, this.w); f.hz = 1.1 + this.lv * 0.2; f.rot = -yaw + this.rng.sym(0.3);
-      f.color = [0.22, 0.38, 0.6]; f.color2 = [0.15, 0.4, 0.9]; f.alpha = 0.7; f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.25; f.life = 2.4; f.fadeOut = 1.2; f.commit();
+      f.color = [0.22, 0.38, 0.6]; f.color2 = [0.15, 0.4, 0.9]; f.alpha = 0.7; f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.2; f.life = 1.3; f.fadeOut = 0.7; f.commit();
     }
   }
   protected override onEnd(s: FxState): void {
@@ -83,12 +84,12 @@ export class FrostLanceVisual extends EntityVisual {
     const sys = this.sys, P = sys.particles, em = this.em, lv = this.lv;
     em.at(s.x, s.y, s.z); em.vx = s.dx * 3; em.vz = s.dz * 3; em.vy = 0; em.groundY = sys.ground(s.x, s.z);
     if (this.small) { P.sphere(SHARD, 4, em, 0.1, 0.4); em.vx = em.vz = 0; P.sphere(BURST_MIST, 1, em, 0.2); return; }
-    P.sphere(SHARD, 10 + 8 * lv, em, 0.2, 0.4);
-    P.sphere(FLAKE, 8 + 6 * lv, em, 0.3, 0.3);
+    P.sphere(SHARD, 6 + 4 * lv, em, 0.2, 0.4);
+    P.sphere(FLAKE, 4 + 3 * lv, em, 0.3, 0.3);
     em.vx = em.vz = 0;
-    P.point(BURST_FLASH, 1, em); P.sphere(BURST_MIST, 4, em, 0.3);
-    sys.lights.pulse(s.x, s.y + 0.4, s.z, 0.3, 0.6, 1, 20, 5, 0.01, 0.04, 0.3, 2);
-    const fr = sys.decals.alloc(DecalType.Frost); fr.x = s.x; fr.z = s.z; fr.size(1.4 + lv * 0.5); fr.color = [0.22, 0.38, 0.6]; fr.color2 = [0.2, 0.5, 1.1]; fr.p0 = 0.9; fr.seed = this.rng.next(); fr.spawn = sys.time; fr.fadeIn = 0.15; fr.life = 3; fr.fadeOut = 1.4; fr.commit();
+    P.point(BURST_FLASH, 1, em); P.sphere(BURST_MIST, 2, em, 0.3);
+    sys.lights.pulse(s.x, s.y + 0.4, s.z, 0.3, 0.6, 1, 12, 4, 0.01, 0.04, 0.2, 3);
+    const fr = sys.decals.alloc(DecalType.Frost); fr.x = s.x; fr.z = s.z; fr.size(1.4 + lv * 0.5); fr.color = [0.22, 0.38, 0.6]; fr.color2 = [0.2, 0.5, 1.1]; fr.p0 = 0.9; fr.seed = this.rng.next(); fr.spawn = sys.time; fr.fadeIn = 0.15; fr.life = 1.6; fr.fadeOut = 0.8; fr.commit();
   }
 }
 

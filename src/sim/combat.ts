@@ -24,6 +24,7 @@ import { weatherMul, weatherAdd, resonanceFactor, phaseDamageMul } from './envir
 import { queryCircle } from './spatial';
 
 export interface HitSpec {
+  doubled?: boolean;        // combat v3: the rain's second lightning strike (never doubles again)
   amount: number;                      // base damage before mods
   elements: readonly ElementId[];      // split evenly (fusion); first element is the "killing" element
   spellId: string;                     // '' for world/reaction damage without a spell owner
@@ -311,6 +312,11 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     STATUS_OVR.isIce = has(els, 'ice');
     const noBurn = rk === R.evaporate;
     if (spec.status && !(noBurn && spec.status === 'burn')) applyHitStatus(ctx, i, spec.status, spec.statusPower, spec.statusDur, depth);
+    // combat v3: remember the priming hit (REACTION_SCALE: a later reaction uses the stronger of primer and trigger)
+    if ((spec.status || spec.status2) && !spec.reaction && !spec.dot && !spec.world && spec.spellId && dmg > 0) {
+      const ph = (e as unknown as { primeHit?: Float32Array }).primeHit;
+      if (ph) ph[i] = dmg;
+    }
     if (spec.status2 && !(noBurn && spec.status2 === 'burn')) applyHitStatus(ctx, i, spec.status2, spec.status2Power, spec.status2Dur, depth);
     if (!spec.dot) {
       if (weatherAdd(ctx, 'windHitChill') > 0 && has(els, 'wind')) applyStatus(ctx, i, 'chill', weatherAdd(ctx, 'windHitChill'), STATUS.chill.duration, depth);
@@ -325,6 +331,13 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   // ---- M5b flashRail Ionized Line: a Lightning or Light hit on an ionized enemy chains to +1 target (50 %)
   const ionT = (e as unknown as { ionT?: Float32Array }).ionT;
   if (ionT && ionT[i] > 0 && !spec.dot && !spec.ionChain && dmg > 0 && (has(els, 'lightning') || has(els, 'light')) && depth < 3) ionChain(ctx, i, spec, dmg, depth);
+
+  // ---- rain (WEATHER.rain.lightningDouble): a lightning spell hit may strike twice (the second strike never doubles)
+  if (!spec.dot && !spec.reaction && !spec.world && !spec.conduct && !spec.ionChain && !spec.doubled && spec.spellId && dmg > 0 &&
+      has(els, 'lightning') && e.state[i] === EnemyState.Alive && e.hp[i] > 0) {
+    const dbl = weatherAdd(ctx, 'lightningDouble');
+    if (dbl > 0 && ctx.rng.combat.next() < dbl) hitEnemy(ctx, i, { ...spec, doubled: true });
+  }
 
   // ---- kill
   if (e.state[i] === EnemyState.Alive && e.hp[i] <= 0) {

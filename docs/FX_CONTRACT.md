@@ -1734,8 +1734,8 @@ struck enemy) and **`curseDischarge`** (lightning arcs + the curse jumping on)).
 
 **Elite wards.** Elites and mini-bosses (not bosses) spawn with an elemental ward (`EnemyStore.ward?: Uint8Array`,
 0 = none / broken, else `REACTIONS` index + 1 — `REACTIONS[ward − 1].id` names the ONE reaction that breaks it; only
-reactions the run's element pool can make). While warded the elite takes × 0.35 damage; the matching reaction breaks
-the ward at once; otherwise it erodes after 0.5 × max HP of (reduced) damage. A break emits `{ t: 'reaction', kind:
+reactions the run's element pool can make). While warded the elite takes × 0.5 damage (was 0.35 in the first cut); the
+matching reaction breaks the ward at once; otherwise it erodes after 0.4 × max HP of (reduced) damage (was 0.5). A break emits `{ t: 'reaction', kind:
 'wardBreak', count: 1 }` at the elite, stuns it 0.8 s and deals a 30-damage flash. Suggested look: a shell tinted with
 the colours of the reaction's two elements, with the reaction's icon over the elite; shatter on `wardBreak`.
 
@@ -1756,6 +1756,18 @@ projectile and whose count changes with level. Suggested label: "시전당 총 �
 cap 40 % (was 30 %). Shock: micro-stun 0.35 s (was 0.15), elite 0.15 s (was 0.08), every 1.5 s at most (was 1.0).
 Stagger: 0.7 s (was 0.4), elite 0.35 s (was 0.2). Curse: damage taken + 2 × the spell's value (base curse +30 %, was
 +15 %), boss cap +15 % (was +10 %); the +50 % vulnerability cap is unchanged.
+
+**Reaction power — one formula** (`REACTION_SCALE` in `src/data/reactions.ts`, 2026-12-12 second pass): every burst /
+crowd reaction deals `(base × L + frac × H) × (1 + reaction potency)` with `L = 1 + 0.12 × (player level − 1)` and
+`H = max(triggering hit, priming hit)` — the priming hit is the last player-spell hit that put a status on that enemy,
+used once by the reaction that consumes it. So a build that spreads its level-ups still gets strong reactions. Each
+reaction's own `base` / `frac` are its `REACTION_PARAMS` (shatter, flashFreeze, mudRoot and refraction gained a `base`).
+UI may show it as e.g. "반응 위력: 기본 × (1 + 레벨당 12 %) + 두 마법 중 강한 쪽 피해 × 비율".
+
+**Rain double strike** (`WEATHER.rain.lightningDouble` 0.15, was data only): in rain a lightning spell hit has a 15 %
+chance to strike the same enemy again (one more ordinary `hit` event; the second strike never doubles). **Dimensional
+rift card hint:** the `dark` hint (`env.dimensionalRift.boostsDark`) is no longer shown — nothing in the rift boosts
+dark; only the gravity hint remains (the ko.ts key is now unused).
 
 **Wind resonance collision** (`RESONANCE.wind.collision` 0.2, was data only): with wind resonance a wind hit that knocks
 an enemy back slams it into up to 2 enemies just behind it; they and it take 20 % of the hit (40 % boosted). No new

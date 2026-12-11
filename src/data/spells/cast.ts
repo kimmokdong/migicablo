@@ -114,11 +114,11 @@ export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
   // combat v3 Stage A: fireball becomes the fire RAPID spell — short cooldown, small cost, a small blast (r 1.5) that
   // still applies Burn. One orb per cast (extra orbs only from passives); Lv5 Great Orb every 8th cast.
   fireball: [
-    { cd: 0.5, dmg: 15, count: 1, radius: 1.5, speed: 22, burn: 3 },
-    { cd: 0.5, dmg: 17, count: 1, radius: 1.5, speed: 22, burn: 3.5 },
-    { cd: 0.48, dmg: 19, count: 1, radius: 1.6, speed: 23, burn: 4, kindling: 1, kindleDmg: 8 },
-    { cd: 0.47, dmg: 21, count: 1, radius: 1.6, speed: 24, burn: 4, spread: 1.6, kindling: 1, kindleDmg: 10, pool: 2, poolDps: 5 },
-    { cd: 0.46, dmg: 23, count: 1, radius: 1.7, speed: 24, burn: 4.5, spread: 1.6, kindling: 1, kindleDmg: 12, pool: 2, poolDps: 6, greatEvery: 8, greatDmg: 70, greatR: 3.5, ring: 3, ringDps: 10 },
+    { cd: 0.5, dmg: 19, count: 1, radius: 1.8, speed: 22, burn: 3 },
+    { cd: 0.5, dmg: 21, count: 1, radius: 1.8, speed: 22, burn: 3.5 },
+    { cd: 0.48, dmg: 23, count: 1, radius: 1.9, speed: 23, burn: 4, kindling: 1, kindleDmg: 8 },
+    { cd: 0.47, dmg: 25, count: 1, radius: 1.9, speed: 24, burn: 4, spread: 1.6, kindling: 1, kindleDmg: 10, pool: 2, poolDps: 5 },
+    { cd: 0.46, dmg: 27, count: 1, radius: 2.0, speed: 24, burn: 4.5, spread: 1.6, kindling: 1, kindleDmg: 12, pool: 2, poolDps: 6, greatEvery: 8, greatDmg: 70, greatR: 3.5, ring: 3, ringDps: 10 },
   ],
   stoneSpires: [
     { cd: 0.9, dmg: 60, radius: 2.6, delay: 0.45, ring: 0 },
@@ -193,7 +193,7 @@ const BASE: Record<string, ProfileRow> = {
   // combat v3 Stage A (2026-12-12): the rapid cell is fireball + frostLances (small cost); chainLightning is a tap
   frostLances: { input: 'rapid', aim: 'direction', shape: 'line', range: 16, aoe: 0, mana: [3, 3, 3, 3, 3] },
   chainLightning: { input: 'tap', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [9, 9, 10, 10, 11] },
-  fireball: { input: 'rapid', aim: 'direction', shape: 'line', range: 16, aoe: 1.5, mana: [4, 4, 4, 4, 4] },
+  fireball: { input: 'rapid', aim: 'direction', shape: 'line', range: 16, aoe: 1.8, mana: [4, 4, 4, 4, 4] },
   tidalWave: { input: 'tap', aim: 'direction', shape: 'beam', range: 18, aoe: 0, mana: [8, 8, 9, 9, 10] },
   stoneSpires: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 2.6, mana: [28, 29, 30, 31, 32] },
   // combat v3 Stage A: channels re-tuned for the income without hit / kill refunds (see the header table)

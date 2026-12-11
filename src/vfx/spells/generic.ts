@@ -74,7 +74,7 @@ const K = {
 };
 const ARC = { width: 0.08, halo: [0.8, 0.6, 3] as [number, number, number], core: [4, 3.8, 6] as [number, number, number], outer: [0, 0, 0] as [number, number, number], outerWidth: 0, roughness: 0.25, forks: 1, forkLen: 0.5, rejitter: 0.05, segments: 3, arch: 0.3 };
 
-function kill(sys: VfxSystem, ev: Extract<SimEvent, { t: 'kill' }>): void {
+export function kill(sys: VfxSystem, ev: Extract<SimEvent, { t: 'kill' }>): void {
   const P = sys.particles, gy = sys.ground(ev.x, ev.z), cy = gy + Math.max(0.6, ev.radius);
   em.reset().at(ev.x, cy, ev.z); em.groundY = gy;
   const s = 0.7 + Math.min(1.5, ev.radius) * 0.5 + (ev.elite ? 0.5 : 0);

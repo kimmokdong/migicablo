@@ -13,7 +13,7 @@
 //
 // Supersedes the temporary src/ui/reactionUiData.ts (same exported names, plus the coordinator's API below).
 import { REACTIONS, REACTION_EXCLUSIONS, REACTION_PARAMS, STATUS, type ReactionRule } from '../data/reactions';
-import { SPELLS } from '../data/spells/index';
+import { SPELLS, spellMakesHeavy } from '../data/spells/index';
 import type { ElementId } from '../data/elements';
 import type { EnemyStore } from '../sim/api';
 import { t, has, elementName } from '../i18n/index';
@@ -74,15 +74,12 @@ export function spellStatuses(id: string, level?: number): Set<string> {
   return out;
 }
 export function spellElements(id: string): ElementId[] { return ((SPELLS[id]?.elements ?? []) as ElementId[]).slice(); }
-/** Heavy hits (Shatter): every Earth hit is heavy (sim isHeavy). Other spells deal heavy hits only in some of their
- *  behaviours (meteor impacts, golem slams …) — data has no flag for that yet, so only a `heavy` tag counts. */
-export function isHeavySpell(id: string): boolean {
-  const d = SPELLS[id];
-  return !!d && ((d.elements as ElementId[]).includes('earth') || (d.tags ?? []).includes('heavy'));
-}
+/** Heavy hits (Shatter): earth spells and spells whose behaviour code makes heavy hits — the data helper the sim's
+ *  SpellSlotView.heavy also uses (§9.6). */
+export function isHeavySpell(id: string): boolean { return spellMakesHeavy(id); }
 
 /** Does a set of applied statuses satisfy a reaction's need? (chill builds to Freeze; any Poison can reach 3 stacks.) */
-function leaves(st: Set<string>, need: ReactStatus): boolean {
+export function leaves(st: Set<string>, need: ReactStatus): boolean {
   switch (need) {
     case 'freeze': return st.has('freeze') || st.has('chill');
     case 'poison': case 'poison3': return st.has('poison');
@@ -145,7 +142,7 @@ export function buildReactions(spells: Array<{ id: string; level?: number } | st
 // ── live enemies (HUD) ──────────────────────────────────────────────────────────────────────────────────────────────
 /** The sim's authoritative timers live on the same store object (sim/statuses.ts statusColumns); they are read when
  *  present (exact, = sim hasStatus), else the public 0..1 visual channels (UI mock stores). */
-type Timers = Partial<Record<'frozenT' | 'poisonN' | 'wetT' | 'burnT' | 'curseT' | 'airT' | 'shockT' | 'chillAmt' | 'pullT' | 'groundedT', Float32Array>>;
+type Timers = Partial<Record<'frozenT' | 'poisonN' | 'wetT' | 'burnT' | 'curseT' | 'airT' | 'shockT' | 'chillAmt' | 'pullT' | 'groundedT', Float32Array>> & { rIcd?: Float32Array[] };
 const TOX = REACTION_PARAMS.toxicDetonation.minStacks;
 /** Does enemy `i` carry what reaction status `s` needs right now? */
 export function enemyHas(e: EnemyStore, i: number, s: ReactStatus): boolean {
@@ -166,6 +163,13 @@ export function enemyHas(e: EnemyStore, i: number, s: ReactStatus): boolean {
     case 'shield': return e.shield[i] > 0;
   }
 }
+/** Can reaction `r` fire on enemy `i` now: it carries the status AND the per-target re-arm time (0.5 s after a reaction,
+ *  §9.6) has passed (read from the sim's columns when present). */
+export function readyOn(e: EnemyStore, i: number, r: ReactionInfo): boolean {
+  if (!enemyHas(e, i, r.status)) return false;
+  const icd = (e as EnemyStore & Timers).rIcd;
+  return !(icd && r.rule >= 0 && icd[r.rule] && icd[r.rule][i] > 0);
+}
 /** Reactions spell `id` can set off, in priority order (cached; exclusions applied). */
 const TRIG = new Map<string, ReactionInfo[]>();
 export function triggerList(id: string): readonly ReactionInfo[] {
@@ -176,7 +180,7 @@ export function triggerList(id: string): readonly ReactionInfo[] {
 /** The reaction spell `id` would set off on enemy `i` now (highest priority; per-target cooldowns ignored), or null. */
 export function detonatable(id: string, e: EnemyStore, i: number): ReactionInfo | null {
   const l = triggerList(id);
-  for (let k = 0; k < l.length; k++) if (enemyHas(e, i, l[k].status)) return l[k];
+  for (let k = 0; k < l.length; k++) if (readyOn(e, i, l[k])) return l[k];
   return null;
 }
 
@@ -202,7 +206,7 @@ export function scanDetonatable(
       const dx = ex - s.x, dz = ez - s.z;
       if (dx * dx + dz * dz > s.r * s.r) continue;
       for (let j = 0; j < l.length && j <= best[k]; j++) {
-        if (!enemyHas(e, i, l[j].status)) continue;
+        if (!readyOn(e, i, l[j])) continue;
         if (j < best[k]) { best[k] = j; cnt[k] = 0; sx[k] = 0; sz[k] = 0; }
         cnt[k]++; sx[k] += ex; sz[k] += ez;
         break;

@@ -9,7 +9,9 @@ import type { SimEvent } from '../src/sim/api';
 import { hitEnemy, type HitSpec } from '../src/sim/combat';
 import { statusColumns, updateStatuses } from '../src/sim/statuses';
 import { breakWard, pickWard } from '../src/sim/reactions';
-import { REACTIONS, REACTION_PARAMS, STATUS } from '../src/data/reactions';
+import { REACTIONS, REACTION_PARAMS, REACTION_SCALE, STATUS } from '../src/data/reactions';
+import { WEATHER } from '../src/data/environment';
+import { readFileSync } from 'node:fs';
 import { ENEMY_TYPES, INNATE } from '../src/data/enemies';
 import { DIRECTOR } from '../src/data/director';
 import { SPELLS, spellMakesHeavy } from '../src/data/spells';
@@ -149,4 +151,36 @@ test('heavy flag: earth spells and heavy-hitting behaviours; per-cast total row 
   const per = rows.find(r => r.key === 'dmgPerCast'), dmg = rows.find(r => r.key === 'dmg'), cnt = rows.find(r => r.key === 'count');
   assert.ok(per && dmg && cnt, multi!.id);
   assert.ok(Math.abs(per!.value - dmg!.value * cnt!.value) < 1e-6);
+});
+
+test('reaction power: the flat part grows with the player level; the proportional part uses the stronger of primer and trigger', () => {
+  const surge = (level: number, primer: number): number => {
+    const sim = mk(`v3b-pow-${level}-${primer}`);
+    pack(sim, 2);
+    sim.ctx.player.level = level;
+    const e = statusColumns(sim.ctx.enemies);
+    e.wetT[0] = 5; e.wetT[1] = 5;
+    (sim.ctx.enemies as unknown as { primeHit: Float32Array }).primeHit[0] = primer;
+    const hp = sim.ctx.enemies.hp[1];
+    hitEnemy(sim.ctx, 0, spec('lightning', { amount: 10 }));
+    return hp - sim.ctx.enemies.hp[1];       // the wet neighbour takes the surge
+  };
+  const P = REACTION_PARAMS.conductiveSurge;
+  const lo = surge(1, 0), hi = surge(11, 0), primed = surge(1, 100);
+  const L11 = 1 + REACTION_SCALE.perLevel * 10;
+  assert.ok(Math.abs((hi - lo) / lo - (P.base * (L11 - 1)) / (P.base + P.frac * 10)) < 0.05, `level ${lo} → ${hi}`);
+  assert.ok(primed > lo * 3, `a strong primer (100) makes a weak trigger's surge strong: ${lo} → ${primed}`);
+});
+
+test('rain: a lightning spell hit may strike twice (WEATHER.rain.lightningDouble); the dimensional rift no longer claims to boost dark', () => {
+  assert.ok(WEATHER.rain.lightningDouble! > 0);
+  const src = readFileSync('src/sim/offers.ts', 'utf8');
+  assert.ok(!src.includes('env.dimensionalRift.boostsDark'));
+  const sim = mk('v3b-rain');
+  pack(sim, 1);
+  if (sim.ctx.env) (sim.ctx.env as { weather?: string }).weather = 'rain';
+  let hits = 0;
+  for (let k = 0; k < 200; k++) { hitEnemy(sim.ctx, 0, spec('lightning', { amount: 1 })); }
+  for (const ev of sim.drainEvents()) if (ev.t === 'hit') hits++;
+  assert.ok(hits > 200 && hits < 200 * (1 + 2 * WEATHER.rain.lightningDouble!), `${hits} hits from 200 strikes`);
 });

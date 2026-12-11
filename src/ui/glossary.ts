@@ -14,6 +14,32 @@ import { registerTip, setTipTextRenderer, type TipContent, type TipRow } from '.
 import { statApi, headlineRows, rowLabel, fmtVal, sourceName } from './statView';
 import { catalogEntry } from './catalog';
 import { WEATHER, MANA_PHASE } from '../data/environment';
+import { STATUS, REACTION_PARAMS } from '../data/reactions';
+import { MANA } from '../data/spells/index';
+import { INNATE } from '../data/enemies';
+
+/** Numbers for the glossary texts (`term.<id>.d` placeholders), read LIVE from the sim data so a retune needs no
+ *  text edit: STATUS (src/data/reactions.ts), MANA (src/data/spells/cast.ts), REACTION_PARAMS.ward, INNATE. */
+let TERM_P: Record<string, number> | null = null;
+function termParams(): Record<string, number> {
+  if (TERM_P) return TERM_P;
+  const S = STATUS, pct = (v: number) => Math.round(v * 100), W = REACTION_PARAMS.ward;
+  return (TERM_P = {
+    burnDur: S.burn.duration, heatPct: pct(S.burn.heatDps), heatCap: S.burn.heatCap,
+    wetDur: S.wet.duration, wetSlowPct: pct(S.wet.slow),
+    chillPerPct: pct(S.chill.perStack), chillEliteCapPct: pct(S.chill.eliteSlowCap), chillThreshold: S.chill.threshold,
+    chillEliteThreshold: S.chill.eliteThreshold, chillDur: S.chill.duration,
+    freezeDur: S.freeze.duration, freezeElite: S.freeze.elite, freezeImm: S.freeze.immunity,
+    shockDur: S.shock.duration, shockStun: S.shock.stun, shockEliteStun: S.shock.eliteStun, shockIcd: S.shock.stunIcd,
+    conductPct: pct(S.shock.conductFrac), conductRange: S.shock.conductRange,
+    poisonDps: S.poison.perStackDps, poisonMax: S.poison.maxStacks, poisonDur: S.poison.duration, poisonRange: S.poison.contagionRange,
+    curseBasePct: pct(S.curse.power * S.curse.mul), curseBossPct: pct(S.curse.boss), curseDur: S.curse.duration,
+    staggerDur: S.stagger.duration, staggerElite: S.stagger.elite, staggerIcd: S.stagger.icd,
+    manaMax: MANA.max, manaRegen: MANA.regen, manaPerEnemy: MANA.reactionPerEnemy, manaCap: MANA.reactionCapPerSec,
+    wardMulPct: pct(W.mul), wardErodePct: pct(W.erode), wardStun: W.stun,
+    innateFrom: INNATE.from, innatePct: pct(INNATE.chance), innateReprime: INNATE.reprime,
+  });
+}
 
 /** Weather text, filled LIVE from the sim's WEATHER table (src/data/environment.ts), so a retuned rule never leaves a
  *  stale number: `{key}` = the raw value, `{keyPct}` = |value − 1| × 100 for multipliers, `{keyAbs}` = |value| for
@@ -37,6 +63,7 @@ const TERM_MATCH: Array<[string, RegExp]> = [
   ['loseRapid', /연사형 마법이 없습니다/], ['conduct', /전도 방전|감전 확산/], ['autoSlot', /자동 칸/], ['cooldown', /재사용 대기/],
   ['duration', /지속 시간/], ['statusPotency', /상태이상 위력/], ['statusDuration', /상태이상 지속/], ['reaction', /원소 반응/],
   ['resonance', /원소 공명/], ['shieldOnKill', /처치 시 보호막/],
+  ['innate', /흠뻑 젖은|불붙은|서리 덮인/], ['ward', /원소 결계|결계/], ['enemyTier', /적 등급/],
   ['burn', /연소/], ['wet', /습윤|젖은/], ['chill', /냉기/], ['freeze', /빙결/], ['shock', /감전/], ['poison', /중독/],
   ['curse', /저주/], ['stagger', /경직/], ['airborne', /공중/], ['pull', /흡인|끌어당[가-힣]*/], ['purge', /정화/],
   ['spore', /(?<!독)포자/], ['blackFlame', /흑염/], ['stasis', /정지/], ['fear', /겁에 질[가-힣]*|겁먹[가-힣]*|공포/],
@@ -67,6 +94,7 @@ const UI_TERM: Record<string, Parameters<typeof uiIcon>[0]> = {
   cooldown: 'timer', crit: 'star', shield: 'shield', reroll: 'reroll', banish: 'banish', skip: 'skip', catalyst: 'catalyst',
   mastery: 'star', evolve: 'star', fuse: 'swap', loseRapid: 'swap', armor: 'shield', shieldOnKill: 'shield', lifesteal: 'heart', mana: 'xp',
   relic: 'star', passive: 'star', autoSlot: 'lock', reaction: 'ultimate', resonance: 'core',
+  ward: 'shield', enemyTier: 'monster', innate: 'core',
 };
 export function termStyle(id: string): { color: string; icon: string | undefined } {
   const el = EL_TERM[id];
@@ -125,7 +153,7 @@ export function markTerms(text: string, seen: Set<string> = new Set(), skip?: st
 export function termTip(id: string): TipContent | null {
   if (!has(`term.${id}.d`)) return null;
   const st = termStyle(id);
-  return { kicker: t('tip.kicker.term'), title: t(`term.${id}`), body: [t(`term.${id}.d`)], accent: st.color, icon: st.icon, termId: id };
+  return { kicker: t('tip.kicker.term'), title: t(`term.${id}`), body: [t(`term.${id}.d`, termParams())], accent: st.color, icon: st.icon, termId: id };
 }
 const STAT_TERM: Record<string, string> = {
   cooldown: 'cooldown', area: 'area', duration: 'duration', projectiles: 'projectile', projSpeed: 'projectile', pierce: 'pierce',

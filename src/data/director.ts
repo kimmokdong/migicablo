@@ -36,7 +36,7 @@ export const DIRECTOR = {
   // and enemies spawned in it deal ×`damage` (lets a first-time player read the controls and learn to aim).
   difficulties: [
     { hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.6, bossHp: 0.55, bossInterval: 1.3, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
-    { hp: 1.3, damage: 1.25, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, opening: null },
+    { hp: 1.3, damage: 1.1, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, opening: null },
     { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, opening: null },
   ] as Array<{ hp: number; damage: number; budget: number; unlock: number; regen: number; bossHp: number; bossInterval: number; opening: { until: number; alive: number; firstPack: number; damage: number } | null }>,
 };

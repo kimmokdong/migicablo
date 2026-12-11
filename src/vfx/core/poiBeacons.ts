@@ -10,6 +10,7 @@
 // no pillar) until 'open'. Decorative props are never POIs, so they get nothing. No per-frame allocations: instance data
 // is rebuilt only when a state changes; animation runs in the shader on the shared VFX clock.
 import * as THREE from 'three';
+import type { PoiView } from '../../sim/api';
 import UI_FILES from 'virtual:ui-art-manifest';
 import type { WorldData, PoiKind } from '../../world/types';
 import { VU } from './textures';
@@ -19,6 +20,7 @@ const CAP = 192;
 const CELL = 256, COLS = 4;
 
 /** kinds that get a beacon (order = atlas cell) */
+const SEAL_DONE: [number, number, number] = [0.35, 1.15, 1.05];
 const KINDS = ['chest', 'guardedChest', 'altar', 'crucible', 'cursedAltar', 'spring', 'tablet', 'resCrystal', 'core', 'seal'] as const;
 const ROWS = Math.ceil(KINDS.length / COLS);
 type BKind = typeof KINDS[number];
@@ -79,7 +81,7 @@ void main() {
     float bands = 0.75 + 0.25 * sin(v * 9.0 - t * 1.4 + vSeed * 6.28);
     float a = core * fall * bands * alpha;
     if (a < 0.003) discard;
-    gl_FragColor = vec4(col * a, a * 0.28);                             // mostly additive, a little coverage so it reads on pale ground
+    gl_FragColor = vec4(col * a * 1.35, a * 0.5);                       // additive + some coverage: keeps its colour on pale daylight ground
   } else if (vType < 1.5) {
     // halo: calm ring + faint fill, slow breathing
     float r = length(vUv - 0.5) * 2.0;
@@ -190,6 +192,19 @@ export class PoiBeacons {
     if (world) for (let k = 0; k < n; k++) { const p = world.pois[k]; this.idIndex.set(p.id, k); if (p.kind === 'core') this.state[k] = S_LOCKED; }
     this.dirty = true;
   }
+  /** sim.poiViews() (cached by the sim, cheap): a crucible with nothing to evolve and a locked core show dimmed (grey
+   *  halo + desaturated emblem, no pillar); they light up again as soon as they become usable. */
+  setViews(views: readonly PoiView[]): void {
+    for (let i = 0; i < views.length; i++) {
+      const v = views[i]; if (v.kind !== 'crucible' && v.kind !== 'core') continue;
+      const k = this.idIndex.get(v.id); if (k === undefined) continue;
+      const cur = this.state[k];
+      if (cur === S_USED || cur === S_BUSY || (v.kind === 'core' && cur === S_OPEN)) continue;
+      const dim = !v.usable && (v.reason === 'poi.crucibleEmpty' || v.reason === 'poi.coreLocked');
+      const s = dim ? S_LOCKED : v.kind === 'core' ? (v.usable ? S_OPEN : cur) : S_IDLE;
+      if (s !== cur) { this.state[k] = s; this.dirty = true; }
+    }
+  }
   /** sim `poi` event: state ∈ used | channel | paused | done | open | boss */
   onPoi(id: number, state: string): void {
     const k = this.idIndex.get(id); if (k === undefined) return;
@@ -219,6 +234,8 @@ export class PoiBeacons {
         if (p.kind === 'seal') {
           // the seal draws its own ring / column; the badge marks it as an objective until it is running or done
           if (st === S_IDLE) this.push(p.x, ey + 0.8, p.z, 2, 2.2, 0, cell, 1, col, 1, 0);
+          // done (held for the rest of the run): a calm teal halo + a small teal emblem, readable from far away
+          else if (st === S_USED) { this.push(p.x, p.y, p.z, 1, 4.2, 0, cell, 0.9, SEAL_DONE, 1, 0); this.push(p.x, ey + 0.6, p.z, 2, 1.6, 0, cell, 0.9, SEAL_DONE, 1, 0); }
           continue;
         }
         if (st === S_USED) {

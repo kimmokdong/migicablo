@@ -421,6 +421,10 @@ export class OfferView {
         list = headlineRows(after).filter((r) => !(r.key === 'manaCost' && r.value <= 0)).map((r) => ({ row: r, before: prev.get(r.key) ?? null }));
       } else list = headlineRows(after).filter((r) => !(r.key === 'manaCost' && r.value <= 0)).map((r) => ({ row: r, before: null }));
       if (!list.length) return null;
+      // per-projectile damage that drops because the count rises would read as a downgrade: lead with the per-cast
+      // total (stat row dmgPerCast, combat v3) when that is the case
+      const dmgD = list.find((d) => d.row.key === 'dmg'), perCast = list.find((d) => d.row.key === 'dmgPerCast');
+      if (perCast && dmgD?.before && dmgD.row.value < dmgD.before.value) list = [perCast, ...list.filter((d) => d !== perCast)];
       face(list, FACE_ROWS, this.nameFor(c), true);
       return out;
     }

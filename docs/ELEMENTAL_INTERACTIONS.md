@@ -114,8 +114,11 @@ is far better than one (no penalty for repeating one element). Code: `src/data/r
   굴절 (Chill 2+ / Freeze × Light), R21 `curseDischarge` 저주 방전 (Curse × Lightning) — numbers in FX_CONTRACT §9.6.
 - **Statuses** (felt): Wet slow 25 % / 6 s · Chill 12 % per stack (elite cap 40 %) · Shock stun 0.35 s (elite 0.15) per
   1.5 s · Stagger 0.7 s (elite 0.35) · Curse = 2 × the spell's value (base +30 %), boss cap +15 %.
-- **Elite wards**: × 0.35 damage until the matching reaction (one per elite, from the run's pool) or 0.5 × max HP
-  erosion. **Pre-primed enemies**: 18 % of normal enemies from 0:40 are always wet / burning / frosted.
+- **Elite wards**: × 0.5 damage until the matching reaction (one per elite, from the run's pool) or 0.4 × max HP
+  erosion (first cut 0.35 / 0.5). **Pre-primed enemies**: 18 % of normal enemies from 0:40 are always wet / burning / frosted.
+- **Reaction power formula** (`REACTION_SCALE`): `(base × (1 + 0.12 × (player level − 1)) + frac × max(trigger hit,
+  priming hit)) × (1 + reaction potency)` — reactions no longer depend on how concentrated the build is.
+- **Rain**: `lightningDouble` implemented — a lightning spell hit strikes twice 15 % of the time in rain.
 - **Wind resonance collision** implemented (20 % of a knocking wind hit to the enemy and ≤ 2 it is pushed into).
 - **Reaction mana**: 3 per enemy affected, ≤ 9 / s (Stage A: 1.5, ≤ 7).
 

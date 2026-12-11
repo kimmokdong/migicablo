@@ -261,6 +261,9 @@ class Run {
     this.updateReticle(dtReal);
     tp = mark('sync', tp);
     st.vfx.setFocus(p.x, p.y, p.z); st.vfx.sync(sim.fx, events, sim.enemies); st.vfx.update(dt); st.vfx.budget.reportFrame(dtReal);
+    // POI beacons: an empty crucible / a locked core show dimmed (the sim caches its views; a few POIs per frame)
+    const poiViews = sim.poiViews?.();
+    if (poiViews) st.vfx.beacons.setViews(poiViews);
     tp = mark('vfx', tp);
     st.rig.zoomBoost = sim.bossActive ? 6 : Math.min(5, sim.enemies.count / 90);
     st.rig.update(dtReal, p.x, p.y, p.z, p.vx, p.vz);

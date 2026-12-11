@@ -16,6 +16,7 @@ import { LightningBolt } from './core/lightning';
 import { VRng } from './core/rng';
 import { StatusMarks } from './core/marks';
 import { PoiBeacons } from './core/poiBeacons';
+import { StatusBands } from './core/statusBands';
 import type { WorldData } from '../world/types';
 import type { EntityVisual, OneShotVisual } from './core/visual';
 
@@ -49,6 +50,8 @@ export class VfxSystem {
   readonly marks = new StatusMarks();
   /** "this does something" beacons + emblems on functional POIs (one instanced draw) */
   readonly beacons = new PoiBeacons();
+  /** ground band under statused enemies + ward shells of warded elites (one instanced draw each) */
+  readonly bands = new StatusBands();
   private shownWorld: WorldData | null = null;
   private enemyStore: EnemyStore | null = null;
   private enemyAge = 99;
@@ -93,7 +96,7 @@ export class VfxSystem {
     this.feedback.rig = opts.rig ?? null;
     if (opts.heightAt) this.setHeightSource(opts.heightAt);
     this.root.add(this.decals.alpha.mesh, this.decals.add.mesh, this.meshes.group, this.particles.alpha.mesh, this.particles.add.mesh,
-      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group, this.marks.mesh, this.beacons.mesh);
+      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group, this.marks.mesh, this.beacons.mesh, this.bands.band, this.bands.shell);
     this.root.add(this.makeWarmGroup());
     engine.scene.add(this.root);
   }
@@ -122,6 +125,9 @@ export class VfxSystem {
   setHeightSource(fn: (x: number, z: number) => number): void { this.heightFn = fn; this.decals.setHeightSource(fn); }
   /** ground height at (x, z) */
   ground(x: number, z: number): number { return this.heightFn(x, z); }
+  private readonly groundFn = (x: number, z: number): number => this.heightFn(x, z);
+  /** the enemy store of the last sync (null when none is being synced) */
+  get enemies(): EnemyStore | null { return this.enemyAge <= 3 ? this.enemyStore : null; }
   setFocus(x: number, y: number, z: number): void { this.focus.set(x, y, z); }
 
   // ---- registry ---------------------------------------------------------------------------------------------------
@@ -214,7 +220,9 @@ export class VfxSystem {
     for (const b of this.bolts) if (b.alive) { b.update(dt); if (!b.alive) b.reserved = false; }
     this.lights.update(dt, this.focus.x, this.focus.z);
     // status marks follow the store handed to the last sync (cleared when sync stops being called, e.g. on the title)
-    this.marks.update(this.enemyAge++ <= 2 ? this.enemyStore : null);
+    const es = this.enemyAge++ <= 2 ? this.enemyStore : null;
+    this.marks.update(es);
+    this.bands.update(es, this.groundFn, dt);
     // the world on screen (WorldView publishes it on scene.userData.world): a new world resets the POI beacons
     const w = (this.engine.scene.userData.world as WorldData | undefined) ?? null;
     if (w !== this.shownWorld) { this.shownWorld = w; this.beacons.setWorld(w); }
@@ -235,7 +243,7 @@ export class VfxSystem {
     for (const b of this.bolts) { b.release(); b.reserved = false; }
     this.particles.clear(); this.ribbons.clear(); this.lights.clear(); this.decals.clear(); this.lights.dropFakes(); this.screen.clear();
     this.budget.reset();
-    this.enemyStore = null; this.marks.update(null);
+    this.enemyStore = null; this.marks.update(null); this.bands.update(null, this.groundFn, 0);
     this.shownWorld = null;   // re-read the world (fresh POI states) on the next update
     this.time = time; VU.uVfxTime.value = time;
     this.particles.update(time); this.ribbons.update(time); this.decals.update(time);

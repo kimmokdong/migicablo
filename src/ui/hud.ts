@@ -41,6 +41,7 @@ export class Hud {
   private lvBadge!: LiveText; private hpNum!: LiveText; private shNum!: LiveText;
   private hpBar!: HTMLElement; private hpFill!: LiveBar; private hpLag!: LiveBar; private shield!: LiveBar;
   private manaBar!: HTMLElement; private manaFill!: LiveBar; private manaNum!: LiveText;
+  private manaGain!: HTMLElement; private manaReactLast = -1; private manaGainAcc = 0; private manaGainT = 0;
   /** key labels shown on the five spell slots (set by the game scene from its bindings) */
   slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E', 'R'];
   /** key label shown in the interact prompt */
@@ -135,6 +136,8 @@ export class Hud {
     const mfill = h('i', 'fill'); const mnum = h('span', 'mnum shadowed');
     this.manaBar.append(mfill); manaRow.append(this.manaBar, mnum); manaRow.style.display = 'none';
     this.manaFill = new LiveBar(mfill); this.manaNum = new LiveText(mnum);
+    // reaction refund cue: "+n" rising beside the number + a brief glow on the bar (the reward for mixing elements)
+    this.manaGain = h('span', 'mgain num shadowed'); manaRow.append(this.manaGain);
     vit.append(nameRow, this.hpBar, manaRow, sub);
     tl.append(this.portrait, vit);
 
@@ -253,13 +256,13 @@ export class Hud {
     const env = world.environment;
     clear(this.env);
     this.env.append(
-      h('span', null, null, frag(timeIcon(env.timeOfDay, { color: '#cbbfa8' })), t(`tod.${env.timeOfDay}`)),
+      h('span', null, null, frag(timeIcon(env.timeOfDay, { color: '#cbbfa8', small: true })), t(`tod.${env.timeOfDay}`)),
       h('span', null, null, frag(weatherIcon(env.weather, { color: '#cbbfa8' })), t(`weather.${env.weather}`)),
       h('span', null, { style: `color:${elUi(env.resonance)}` }, frag(elementIcon(env.resonance)), t('hud.resonance', { element: env.resonance })),
     );
     preloadPoiEmblems(); this.core.innerHTML = poiEmblem('core'); this.objective.reset(); this.objective.refreshIcon(); this.plates.reset(); this.plates.refreshIcons();
     this.promptSig = ''; this.promptKind = ''; this.lastSeals = -1; this.plates.key = this.interactKey;
-    this.toastSeen.clear(); this.rx.reset(); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
+    this.toastSeen.clear(); this.rx.reset(); this.manaReactLast = -1; this.manaGainT = 0; this.manaGain.classList.remove('on'); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
     this.hpLagV = 1; this.lastHp = -1; this.passSig = ''; this.bossIdx = -1;
     for (const s of this.slots) s.sig = '#';
     this.el.classList.remove('hud-hidden');
@@ -291,6 +294,7 @@ export class Hud {
     if (p.maxMana !== undefined && p.maxMana > 0) {
       const row = this.manaBar.parentElement!; if (row.style.display === 'none') row.style.display = '';
       this.manaFill.set((p.mana ?? 0) / p.maxMana); this.manaNum.set(`${Math.floor(p.mana ?? 0)}`);
+      this.manaGainCue(dt, sim);
     }
     // low HP vignette
     const low = hpF < 0.35 && p.alive ? (0.35 - hpF) / 0.35 : 0;
@@ -365,6 +369,21 @@ export class Hud {
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hint.classList.remove('on'); }
   }
 
+  /** Mana refunded by reactions (RunStats.manaIn.reaction, combat v3): accumulated over a short window and shown as
+   *  "+n" beside the mana number with a glow on the bar. Regen / other sources stay silent. */
+  private manaGainCue(dt: number, sim: SimApi): void {
+    const cur = sim.stats?.manaIn?.reaction;
+    if (cur === undefined) return;
+    if (this.manaReactLast < 0 || cur < this.manaReactLast) { this.manaReactLast = cur; return; }
+    const d = cur - this.manaReactLast; this.manaReactLast = cur;
+    if (d >= 0.5) {
+      this.manaGainAcc = this.manaGainT > 0 ? this.manaGainAcc + d : d;
+      this.manaGainT = 1.1;
+      this.manaGain.textContent = `+${Math.round(this.manaGainAcc)}`;
+      this.manaGain.classList.remove('on'); void this.manaGain.offsetWidth; this.manaGain.classList.add('on');
+      pulseClass(this.manaBar, 'gain');
+    } else if (this.manaGainT > 0) { this.manaGainT -= dt; if (this.manaGainT <= 0) { this.manaGain.classList.remove('on'); this.manaGainAcc = 0; } }
+  }
   private updateSlots(spells: SpellSlotView[]): void {
     const unlocked = this.opts.unlockedSlots ?? SLOTS;
     const p = this.sim!.player, mana = p.mana;
@@ -398,7 +417,7 @@ export class Hud {
         // cost label: channel = mana per second · sustained while running = seconds left · tap / sustained = mana per cast
         s.cost.set(input === 'channel' ? t('hud.perSec', { n: Math.round(sp.manaPerSec ?? 0) })
           : sustaining ? t('hud.secLeft', { n: Math.ceil(active) })
-          : input === 'rapid' || cost <= 0 ? '' : String(Math.round(cost)));
+          : cost <= 0 ? '' : String(Math.round(cost)));   // rapid spells cost mana too (combat v3): shown like tap
         s.cls.set('auto', !!sp.auto);
         // a channel needs `manaCost` (MANA.channelMin) to START; once running it drains to 0 without the tint
         s.cls.set('nomana', cost > 0 && mana !== undefined && mana < cost && !channeling && !sustaining);

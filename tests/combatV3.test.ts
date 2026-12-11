@@ -47,7 +47,7 @@ test('the rapid cell is fireball + frostLances with a small cost; chainLightning
   assert.deepEqual(SPELLS.frostLances.levels.map(r => r.pierce), [2, 3, 3, 4, 4]);
 });
 
-test('fireball as rapid × direction: short cooldown, 4 mana, a small blast (r 1.5) that still burns', () => {
+test('fireball as rapid × direction: short cooldown, 4 mana, a small blast (level-1 radius) that still burns', () => {
   const sim = mk('v3-fb');
   sim.ctx.mods.manaRegen = -MANA.regen;
   const p = sim.ctx.player;
@@ -58,7 +58,8 @@ test('fireball as rapid × direction: short cooldown, 4 mana, a small blast (r 1
   assert.ok(n >= 2 && n <= 3, `held 1 s at cd 0.5: ${n} casts`);
   assert.equal(p.mana, 100 - n * 4);
   const blast = ev.find(e => e.t === 'burst' && e.kind === 'fireballExplosion') as { radius: number } | undefined;
-  assert.ok(blast && Math.abs(blast.radius - 1.5) < 1e-6, `blast r ${blast?.radius}`);
+  const r1 = SPELLS.fireball.levels[0].radius as number;
+  assert.ok(r1 <= 2 && blast && Math.abs(blast.radius - r1) < 1e-6, `blast r ${blast?.radius} (row ${r1})`);
   const e = statusColumns(sim.ctx.enemies);
   assert.ok(e.burnT[sim.enemies.count - 1] > 0, 'Burn applied');
 });

@@ -32,6 +32,7 @@ const U8_GLSL = /* glsl */ `vec3 aaU8(float v) { float a = floor((v + 0.5) / 655
 
 const ANIM_PARS = /* glsl */ `
 attribute float aPart; attribute vec4 iAnim; attribute vec4 iFx; attribute vec4 iStatus; attribute vec4 iStatus2; attribute vec4 iTint;
+uniform float uTime; uniform vec4 uDim;
 uniform vec3 uPivot[${MAX_PARTS}]; uniform vec3 uAxis[${MAX_PARTS}]; uniform vec4 uMotion[${MAX_PARTS}]; uniform vec3 uAtkAxis[${MAX_PARTS}]; uniform vec2 uAtk[${MAX_PARTS}];
 vec3 aaRot(vec3 v, vec3 k, float a) { float c = cos(a), s = sin(a); return v * c + cross(k, v) * s + k * dot(k, v) * (1.0 - c); }
 void aaAnimate(inout vec3 p, inout vec3 n) {
@@ -59,6 +60,11 @@ void aaAnimate(inout vec3 p, inout vec3 n) {
   // spawn sink + airborne lift, packed on the CPU into one offset (iStatus2.z = airborne * 1.4 - spawn * 1.6) so
   // iStatus2.w is free for spore (all 16 vertex attribute slots are in use)
   p.y += iStatus2.z;
+  // frozen: the body swells a little along its normals into an ice block; shock: short sharp jolts (a few per second)
+  float aaFzV = clamp(iFx.z - floor(iFx.z * 0.25 + 0.1) * 4.0, 0.0, 1.0);
+  p += n * (aaFzV * 0.045 / max(uDim.z, 1e-3));
+  float aaJolt = iStatus.y * step(0.8, fract(uTime * 3.1 + iAnim.w * 7.0));
+  p.xz += aaJolt * vec2(sin(uTime * 91.0 + iAnim.w * 40.0), cos(uTime * 83.0 + iAnim.w * 30.0)) * (0.04 / max(uDim.z, 1e-3));
   // hit squash
   p *= 1.0 + iFx.x * 0.06;
 }
@@ -107,22 +113,60 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         vec3 aaCol = vTint * (aaCry ? 1.0 : mix(0.55, 1.5, aaDet));
         // elemental mutation tint recolours crystals/cores
         if (vSurf.z > 0.5) aaCol = mix(aaCol, vITint.rgb * (0.4 + 0.6 * dot(aaCol, vec3(0.333))), vITint.a);
-        // statuses: restrained casts that keep the albedo's light/dark structure (facets and parts stay readable);
-        // frozen is the one strong look (desaturated pale ice), still shaded — never a flat repaint
+        // ---- element statuses (combat v3): whole-body looks that read on a CROWD from the gameplay camera — the albedo
+        // carries most of the read (daylight), the emissive pass adds the moving part (flames, arcs, veins, drips).
+        // Each block runs only while its status is on (instance-coherent branches).
         float aaFrozen = vFx.z;
         float aaLum = dot(aaCol, vec3(0.299, 0.587, 0.114));
-        aaCol = mix(aaCol, vec3(aaLum) * vec3(0.80, 0.95, 1.18) + vec3(0.02, 0.04, 0.07), aaFrozen * 0.8);
-        // chill: cool cast + frost patches that spread as chill builds toward a freeze
-        float aaFrost = smoothstep(0.0, 0.06, aaNoise3(vObj * 5.0 + vSeed * 5.0) - 0.78 + vStatus2.y * 0.32) * step(0.01, vStatus2.y);
-        aaCol *= mix(vec3(1.0), vec3(0.86, 0.97, 1.12), vStatus2.y * (1.0 - aaFrozen));
-        aaCol = mix(aaCol, vec3(0.58, 0.72, 0.84) * (0.6 + aaLum), aaFrost * 0.7 * (1.0 - aaFrozen));
-        aaCol *= mix(vec3(1.0), vec3(0.88, 1.04, 0.70), vStatus.z);     // poison: olive cast
-        aaCol *= mix(vec3(1.0), vec3(0.62, 0.50, 0.78) * (1.0 - 0.45 * smoothstep(0.58, 0.7, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.6, 0.0) + vSeed * 13.0))), vStatus.w);   // curse: darker, violet-shifted, drifting shadow wisps
-        aaCol *= mix(vec3(1.0), vec3(0.98, 0.80, 0.66), vStatus.x);    // burn: warm, slightly charred
-        aaCol *= mix(vec3(1.0), vec3(0.74, 0.80, 0.90), vStatus2.x);    // wet: darker, cooler (wet stone)
+        float aaHt = (vObj.y - uDim.x) * uDim.z;                    // 0 at the feet → 1 at the crown
+        vec3 aaQ = vObj * uDim.z;                                   // model space in heights (same pattern size on every model)
+        // innate status (pre-primed enemy, packed in iFx.w's low byte: 1 wet, 2 burn, 3 frost; +4 = warded)
+        float aaInn = mod(floor(aaU8(vPack.z).z * 255.0 + 0.5), 4.0);
+        float aaInW = 1.0 - step(0.5, abs(aaInn - 1.0)), aaInB = 1.0 - step(0.5, abs(aaInn - 2.0)), aaInF = 1.0 - step(0.5, abs(aaInn - 3.0));
+        float aaSt = uTime * (1.0 - aaU8(vPack.x).x);                // stasis stops the status animations
+        float aaWet = vStatus2.x, aaChill = vStatus2.y * (1.0 - aaFrozen), aaBurn = vStatus.x, aaShock = vStatus.y, aaPois = vStatus.z, aaCurse = vStatus.w;
+        float aaDrip = 0.0, aaFrost = 0.0, aaFn = 0.5, aaFront = 0.0, aaFacet = 0.0, aaFl = 0.0, aaFlame = 0.0, aaBub = 0.0, aaBubRim = 0.0, aaVein = 0.0;
+        if (aaWet > 0.001) {        // 습윤: soaked — darker and bluer, glossy (roughness), water running down in streaks
+          aaDrip = aaWet * smoothstep(0.6 - 0.07 * aaInW, 0.67 - 0.07 * aaInW, aaNoise3(vec3(aaQ.x * 7.0, aaQ.y * 1.3 + aaSt * 0.9, aaQ.z * 7.0) + vSeed * 5.0));
+          aaCol = mix(aaCol, aaCol * vec3(0.24, 0.32, 0.46) + vec3(0.0, 0.01, 0.03), aaWet * (0.85 + 0.15 * aaInW));
+          aaCol = mix(aaCol, vec3(0.015, 0.04, 0.09), aaDrip * 0.7);
+        }
+        if (aaChill > 0.001) {      // 냉기: frost creeps up from the feet with the stack count (full chill = frost to the crown)
+          aaFn = aaNoise3(aaQ * 6.0 + vSeed * 5.0);
+          aaFront = aaChill * (1.12 + 0.3 * aaInF) - 0.04;
+          aaFrost = smoothstep(aaFront + 0.05, aaFront - 0.03, aaHt + (aaFn - 0.5) * 0.3);
+          aaCol *= mix(vec3(1.0), vec3(0.84, 0.95, 1.12), aaChill * 0.7);
+          aaCol = mix(aaCol, vec3(0.72, 0.86, 0.98) * (0.6 + 0.55 * aaLum) + vec3(0.08, 0.1, 0.12) * step(0.66, aaFn), aaFrost * 0.88);
+        }
+        if (aaFrozen > 0.001) {     // 빙결: an ice-block statue — pale translucent faceted ice (the body swells in the vertex shader)
+          aaFacet = aaNoise3(floor(aaQ * 5.0 + vSeed * 3.0) * 1.7);
+          aaCol = mix(aaCol, vec3(0.50, 0.75, 0.94) * (0.62 + 0.35 * aaLum + 0.35 * aaFacet), aaFrozen * 0.94);
+        }
+        if (aaBurn > 0.001) {       // 연소: charred, with tongues of flame running up the body (emissive pass)
+          aaFl = aaNoise3(vec3(aaQ.x * 4.5, aaHt * 3.2 - aaSt * 2.4, aaQ.z * 4.5) + vSeed * 9.0) + aaBurn * 0.2 + aaInB * 0.06 - (1.0 - aaHt) * 0.06;
+          aaFlame = aaBurn * smoothstep(0.56, 0.64, aaFl);
+          aaCol *= mix(vec3(1.0), vec3(0.30, 0.20, 0.16), aaBurn * 0.8);
+        }
+        if (aaPois > 0.001) {       // 중독: sickly green, bubbles swelling and popping on the skin
+          aaCol = mix(aaCol, vec3(0.17, 0.46, 0.0) * (0.55 + 0.7 * aaLum), aaPois * 0.92);
+          vec3 bs = aaQ * 4.2; vec3 bc = floor(bs);
+          float bph = fract(sin(dot(bc, vec3(17.13, 61.7, 23.9)) + vSeed * 7.7) * 43758.5453);
+          float br = fract(aaSt * 0.55 + bph * 3.0) * 0.34 * step(bph, 0.6);
+          float bd = length(fract(bs) - 0.5 - (vec3(fract(bph * 7.1), fract(bph * 13.3), fract(bph * 29.7)) - 0.5) * 0.3);
+          float on = aaPois * step(0.05, br);
+          aaBub = on * (1.0 - smoothstep(br - 0.03, br, bd));
+          aaBubRim = on * (smoothstep(br - 0.08, br - 0.035, bd) - smoothstep(br - 0.02, br + 0.01, bd));
+          aaCol = mix(aaCol, vec3(0.55, 0.86, 0.16), aaBub * 0.65);
+        }
+        if (aaCurse > 0.001) {      // 저주: darkened violet-black with a net of glowing veins (emissive pass)
+          float vn = aaNoise3(aaQ * 3.0 + vec3(0.0, aaSt * 0.12, 0.0) + vSeed * 13.0), vn2 = aaNoise3(aaQ * 7.0 + vSeed * 3.0);
+          aaVein = aaCurse * max(1.0 - smoothstep(0.012, 0.04, abs(vn - 0.5)), (1.0 - smoothstep(0.01, 0.03, abs(vn2 - 0.5))) * 0.6);
+          aaCol = mix(aaCol, aaCol * vec3(0.20, 0.12, 0.30) + vec3(0.025, 0.0, 0.05), aaCurse * 0.88);
+          aaCol = mix(aaCol, vec3(0.10, 0.02, 0.16), aaVein * 0.7);
+        }
+        aaCol *= mix(vec3(1.0), vec3(0.85, 0.85, 1.05), aaShock * 0.6);     // 감전: cool cast (arcs + jolt flash are emissive)
         // blind: a violet-black veil over the upper body (the "head" region, by height within the model) with a soft,
         // slowly drifting lower edge — the enemy reads as hooded and subdued (cores are dimmed in the emissive pass)
-        float aaHt = (vObj.y - uDim.x) * uDim.z;
         float aaVeilEdge = 0.5 + 0.09 * (aaNoise3(vec3(vObj.x * 2.5 * uDim.z, uTime * 0.3, vObj.z * 2.5 * uDim.z) + vSeed * 9.0) - 0.5) * 2.0;
         float aaVeil = aaBlind * smoothstep(aaVeilEdge - 0.05, aaVeilEdge + 0.04, aaHt);
         aaCol = mix(aaCol, vec3(0.045, 0.03, 0.075) + aaCol * 0.15, aaVeil * 0.92);
@@ -144,15 +188,16 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         float aaCorP = aaCorr * smoothstep(0.6, 0.65, aaCn), aaCorPit = aaCorr * smoothstep(0.7, 0.75, aaCn);
         aaCol = mix(aaCol, vec3(0.24, 0.21, 0.08) * (0.7 + aaLum), aaCorP * 0.85);
         aaCol = mix(aaCol, vec3(0.04, 0.05, 0.015), aaCorPit * 0.85);
-        // root: a dark earthy shackle band at the feet with a slightly wavy top edge
+        // root (속박 · 진흙): wet mud caked up the legs to ~40 % of the height, a ragged top edge with splashes thrown higher
         float aaAng = atan(vObj.z, vObj.x);
-        float aaRootTop = 0.3 + 0.035 * sin(aaAng * 5.0 + vSeed * 20.0);
-        float aaRootB = aaRoot * (1.0 - smoothstep(aaRootTop - 0.015, aaRootTop + 0.01, aaHt));
-        // root tendrils climbing from the band (the feet are mostly hidden from the top-down camera)
-        float aaTend = aaRoot * smoothstep(0.86, 0.97, sin(aaAng * 6.0 + sin(aaHt * 14.0 + vSeed * 7.0) * 0.7 + vSeed * 11.0))
-          * (1.0 - smoothstep(0.45, 0.62, aaHt));
-        aaRootB = max(aaRootB, aaTend);
-        aaCol = mix(aaCol, vec3(0.10, 0.065, 0.05), aaRootB * 0.88);
+        float aaRootTop = 0.0, aaRootB = 0.0;
+        if (aaRoot > 0.001) {
+          float sp = smoothstep(0.8, 0.97, sin(aaAng * 7.0 + vSeed * 11.0)) * 0.14;
+          aaRootTop = (0.36 + 0.05 * sin(aaAng * 5.0 + vSeed * 20.0) + 0.06 * (aaNoise3(aaQ * 5.0 + vSeed) - 0.5) + sp) * min(1.0, aaRoot * 1.5);
+          aaRootB = 1.0 - smoothstep(aaRootTop - 0.02, aaRootTop + 0.01, aaHt);
+          float clump = aaNoise3(aaQ * 9.0 + vSeed * 2.0);
+          aaCol = mix(aaCol, vec3(0.15, 0.10, 0.06) * (0.7 + 0.6 * clump), aaRootB * 0.92);
+        }
         // fear: drained, pale (shake is on the CPU)
         aaCol = mix(aaCol, vec3(aaLum * 1.08 + 0.05) * vec3(1.02, 1.0, 0.96), aaFear * 0.35);
         // stasis: time stopped — desaturated cool blue-grey, still shaded
@@ -173,7 +218,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         aaCol = mix(aaCol, vec3(0.08, 0.03, 0.12), aaHexM * 0.6);
         // hit flash: a brief brightness lift that keeps albedo and shading (iFx.x is the render-side flash, see sync)
         diffuseColor.rgb *= aaCol * (1.0 + vFx.x * 0.35);`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.42, max(vFx.z * 0.8, vStatus2.x * 0.5)), 0.04, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vSurf.x; roughnessFactor = mix(roughnessFactor, 0.3, aaWet * 0.9); roughnessFactor = mix(roughnessFactor, 0.28, aaRootB * 0.8); roughnessFactor = mix(roughnessFactor, 0.1, aaFrozen * 0.9); roughnessFactor = mix(roughnessFactor, 0.95, aaBurn * 0.5 * (1.0 - aaWet)); roughnessFactor = clamp(roughnessFactor, 0.04, 1.0);`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y * (1.0 - vFx.z);`)
       .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
       .replace('#include <emissivemap_fragment>', `
@@ -188,39 +233,46 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7) * (1.0 - 0.8 * aaBlind) * (1.0 - 0.55 * aaStasis) * (1.0 - 0.5 * aaBFm);   // blind / stasis / black-flame tongues dim the cores
           // readable cool rim on every enemy (muted under the blind veil)
           rad += vec3(0.20, 0.16, 0.42) * fr * 0.55 * (1.0 - 0.6 * aaVeil) * (1.0 - 0.7 * aaBFm);
-          // statuses: each element's colour as a rim (sr) + a small animated surface detail (sd), never a body fill.
-          // Both sums are capped, so any number of stacked statuses stays one rim and a few flecks; the body keeps its colours.
-          float st = uTime * (1.0 - aaStasis); vec3 sr = vec3(0.0), sd = vec3(0.0);   // stasis also stops the status animations
-          if (vStatus.x > 0.001) {        // burn: ember rim + a few rising ember flecks
-            float n = aaNoise3(vObj * 8.0 + vec3(0.0, -st * 2.6, 0.0) + vSeed * 11.0);
-            sr += vec3(1.0, 0.34, 0.07) * vStatus.x * (0.85 + 0.15 * sin(st * 9.0 + vSeed * 30.0));
-            sd += vec3(1.6, 0.5, 0.08) * vStatus.x * smoothstep(0.75, 0.86, n);
+          // element statuses: a coloured rim (sr) + the moving surface part (sd); each sum is capped so a stack of statuses
+          // stays one rim and one surface layer instead of a white-hot body
+          float st = aaSt; vec3 sr = vec3(0.0), sd = vec3(0.0);
+          if (aaBurn > 0.001) {           // flames licking up the body + glowing char between them
+            sr += vec3(1.0, 0.3, 0.04) * aaBurn;
+            sd += vec3(1.7, 0.36, 0.03) * aaFlame + vec3(1.1, 0.6, 0.1) * aaFlame * smoothstep(0.7, 0.82, aaFl);
+            sd += vec3(0.28, 0.05, 0.0) * aaBurn * (1.0 - aaFlame) * (0.5 + 0.5 * aaInB);
           }
-          if (vStatus.y > 0.001) {        // shock: flickering violet rim + thin crawling arc lines
-            float n = aaNoise3(vObj * 4.0 + vec3(st * 5.0, -st * 3.0, st * 4.0) + vSeed * 7.0);
-            float fk = 0.6 + 0.4 * step(0.45, fract(st * 11.0 + vSeed * 9.0));
-            sr += vec3(0.50, 0.42, 1.0) * vStatus.y * fk;
-            sd += vec3(0.70, 0.58, 1.6) * vStatus.y * fk * (1.0 - smoothstep(0.0, 0.03, abs(n - 0.5)));
+          if (aaShock > 0.001) {          // arcs crawling over the body + a whole-body flash on each jolt (vertex jitter)
+            float n1 = aaNoise3(aaQ * 3.5 + vec3(st * 4.0, -st * 3.0, st * 3.5) + vSeed * 7.0);
+            float n2 = aaNoise3(aaQ * 6.0 - vec3(st * 5.0, st * 4.0, -st * 2.0) + vSeed * 3.0);
+            float arc = max(1.0 - smoothstep(0.0, 0.035, abs(n1 - 0.5)), (1.0 - smoothstep(0.0, 0.025, abs(n2 - 0.5))) * 0.7);
+            float fk = 0.55 + 0.45 * step(0.4, fract(st * 13.0 + vSeed * 9.0));
+            float jolt = step(0.8, fract(uTime * 3.1 + vSeed * 7.0));
+            sr += vec3(0.55, 0.45, 1.0) * aaShock * (fk + jolt);
+            sd += vec3(1.3, 1.2, 2.6) * aaShock * arc * fk + vec3(0.35, 0.3, 0.95) * aaShock * jolt * 0.7;
           }
-          if (vStatus.z > 0.001) {        // poison: green rim + slow bubbling spots
-            float n = aaNoise3(vObj * 7.0 + vec3(0.0, st * 0.8, 0.0) + vSeed * 3.0);
-            sr += vec3(0.40, 0.82, 0.14) * vStatus.z * 0.8;
-            sd += vec3(0.45, 0.9, 0.12) * vStatus.z * smoothstep(0.72, 0.8, n) * 0.6 * (1.0 - 0.6 * aaSpore);   // quieter under spores so the pustules read
+          if (aaPois > 0.001) {           // bubble rims glow lime
+            sr += vec3(0.42, 0.85, 0.12) * aaPois * 0.85;
+            sd += (vec3(0.75, 1.5, 0.15) * (aaBubRim * 1.4 + aaBub * 0.4) + vec3(0.05, 0.16, 0.0) * aaPois) * (1.0 - 0.6 * aaSpore);
           }
-          if (vStatus.w > 0.001) {        // curse: pulsing violet rim + slow dark-violet wisps
-            float n = aaNoise3(vObj * 3.0 + vec3(0.0, st * 0.6, 0.0) + vSeed * 13.0);
-            sr += vec3(0.62, 0.26, 0.90) * vStatus.w * (0.75 + 0.25 * sin(st * 2.2 + vSeed * 20.0)) * 1.3;
-            sd += vec3(0.62, 0.18, 0.90) * vStatus.w * smoothstep(0.7, 0.74, n) * (1.0 - smoothstep(0.74, 0.8, n)) * 0.9;
+          if (aaCurse > 0.001) {          // glowing violet veins + a pulsing aura rim
+            float pu = 0.7 + 0.3 * sin(st * 2.6 + vSeed * 20.0);
+            sr += vec3(0.55, 0.16, 0.9) * aaCurse * pu * 0.8;
+            sd += vec3(1.1, 0.30, 1.9) * aaVein * pu;
           }
-          if (vStatus2.x > 0.001) {       // wet: water-blue rim + glints running down
-            float n = aaNoise3(vec3(vObj.x * 9.0, vObj.y * 2.5 + st * 1.8, vObj.z * 9.0) + vSeed * 5.0);
-            sr += vec3(0.28, 0.72, 1.0) * vStatus2.x * 0.6;
-            sd += vec3(0.35, 0.8, 1.1) * vStatus2.x * smoothstep(0.8, 0.88, n) * 0.5;
+          if (aaWet > 0.001) {            // water sheen on the top surfaces, bright running drips, blue rim
+            sr += vec3(0.2, 0.55, 1.0) * aaWet * 0.22;
+            sd += vec3(0.25, 0.55, 0.95) * aaDrip * (0.4 + 0.2 * aaInW);
           }
-          sr += vec3(0.68, 0.88, 1.0) * max(vStatus2.y * 0.45, vFx.z * 0.6);   // chill / frozen: pale ice rim
-          sr /= max(1.0, max(sr.r, max(sr.g, sr.b)));
-          sd /= max(1.0, max(sd.r, max(sd.g, sd.b)) * 0.625);
-          rad += (sr * (fr * 1.1 + fr * fr * 0.4) + sd * (1.0 - vFx.z * 0.6)) * (1.0 - 0.65 * aaVeil);   // the blind hood swallows status glow
+          if (aaChill > 0.001 || aaFrozen > 0.001) {   // the frost front glows, frost and ice sparkle; ice glows from inside
+            float h = aaHt + (aaFn - 0.5) * 0.3;
+            float edge = aaChill * (smoothstep(aaFront - 0.07, aaFront - 0.01, h) - smoothstep(aaFront - 0.01, aaFront + 0.05, h));
+            float spk = pow(aaNoise3(aaQ * 14.0 + floor(uTime * 5.0) * 0.37), 6.0) * 8.0;
+            sr += vec3(0.68, 0.88, 1.0) * max(aaChill * 0.55, aaFrozen * 1.0);
+            sd += vec3(0.6, 0.9, 1.3) * (edge * 0.9 + aaFrost * spk * 0.35) + vec3(0.3, 0.6, 1.0) * aaFrozen * (0.14 + 0.5 * aaFacet * aaFacet + spk * 0.2);
+          }
+          sr /= max(1.0, max(sr.r, max(sr.g, sr.b)) / 1.3);
+          sd /= max(1.0, max(sd.r, max(sd.g, sd.b)) / 2.6);
+          rad += (sr * (fr * 1.3 + fr * fr * 0.6) + sd) * (1.0 - 0.65 * aaVeil);   // the blind hood swallows status glow
           // blind: thin violet seam along the veil's lower edge
           rad += vec3(0.38, 0.12, 0.62) * aaBlind * (smoothstep(aaVeilEdge - 0.06, aaVeilEdge - 0.01, aaHt) - smoothstep(aaVeilEdge - 0.01, aaVeilEdge + 0.04, aaHt)) * 0.9;
           // spore: pustule cores pulse lime (each at its own phase) — the "kill me" marker, bright but small
@@ -233,10 +285,8 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           fe += vec3(0.80, 0.48, 1.6) * aaBFe * (0.9 + 0.5 * aaBF) + vec3(0.14, 0.02, 0.26) * aaBFm * 0.1 + vec3(0.40, 0.12, 0.75) * aaBFg * fr * 0.22;
           // stasis: faint glassy rim
           fe += vec3(0.55, 0.70, 0.90) * aaStasis * (fr * fr * 1.3 + fr * 0.25);
-          // root: violet cords wound round the band + a thin glowing seam on its top edge
-          float aaCord = smoothstep(0.75, 0.95, sin(aaAng * 7.0 + aaHt * 45.0 + vSeed * 9.0));
-          float aaSeam = smoothstep(aaRootTop - 0.035, aaRootTop - 0.01, aaHt) - smoothstep(aaRootTop - 0.01, aaRootTop + 0.015, aaHt);
-          fe += vec3(0.45, 0.18, 0.72) * aaRoot * (aaRootB * aaCord * 0.8 + aaSeam * 1.2);
+          // root / mud: a wet highlight on the mud's top edge
+          fe += vec3(0.22, 0.16, 0.08) * aaRoot * (smoothstep(aaRootTop - 0.05, aaRootTop - 0.01, aaHt) - smoothstep(aaRootTop - 0.01, aaRootTop + 0.01, aaHt)) * fr;
           // corrode: faint sickly glow on the eroded rims
           fe += vec3(0.30, 0.50, 0.08) * (aaCorP - aaCorPit) * 0.35;
           // fear: cold pale rim
@@ -280,10 +330,10 @@ function depthMaterial(u: Record<string, THREE.IUniform>): THREE.MeshDepthMateri
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   m.customProgramCacheKey = () => 'aaEnemyDepth';
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, u);
+    Object.assign(shader.uniforms, u, { uTime: GU.uTime });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${ANIM_PARS}`)
-      .replace('#include <begin_vertex>', `vec3 aaP = position; vec3 aaN = vec3(0.0, 1.0, 0.0); aaAnimate(aaP, aaN); vec3 transformed = aaP; if (iFx.y > 0.5) transformed *= 0.0;`);
+      .replace('#include <begin_vertex>', `vec3 aaP = position; vec3 aaN = normal; aaAnimate(aaP, aaN); vec3 transformed = aaP; if (iFx.y > 0.5) transformed *= 0.0;`);
   };
   return m;
 }
@@ -417,7 +467,7 @@ export class EnemyRenderer {
     const fdt = this.lastSync < 0 ? 0 : Math.min(0.1, now - this.lastSync); this.lastSync = now;
     const seen = this.flashSeen, start = this.flashStart, spore = e.spore, blind = e.blind;
     const sinkV = this.sinkVis, hAnim = this.heldAnim, hAtk = this.heldAtk;
-    const sunk = e.sunk, stasis = e.stasis, bf = e.blackFlame, hex = e.hex, root = e.root, fear = e.fear, corr = e.corrode, irr = e.irradiate, daz = e.dazzle;
+    const sunk = e.sunk, stasis = e.stasis, bf = e.blackFlame, hex = e.hex, root = e.root, fear = e.fear, corr = e.corrode, irr = e.irradiate, daz = e.dazzle, inn = e.innate, ward = e.ward;
     for (let i = 0; i < e.count; i++) {
       const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
       const k = t.count++;
@@ -451,9 +501,9 @@ export class EnemyRenderer {
       seen[fk] = hf;
       const fAge = now - start[fk], flash = fAge < FLASH_LEN ? 1 - fAge / FLASH_LEN : 0;
       const fx = t.iFx.array as Float32Array;
-      // packed: z = elite * 4 + frozen; w = irradiate | dazzle | (spare) as 8-bit
+      // packed: z = elite * 4 + frozen; w = irradiate | dazzle as 8-bit | low byte innate (0..3) + 4 if warded
       fx[a] = dying ? 0 : flash * flash; fx[a + 2] = e.elite[i] * 4 + Math.min(1, e.frozen[i]);
-      fx[a + 3] = dying ? 0 : pack3(irr?.[i], daz?.[i], 0);
+      fx[a + 3] = dying ? 0 : pack3(irr?.[i], daz?.[i], 0) + (inn ? inn[i] & 3 : 0) + (ward && ward[i] > 0 ? 4 : 0);   // low byte: innate | warded
       fx[a + 1] = dying ? Math.min(1, stT / 0.7) : -(blind ? blind[i] : 0);     // packed: dissolve > 0, blind as < 0
       const s1 = t.iStatus.array as Float32Array, s2 = t.iStatus2.array as Float32Array;
       s1[a] = e.burn[i]; s1[a + 1] = e.shock[i]; s1[a + 2] = e.poison[i]; s1[a + 3] = e.curse[i];

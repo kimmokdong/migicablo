@@ -286,7 +286,7 @@ interact with fusion.
   (re-prime and detonate again; per-target ICD 0.5 s) and **detonate the primed crowd** around them (one event); burst
   reactions are about ×2–3 stronger and scale with the triggering hit; three new reactions (진흙 속박 Wet+Earth, 굴절
   Chill/Freeze+Light, 저주 방전 Curse+Lightning); statuses are felt (Wet slow 25 %, Shock stun 0.35 s, Curse ×2,
-  Stagger 0.7 s). Elites (from 2:00) wear an **elemental ward** (× 0.35 damage) that ONE matching reaction tears off;
+  Stagger 0.7 s). Elites (from 2:00) wear an **elemental ward** (× 0.5 damage) that ONE matching reaction tears off;
   18 % of normal enemies arrive **pre-primed** (always wet / burning / frosted). Mixing elements is the strong play; one
   element is never penalised, it simply cannot use these.
 
@@ -302,8 +302,9 @@ Five non-humanoid families, each readable by silhouette:
 Behaviour roles: chaser, charger, ranged, defender, splitter, summoner, support, zone-control, elite.
 **Tiers (combat v3 Stage C, `src/data/enemies.ts` TIERS):** trash (Shardling, Dartling, Wisp, Hexwisp, Blinker,
 Splitterling; HP × 2 of the authored row) · mid (Geode from 1:00, Splitter 1:15, Bloomwisp 1:30, Bulwark 2:30,
-Sentinel 3:00, then Devourer, Broodrift, Ring Orb, Prism Core; HP × 1.3) · elites from 2:00 (`DIRECTOR.eliteFirst`,
-HP × 2.6, was × 4 from 5:00). Alive target ×0.85 (10 → 34 instead of 12 → 40).
+then Sentinel 5:00 (its slam 14 → 10, contact 15 → 12), Ring Orb 6:00 (beam 13 → 9), Devourer, Broodrift, Ring Orb, Prism Core; HP × 1.3) · elites from 2:00 (`DIRECTOR.eliteFirst`,
+HP × 2.6, was × 4 from 5:00; elemental ward × 0.5 damage). Alive target ×0.85 (10 → 34 instead of 12 → 40). Normal
+difficulty enemy damage × 1.25 → × 1.1 (survival pass with the single shipping character 재의 순례자, 2026-12-12).
 Matchups: element weakness/resist ±25% (data-driven, no full immunity on normal enemies) **and** behavioural matchups
 (floating enemies take 50% from ground-only hits like spires **unless Grounded** — pulled down by gravity, frozen, or
 slammed; conversely a ground enemy that is **Airborne** counts as floating while it is up; shields are stripped by
