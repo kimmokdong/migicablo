@@ -102,14 +102,14 @@ test('no card element outside the pool; offers have 3 cards; ids increase', () =
   }
 });
 
-test('weights: owned ×2.5, resonance ×1.3, fuse partner ×1.5', () => {
+test('weights: owned ×2.5, resonance ×1.3, fuse partner ×1.5, fuse parent ×2 (fourth pass)', () => {
   let seed = 0;
   while (!['ice', 'wind'].every(e => buildElementPool(`weights-${seed}`, 'fire', 'fire').includes(e as ElementId))) seed++;
   const ctx = makeCtx(`weights-${seed}`, 'fire', [['fireball', 5], ['frostLances', 2]]);
   const pool = ctx.offers.pool;
   const cands = levelUpCandidates(ctx);
   const byKey = new Map(cands.map(c => [c.card.key, c.weight]));
-  assert.ok(Math.abs(byKey.get('spellLevel:frostLances')! - 2.5 * 1.5) < 1e-9, 'owned + partner of mastered fire');
+  assert.ok(Math.abs(byKey.get('spellLevel:frostLances')! - 2.5 * 1.5 * OFFER_TUNING.weightFuseParent) < 1e-9, 'owned + partner of mastered fire + second fusion parent');
   assert.equal(byKey.has('spellLevel:fireball'), false, 'maxed spell not offered');
   if (pool.includes('wind') && BASE_SPELL_BY_ELEMENT.wind) {
     assert.ok(Math.abs(byKey.get(`newSpell:${BASE_SPELL_BY_ELEMENT.wind}`)! - 1.5) < 1e-9);
@@ -124,7 +124,7 @@ test('M2: fuse-partner weight applies from Lv3 of an owned base spell (not only 
   const lv2 = w([['fireball', 2], ['frostLances', 2]]);
   const lv3 = w([['fireball', 3], ['frostLances', 2]]);
   assert.ok(Math.abs(lv2.get('spellLevel:frostLances')! - 2.5) < 1e-9, 'fireball Lv2: no partner weight yet');
-  assert.ok(Math.abs(lv3.get('spellLevel:frostLances')! - 2.5 * 1.5) < 1e-9, 'fireball Lv3: ice is a fuse partner');
+  assert.ok(Math.abs(lv3.get('spellLevel:frostLances')! - 2.5 * 1.5 * OFFER_TUNING.weightFuseParent) < 1e-9, 'fireball Lv3: ice is a fuse partner (and frost a fusion parent, fourth pass)');
   assert.ok(Math.abs(lv2.get('newSpell:galeBlades')! - 1) < 1e-9);
   assert.ok(Math.abs(lv3.get('newSpell:galeBlades')! - 1.5) < 1e-9, 'unowned wind spell weighted too');
   // statistical: over many level-ups the partner shows up more often from Lv3

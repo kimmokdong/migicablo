@@ -96,3 +96,32 @@ test('dpsSustained: every non-control spell has the reference row; it scales wit
     assert.ok(Math.abs(r!.value - r!.base) / r!.base < 0.01, `${def.id}: no mods → value = reference`);
   }
 });
+
+test('fourth pass: a newly eligible fusion is in the very next level-up offer, beside a newly eligible evolution', () => {
+  let checked = 0;
+  for (let n = 0; n < 30 && checked < 8; n++) {
+    const sim = mk(`gfz${n}`, ['fireball', 'tidalWave']);
+    const fuse = sim.growthOptions!().flatMap(o => o.fuse ?? []).map(f => f.result);
+    const evolve = sim.growthOptions!().map(o => o.evolve).filter((x): x is string => !!x);
+    if (!fuse.length) continue;
+    sim.dev.forceOffer('levelUp');
+    const cards = sim.pendingOffer!.cards;
+    assert.ok(fuse.some(id => cards.some(c => c.id === id && (c.kind === 'fuse' || c.kind === 'legendary'))), `seed ${n}: fuse card shown`);
+    if (evolve.length) assert.ok(cards.some(c => c.kind === 'evolve'), `seed ${n}: an evolve card still shown`);
+    checked++;
+  }
+  assert.ok(checked >= 4, `checked ${checked}`);
+});
+
+test('fourth pass: a fusion parent\'s level-up weighs ×weightFuseParent once either parent is Lv3', async () => {
+  const { levelUpCandidates, OFFER_TUNING } = await import('../src/sim/offers');
+  const w = (lvA: number) => {
+    const world = makeArenaWorld('wfp');
+    const sim = createSim({ seed: 'wfp', characterId: 'emberPilgrim', difficulty: 0, world,
+      dev: { noSpawn: true, invincible: true, startSpells: [{ id: 'fireball', level: lvA }, { id: 'tidalWave', level: 2 }] } });
+    return levelUpCandidates(sim.ctx).find(c => c.card.key === 'spellLevel:tidalWave')?.weight ?? 0;
+  };
+  const before = w(2), after = w(3);   // fireball Lv3 also makes water a fuse partner (×weightFusePartner, M2)
+  assert.ok(before > 0);
+  assert.ok(Math.abs(after / before - OFFER_TUNING.weightFuseParent * OFFER_TUNING.weightFusePartner) < 1e-9, `${before} → ${after}`);
+});

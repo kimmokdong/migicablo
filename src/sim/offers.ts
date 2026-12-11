@@ -36,6 +36,7 @@ export const OFFER_TUNING = {
   weightOwned: 2.5,             // owned-and-not-maxed spell / passive
   weightFusePartner: 1.5,       // element that fuses with an owned base spell at ≥ fusePartnerFromLevel (and is not itself mastered)
   fusePartnerFromLevel: 3,      // M2: the partner weight starts at Lv3 of an owned base spell (the fuse card still needs both Lv5)
+  weightFuseParent: 2,          // fourth pass: level-up of an owned base spell whose fusion partner is owned, once either is ≥ fusePartnerFromLevel (was 1; 'once mastered' measured 7/10 fused by 10 min, this 8/10)
   weightResonance: 1.3,         // run's resonant element
   weightNewPassive: 0.45,       // per unowned passive (bot-tuned: 12 passives at ×1 crowded out new spells)
   masteryChance: 0.35,          // per eligible evolve/fuse option per level-up after the first guarantee
@@ -204,7 +205,13 @@ export function generateCards(input: OfferGenInput, rng: Rng): OfferCard[] {
     return true;
   };
 
-  if (cards.length < input.count && input.guaranteed) take(input.guaranteed);
+  if (cards.length < input.count && input.guaranteed) {
+    // fourth pass: a newly eligible fusion and a newly eligible evolution each get their own place, so the fuse card
+    // is guaranteed in the next offer without crowding out the evolve card (before: one card of the two)
+    const fuses = input.guaranteed.filter(g => g.card.kind !== 'evolve'), evolves = input.guaranteed.filter(g => g.card.kind === 'evolve');
+    if (fuses.length > 0 && evolves.length > 0) { take(fuses); if (cards.length < input.count - 1) take(evolves); }
+    else take(input.guaranteed);
+  }
   // Independent 35% roll per remaining eligible mastery option.
   const rolled = available(input.mastery ?? []).filter(() => rng.chance(OFFER_TUNING.masteryChance));
   while (cards.length < input.count) {
@@ -360,10 +367,16 @@ function spellCandidates(ctx: SimCtx): WeightedCard[] {
   const affinity = (def: SpellDef) => (def.elements.includes(resonance) ? OFFER_TUNING.weightResonance : 1)
     * (def.tier === 0 && isFusePartner(def.elements[0]) ? OFFER_TUNING.weightFusePartner : 1);
 
+  // fourth pass: the second fusion parent catches up — ×weightFuseParent on a base spell's level-up while an owned base
+  // spell it fuses with exists and either of the two is at ≥ fusePartnerFromLevel (Lv3)
+  const fuseParent = (slot: typeof slots[number]) => slot.def.tier === 0 && slots.some(t => t !== slot && t.def.tier === 0
+    && t.def.elements[0] !== slot.def.elements[0] && FUSIONS[pairKey(slot.def.elements[0], t.def.elements[0])] !== undefined
+    && Math.max(t.level, slot.level) >= OFFER_TUNING.fusePartnerFromLevel);
   const cards: WeightedCard[] = [];
   for (const slot of slots) {
     if (slot.level < slot.def.maxLevel) {
-      cards.push(weighted(spellCard(ctx, slot.def, 'spellLevel', slot.level), OFFER_TUNING.weightOwned * affinity(slot.def)));
+      cards.push(weighted(spellCard(ctx, slot.def, 'spellLevel', slot.level),
+        OFFER_TUNING.weightOwned * affinity(slot.def) * (fuseParent(slot) ? OFFER_TUNING.weightFuseParent : 1)));
     }
   }
   if (slots.length < MAX_SPELL_SLOTS) {               // slots full → no new spell cards (fusion frees a slot)

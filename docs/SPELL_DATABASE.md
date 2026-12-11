@@ -122,6 +122,15 @@ spell needs extra values.
 > 독류 · 지전류) lifted ≈ +15–40 % into "≥ 1.4 × the better evolution"; 일식 −30 % (spread); cadence, not damage, limited
 > 서리독 활강체 (cd 3 → 2.5), 유성 낙하 (cd 6 → 4.5), 무덤의 손아귀 (cooldown 2.5 → 1.8, hands 14 → 20), 균사 군락 (seeds 3 → 5).
 
+> **Fourth pass (2026-12-12) — offers and the boss.** Offers (`src/sim/offers.ts`): a base spell's level-up card weighs
+> **×2** (`weightFuseParent`) while an owned base spell it fuses with exists and either of the two is Lv3+ (stacks with the
+> ×1.5 fuse-partner weight); when a fusion and an evolution become eligible at the same level-up, **both** cards are
+> guaranteed in that offer (before: one card of the two). Fusion conditions are unchanged. Boss (`CALAMITY`, old values in
+> comments): adds per summon 5 / 8 / 11 → **5 / 6 / 7**, add damage **×0.5**, phase-3 ring **4 gaps**, all pattern damage
+> **×0.7**, max HP **×1.2**, enrage after **120 s** (was 240; 순례 ×2 = 240 s) at **+150 % speed / +300 % damage per
+> minute** (was +50 % / +60 %) — the fight is a damage check: a build that cannot kill it in about two minutes loses to
+> the clock. Measured with `tools/sim/combatV3.ts --cal key=value;…` (any CALAMITY / DIRECTOR field).
+
 **Axes.** Every spell sits in exactly one cell.
 
 > **Combat v3 Stages B + C (2026-12-12).** `arcLash` 뇌격 사슬 dmg 36/38/40 → **30/31/32** (it dealt 90 % of mono

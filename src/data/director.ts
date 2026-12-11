@@ -32,13 +32,13 @@ export const DIRECTOR = {
   collapsePressure: 1.6,   // ×hp and ×damage per minute of Collapse for newly spawned enemies (exponential)
   bossBudget: 0.35, bossSummonFallback: 'crystal' as EnemyFamily,
   // unlock: × enemy unlockTime (difficulty 0 "순례": later guardians / rifts / constructs). damage: × all enemy damage.
-  // bossHp: × Calamity max hp. bossInterval: × time between Calamity patterns. regen: player hp/s. opening: soft start — until `until` s at most `alive` enemies, the first pack at `firstPack` s,
+  // bossHp: × Calamity max hp. bossInterval: × time between Calamity patterns. bossEnrage: × CALAMITY.enrageAfter (fourth pass: 순례 2 → 240 s). regen: player hp/s. opening: soft start — until `until` s at most `alive` enemies, the first pack at `firstPack` s,
   // and enemies spawned in it deal ×`damage` (lets a first-time player read the controls and learn to aim).
   difficulties: [
-    { hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.6, bossHp: 0.55, bossInterval: 1.3, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
-    { hp: 1.3, damage: 1.1, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, opening: null },
-    { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, opening: null },
-  ] as Array<{ hp: number; damage: number; budget: number; unlock: number; regen: number; bossHp: number; bossInterval: number; opening: { until: number; alive: number; firstPack: number; damage: number } | null }>,
+    { hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.6, bossHp: 0.55, bossInterval: 1.3, bossEnrage: 2, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
+    { hp: 1.3, damage: 1.1, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, bossEnrage: 1, opening: null },
+    { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, bossEnrage: 1, opening: null },
+  ] as Array<{ hp: number; damage: number; budget: number; unlock: number; regen: number; bossHp: number; bossInterval: number; bossEnrage?: number; opening: { until: number; alive: number; firstPack: number; damage: number } | null }>,
 };
 /** Hostile fx timing shared by AI / hostile.ts. */
 export const HOSTILE = {
@@ -65,10 +65,22 @@ export const CALAMITY = {
   ringWarn: 1.1, ringLife: 1.75, ringLength: 31, ringWidth: 1.5, ringGapHalf: 0.23, ringDamage: 26,
   fragmentsWarn: 1.2, fragmentsRadius: 2.5, fragmentsBase: 8, fragmentsGrowth: 4,
   fragmentsLead: 5, fragmentsSpread: 12, fragmentsDamage: 24,
-  summonWarn: 1.05, summonRadius: 7, summonBase: 5, summonGrowth: 3,
+  summonWarn: 1.05, summonRadius: 7, summonBase: 5,
+  summonGrowth: 1,                           // fourth pass (2026-12-12): adds per summon 5 / 6 / 7 by phase (was 3 → 5 / 8 / 11)
   phaseDamageGrowth: 0.08, instabilityDamage: 0.1,
-  enrageAfter: 240, enrageSpeed: 0.5, enrageDamage: 0.6,   // anti-stalemate: per minute past 4:00 of fight
-  leash: 6, moveSpeed: 0.9, sweepBeamHalfWidth: 0.8, ringGapsPhase: [2, 3, 3], hitEvery: 0.5,
+  // fourth pass (2026-12-12) knobs — build power decides the fight, not the adds. Neutral values here; tuned below.
+  hpMul: 1.2,                                // × Calamity max hp (on top of difficulty bossHp) — fourth pass (was 1)
+  phaseDamage: [0.7, 0.7, 0.7] as number[],  // × pattern damage per phase — fourth pass (was 1 / 1 / 1)
+  summonDamage: 0.5,                         // × damage of summoned adds — fourth pass (was 1); they stay as mana / reaction fodder
+  summonHp: 1,                               // × hp of summoned adds
+  summonCap: 99,                             // a summon only tops the summoned adds up to this many alive (99 = no cap)
+  // anti-stalemate → damage check (fourth pass): past enrageAfter s of fight (× difficulty bossEnrage) patterns come
+  // faster and hit harder per minute. A build that cannot kill the boss in ~2 min loses to this clock.
+  enrageAfter: 120,                          // was 240
+  enrageSpeed: 1.5,                          // was 0.5
+  enrageDamage: 3,                           // was 0.6
+  leash: 6, moveSpeed: 0.9, sweepBeamHalfWidth: 0.8, hitEvery: 0.5,
+  ringGapsPhase: [2, 3, 4],                  // fourth pass: phase 3 ring has 4 gaps (was [2, 3, 3])
   /** Pattern ids (also accepted from world.calamity.patterns, which are tried first in the cycle). */
   patterns: ['sweep', 'ring', 'fragments', 'summon'],
 };

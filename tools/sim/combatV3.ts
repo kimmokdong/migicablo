@@ -6,6 +6,7 @@
 //   fuse-<el> (fuse-seeking: two parents to Lv5, then fuse; fills up to 4 spells) · nospike-<el> · late-<el> ·
 //   noplan-<el> (a new player: always the FIRST offered card, no reroll) · pair-<partner>
 // Boss option overrides (measurement only): --boss-hp × · --enrage s · --enrage-dmg /min · --p1-dmg × (phase 1) · --adds −N
+//   --cal 'key=v;key=a/b/c' overrides any numeric CALAMITY or DIRECTOR field (fourth pass), e.g. --cal 'hpMul=1.3;enrageAfter=150'
 // CV_TRACE=1 prints every pick, when a fusion first becomes eligible and per-spell casts / hits / damage per cast.
 //               (bots.ts CAST_OPTS.reacts: aim mana spells where they would react, those spells go first)
 // Columns: survival, kills, mana spent, kills per 100 mana, time < 20 % mana, held-rapid fire share (steps where a held
@@ -49,6 +50,13 @@ const BOSS_HP = Number(arg('--boss-hp', '1')), BOSS_P1 = Number(arg('--p1-dmg', 
 if (argv.includes('--enrage')) CALAMITY.enrageAfter = Number(arg('--enrage', '240'));
 if (argv.includes('--enrage-dmg')) CALAMITY.enrageDamage = Number(arg('--enrage-dmg', '0.6'));
 if (BOSS_ADDS) CALAMITY.summonBase = Math.max(1, CALAMITY.summonBase - BOSS_ADDS);
+// --cal k=v;k=v — override any numeric CALAMITY / DIRECTOR(boss*) field for a measurement (arrays as a/b/c)
+for (const kv of arg('--cal', '').split(';').filter(Boolean)) {
+  const [k, v] = kv.split('='); const val = v.includes('/') ? v.split('/').map(Number) : Number(v);
+  if (k in CALAMITY) (CALAMITY as Record<string, unknown>)[k] = val;
+  else if (k in DIRECTOR) (DIRECTOR as Record<string, unknown>)[k] = val;
+  else throw new Error(`--cal: unknown key ${k}`);
+}
 if (CAPACITY) { const a = DIRECTOR.alive as unknown as number[]; for (let k = 0; k < a.length; k++) a[k] = Math.round(a[k] * 2.5); }
 const HURT_BY: Record<string, number> = {};
 
