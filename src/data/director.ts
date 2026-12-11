@@ -6,7 +6,8 @@ import type { EnemyFamily } from './defs';
 // packEvery s) with breathing room between them; the 30 s waves are larger packs; hordes (60–80 alive) only come from
 // seal defence and the Collapse. No more per-step trickle.
 export const DIRECTOR = {
-  alive: [12, 20, 24, 27, 30, 32, 34, 35, 36, 37, 38, 39, 40, 40, 40, 40, 40, 40, 40, 40, 40],
+  // combat v3: a little fewer (×0.85) now that trash takes 2–3 hits
+  alive: [10, 17, 20, 23, 26, 27, 29, 30, 31, 31, 32, 33, 34, 34, 34, 34, 34, 34, 34, 34, 34],
   creditsPerSecond: [3.0, 3.6, 4.0, 4.4, 4.8, 5.2, 5.6, 6.0, 6.4, 6.8, 7.2, 7.6, 8.0, 8.4, 8.8, 9.2, 9.6, 10, 10.4, 10.8, 11.2],
   minute: 60, creditCap: 24, startCredits: 8, spawnBatch: 12, cap: 90,
   packEvery: [6, 8] as [number, number], packEveryHungry: 2, packSize: 3, packSizePerMinute: 0.25, packMaxSize: 9, packHalfArc: 0.18,
@@ -17,7 +18,8 @@ export const DIRECTOR = {
   rMin: 22, rMax: 30, forwardChance: 0.6, forwardHalfArc: 70 * Math.PI / 180, minMotion: 0.15, attempts: 10,
   recycleDistance: 60, waveFirst: 30, waveInterval: 30, waveStartSize: 6, waveSizePerMinute: 0.35,
   waveMaxSize: 12, waveHalfArc: Math.PI / 6,
-  eliteFirst: 300, eliteInterval: 52, eliteIntervalMin: 45, eliteIntervalMax: 60, eliteHp: 4, eliteScale: 1.25, eliteDamage: 1.14,
+  // combat v3: the first elite at 2:00 (was 5:00); every elite wears an elemental ward (REACTION_PARAMS.ward)
+  eliteFirst: 120, eliteInterval: 52, eliteIntervalMin: 45, eliteIntervalMax: 60, eliteHp: 2.6, eliteScale: 1.25, eliteDamage: 1.14,
   eliteSecondMutationAt: 1, wardenAt: [540, 900], wardenSealSkipWindow: 240,
   dominantWeight: 0.42, minorWeight: 0.16, mutationChance: 0.05, mutationChancePerInstability: 0.035,
   fallbackDominant: ['crystal', 'wisp'] as EnemyFamily[], fallbackMinor: ['rift'] as EnemyFamily[],

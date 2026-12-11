@@ -17,10 +17,16 @@ export function setLang(l: Lang): void { lang = TABLES[l] ? l : 'ko'; document.d
 export function getLang(): Lang { return lang; }
 export function has(key: string): boolean { return key in TABLES[lang] || key in KO; }
 
+/** Dev builds: a key with no text reaches the screen as the raw key — say so once per key in the console. */
+const MISSING = new Set<string>();
+function warnMissing(key: string): void {
+  if (!import.meta.env.DEV || MISSING.has(key)) return;
+  MISSING.add(key); console.warn(`[i18n] missing key: ${key}`);
+}
 /** Look up `key` and substitute `{param}` (params that look like element / weather / time ids are translated). */
 export function t(key: string, params?: Record<string, string | number>): string {
   let s = TABLES[lang][key] ?? KO[key];
-  if (s === undefined) return key;
+  if (s === undefined) { warnMissing(key); return key; }
   if (params) s = s.replace(/\{(\w+)\}/g, (_, k: string) => (k in params ? fmtParam(k, params[k]) : `{${k}}`));
   return lang === 'ko' ? josa(s) : s;
 }

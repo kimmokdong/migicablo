@@ -11,7 +11,7 @@ import type { ElementId } from '../data/elements';
 import { ELEMENTS } from '../data/elements';
 import { MutationFlag, type SpellDef } from '../data/defs';
 import { elementMultiplier, CONDUCTIVE_CHAIN_FLAG } from '../data/enemies';
-import { COMBAT, STATUS, type ExtStatusId } from '../data/reactions';
+import { COMBAT, REACTION_PARAMS, STATUS, type ExtStatusId } from '../data/reactions';
 import { RESONANCE } from '../data/environment';
 import { SPELLS, CAST_PROFILES, MANA } from '../data/spells';
 import { EnemyState, HitFlag } from './api';
@@ -19,7 +19,7 @@ import { EF } from './enemyStore';
 import { killEnemy } from './deaths';
 import { gainMana, healPlayer } from './player';
 import { applyStatus, onKillSpread, setStatusSource, statusSourceIndex, vulnerability, isGrounded, STATUS_OVR } from './statuses';
-import { pickReaction, fireReaction, reactionHitMul, barrierBreak, R } from './reactions';
+import { pickReaction, fireReaction, reactionHitMul, barrierBreak, breakWard, R } from './reactions';
 import { weatherMul, weatherAdd, resonanceFactor, phaseDamageMul } from './environment';
 import { queryCircle } from './spatial';
 
@@ -215,13 +215,20 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   ARGS.groundOnly = !!spec.groundOnly && rk !== R.crushingSpire; ARGS.floating = floating;
   ARGS.grounded = isGrounded(e, i);
   ARGS.frontal = frontal; ARGS.purge = !!spec.purge;
-  ARGS.armor = e.armor[i]; ARGS.takenMul = e.takenMul[i] || 1;
+  const warded = (e as unknown as { ward?: Uint8Array }).ward?.[i] ?? 0;
+  ARGS.armor = e.armor[i]; ARGS.takenMul = (e.takenMul[i] || 1) * (warded ? REACTION_PARAMS.ward.mul : 1);   // combat v3 elite ward
   ARGS.dot = !!spec.dot; ARGS.noCrit = !!spec.noCrit;
   ARGS.critChance = COMBAT.critChance + (mods ? mods.critChance : 0);
   ARGS.critMul = COMBAT.critMul + (mods ? mods.critMul : 0);
   ARGS.critRoll = eligibleCrit ? ctx.rng.combat.next() : 1;
   const res = computeHitDamage(ARGS);
   const dmg = res.damage;
+  let eroded = false;
+  if (warded && dmg > 0) {                                  // slow erosion of the ward
+    const wd = (e as unknown as { wardDmg: Float32Array }).wardDmg;
+    wd[i] += dmg;
+    eroded = wd[i] >= REACTION_PARAMS.ward.erode * e.maxHp[i];
+  }
   let flags = res.flags;
   if (spec.reaction || rk >= 0) flags |= HitFlag.Reaction;
 
@@ -272,6 +279,11 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     if (e.elite[i] === 1) mul *= COMBAT.knockElite; else if (e.elite[i] === 2) mul *= COMBAT.knockMiniBoss;
     mul *= weatherMul(ctx, 'knock');
     e.kx[i] += kx * knock * mul; e.kz[i] += kz * knock * mul;
+    // wind resonance (RESONANCE.wind.collision; combat v3 implements the rule that existed only as data): an enemy a
+    // wind hit knocks back slams into the enemies just behind it — it and up to 2 of them take collision × the hit
+    // (doubled while the resonance is boosted). Collision hits carry no knock, so they never chain.
+    const rf = has(els, 'wind') && !spec.reaction ? resonanceFactor(ctx, 'wind') : 0;
+    if (rf > 0 && dmg > 0) windCollision(ctx, i, kx, kz, dmg * RESONANCE.wind.collision * rf, spec);
   }
 
   // ---- lifesteal (rate-limited budget): relic lifesteal + dark damage vs cursed (3 %)
@@ -291,6 +303,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const depth = spec.depth ?? 0;
   if (rk >= 0) fireReaction(ctx, rk, i, spec, dmg);
   if (broke && e.state[i] === EnemyState.Alive) barrierBreak(ctx, i, spec);
+  if (eroded && e.state[i] === EnemyState.Alive) breakWard(ctx, i, spec);
 
   // ---- statuses (only if still alive and not lethal)
   if (e.state[i] === EnemyState.Alive && e.hp[i] > 0) {
@@ -382,4 +395,24 @@ export function chainFalloff(ctx: SimCtx, falloff: number): number {
 
 export function installCombatHooks(ctx: SimCtx): void {
   ctx.hooks.onKill.push(onKillSpread);
+}
+
+// ---- wind resonance collision (combat v3)
+const QW = new Int32Array(64);
+const COLL: HitSpec = { amount: 0, elements: ['wind'], spellId: '', slot: -1 };
+function windCollision(ctx: SimCtx, i: number, kx: number, kz: number, amount: number, src: HitSpec): void {
+  const e = ctx.enemies;
+  const n = queryCircle(ctx, e.x[i], e.z[i], e.radius[i] + 1.4, QW);
+  COLL.amount = amount; COLL.spellId = src.spellId; COLL.slot = src.slot; COLL.noCrit = true; COLL.depth = (src.depth ?? 0) + 1;
+  COLL.knock = 0; COLL.reaction = false; COLL.dot = false; COLL.world = false; COLL.status = undefined;
+  let c = 0;
+  for (let j = 0; j < n && c < 2; j++) {
+    const t = QW[j];
+    if (t === i || e.state[t] !== EnemyState.Alive) continue;
+    const dx = e.x[t] - e.x[i], dz = e.z[t] - e.z[i], l = Math.hypot(dx, dz);
+    if (l > 1e-4 && (dx * kx + dz * kz) / l < 0.3) continue;      // only the ones it is pushed into
+    hitEnemy(ctx, t, COLL);
+    c++;
+  }
+  if (c > 0 && e.state[i] === EnemyState.Alive) hitEnemy(ctx, i, COLL);
 }

@@ -6,7 +6,7 @@ import type { SpellSlotView } from '../api';
 import { Walk, walkAt } from '../../world/types';
 import type { ElementId } from '../../data/elements';
 import { pairKey } from '../../data/elements';
-import { CAST_PROFILES, EVOLUTIONS, FUSIONS, MANA, SPELLS, type CastProfile } from '../../data/spells';
+import { CAST_PROFILES, EVOLUTIONS, FUSIONS, MANA, SPELLS, spellMakesHeavy, type CastProfile } from '../../data/spells';
 import { AUTO_CAST_PASSIVE } from '../../data/passives';
 import { COMBAT, REACTION_COUNT } from '../../data/reactions';
 import { RESONANCE, MANA_PHASE } from '../../data/environment';
@@ -326,6 +326,7 @@ export function fillSlotView(ctx: SimCtx, s: SpellSlotRt, v: SpellSlotView, pos 
   const k = pos >= 0 ? pos : ctx.spells.slots.indexOf(s);
   const capable = k >= 0 && isAutoSlot(ctx, k);
   v.autoCapable = capable;
+  v.heavy = spellMakesHeavy(s.id);
   v.auto = capable && ctx.spells.autoOn[k];
   v.input = prof.input; v.aim = prof.aim; v.shape = prof.shape;
   v.castType = prof.castType;

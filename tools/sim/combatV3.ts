@@ -27,6 +27,7 @@ const SEEDS = arg('--seeds', 'cv-a,cv-b,cv-c').split(',');
 const MINUTES = Number(arg('--minutes', '8'));
 const POLICIES = arg('--policies', 'mono-fire,mono-ice,mono-lightning,mixed-fire,mixed-ice,mixed-lightning').split(',');
 const JSON_OUT = arg('--json', '');
+const DIFF = Number(arg('--difficulty', '1')) as 0 | 1 | 2;     // 1 = normal (0 = 순례)
 
 /** Reaction partners per character element, best first (REACTIONS: the partner's hit or status reacts with ours). */
 const PARTNERS: Record<string, ElementId[]> = {
@@ -69,7 +70,7 @@ interface Row {
   lowMana: number; rapidFire: number; rapidHeldSteps: number; rapidCadence: number;
   dmgTotal: number; shareReaction: number; shareDot: number; topSpell: string; shareTop: number;
   manaIn: Record<string, number>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
-  spells: string[]; reactions: number;
+  spells: string[]; reactions: number; crowd: number; wardBreaks: number;
 }
 
 function median(a: number[]): number { if (!a.length) return NaN; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
@@ -78,12 +79,13 @@ function run(policy: string, seed: string): Row {
   const [mode, el] = policy.split('-') as ['mono' | 'mixed', ElementId];
   const ch = Object.values(CHARACTERS).find(c => c.element === el);
   if (!ch) throw new Error(`no character for ${el}`);
-  const sim = createSim({ seed, characterId: ch.id, difficulty: 0, world: makeArenaWorld(seed) });
+  const sim = createSim({ seed, characterId: ch.id, difficulty: DIFF, world: makeArenaWorld(seed) });
   const mb = createBot(sim, 'kite', seed), cb = createCardBot('balanced', seed);
   CAST_OPTS.reacts = mode === 'mixed' ? reactsNow : null;
   const allowed = new Set<ElementId>([el]);
   const pool = sim.ctx.offers.pool;
-  const partners = mode === 'mixed' ? PARTNERS[el].filter(p => pool.includes(p)) : [];
+  // the two best partners the run offers (a third partner element would only spread the level-ups thinner)
+  const partners = mode === 'mixed' ? PARTNERS[el].filter(p => pool.includes(p)).slice(0, 2) : [];
   const elementsOk = (els: readonly ElementId[]): boolean => {
     if (mode === 'mono') return els.every(x => x === el);
     for (const x of els) if (!allowed.has(x)) {
@@ -127,7 +129,7 @@ function run(policy: string, seed: string): Row {
     let r = first.get(id);
     if (!r) {
       const t = ENEMY_TYPES[c.enemies.type[i]];
-      const cls = c.enemies.elite[i] > 0 ? 'elite' : t.hp < 40 ? 'trash' : 'mid';
+      const cls = c.enemies.elite[i] > 0 ? 'elite' : (t.tier ?? (t.hp < 40 ? 'trash' : 'mid')) === 'trash' ? 'trash' : 'mid';
       r = { t: c.time, mask: 0, cls }; first.set(id, r);
     }
     for (const x of spec.elements) r.mask |= elBit(x);
@@ -144,7 +146,7 @@ function run(policy: string, seed: string): Row {
 
   const input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
   const steps = Math.round(MINUTES * 3600);
-  let low = 0, n = 0, heldReady = 0, heldFired = 0, heldSec = 0, heldCasts = 0;
+  let low = 0, n = 0, heldReady = 0, heldFired = 0, heldSec = 0, heldCasts = 0, crowdN = 0, crowdSum = 0;
   for (let k = 0; k < steps; k++) {
     if (sim.pendingOffer) resolve();
     if (sim.player.catalysts > 0 && !sim.pendingOffer && wantsCatalyst(cb, sim)) sim.useCatalyst();
@@ -161,7 +163,9 @@ function run(policy: string, seed: string): Row {
       heldSec += ctx.dt / Math.max(0.05, slots[s].cooldownMax); heldCasts += slots[s].castCount - c0[s];
       if (ready[s]) { heldReady++; if (slots[s].castCount > c0[s]) heldFired++; }
     }
-    botObserve(mb, sim.drainEvents());
+    const evs = sim.drainEvents();
+    for (const ev of evs) if (ev.t === 'reaction' && ev.kind !== 'wardBreak') { crowdN++; crowdSum += ev.count ?? 1; }
+    botObserve(mb, evs);
     const p = sim.player;
     n++; if ((p.mana ?? 0) < (p.maxMana ?? 100) * 0.2) low++;
   }
@@ -175,7 +179,7 @@ function run(policy: string, seed: string): Row {
     policy, seed, survived: sim.time, died: !sim.player.alive, kills: st.kills, manaSpent: spent, kpm: spent > 0 ? st.kills / spent * 100 : Infinity,
     lowMana: low / Math.max(1, n), rapidFire: heldReady ? heldFired / heldReady : NaN, rapidHeldSteps: heldReady, rapidCadence: heldSec ? heldCasts / heldSec : NaN,
     dmgTotal: total, shareReaction: (st.damageReaction ?? 0) / Math.max(1, total), shareDot: (st.damageDot ?? 0) / Math.max(1, total), topSpell: top, shareTop: topD / Math.max(1, total),
-    manaIn: { ...(st.manaIn ?? {}) }, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions,
+    manaIn: { ...(st.manaIn ?? {}) }, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions, crowd: crowdN ? crowdSum / crowdN : NaN, wardBreaks: st.reactionCounts.wardBreak ?? 0,
   };
 }
 
@@ -185,8 +189,8 @@ const f1 = (v: number) => Number.isFinite(v) ? v.toFixed(1) : '—';
 const rows: Row[] = [];
 for (const pol of POLICIES) for (const seed of SEEDS) { rows.push(run(pol, seed)); }
 const mean = (a: number[]) => { const b = a.filter(Number.isFinite); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : NaN; };
-console.log(`combat v3 measurement — ${MINUTES} min, seeds ${SEEDS.join(',')}, movement kite`);
-console.log('policy           surv  died kills  spent  k/100m  <20%m rapidOK cadence  react  dot  top(spell)            in/s: regen pass  hit kill react | TTK s trash mid elite | elems 1/2/3+  reactions');
+console.log(`combat v3 measurement — ${MINUTES} min, seeds ${SEEDS.join(',')}, movement kite, difficulty ${DIFF}`);
+console.log('policy           surv  died kills  spent  k/100m  <20%m rapidOK cadence  react  dot  top(spell)            in/s: regen pass  hit kill react | TTK s trash mid elite | elems 1/2/3+  reactions crowd wardBrk');
 for (const pol of POLICIES) {
   const rs = rows.filter(r => r.policy === pol);
   const sumIn = (k: string) => mean(rs.map(r => (r.manaIn[k] ?? 0) / Math.max(1, r.survived)));
@@ -203,7 +207,7 @@ for (const pol of POLICIES) {
     `${pct(mean(rs.map(r => r.shareTop)))} ${topName}`.padEnd(21),
     '     ' + ['regen', 'passive', 'hit', 'kill', 'reaction'].map(k => f1(sumIn(k)).padStart(4)).join(' '),
     '|', [tt('trash'), tt('mid'), tt('elite')].map(v => f1(v).padStart(4)).join(' '),
-    '|', el.map(v => pct(v / elT)).join('/'), '  ', String(Math.round(mean(rs.map(r => r.reactions)))),
+    '|', el.map(v => pct(v / elT)).join('/'), '  ', String(Math.round(mean(rs.map(r => r.reactions)))), f1(mean(rs.map(r => r.crowd))), String(Math.round(mean(rs.map(r => r.wardBreaks)))),
   ].join(' '));
 }
 console.log('\nper run: policy seed | spells at the end');

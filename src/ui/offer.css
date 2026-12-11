@@ -448,3 +448,17 @@ html.ui-art .c-medal .m-inner { inset: 1rem; }
 .sp-react-c { color: var(--text-2); }
 .sp-react-it.untried .sp-react-n { color: var(--text-2); }
 .sp-react-it.untried .sp-react-c { color: #9fd6ff; font-style: normal; }
+/* card footer legibility floor (720p): the footer text and its emblems never drop below a readable pixel size */
+.card .c-foot { font-size: max(var(--fs-xs), 11.5px); }
+.card .c-foot .row svg { width: max(1.05rem, 16px); height: max(1.05rem, 16px); }
+.card .c-foot .tag svg { width: max(0.85rem, 14px); height: max(0.85rem, 14px); }
+.card .c-foot .react-ico { width: max(1.1rem, 17px); height: max(1.1rem, 17px); }
+.card .c-foot .partners span { width: max(1.45rem, 22px); height: max(1.45rem, 22px); }
+.card .c-foot .react-more.m1 { display: none; }
+/* four cards (or a short screen): one reaction + "+N" instead of two */
+.o-cards.four .card .c-foot .react-it.r2, .o-cards.four .card .c-foot .react-more.m2 { display: none; }
+.o-cards.four .card .c-foot .react-more.m1 { display: inline; }
+@media (max-width: 1400px) {
+  .card .c-foot .react-it.r2, .card .c-foot .react-more.m2 { display: none; }
+  .card .c-foot .react-more.m1 { display: inline; }
+}

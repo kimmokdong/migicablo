@@ -81,7 +81,7 @@ const slot = (id: string, level: number, cd = 1.6): SpellSlotView => {
     id, elements: d?.elements ?? ['fire'], level, maxLevel, tier, mastered: tier === 0 && level >= maxLevel,
     cooldown: channel ? 0 : cd * 0.5, cooldownMax: channel ? 0 : cd, damageDealt: 0,
     input: pr?.input ?? 'tap', aim: pr?.aim ?? 'direction', shape: pr?.shape ?? 'line', range: pr?.range ?? 12, aoe: pr?.aoe ?? 0,
-    manaCost: channel ? 10 : pr?.input === 'rapid' ? 0 : mana, manaPerSec: channel ? mana : 0, active: 0, activeMax: 0, auto: false, autoCapable: false,
+    manaCost: channel ? 10 : mana, manaPerSec: channel ? mana : 0, active: 0, activeMax: 0, auto: false, autoCapable: false,
   };
 };
 

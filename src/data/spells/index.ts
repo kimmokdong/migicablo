@@ -8,6 +8,7 @@ import { DESIGNED_ROWS, MANUAL_LEVELS, REPLACE_LEVELS, baseProfile, genericCoold
 
 export { BASE_SPELLS, EVOLVED_SPELLS, FUSED_SPELLS };
 export { MANA, type CastProfile } from './cast';
+import { HEAVY_KINDS } from './scaling';
 
 /** Manual-casting conversion (casting model v2, 2026-12-11): spells re-cut for v2 take their REPLACE_LEVELS rows; the
  *  designed spells get MANUAL_LEVELS merged over the authored rows (every other key survives); every other spell keeps
@@ -32,6 +33,12 @@ export const CAST_PROFILES: Record<string, CastProfile> = Object.fromEntries(ALL
   const prof = baseProfile(def.id);
   return [def.id, prof ?? genericProfile(def.id, AUTO_COOLDOWNS[def.id], def.range)];
 }));
+/** Combat v3: the spell's hits can be heavy (→ 파쇄 Shatter on Frozen): earth spells always, others when their behaviour
+ *  code makes heavy hits (HEAVY_KINDS, generated from the behaviour sources by tools/sim/genSpellScaling.ts). */
+export function spellMakesHeavy(id: string): boolean {
+  const d = SPELLS[id];
+  return !!d && (d.elements.includes('earth') || HEAVY_KINDS.includes(d.kind));
+}
 export const SPELL_IDS: string[] = [...BASE_SPELLS, ...EVOLVED_SPELLS, ...FUSED_SPELLS].map(d => d.id);
 export const BASE_SPELL_BY_ELEMENT: Partial<Record<ElementId, string>> = Object.fromEntries(
   BASE_SPELLS.map(def => [def.elements[0], def.id]),

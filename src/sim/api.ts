@@ -67,6 +67,13 @@ export interface EnemyStore {
   // movement) · corrode = Corroded (독전류, resistances neutral) · irradiate = Irradiated (독광 맥동) · dazzle = Dazzled
   // (무지개 렌즈, half attack speed) · hex = Hexed (역병 노예, rises as a thrall when it dies)
   fear?: Float32Array; root?: Float32Array; corrode?: Float32Array; irradiate?: Float32Array; dazzle?: Float32Array; hex?: Float32Array;
+  // combat v3 (2026-12-12):
+  /** Elemental ward of an elite: 0 = none / broken, else REACTIONS index + 1 of the ONE reaction that breaks it at once
+   *  (src/data/reactions.ts order; id = REACTIONS[ward − 1].id). While warded it takes ×REACTION_PARAMS.ward.mul damage. */
+  ward?: Uint8Array;
+  /** Innate (pre-primed) status the enemy arrives with and keeps re-gaining: 0 none · 1 wet (흠뻑 젖은) · 2 burn
+   *  (불붙은) · 3 frost (서리 덮인: Chill 2). INNATE_STATUS in src/data/enemies.ts. */
+  innate?: Uint8Array;
 }
 
 export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4, Catalyst = 5 }
@@ -107,7 +114,9 @@ export type SimEvent =
   | { t: 'chain'; kind: string; points: number[] /* xyz triplets */; elements: ElementId[]; power: number }
   | { t: 'hit'; enemy: number /* id */; x: number; y: number; z: number; amount: number; element: ElementId; flags: number }
   | { t: 'kill'; enemyType: number; x: number; y: number; z: number; element: ElementId; elite: number; radius: number }
-  | { t: 'reaction'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[] }
+  /** count (combat v3, optional for old emitters): enemies the reaction affected — the struck one + the primed crowd it
+   *  detonated + the ones its burst / chain / spread reached. One event per reaction, centred on the struck enemy. */
+  | { t: 'reaction'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[]; count?: number }
   | { t: 'status'; enemy: number; status: string; x: number; y: number; z: number }
   | { t: 'playerHit'; amount: number; x: number; z: number; element?: ElementId }
   | { t: 'playerHeal'; amount: number }
@@ -155,6 +164,7 @@ export interface SpellSlotView {
                                        // (= seconds of mana left at the current drain) · else 0
   activeMax?: number;                  // sustained: total seconds of the running effect · channel: maxMana / drain · else 0
   autoCapable?: boolean;               // this slot POSITION is an unlocked auto slot (setAutoCast works on it)
+  heavy?: boolean;                     // combat v3: its hits can be heavy → 파쇄 on Frozen (spellMakesHeavy; earth or heavy code)
 }
 /** @deprecated (casting model v2 uses InputModel × AimType). aimed = skillshot along the aim direction · target = never
  *  produced any more · ground = lands at the aim point · cone = fan toward the aim direction · beam = channelled toward the

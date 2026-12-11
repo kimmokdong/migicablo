@@ -8,6 +8,7 @@ import { ELEMENT_IDS, type ElementId } from '../../data/elements';
 import { portraitSvg, spellIcon, elementIcon, uiIcon, timeIcon, weatherIcon, familyIcon } from '../icons';
 import { navBtn, backBtn, escBack, icon } from './common';
 import type { ScreenFactory } from './types';
+import { weatherText } from '../glossary';
 import type { StructuralPattern } from '../../world/types';
 
 interface Slot { id: string; known: boolean; unlocked: boolean; hintKey: string; }
@@ -85,7 +86,7 @@ export const characterScreen: ScreenFactory = (ctx) => {
   function castSummary(id: string): string {
     const p = CAST_PROFILES[id]; if (!p) return '';
     const mana = Math.round(p.mana[0] ?? 0);
-    const cost = p.input === 'rapid' || mana <= 0 ? t('cast.free') : p.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
+    const cost = mana <= 0 ? t('cast.free') : p.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
     return `${t(`input.${p.input}`)} · ${t(`aim.${p.aim}`)} · ${cost}`;
   }
   function statBar(label: string, v: number, lo: number, hi: number): HTMLElement {
@@ -177,7 +178,8 @@ export const briefingScreen: ScreenFactory = (ctx) => {
     h('div', 'section-title', { text: t('brief.environment') }),
     row(t('brief.terrain'), uiIcon('eye'), terrain || '—'),
     row(t('brief.time'), timeIcon(env.timeOfDay), t(`tod.${env.timeOfDay}`)),
-    row(t('brief.weather'), weatherIcon(env.weather), t(`weather.${env.weather}`), t(`weather.${env.weather}.desc`)),
+    // weather: name · headline, and the exact rule filled from the sim's WEATHER table (same pattern as resonance)
+    row(t('brief.weather'), weatherIcon(env.weather), `${t(`weather.${env.weather}`)}${weatherText(env.weather).head ? ` · ${weatherText(env.weather).head}` : ''}`, weatherText(env.weather).desc),
     // the same facts as the in-run glossary (term.res.*): a short headline + the rule as the sim runs it
     row(t('brief.resonance'), elementIcon(env.resonance), `${elementName(env.resonance)} · ${t(`resonance.${env.resonance}`)}`, t(`term.res.${env.resonance}`), elUi(env.resonance)),
     env.shift?.weather ? row(t('brief.shift'), weatherIcon(env.shift.weather), `${t(`weather.${env.shift.weather}`)}`, env.shift.atSeal ? `봉인 ${env.shift.atSeal}개 가동 후` : undefined) : null,

@@ -96,7 +96,7 @@ export class StatusPanel {
       const rec = recOf.get(s.id) ?? null;
       const dmg = rec?.damage ?? s.damageDealt;
       const c = elUi((s.elements[0] ?? 'fire') as ElementId);
-      const cost = s.input === 'rapid' || !(s.manaCost || s.manaPerSec) ? t('cast.free') : s.input === 'channel' ? t('cast.manaPerSec', { n: Math.round(s.manaPerSec ?? 0) }) : t('cast.mana', { n: Math.round(s.manaCost ?? 0) });
+      const cost = !(s.manaCost || s.manaPerSec) ? t('cast.free') : s.input === 'channel' ? t('cast.manaPerSec', { n: Math.round(s.manaPerSec ?? 0) }) : t('cast.mana', { n: Math.round(s.manaCost ?? 0) });
       const sub2 = rec ? `${t('panel.dps')} ${fmtDmg(rec.dps)} · ${t('panel.casts')} ${rec.casts.toLocaleString('ko-KR')} · ${t('panel.kills')} ${rec.kills.toLocaleString('ko-KR')}` : '';
       const row = h('div', 'sp-row sp-spell', { 'data-nav': '', tabindex: '-1', style: `--c:${c}`, 'data-spk': s.id },
         h('span', 'sp-ico', { html: spellIcon(s.id) }),

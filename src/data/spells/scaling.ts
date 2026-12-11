@@ -831,3 +831,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     width: { mod: 'area', def: 18 },
   },
 };
+
+/** Behaviour kinds whose code makes heavy hits (HitSpec.heavy) — they can trigger 파쇄 (Shatter). Earth hits are
+ *  always heavy as well (reactions.ts isHeavy); use spellMakesHeavy() in src/data/spells/index.ts for both. */
+export const HEAVY_KINDS: readonly string[] = ['arcLash', 'chainLightning', 'crystalGlacier', 'emSingularity', 'gravityWell', 'hellfire', 'magmaEruption', 'meteorFall', 'mudGolem', 'sanctuaryMonolith', 'singularity', 'sinkhole', 'stoneSpires', 'tectonicShift', 'telluricSurge', 'thermalShock', 'whiteout'];

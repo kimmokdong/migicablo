@@ -3,7 +3,8 @@ import type { Rng } from '../core/rng';
 import { BALANCE } from '../data/balance';
 import { MutationFlag, type EnemyFamily } from '../data/defs';
 import { CALAMITY, DIRECTOR as D } from '../data/director';
-import { ENEMY_INDEX, ENEMY_TYPES, MUTATION_PARAMS, rollMutation } from '../data/enemies';
+import { ENEMY_INDEX, ENEMY_TYPES, INNATE, MUTATION_PARAMS, rollMutation } from '../data/enemies';
+import { pickWard } from './reactions';
 import { Walk, walkAt } from '../world/types';
 import { EnemyState } from './api';
 import type { SimCtx, Vec2 } from './ctx';
@@ -327,5 +328,12 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.xp[i] = (e.flags[i] & EF.NoXp) !== 0 ? 0 : def.xp * xpScale(ctx.time / D.minute) * (elite === 1 ? D.eliteHp : 1);
   e.aiCd[i] = def.params.cooldown ? def.params.cooldown * 0.25 + (e.id[i] % 19) / 20 : 0;
   e.trailCd[i] = (e.id[i] % 19) / 20;
+  // combat v3: elites wear an elemental ward; some normal enemies arrive pre-primed (innate status)
+  const pool = ctx.offers?.pool ?? [];
+  if ((elite === 1 || elite === 2) && !boss) e.ward[i] = pickWard(pool, ctx.rng.spawn);
+  else if (!elite && !boss && (e.flags[i] & EF.NoXp) === 0 && ctx.time >= INNATE.from && ctx.rng.spawn.next() < INNATE.chance) {
+    e.innate[i] = INNATE.kinds[Math.floor(ctx.rng.spawn.next() * INNATE.kinds.length)];
+    e.innateT[i] = INNATE.reprime;                                    // primed on its first status step
+  }
   return i;
 }

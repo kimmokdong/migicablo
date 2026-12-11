@@ -109,6 +109,14 @@ spell needs extra values.
 
 **Axes.** Every spell sits in exactly one cell.
 
+> **Combat v3 Stages B + C (2026-12-12).** `arcLash` 뇌격 사슬 dmg 36/38/40 → **30/31/32** (it dealt 90 % of mono
+> lightning's damage at twice the kills per mana of the other mono builds). Each spell now says whether its hits are
+> **heavy** (→ 파쇄 on Frozen): earth spells and the behaviours in `HEAVY_KINDS` (`src/data/spells/scaling.ts`,
+> generated: arcLash, chainLightning, crystalGlacier, emSingularity, gravityWell, hellfire, magmaEruption, meteorFall,
+> mudGolem, sanctuaryMonolith, singularity, sinkhole, stoneSpires, tectonicShift, telluricSurge, thermalShock,
+> whiteout). Spells with a per-projectile `dmg` and a level-dependent `count` / `bolts` get a stat row `dmgPerCast`.
+
+
 | Input model | Player input | Limiter | Level-ups raise |
 |---|---|---|---|
 | **연사** rapid | hold the button | short cooldown (0.3–0.6 s) + **small mana per cast** (combat v3, 2026-12-12; was 0) | damage, pierce, every-Nth-cast specials (area stays small) |

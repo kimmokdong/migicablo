@@ -242,6 +242,15 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
     if (p.mod && p.damage) { value = damageValue(ctx, lo, def, level, value); mods = mods.concat(damageMods(ctx, lo, def, level)); }
     rows.push(row(k, kind, base, value, mods, extra));
   }
+  // ---- per-cast total (combat v3 UI request): `dmg` is per projectile / bolt when the spell has a `count` (or
+  // `bolts`) that changes with level — dmg × count, so a level-up that adds a projectile never reads as a downgrade
+  const dmgRow = rows.find(r => r.key === 'dmg');
+  for (const ck of ['count', 'bolts']) {
+    const cRow = rows.find(r => r.key === ck);
+    if (!dmgRow || !cRow || !def.levels.some(l => (l[ck] ?? 1) !== (def.levels[0][ck] ?? 1)) && cRow.value === cRow.base) continue;
+    rows.push(row('dmgPerCast', 'damage', dmgRow.base * cRow.base, dmgRow.value * cRow.value, dmgRow.mods.concat(cRow.mods)));
+    break;
+  }
   // ---- statuses the spell applies: duration multiplier (applyStatus) and, for Burn / Poison, the potency multiplier
   for (const st of def.statuses) {
     let dur = 1 + m.statusDuration;

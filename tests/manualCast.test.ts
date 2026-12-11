@@ -230,7 +230,7 @@ test('mana gains (combat v3): no mana on hit or kill; a reaction refunds per ene
   for (let i = 0; i < e.count; i++) { e.wetT[i] = 3; e.hp[i] = 1e6; }
   hitEnemy(r.ctx, 0, { amount: 1, elements: ['lightning'], spellId: 'test', slot: -1, noCrit: true });
   assert.equal(r.stats.reactionCounts.conductiveSurge, 1);
-  assert.ok(Math.abs(mana(r) - (20 + MANA.reactionPerEnemy * e.count)) < 1e-6, `one surge on ${e.count} enemies → ${mana(r)}`);
+  assert.ok(Math.abs(mana(r) - (20 + Math.min(MANA.reactionCapPerSec, MANA.reactionPerEnemy * e.count))) < 1e-6, `one surge on ${e.count} enemies → ${mana(r)}`);
   // many reactions in one second: capped at MANA.reactionCapPerSec
   for (let i = 0; i < e.count; i++) { e.wetT[i] = 3; for (const ic of statusIcds(r)) ic[i] = 0; }
   for (let i = 0; i < e.count; i++) hitEnemy(r.ctx, i, { amount: 1, elements: ['lightning'], spellId: 'test', slot: -1, noCrit: true });

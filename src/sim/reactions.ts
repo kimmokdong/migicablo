@@ -9,7 +9,7 @@ import { gainMana, healPlayer } from './player';
 import { MANA } from '../data/spells/cast';
 import type { SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
-import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, STATUS, type ReactionRule } from '../data/reactions';
+import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, REACTION_PRIMERS, STATUS, type ReactionRule } from '../data/reactions';
 import { EnemyState } from './api';
 import type { EnemyRt } from './enemyStore';
 import { hitEnemy, type HitSpec } from './combat';
@@ -21,6 +21,10 @@ type ERt = EnemyRt & StatusColumns;
 
 /** Side outputs read by spell code right after a hitEnemy call. */
 export const REACT_OUT = { extraJumps: 0, last: -1 };
+/** The `reaction` event of each reaction being resolved, by nesting level (its `count` is filled in at the end; nested
+ *  reactions fired from inside a reaction get their own level). */
+const EVS: Array<{ count: number } | null> = [];
+let NEST = 0;
 
 function makeSpec(): HitSpec { return { amount: 0, elements: ['fire'], spellId: '', slot: -1 }; }
 // specs per output depth (a reaction at depth d deals hits at depth d+1 with RS[d+1]) → never reused up-stack
@@ -36,6 +40,7 @@ export const R = {
   steamBurst: IDX.steamBurst, purgingFlare: IDX.purgingFlare, gravitySlam: IDX.gravitySlam, overload: IDX.overload,
   crystalConduct: IDX.crystalConduct, thermalCrack: IDX.thermalCrack, crushingSpire: IDX.crushingSpire, wildfire: IDX.wildfire,
   windChill: IDX.windChill, corrosiveSpread: IDX.corrosiveSpread, blight: IDX.blight, magnetize: IDX.magnetize, evaporate: IDX.evaporate,
+  mudRoot: IDX.mudRoot, refraction: IDX.refraction, curseDischarge: IDX.curseDischarge,
 };
 
 export function maxReactionDepth(ctx: SimCtx): number { return ctx.mods?.rules.has('chainCodex') ? 3 : COMBAT.maxDepth; }
@@ -117,12 +122,43 @@ function emit(ctx: SimCtx, k: number, x: number, y: number, z: number, radius: n
   const sec = Math.floor(ctx.tick / 60);
   if (sp.reactSec !== sec) { sp.reactSec = sec; sp.reactEvt.fill(0); }
   if (sp.reactEvt[k]++ >= COMBAT.reactionEventsPerKindPerSecond) return;   // still resolves, no VFX/audio
-  ctx.events.push({ t: 'reaction', kind: r.id, x, y, z, radius, elements: els as ElementId[] });
+  const ev = { t: 'reaction' as const, kind: r.id, x, y, z, radius, elements: els as ElementId[], count: 1 };
+  ctx.events.push(ev);
+  if (NEST > 0) EVS[NEST - 1] = ev;
 }
 
 function wide(ctx: SimCtx): number { return ctx.mods?.rules.has('wideReactions') ? REACTION_PARAMS.wideReactions : 1; }
 
-/** Post-damage: apply reaction k on enemy i (triggered by `src`, which dealt `dealt`). Output depth = src depth + 1. */
+/** Crowd buffers per output depth (a crowd collected at depth d is never overwritten by a nested reaction). */
+const QG: Int32Array[] = [new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256)];
+const CROWD_CAP = 24;
+
+/** Combat v3 crowd detonation: the other alive enemies within `radius` of (x, z) that carry rule k's status, at most
+ *  CROWD_CAP (written to QG[depth], returned count). The caller consumes and detonates each. */
+function crowdOf(ctx: SimCtx, e: ERt, k: number, i: number, x: number, z: number, radius: number, depth: number): number {
+  const r = REACTIONS[k];
+  if (!r.crowd || radius <= 0) return 0;
+  const q = QR[Math.min(4, depth)], out = QG[Math.min(4, depth)];
+  const n = queryCircle(ctx, x, z, radius, q);
+  let c = 0;
+  for (let j = 0; j < n && c < CROWD_CAP; j++) {
+    const t = q[j];
+    if (t === i || e.state[t] !== EnemyState.Alive || !hasStatus(e, t, r)) continue;
+    out[c++] = t;
+  }
+  return c;
+}
+function inCrowd(depth: number, n: number, t: number): boolean {
+  const g = QG[Math.min(4, depth)];
+  for (let k = 0; k < n; k++) if (g[k] === t) return true;
+  return false;
+}
+function consumeFreeze(e: ERt, t: number): void {
+  if (e.frozenT[t] > 0) { e.frozenT[t] = 0; e.freezeImmT[t] = STATUS.freezeImmunity; }
+}
+
+/** Post-damage: apply reaction k on enemy i (triggered by `src`, which dealt `dealt`). Output depth = src depth + 1.
+ *  Combat v3: every reaction consumes the status it used; crowd reactions also detonate the primed enemies around. */
 export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, dealt: number): void {
   const e = statusColumns(ctx.enemies);
   const r = REACTIONS[k];
@@ -131,61 +167,79 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const radius = r.radius * wide(ctx);
   const x = e.x[i], y = e.y[i] + 1, z = e.z[i];
   const q = QR[Math.min(4, depth)];
+  const G = QG[Math.min(4, depth)];
   const alive = () => e.state[i] === EnemyState.Alive;
   REACT_OUT.last = k;
+  const lvl = NEST++;
+  EVS[lvl] = null;
+  const wardCol = (e as unknown as { ward: Uint8Array }).ward;
+  if (wardCol[i] === k + 1) breakWard(ctx, i, src);        // combat v3: the matching reaction tears the ward off
   // run record: reactions caused per spell (stat preview / level-up screen)
   const rbs = ctx.stats?.reactionsBySpell;
   if (rbs && src.spellId) { const m = rbs[src.spellId] ??= {}; m[r.id] = (m[r.id] ?? 0) + 1; }
-  let aff = 1;                       // enemies this reaction affected (the struck one + the ones it reached) → mana
+  let aff = 1;                       // enemies this reaction affected (the struck one + the ones it reached) → mana, event count
   switch (k) {
     case R.shatter: {
-      e.frozenT[i] = 0; e.freezeImmT[i] = STATUS.freezeImmunity;
+      const P = REACTION_PARAMS.shatter;
+      consumeFreeze(e, i);
       emit(ctx, k, x, y, z, radius, EL.ice);
-      const s = prep(src, k, depth, dealt * REACTION_PARAMS.shatter.bonus * potency, src.elements);
+      const amt = dealt * P.bonus * potency;
+      const s = prep(src, k, depth, amt, src.elements);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      for (let j = 0; j < g; j++) consumeFreeze(e, G[j]);
       if (alive()) hitEnemy(ctx, i, s);
+      for (let j = 0; j < g; j++) { const t = G[j]; if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s); }
       const n = queryCircle(ctx, x, z, radius, q);
-      const s2 = prep(src, k, depth, Math.max(4, dealt * REACTION_PARAMS.shatter.shardFrac * potency), EL.ice);
+      const s2 = prep(src, k, depth, Math.max(4, dealt * P.shardFrac * potency), EL.ice);
       s2.status = 'chill'; s2.statusPower = 1; s2.statusDur = 3;
       const pts: number[] = [];
       let c = 0;
-      for (let j = 0; j < n && c < REACTION_PARAMS.shatter.shards; j++) {
+      for (let j = 0; j < n && c < P.shards; j++) {
         const t = q[j];
-        if (t === i) continue;
+        if (t === i || inCrowd(depth, g, t)) continue;
         pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]);
         hitEnemy(ctx, t, s2);
         c++;
       }
       if (pts.length) ctx.events.push({ t: 'chain', kind: 'iceShards', points: pts, elements: EL.ice, power: 1 });
-      aff = 1 + c;
+      aff = 1 + g + c;
       break;
     }
     case R.toxicDetonation: {
+      const P = REACTION_PARAMS.toxicDetonation;
       const stacks = e.poisonN[i];
       e.poisonN[i] = 0; e.poisonT[i] = 0;
       emit(ctx, k, x, y, z, radius, EL.poison);
-      const dmg = stacks * REACTION_PARAMS.toxicDetonation.perStack * potency;
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      const dmg = (stacks * P.perStack + P.hitFrac * dealt) * potency;
       const s = prep(src, k, depth, dmg, EL.poison);
       s.status = 'burn'; s.statusPower = STATUS.burn.power; s.statusDur = STATUS.burn.duration;
       if (alive()) hitEnemy(ctx, i, s);
-      const s2 = prep(src, k, depth, dmg * REACTION_PARAMS.toxicDetonation.splash, EL.poison);
+      for (let j = 0; j < g; j++) {               // the primed crowd detonates on its own stacks
+        const t = G[j], st = e.poisonN[t];
+        e.poisonN[t] = 0; e.poisonT[t] = 0;
+        s.amount = (st * P.perStack + P.hitFrac * dealt) * potency;
+        if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s);
+      }
+      const s2 = prep(src, k, depth, dmg * P.splash, EL.poison);
       s2.originX = x; s2.originZ = z; s2.knock = 2;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
-      for (let j = 0; j < n && c < 8; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s2); c++; }
-      aff = 1 + c;
+      for (let j = 0; j < n && c < r.maxTargets; j++) { if (q[j] === i || inCrowd(depth, g, q[j])) continue; hitEnemy(ctx, q[j], s2); c++; }
+      aff = 1 + g + c;
       break;
     }
     case R.conductiveSurge: {
+      const P = REACTION_PARAMS.conductiveSurge;
       e.wetT[i] = 0;
       emit(ctx, k, x, y, z, radius, EL.lightning);
-      const s = prep(src, k, depth, dealt * REACTION_PARAMS.conductiveSurge.frac * potency, EL.lightning);
+      const s = prep(src, k, depth, (P.base + dealt * P.frac) * potency, EL.lightning);
       s.status = 'shock'; s.statusPower = 1; s.statusDur = STATUS.shock.duration;
-      const n = queryCircle(ctx, x, z, radius, q);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);       // every wet enemy around (the surge IS a crowd)
       const pts: number[] = [];
       let c = 0;
-      for (let j = 0; j < n && c < 10; j++) {
-        const t = q[j];
-        if (t === i || e.wetT[t] <= 0) continue;
+      for (let j = 0; j < g && c < r.maxTargets; j++) {
+        const t = G[j];
         e.wetT[t] = 0;
         pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]);
         hitEnemy(ctx, t, s);
@@ -196,10 +250,18 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       break;
     }
     case R.flashFreeze: {
-      e.wetT[i] = 0;
-      emit(ctx, k, x, y, z, 0.8, EL.ice);
-      if (e.elite[i] > 0 || isBoss(e, i)) applyStatus(ctx, i, 'chill', REACTION_PARAMS.flashFreeze.eliteChill, STATUS.chill.duration, depth);
-      else { e.freezeImmT[i] = 0; applyStatus(ctx, i, 'freeze', 1, REACTION_PARAMS.flashFreeze.freeze, depth); }
+      const P = REACTION_PARAMS.flashFreeze;
+      const freezeOne = (t: number) => {
+        e.wetT[t] = 0;
+        if (e.elite[t] > 0 || isBoss(e, t)) applyStatus(ctx, t, 'chill', P.eliteChill, STATUS.chill.duration, depth);
+        else { e.freezeImmT[t] = 0; applyStatus(ctx, t, 'freeze', 1, P.freeze, depth); }
+      };
+      emit(ctx, k, x, y, z, radius, EL.ice);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      const s = prep(src, k, depth, P.hitFrac * dealt * potency, EL.ice);
+      freezeOne(i);
+      for (let j = 0; j < g; j++) { const t = G[j]; freezeOne(t); if (s.amount > 0 && e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s); }
+      aff = 1 + g;
       break;
     }
     case R.steamBurst: {
@@ -209,26 +271,33 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       emit(ctx, k, x, y - 0.4, z, radius, EL.water);
       ctx.fx.spawn(ctx.rng.combat.next(), { kind: 'steamCloud', beh: 'envState', x, y: y - 1, z, radius: P.cloudRadius, life: P.cloudLife, owner: -1, elements: EL.water });
       const cap = P.cap + P.capPerMin * ctx.time / 60;
-      const dmg = Math.min(cap, P.base + P.burnFrac * remain) * potency * weatherMul(ctx, 'steamCrackBonus');
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      let extra = 0;                                               // every burning enemy around adds its own fire to the burst
+      for (let j = 0; j < g; j++) { const t = G[j]; extra += burnDps(e, t) * e.burnT[t]; e.burnT[t] = 0; e.burnDps[t] = 0; e.heat[t] = 0; }
+      const dmg = Math.min(cap, P.base + P.burnFrac * (remain + extra) + P.hitFrac * dealt) * potency * weatherMul(ctx, 'steamCrackBonus');
       const s = prep(src, k, depth, dmg, EL.water);
       s.originX = x; s.originZ = z; s.knock = 3;
       const n = queryCircle(ctx, x, z, radius, q);
-      for (let j = 0; j < n && j < r.maxTargets; j++) hitEnemy(ctx, q[j], s);
-      aff = Math.max(1, Math.min(n, r.maxTargets));
+      let c = 0;
+      for (let j = 0; j < n && c < r.maxTargets; j++) { hitEnemy(ctx, q[j], s); c++; }
+      aff = Math.max(1, c);
       break;
     }
     case R.purgingFlare: {
       const P = REACTION_PARAMS.purgingFlare;
       e.curseT[i] = 0; e.curseAmt[i] = 0;
       emit(ctx, k, x, y, z, radius, EL.light);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      for (let j = 0; j < g; j++) { e.curseT[G[j]] = 0; e.curseAmt[G[j]] = 0; }
       const frac = isBoss(e, i) ? P.maxHpBoss : e.elite[i] > 0 ? P.maxHpElite : P.maxHp;
-      const dmg = Math.min(P.capHit * Math.max(1, dealt), P.base + frac * e.maxHp[i]) * potency;
+      const dmg = Math.min(P.capHit * Math.max(1, dealt), P.base + frac * e.maxHp[i] + P.hitFrac * dealt) * potency;
       const s = prep(src, k, depth, dmg, EL.light);
       s.purge = true;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
       if (alive()) { hitEnemy(ctx, i, s); c++; }
-      for (let j = 0; j < n && c < 7; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s); c++; }
+      for (let j = 0; j < g; j++) if (e.state[G[j]] === EnemyState.Alive) { hitEnemy(ctx, G[j], s); c++; }
+      for (let j = 0; j < n && c < r.maxTargets + g; j++) { if (q[j] === i || inCrowd(depth, g, q[j])) continue; hitEnemy(ctx, q[j], s); c++; }
       if (c > 0) healPlayer(ctx, Math.min(P.healCap, c * P.healPer));   // emits playerHeal
       aff = Math.max(1, c);
       break;
@@ -237,43 +306,118 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       const P = REACTION_PARAMS.gravitySlam;
       e.airT[i] = 0;
       emit(ctx, k, x, y - 0.9, z, radius, EL.gravity);
-      const dmg = (P.base + P.maxHp * e.maxHp[i]) * potency;
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      for (let j = 0; j < g; j++) e.airT[G[j]] = 0;
+      const dmg = (P.base + P.maxHp * e.maxHp[i] + P.hitFrac * dealt) * potency;
       const s = prep(src, k, depth, dmg, EL.gravity);
       s.heavy = true; s.status = 'stagger'; s.statusPower = 1; s.statusDur = STATUS.stagger.duration;
       s.status2 = 'grounded'; s.status2Power = 1; s.status2Dur = P.grounded;
       if (alive()) hitEnemy(ctx, i, s);
+      for (let j = 0; j < g; j++) if (e.state[G[j]] === EnemyState.Alive) hitEnemy(ctx, G[j], s);   // the lifted crowd slams too
       s.amount = dmg * P.splash; s.status2 = undefined;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
-      for (let j = 0; j < n && c < 6; j++) { if (q[j] === i) continue; hitEnemy(ctx, q[j], s); c++; }
-      aff = 1 + c;
+      for (let j = 0; j < n && c < 6; j++) { if (q[j] === i || inCrowd(depth, g, q[j])) continue; hitEnemy(ctx, q[j], s); c++; }
+      aff = 1 + g + c;
       break;
     }
     case R.overload: {
       e.shockT[i] = 0;
       emit(ctx, k, x, y, z, radius, EL.overload);
-      const s = prep(src, k, depth, (REACTION_PARAMS.overload.base + REACTION_PARAMS.overload.frac * dealt) * potency, EL.overload);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      for (let j = 0; j < g; j++) e.shockT[G[j]] = 0;                // the shocked crowd discharges into the blast
+      const s = prep(src, k, depth, (REACTION_PARAMS.overload.base + REACTION_PARAMS.overload.frac * dealt) * potency * (1 + 0.15 * g), EL.overload);
       s.status = 'stagger'; s.statusPower = 1; s.statusDur = STATUS.stagger.duration; s.originX = x; s.originZ = z; s.knock = 2;
       const n = queryCircle(ctx, x, z, radius, q);
-      for (let j = 0; j < n && j < r.maxTargets; j++) hitEnemy(ctx, q[j], s);
-      aff = Math.max(1, Math.min(n, r.maxTargets));
+      let c = 0;
+      for (let j = 0; j < n && c < r.maxTargets + g; j++) { hitEnemy(ctx, q[j], s); c++; }
+      aff = Math.max(1, c);
       break;
     }
     case R.crystalConduct: {
+      consumeFreeze(e, i);
       emit(ctx, k, x, y, z, 1, EL.lightning);
       REACT_OUT.extraJumps += REACTION_PARAMS.crystalConduct.jumps;
       break;
     }
     case R.thermalCrack: {
       e.chillAmt[i] = 0; e.chillT[i] = 0;
-      if (e.frozenT[i] > 0) { e.frozenT[i] = 0; e.freezeImmT[i] = STATUS.freezeImmunity; }
+      consumeFreeze(e, i);
       emit(ctx, k, x, y, z, 1, EL.fire);
       if (alive()) applyStatus(ctx, i, 'wet', 1, REACTION_PARAMS.thermalCrack.wet, depth);
       break;
     }
     case R.crushingSpire: {
+      e.pullT[i] = 0; e.groundedT[i] = 0;
       emit(ctx, k, x, y, z, 1, EL.earth);
       if (alive() && !isBoss(e, i) && e.staggerT[i] < REACTION_PARAMS.crushingSpire.stagger) e.staggerT[i] = REACTION_PARAMS.crushingSpire.stagger;
+      break;
+    }
+    case R.mudRoot: {
+      // 습윤 + 대지: the wet ground turns to mud — the wet group around is rooted and hit (consumes Wet)
+      const P = REACTION_PARAMS.mudRoot;
+      emit(ctx, k, x, y - 0.9, z, radius, EL.earth);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      const s = prep(src, k, depth, P.frac * dealt * potency, EL.earth);
+      const rootOne = (t: number) => {
+        e.wetT[t] = 0;
+        const d = isBoss(e, t) ? 0 : e.elite[t] > 0 ? P.root * 0.5 : P.root;
+        if (d > e.rootT[t]) e.rootT[t] = d;
+        applyStatus(ctx, t, 'slow', P.slow, P.root + 1, depth);
+      };
+      rootOne(i);
+      for (let j = 0; j < g; j++) { const t = G[j]; rootOne(t); if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s); }
+      aff = 1 + g;
+      break;
+    }
+    case R.refraction: {
+      // 냉기(2+)/빙결 + 빛: the light refracts through the ice into the enemies around (consumes Chill / Freeze)
+      const P = REACTION_PARAMS.refraction;
+      e.chillAmt[i] = 0; e.chillT[i] = 0; consumeFreeze(e, i);
+      emit(ctx, k, x, y, z, radius, EL.light);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      for (let j = 0; j < g; j++) { const t = G[j]; e.chillAmt[t] = 0; e.chillT[t] = 0; consumeFreeze(e, t); }
+      const s = prep(src, k, depth, P.frac * dealt * potency * (1 + 0.2 * g), EL.light);
+      const n = queryCircle(ctx, x, z, radius, q);
+      const pts: number[] = [];
+      let c = 0;
+      for (let j = 0; j < n && c < r.maxTargets + g; j++) {
+        const t = q[j];
+        if (t === i) continue;
+        pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]);
+        hitEnemy(ctx, t, s);
+        if (e.state[t] === EnemyState.Alive) e.dazzleT[t] = Math.max(e.dazzleT[t], P.dazzle);
+        c++;
+      }
+      if (pts.length) ctx.events.push({ t: 'chain', kind: 'refraction', points: pts, elements: EL.light, power: 1 });
+      aff = 1 + c;
+      break;
+    }
+    case R.curseDischarge: {
+      // 저주 + 번개: the curse discharges as lightning (consumes Curse) — the cursed crowd discharges with it — and the
+      // curse jumps to the enemies around that were not cursed
+      const P = REACTION_PARAMS.curseDischarge;
+      const amt = e.curseAmt[i];
+      e.curseT[i] = 0; e.curseAmt[i] = 0;
+      emit(ctx, k, x, y, z, radius, EL.lightning);
+      const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
+      for (let j = 0; j < g; j++) { e.curseT[G[j]] = 0; e.curseAmt[G[j]] = 0; }
+      const s = prep(src, k, depth, (P.base + P.frac * dealt) * potency, EL.lightning);
+      s.status = 'shock'; s.statusPower = 1; s.statusDur = STATUS.shock.duration;
+      if (alive()) hitEnemy(ctx, i, s);
+      const pts: number[] = [];
+      for (let j = 0; j < g; j++) { const t = G[j]; pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]); if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s); }
+      const n = queryCircle(ctx, x, z, radius, q);
+      let c = 0;
+      for (let j = 0; j < n && c < P.spread; j++) {
+        const t = q[j];
+        if (t === i || inCrowd(depth, g, t) || e.state[t] !== EnemyState.Alive) continue;
+        applyStatus(ctx, t, 'curse', Math.max(STATUS.curse.power, amt / STATUS.curse.mul), STATUS.curse.duration, depth);
+        pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]);
+        c++;
+      }
+      if (pts.length) ctx.events.push({ t: 'chain', kind: 'curseDischarge', points: pts, elements: EL.lightning, power: 0.8 });
+      aff = 1 + g + c;
       break;
     }
     case R.wildfire: {
@@ -288,6 +432,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       emit(ctx, k, x, y, z, radius, EL.fire);
       const range = (radius + weatherAdd(ctx, 'wildfireRangeAdd')) * weatherMul(ctx, 'wildfireRangeMul');
       const dps = Math.max(STATUS.burn.power, e.burnDps[i]) * REACTION_PARAMS.wildfire.burnFrac;
+      e.burnT[i] = 0; e.burnDps[i] = 0;                      // combat v3: the wind carries the fire on (consumed here)
       const n = queryCircle(ctx, x, z, range, q);
       const pts: number[] = [];
       let c = 0;
@@ -312,6 +457,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
     }
     case R.corrosiveSpread: {
       const stacks = Math.max(1, Math.floor(e.poisonN[i] * REACTION_PARAMS.corrosiveSpread.frac));
+      e.poisonN[i] = 0; e.poisonT[i] = 0;                    // combat v3: the water washes the poison onward (consumed)
       emit(ctx, k, x, y, z, radius, EL.poison);
       const n = queryCircle(ctx, x, z, radius, q);
       const pts: number[] = [];
@@ -329,14 +475,16 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
     }
     case R.blight: {
       emit(ctx, k, x, y, z, 1, EL.poison);
+      e.curseT[i] = 0; e.curseAmt[i] = 0;                    // combat v3: the curse turns into Blight (consumed)
       e.blightT[i] = REACTION_PARAMS.blight.duration;
       break;
     }
     case R.magnetize: {
       emit(ctx, k, x, y, z, radius, EL.gravity);
+      e.shockT[i] = 0;                                       // combat v3: consumed
       e.magnetT[i] = REACTION_PARAMS.magnetize.duration;
       applyStatus(ctx, i, 'grounded', 1, REACTION_PARAMS.magnetize.duration, depth);
-      const s = prep(src, k, depth, REACTION_PARAMS.magnetize.arc * potency, EL.lightning);
+      const s = prep(src, k, depth, (REACTION_PARAMS.magnetize.arc + 0.4 * dealt) * potency, EL.lightning);
       const n = queryCircle(ctx, x, z, radius, q);
       const pts: number[] = [];
       let c = 0;
@@ -357,6 +505,9 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       break;
     }
   }
+  NEST = lvl;
+  const myEv = EVS[lvl] as { count: number } | null;     // (set by emit during the switch)
+  if (myEv) myEv.count = aff;                           // one event per reaction, carrying the crowd it affected
   reactionMana(ctx, src, aff);
 }
 
@@ -370,6 +521,43 @@ function reactionMana(ctx: SimCtx, src: HitSpec, aff: number): void {
   if (amt <= 0) return;
   sp.manaReactN += amt;
   gainMana(ctx, amt, 'reaction');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Combat v3 elite wards: an elite takes × REACTION_PARAMS.ward.mul damage until its ONE matching reaction fires on it
+// (breaks at once) or it has taken ward.erode × max HP (slow erosion). Break → `reaction` event kind 'wardBreak'
+// (count 1) + stun + a flash hit. Enemy view: `ward` = REACTIONS index + 1 (0 = none).
+
+/** Ward for a new elite: a reaction the run can actually make (trigger + a primer element both in the pool; 'heavy'
+ *  needs earth). Returns REACTIONS index + 1, or 0 when none fits. Draws one number from `rng`. */
+export function pickWard(pool: readonly ElementId[], rng: { next(): number }): number {
+  let n = 0;
+  const ok = (r: ReactionRule) => r.event && (r.element === 'heavy' ? pool.includes('earth') : pool.includes(r.element))
+    && REACTION_PRIMERS[r.status].some(el => pool.includes(el));
+  for (const r of REACTIONS) if (ok(r)) n++;
+  const roll = rng.next();
+  if (n === 0) return 0;
+  let pick = Math.floor(roll * n);
+  for (let k = 0; k < REACTION_COUNT; k++) if (ok(REACTIONS[k]) && pick-- === 0) return k + 1;
+  return 0;
+}
+
+/** Break enemy i's ward (matching reaction or erosion). */
+export function breakWard(ctx: SimCtx, i: number, src: HitSpec): void {
+  const e = statusColumns(ctx.enemies) as ERt & { ward: Uint8Array; wardDmg: Float32Array };
+  if (!e.ward[i]) return;
+  e.ward[i] = 0; e.wardDmg[i] = 0;
+  const P = REACTION_PARAMS.ward;
+  const x = e.x[i], y = e.y[i] + 1, z = e.z[i];
+  ctx.events.push({ t: 'reaction', kind: 'wardBreak', x, y, z, radius: 1.5, elements: src.elements as ElementId[], count: 1 });
+  const rc = ctx.stats?.reactionCounts;
+  if (rc) rc.wardBreak = (rc.wardBreak ?? 0) + 1;
+  const depth = (src.depth ?? 0) + 1;
+  if (!isBoss(e, i)) applyStatus(ctx, i, 'stun', 1, P.stun, depth);
+  if (depth > maxReactionDepth(ctx) || e.state[i] !== EnemyState.Alive) return;
+  const s = prep(src, -1, depth, P.flash, src.elements);
+  s.fromReaction = undefined;
+  hitEnemy(ctx, i, s);
 }
 
 /** R17 Barrier Break: Light broke the shield → stun (elite half, boss none) + flash damage. Called by hitEnemy. */

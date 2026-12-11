@@ -9,6 +9,7 @@ import type { SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
 import { MutationFlag } from '../data/defs';
 import { COMBAT, REACTION_COUNT, STATUS, type ExtStatusId } from '../data/reactions';
+import { INNATE } from '../data/enemies';
 import { RESONANCE } from '../data/environment';
 import { SIM_DT, EnemyState } from './api';
 import { EF, type EnemyRt } from './enemyStore';
@@ -241,7 +242,8 @@ export function applyStatus(ctx: SimCtx, i: number, status: ExtStatusId, power: 
     }
     case 'curse': {
       dur += weatherAdd(ctx, 'curseDurationAdd');
-      const amt = boss ? Math.min(power, STATUS.curse.boss) : power + (resonanceFactor(ctx, 'dark') >= 2 ? RESONANCE.dark.boostedCurse : 0);
+      // combat v3: a curse is felt — × STATUS.curse.mul of the spell's value (boss capped at STATUS.curse.boss)
+      const amt = boss ? Math.min(power * STATUS.curse.mul, STATUS.curse.boss) : power * STATUS.curse.mul + (resonanceFactor(ctx, 'dark') >= 2 ? RESONANCE.dark.boostedCurse : 0);
       isNew = e.curseT[i] <= 0;
       e.curseAmt[i] = isNew ? amt : Math.max(e.curseAmt[i], amt);
       if (dur > e.curseT[i]) e.curseT[i] = dur;
@@ -389,6 +391,18 @@ export function updateStatuses(ctx: SimCtx): void {
     if (e.fearT[i] > 0) e.fearT[i] = Math.max(0, e.fearT[i] - dt);
     if (e.fearIcd[i] > 0) e.fearIcd[i] = Math.max(0, e.fearIcd[i] - dt);
     if (e.rootT[i] > 0) e.rootT[i] = Math.max(0, e.rootT[i] - dt);
+    // combat v3: an innate (pre-primed) status comes back INNATE.reprime s after a reaction consumed it
+    const inn = (e as EnemyRt).innate[i];
+    if (inn) {
+      const has = inn === 1 ? e.wetT[i] > 0 : inn === 2 ? e.burnT[i] > 0 : e.chillAmt[i] >= 2 || e.frozenT[i] > 0;
+      if (has) (e as EnemyRt).innateT[i] = 0;
+      else if (((e as EnemyRt).innateT[i] += dt) >= INNATE.reprime) {
+        (e as EnemyRt).innateT[i] = 0;
+        if (inn === 1) e.wetT[i] = STATUS.wet.duration;
+        else if (inn === 2) { e.burnT[i] = STATUS.burn.duration; e.burnDps[i] = Math.max(e.burnDps[i], INNATE.burnDps); }
+        else { e.chillAmt[i] = Math.max(e.chillAmt[i], 2); e.chillT[i] = STATUS.chill.duration; }
+      }
+    }
     if (e.corrodeT[i] > 0) e.corrodeT[i] = Math.max(0, e.corrodeT[i] - dt);
     if (e.irradT[i] > 0) { e.irradT[i] -= dt; if (e.irradT[i] <= 0) { e.irradT[i] = 0; e.irradAmp[i] = 0; } }
     if (e.dazzleT[i] > 0) e.dazzleT[i] = Math.max(0, e.dazzleT[i] - dt);

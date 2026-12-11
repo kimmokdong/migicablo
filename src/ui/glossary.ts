@@ -13,10 +13,28 @@ import { elUi, h } from './dom';
 import { registerTip, setTipTextRenderer, type TipContent, type TipRow } from './tooltip';
 import { statApi, headlineRows, rowLabel, fmtVal, sourceName } from './statView';
 import { catalogEntry } from './catalog';
+import { WEATHER, MANA_PHASE } from '../data/environment';
+
+/** Weather text, filled LIVE from the sim's WEATHER table (src/data/environment.ts), so a retuned rule never leaves a
+ *  stale number: `{key}` = the raw value, `{keyPct}` = |value − 1| × 100 for multipliers, `{keyAbs}` = |value| for
+ *  additive keys; spell names come from the data. head = one short line, desc = the exact effect. */
+export function weatherText(w: string): { head: string; desc: string } {
+  const rule = (WEATHER as Record<string, Record<string, number>>)[w] ?? {};
+  const p: Record<string, string | number> = {
+    prism: spellName('prismRay'), tidal: spellName('tidalWave'), miasma: spellName('miasma'), umbral: spellName('umbralField'),
+    well: spellName('gravityWell'), spires: spellName('stoneSpires'),
+    phaseCdPct: Math.round((1 - MANA_PHASE.cooldown) * 100), phaseDmgPct: Math.round((MANA_PHASE.damage - 1) * 100),
+  };
+  for (const [k, v] of Object.entries(rule)) { p[k] = v; p[`${k}Pct`] = Math.round(Math.abs(v - 1) * 100); p[`${k}Abs`] = Math.abs(v); }
+  return {
+    head: has(`weather.${w}.head`) ? t(`weather.${w}.head`, p) : '',
+    desc: has(`weather.${w}.desc`) ? t(`weather.${w}.desc`, p) : '',
+  };
+}
 
 /** Term id → how it is written in card / HUD text. Order matters: longer / more specific phrases first. */
 const TERM_MATCH: Array<[string, RegExp]> = [
-  ['loseRapid', /연사형 소실/], ['conduct', /전도 방전|감전 확산/], ['autoSlot', /자동 칸/], ['cooldown', /재사용 대기/],
+  ['loseRapid', /연사형 마법이 없습니다/], ['conduct', /전도 방전|감전 확산/], ['autoSlot', /자동 칸/], ['cooldown', /재사용 대기/],
   ['duration', /지속 시간/], ['statusPotency', /상태이상 위력/], ['statusDuration', /상태이상 지속/], ['reaction', /원소 반응/],
   ['resonance', /원소 공명/], ['shieldOnKill', /처치 시 보호막/],
   ['burn', /연소/], ['wet', /습윤|젖은/], ['chill', /냉기/], ['freeze', /빙결/], ['shock', /감전/], ['poison', /중독/],
@@ -144,7 +162,7 @@ export function spellTip(id: string, view?: SpellSlotView | null, totalDamage = 
   }
   if (prof) {
     const mana = view ? (view.input === 'channel' ? view.manaPerSec ?? 0 : view.manaCost ?? 0) : prof.mana[0] ?? 0;
-    const free = prof.input === 'rapid' || mana <= 0;
+    const free = mana <= 0;   // combat v3: rapid spells cost mana too
     // a free spell says so once, in the input row (not "마나 · 마나 없음")
     rows.push({ label: t('tip.spell.input'), value: `${t(`input.${prof.input}`)} · ${t(`aim.${prof.aim}`)}${free ? ` · ${t('cast.free')}` : ''}` });
     if (!free && !live) rows.push({ label: t('tip.spell.cost'), value: prof.input === 'channel' ? t('cast.manaPerSec', { n: Math.round(mana) }) : t('cast.mana', { n: Math.round(mana) }) });
@@ -207,7 +225,7 @@ export function installGlossary(): void {
   registerTip('el', (e) => ({ kicker: t('tip.element'), title: elementName(e as ElementId), icon: elementIcon(e as ElementId), accent: elUi(e as ElementId), body: [t(`element.status.${e}`)] }));
   registerTip('pattern', (p) => ({ kicker: t('tip.pattern'), title: t(`pattern.${p}`), icon: patternIcon(p as PatternId, { color: '#e8dcc2' }), body: [t(`pattern.${p}.d`)] }));
   registerTip('res', (e) => ({ kicker: t('term.resonance'), title: t('env.resonance', { element: e }).split(' — ')[0], icon: elementIcon(e as ElementId), accent: elUi(e as ElementId), body: [t(`term.res.${e}`), t('term.resonance.d')] }));
-  registerTip('weather', (w) => ({ kicker: t('term.weather'), title: t(`weather.${w}`), icon: weatherIcon(w, { color: '#cfe6ff' }), body: [t(`weather.${w}.desc`), t('term.weather.d')].filter((s) => !s.startsWith('weather.')) }));
+  registerTip('weather', (w) => ({ kicker: t('term.weather'), title: t(`weather.${w}`), icon: weatherIcon(w, { color: '#cfe6ff' }), body: [weatherText(w).desc, t('term.weather.d')].filter(Boolean) }));
   registerTip('rarity', (r) => ({ kicker: t('term.rarity'), title: t(`offer.rarity.${r}`), body: [t('term.rarity.d')] }));
   registerTip('spell', (id) => spellTip(id));
   registerTip('passive', (arg) => { const [id, lv] = arg.split('@'); return passiveTip(id, +(lv ?? 1) || 1); });

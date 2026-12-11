@@ -82,18 +82,21 @@ export function reactionRow(id: string, level: number | undefined, owned: Array<
   const lab = h('span', 'lbl tipped', { text: t('react.line'), tabindex: '-1' });
   setTip(lab, () => spellReactionTip(id, level, owned));
   row.append(lab);
-  for (const p of list.slice(0, 2)) {
+  list.slice(0, 2).forEach((p, k) => {
     const r = reactionInfo(p.id)!;
-    const it = h('span', 'react-it', { tabindex: '-1', 'data-tip': `react:${p.id}`, style: `--rc:${elUi(r.element === 'heavy' ? 'earth' : r.element)}` },
+    const it = h('span', k ? 'react-it r2' : 'react-it', { tabindex: '-1', 'data-tip': `react:${p.id}`, style: `--rc:${elUi(r.element === 'heavy' ? 'earth' : r.element)}` },
       h('span', 'react-ico', { html: spellIcon(p.primer) }), h('span', 'react-plus', { text: '+' }), h('span', 'react-ico', { html: spellIcon(p.trigger) }),
       h('span', 'react-arrow', { text: '→' }), h('span', 'react-name', { text: reactionName(p.id) }));
     row.append(it);
-  }
-  if (list.length > 2) {
-    const more = h('span', 'react-more num', { text: t('react.more', { n: list.length - 2 }), tabindex: '-1' });
-    setTip(more, () => spellReactionTip(id, level, owned));
-    row.append(more);
-  }
+  });
+  // "+N": the normal count after two items, and (CSS, four cards on a narrow screen) the count after one item
+  const more = (n: number, cls: string) => {
+    const m = h('span', `react-more num ${cls}`, { text: t('react.more', { n }), tabindex: '-1' });
+    setTip(m, () => spellReactionTip(id, level, owned));
+    row.append(m);
+  };
+  if (list.length > 2) more(list.length - 2, 'm2');
+  if (list.length > 1) more(list.length - 1, 'm1');
   return row;
 }
 

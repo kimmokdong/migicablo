@@ -32,6 +32,8 @@ export type EnemyRole =
   | 'chaser' | 'charger' | 'ranged' | 'defender' | 'splitter' | 'summoner' | 'support' | 'zone' | 'teleporter' | 'turret' | 'boss';
 
 export interface EnemyDef {
+  /** combat v3: trash / mid / boss (src/data/enemies.ts TIERS). */
+  tier?: 'trash' | 'mid' | 'boss';
   id: string; index: number;
   nameKo: string; i18n: string;
   family: EnemyFamily; role: EnemyRole;

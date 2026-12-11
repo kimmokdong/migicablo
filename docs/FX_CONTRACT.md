@@ -1089,7 +1089,7 @@ A channel below `MANA.channelMin` emits `castFail mana` once per press.
 
 **Mana**: max 100, regen 6/s (passive `manaFlow` '마력 순환' and relic/mod axes `maxMana`, `manaRegen`, `manaCost`
 — cost reduction capped at 50 %). Gains (combat v3, 2026-12-12, §9.5): a reaction caused by a player spell refunds
-`MANA.reactionPerEnemy` (1.5) × the enemies it affected, at most `MANA.reactionCapPerSec` (7) per second. No mana on
+`MANA.reactionPerEnemy` (3; 1.5 in Stage A) × the enemies it affected, at most `MANA.reactionCapPerSec` (9; 7 in Stage A) per second. No mana on
 hit, none on kill (the v2 rapid-hit +1 and kill +0.5 are gone). Rapid spells cost mana too. Channelling: player moves at 50 % (`player.channelT > 0`);
 channelling never blocks other slots.
 
@@ -1666,8 +1666,8 @@ rest of the run, so the VFX can draw the completed state permanently from the fx
 Design: `docs/game/combat-v3-mana-reactions.md` §2–3. Numbers are bot-tuned starting points.
 
 **Mana.** Max 100, regen 6/s unchanged. Sources: base regeneration, passives / relics (`manaRegen`, `maxMana`,
-`manaCost` mods) and reactions only. A reaction caused by a player spell refunds `MANA.reactionPerEnemy` (1.5) × the
-enemies it affected (the struck one + every enemy it hit / spread to / chained to), within `MANA.reactionCapPerSec` (7)
+`manaCost` mods) and reactions only. A reaction caused by a player spell refunds `MANA.reactionPerEnemy` (3; 1.5 in Stage A) × the
+enemies it affected (the struck one + every enemy it hit / spread to / chained to), within `MANA.reactionCapPerSec` (9; 7 in Stage A)
 per whole second. Removed: `MANA.rapidHit`, `MANA.kill`, `MANA.reaction`, `MANA.reactionPerSec`. Every spell costs
 mana; at empty mana a held rapid spell fires whenever regeneration has paid for the next cast (`castFail mana` at most
 once per press — the existing rising-edge rule).
@@ -1707,6 +1707,59 @@ should say: 기본 회복 · 각인 · 원소 반응).
 **Measurement counters** (RunStats, optional, counters only): `manaIn` {regen, passive, hit, kill, reaction, other},
 `manaSpent`, `damageReaction`, `damageDot`; `Hooks.onHit` probe (tools only, empty in the game). Tool:
 `npx tsx tools/sim/combatV3.ts [--seeds a,b] [--minutes 8] [--policies mono-fire,mixed-fire,…]`.
+
+
+### 9.6 Combat v3 Stages B + C: reactions that detonate crowds, wards, pre-primed enemies (2026-12-12)
+
+**Reactions consume and re-prime.** Every reaction removes the status it used (Freeze → the usual freeze immunity),
+so the same enemy can be primed and detonated again; per-target reaction ICD is 0.5 s for all (evaporate 0). Global
+caps are unchanged (64 reactions per step, 40 `reaction` events per kind per second, depth ≤ 2).
+
+**Crowd detonation — ONE event per reaction.** The burst reactions (`crowd: true` in `REACTIONS`: shatter,
+toxicDetonation, conductiveSurge, flashFreeze, steamBurst, purgingFlare, gravitySlam, overload, mudRoot, refraction,
+curseDischarge) also detonate every other alive enemy within the reaction radius that carries the same status (at most
+24, each consumed). The group still emits exactly one `{ t: 'reaction' }` event, centred on the struck enemy, with the
+**new optional field `count`** = enemies the reaction affected (struck + detonated crowd + burst/chain/spread targets).
+VFX should scale the burst with `count` (1 = a single pop, 8+ = a pack going off). Chain-like reactions keep pushing
+a `chain` event with the points (`conductiveSurge`, `iceShards`, and new kinds **`refraction`** (light beams from the
+struck enemy) and **`curseDischarge`** (lightning arcs + the curse jumping on)).
+
+**New reactions** (event `reaction.kind`, VFX + i18n `reaction.<id>`):
+
+| id | status × element | effect | look |
+|---|---|---|---|
+| `mudRoot` | Wet × Earth | the wet ground turns to mud: the wet crowd in 3.5 m is rooted 1.6 s (elite 0.8, boss 0) and slowed 40 %, and takes 1.0 × the hit; consumes Wet | brown mud splash on the ground, y = feet |
+| `refraction` | Chill 2+ / Freeze × Light | light refracts through the ice into up to 5 (+ crowd) enemies in 5 m: 1.2 × the hit (+20 % per detonated crowd enemy) and Dazzle 1.5 s; consumes Chill / Freeze | prism flash + `chain` kind `refraction` beams |
+| `curseDischarge` | Curse × Lightning | the curse discharges: 40 + 1.4 × the hit to the struck enemy and the cursed crowd in 4 m (+ Shock), and the curse jumps to up to 4 uncursed neighbours; consumes Curse | dark-violet lightning burst + `chain` kind `curseDischarge` |
+
+**Elite wards.** Elites and mini-bosses (not bosses) spawn with an elemental ward (`EnemyStore.ward?: Uint8Array`,
+0 = none / broken, else `REACTIONS` index + 1 — `REACTIONS[ward − 1].id` names the ONE reaction that breaks it; only
+reactions the run's element pool can make). While warded the elite takes × 0.35 damage; the matching reaction breaks
+the ward at once; otherwise it erodes after 0.5 × max HP of (reduced) damage. A break emits `{ t: 'reaction', kind:
+'wardBreak', count: 1 }` at the elite, stuns it 0.8 s and deals a 30-damage flash. Suggested look: a shell tinted with
+the colours of the reaction's two elements, with the reaction's icon over the elite; shatter on `wardBreak`.
+
+**Pre-primed enemies (innate status).** From 0:40, 18 % of normal (non-elite) enemies arrive with an innate status and
+re-gain it 2.5 s after a reaction consumed it: `EnemyStore.innate?: Uint8Array` 0 none · 1 wet (흠뻑 젖은) · 2 burn
+(불붙은, 1 dps) · 3 frost (서리 덮인: Chill 2). The status columns (`wet`, `burn`, `chill`) show the status itself as
+usual; `innate` is for a persistent look (dripping / smouldering / frosted shell) that stays while the status is
+momentarily consumed. Rain now keeps everything near the player wet without gaps (Wet 6.5 s every 6 s).
+
+**Heavy hits.** `SpellSlotView.heavy?: boolean` — the spell's hits can be heavy, i.e. trigger 파쇄 on a Frozen enemy
+(earth spells, and spells whose behaviour code makes heavy hits: `HEAVY_KINDS` in `src/data/spells/scaling.ts`,
+generated; helper `spellMakesHeavy(id)` in `src/data/spells`). Use it to predict 파쇄 on the HUD.
+
+**Stat rows.** New spell row `dmgPerCast` (kind `damage`): `dmg × count` (or `× bolts`) for spells whose damage is per
+projectile and whose count changes with level. Suggested label: "시전당 총 피해".
+
+**Status numbers (glossary).** Wet: slow 25 % (was 10 %), 6 s (was 4). Chill: 12 % slow per stack (was 8 %), elite
+cap 40 % (was 30 %). Shock: micro-stun 0.35 s (was 0.15), elite 0.15 s (was 0.08), every 1.5 s at most (was 1.0).
+Stagger: 0.7 s (was 0.4), elite 0.35 s (was 0.2). Curse: damage taken + 2 × the spell's value (base curse +30 %, was
++15 %), boss cap +15 % (was +10 %); the +50 % vulnerability cap is unchanged.
+
+**Wind resonance collision** (`RESONANCE.wind.collision` 0.2, was data only): with wind resonance a wind hit that knocks
+an enemy back slams it into up to 2 enemies just behind it; they and it take 20 % of the hit (40 % boosted). No new
+event (ordinary `hit` events).
 
 ---
 

@@ -244,7 +244,8 @@ export class OfferView {
         // the effective cost after mana-cost reductions when the sim can say it, else the table value
         const liveMana = pv?.spell?.after.rows.find((r) => r.key === (prof.input === 'channel' ? 'manaPerSec' : 'manaCost'));
         const mana = Math.round(liveMana ? liveMana.value : prof.mana[Math.min(li, prof.mana.length - 1)] ?? 0);
-        const cost = prof.input === 'rapid' || mana <= 0 ? t('cast.free')
+        // combat v3: every spell costs mana (rapid ones a little per cast); 'free' only if the data says 0
+        const cost = mana <= 0 ? t('cast.free')
           : prof.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
         // evolve (sim M2): an evolution keeps its cell — say so; a tag that differs from the consumed spell is marked
         const from = c.kind === 'evolve' && c.consumes?.[0] ? CAST_PROFILES[c.consumes[0]] : undefined;
@@ -253,7 +254,7 @@ export class OfferView {
         card.append(h('div', 'c-cast', null,
           tipEl(h('span', `c-cast-type in-${prof.input}${inCh ? ' changed' : ''}`, { text: t(`input.${prof.input}`), 'aria-label': inCh ? chg : undefined }), `input:${prof.input}`),
           tipEl(h('span', `c-cast-aim${aimCh ? ' changed' : ''}`, { text: t(`aim.${prof.aim}`), 'aria-label': aimCh ? chg : undefined }), `aim:${prof.aim}`),
-          tipEl(h('span', prof.input === 'rapid' || mana <= 0 ? 'c-cast-free' : 'c-cast-mana', { text: cost }), `cost:${prof.input === 'rapid' || mana <= 0 ? 'free' : prof.input === 'channel' ? 'perSec' : 'cast'}`),
+          tipEl(h('span', mana <= 0 ? 'c-cast-free' : 'c-cast-mana', { text: cost }), `cost:${mana <= 0 ? 'free' : prof.input === 'channel' ? 'perSec' : 'cast'}`),
           from && !inCh && !aimCh ? tipEl(h('span', 'c-cast-same', { text: t('cast.sameCell') }), 'term:sameCell') : null));
       }
     }
@@ -326,10 +327,12 @@ export class OfferView {
       }
       ul.append(li);
     }
-    // a fusion that eats a rapid (0-mana) spell and does not give one back: the build loses its mana-free attack
-    if ((c.kind === 'fuse' || c.kind === 'legendary') && c.consumes?.some((id) => CAST_PROFILES[id]?.input === 'rapid') && CAST_PROFILES[c.id]?.input !== 'rapid') {
-      ul.append(h('li', 'warn', null, markTerms(t('card.fuse.loseRapid'), seen)));
-    }
+    // information (combat v3, not a danger): after this fusion the build has no rapid-input spell left. The sim's preview
+    // decides with the owned spells (CardPreview.losesRapid); without a sim, the per-card rule as a fallback.
+    const losesRapid = pv ? !!pv.losesRapid
+      : (c.kind === 'fuse' || c.kind === 'legendary') && !!c.consumes?.some((id) => CAST_PROFILES[id]?.input === 'rapid') && CAST_PROFILES[c.id]?.input !== 'rapid'
+        && !this.player?.spells.some((s) => !c.consumes?.includes(s.id) && CAST_PROFILES[s.id]?.input === 'rapid');
+    if (losesRapid) ul.append(h('li', 'note', null, markTerms(t('card.fuse.loseRapid'), seen)));
     card.append(ul);
 
     // footer: pattern · partners · environment · matchups

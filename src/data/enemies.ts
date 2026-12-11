@@ -95,6 +95,29 @@ enemy('shatteredGuardian', '부서진 세계의 수호자', 'calamity', 'boss', 
 });
 enemy('collapseWraith', '붕괴의 망령', 'collapse', 'chaser', 29, 5.8, 0.41, 9, 0, 0, { noSpawn: true });
 
+// ---- combat v3 Stage C (2026-12-12): three tiers. Trash is tougher (one costly spell no longer clears a pack, a
+// reaction does); a real mid tier unlocks from about 1:00; elites from about 2:00 (DIRECTOR.eliteFirst). The authored
+// rows above stay the reference; TIERS scales them here (base hp × hp, unlock overrides in seconds before difficulty).
+export const TIERS = {
+  trash: { hp: 2.0, ids: ['shardling', 'dartling', 'wisp', 'hexwisp', 'blinker', 'splitterling', 'collapseWraith'] },
+  mid: { hp: 1.3, ids: ['geode', 'splitter', 'bloomwisp', 'bulwark', 'sentinel', 'devourer', 'broodrift', 'ringOrb', 'prismCore'],
+    unlock: { geode: 60, splitter: 75, bloomwisp: 90, bulwark: 150, sentinel: 180 } as Record<string, number> },
+} as const;
+for (const def of ENEMY_TYPES) {
+  if ((TIERS.trash.ids as readonly string[]).includes(def.id)) { def.tier = 'trash'; def.hp = Math.round(def.hp * TIERS.trash.hp); }
+  else if ((TIERS.mid.ids as readonly string[]).includes(def.id)) {
+    def.tier = 'mid'; def.hp = Math.round(def.hp * TIERS.mid.hp);
+    const u = TIERS.mid.unlock[def.id]; if (u !== undefined) def.unlockTime = u;
+  } else def.tier = def.role === 'boss' ? 'boss' : 'mid';
+}
+
+/** Combat v3 Stage C: pre-primed variants — normal enemies that arrive already carrying a status and re-gain it
+ *  `reprime` s after a reaction consumed it, so the matching element alone detonates them. Enemy view `innate`:
+ *  1 wet (흠뻑 젖은 → lightning / ice / earth / wind / fire react) · 2 burn (불붙은 → water, wind) · 3 frost (서리 덮인:
+ *  Chill 2 → fire, light; heavy hits once frozen). */
+export const INNATE = { reprime: 2.5, burnDps: 1, chance: 0.18, from: 40, kinds: [1, 2, 3] as const };
+export const INNATE_STATUS = ['', 'wet', 'burn', 'frost'] as const;
+
 export const ENEMY_INDEX: Record<string, number> = Object.assign(Object.create(null), Object.fromEntries(ENEMY_TYPES.map(e => [e.id, e.index])));
 export const ENEMY_AI = {
   contactReach: 0.42, minKnockbackInterrupt: 2, minWindupSlow: 0.8,

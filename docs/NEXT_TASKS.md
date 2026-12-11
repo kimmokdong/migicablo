@@ -36,8 +36,8 @@ Done and checked (tsc clean, `npm test` 67/67, bot runs on seeds v1–v4, screen
 - Sim: input models rapid / tap / channel / sustained and aims direction / point / none (`src/data/spells/cast.ts`,
   `src/sim/spells/index.ts`); `target` cast type and the ultimate removed; auto slots are earned, slot-bound and behave
   like a held button (passive `autoCast` Lv1–2, +1 on difficulty 0, from slot 5 backwards; guaranteed offer within the
-  first 4 level-ups); characters start with their element's base spell (`emberBolt` removed); mana gains (rapid hit +1,
-  reaction +3 ≤ 3/s, kill +0.5), `maxMana` / `manaRegen` / `manaCost` mods, passive `manaFlow`.
+  first 4 level-ups); characters start with their element's base spell (`emberBolt` removed); mana gains (combat v3, 2026-12-12:
+  regeneration, passives and reactions only — a reaction refunds 3 per enemy it affected, ≤ 9/s; no hit or kill refund), `maxMana` / `manaRegen` / `manaCost` mods, passive `manaFlow`.
 - Base 10 re-cut: `prismRay` channel × direction, `umbralField` channel × point, `galeBlades` sustained × none,
   `miasma` movement trail, `gravityWell` long cooldown, `tidalWave` long-cooldown sweeping wall, `chainLightning` along
   the aim line. Sustained cooldown starts when the effect ends; channelling does not block other casts.

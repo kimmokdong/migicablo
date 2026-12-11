@@ -41,9 +41,9 @@ export const EVOLVED_SPELLS = [
   // dmg first hit · chains = jumps · jumpR · falloff per jump · fork chance per jump · bolts · restrike × dmg on the
   // first target `echo` s after the chain · II-3 echoChain: the re-strike jumps on to this many more enemies.
   spell('arcLash', '뇌격 사슬', ['lightning'], 1, 'aim', 15, ['shock'], [
-    { cd: 1.2, dmg: 36, chains: 6, jumpR: 6, falloff: 0.9, fork: 0.3, bolts: 1, restrike: 0.6, echo: 0.35 },
-    { cd: 1.15, dmg: 38, chains: 7, jumpR: 6.5, falloff: 0.9, fork: 0.5, bolts: 2, restrike: 0.6, echo: 0.35 },
-    { cd: 1.1, dmg: 40, chains: 8, jumpR: 6.5, falloff: 0.9, fork: 0.5, bolts: 2, restrike: 0.7, echo: 0.35, echoChain: 3 },
+    { cd: 1.2, dmg: 30, chains: 6, jumpR: 6, falloff: 0.9, fork: 0.3, bolts: 1, restrike: 0.6, echo: 0.35 },
+    { cd: 1.15, dmg: 31, chains: 7, jumpR: 6.5, falloff: 0.9, fork: 0.5, bolts: 2, restrike: 0.6, echo: 0.35 },
+    { cd: 1.1, dmg: 32, chains: 8, jumpR: 6.5, falloff: 0.9, fork: 0.5, bolts: 2, restrike: 0.7, echo: 0.35, echoChain: 3 },
   ], { fxKind: 'chainLightning', tags: ['chain'] }),
 
   // ---- milestone M3 (2026-12-11): the seven other first-tier evolutions (SPELL_DATABASE §0.6 "v2"). Each row keeps the

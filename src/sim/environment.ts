@@ -9,6 +9,7 @@ import type { Weather } from '../world/types';
 import { EnvTag } from '../world/types';
 import { ENV, RESONANCE, WEATHER, WORLD_REACTIONS, BASE_DRIFT, MANA_PHASE, type RuntimeEnvKind, type WeatherRule, type WorldRule } from '../data/environment';
 import { EnemyState } from './api';
+import { STATUS } from '../data/reactions';
 import { EF } from './enemyStore';
 import type { FxRt } from './fx';
 import { registerFx } from './fx';
@@ -598,7 +599,8 @@ function nearestTo(ctx: SimCtx, x: number, z: number, r: number): number {
 function rainWet(ctx: SimCtx): void {
   const q = QE[1];
   const nq = queryCircle(ctx, ctx.player.x, ctx.player.z, 30, q);
-  for (let j = 0; j < nq; j++) applyStatus(ctx, q[j], 'wet', 1, 4, 1);
+  // combat v3: rain keeps everything near the player wet (duration ≥ the interval: no dry gap)
+  for (let j = 0; j < nq; j++) applyStatus(ctx, q[j], 'wet', 1, Math.max(STATUS.wet.duration, (WEATHER.rain.rainWetInterval ?? 6) + 0.5), 1);
 }
 
 /** Gale: every burning enemy spreads Burn (75 % dps) to one enemy downwind within 4 m (60° cone). */

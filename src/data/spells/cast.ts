@@ -34,8 +34,8 @@ export const MANA = {
   lineAssist: 1,         // chainLightning: assist half-width of the aim line (m, + enemy radius)
   // ---- mana recovery — COMBAT v3 Stage A (2026-12-12, docs/game/combat-v3-mana-reactions.md): three sources only —
   // base regeneration, passives (manaRegen / maxMana mods) and elemental reactions. No mana on hit, none on kill.
-  reactionPerEnemy: 1.5,   // a reaction caused by a player spell refunds this × the enemies it affected (target included)
-  reactionCapPerSec: 7,  // at most this much reaction mana per second (budget resets every whole second)
+  reactionPerEnemy: 3,   // a reaction caused by a player spell refunds this × the enemies it affected (target included)
+  reactionCapPerSec: 9,  // at most this much reaction mana per second (budget resets every whole second)
   costCap: 0.5,          // max manaCost reduction (ModValues.manaCost)
 } as const;
 

@@ -18,6 +18,7 @@ import { installCombatHooks, hitEnemy, elementMul, type HitSpec } from '../src/s
 import { Rng } from '../src/core/rng';
 import { makeArenaWorld } from '../src/world/testWorld';
 import { ENEMY_INDEX } from '../src/data/enemies';
+import { STATUS } from '../src/data/reactions';
 import type { SimCtx } from '../src/sim/ctx';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -281,7 +282,7 @@ test('vulnerability bucket caps at +50 % (boss values +10 % each); allies are ne
   const a = hit(ctx, 0, 'earth', 100), b = hit(ctx, 1, 'earth', 100);
   const m0 = elementMul(e.type[0], 'earth'), m1 = elementMul(e.type[1], 'earth');
   assert.ok(Math.abs(a / m0 - 150) < 1e-3, `cap 50 % (${a / m0})`);
-  assert.ok(Math.abs(b / m1 - 120) < 1e-3, `boss: curse +10 % + crush +10 % (${b / m1})`);
+  assert.ok(Math.abs(b / m1 - (100 + 100 * STATUS.curse.boss + 10)) < 1e-3, `boss: curse capped at STATUS.curse.boss + crush +10 % (${b / m1})`);
   assert.equal(hit(ctx, 2, 'fire', 100), 0);
 });
 
@@ -321,12 +322,12 @@ test('reaction priority: Shatter beats Thermal Crack on a frozen target hit by a
   assert.equal(ctx.stats.reactionCounts.thermalCrack ?? 0, 1);
 });
 
-test('shock micro-stun is a staggerT pulse with a 1 s ICD', () => {
+test('shock micro-stun is a staggerT pulse (STATUS.shock.stun) with an ICD', () => {
   const ctx = makeCtx();
   spawnPack(ctx, 1, 0.1, 30);
   const e = ctx.enemies;
   applyStatus(ctx, 0, 'shock', 1, 3, 0);
-  assert.ok(Math.abs(e.staggerT[0] - 0.15) < 1e-6);
+  assert.ok(Math.abs(e.staggerT[0] - STATUS.shock.stun) < 1e-6);
   e.staggerT[0] = 0;
   applyStatus(ctx, 0, 'shock', 1, 3, 0);
   assert.equal(e.staggerT[0], 0);

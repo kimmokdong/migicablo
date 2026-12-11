@@ -82,6 +82,43 @@ Fusion-only statuses:
 
 ## 2. Enemy reactions (status × incoming element)
 
+### 2.0 Combat v3 Stages B + C (2026-12-12) — overrides the numbers in 2.1 where they differ
+
+The user's direction: element effects must be clearly felt, and reactions strong enough that using several elements
+is far better than one (no penalty for repeating one element). Code: `src/data/reactions.ts`, `src/sim/reactions.ts`.
+
+- **Consume and re-prime.** Every reaction removes the status it used (R9 crystalConduct now breaks the Freeze, R11
+  clears Grounded/Pull, R12 wildfire removes the source Burn, R14 the source Poison, R15 the Curse, R16 the Shock).
+  Per-target ICD 0.5 s for all reactions (R18 0). Global caps unchanged.
+- **Crowd detonation.** R1–R8 and the three new burst reactions also detonate every enemy within their radius carrying
+  the same status (≤ 24, each consumed) — one event with `count` (FX_CONTRACT §9.6).
+- **Strength** (the triggering hit = "hit"):
+
+| id | was | now |
+|---|---|---|
+| R1 shatter | +100 % of hit, shards 30 % | +300 % of hit to the struck enemy and every frozen enemy in r3; shards 60 % + Chill |
+| R2 toxicDetonation | 5 × stacks, splash 50 % | (12 × stacks + 0.8 × hit) per poisoned enemy, splash 60 % |
+| R3 conductiveSurge | 50 % of hit, ≤ 10 | 20 + 200 % of hit + Shock to every wet enemy in r6, ≤ 12 |
+| R4 flashFreeze | single target, Freeze 1.2 s | the wet crowd in r2.5: Freeze 1.5 s + 150 % of hit |
+| R5 steamBurst | 10 + 150 % Burn left, cap 120 + 5/min, r2.5 | 40 + 300 % of the Burn left on every burning enemy in r3 + 180 % of hit, cap 240 + 10/min |
+| R6 purgingFlare | 30 + 10 % max HP, cap 3 × hit | 80 + 12 % max HP (elite 4 %) + 50 % hit, cap 5 × hit, r3.5 |
+| R7 gravitySlam | 25 + 8 % max HP, r2 | 60 + 10 % max HP + 50 % hit; the airborne crowd slams too; r3 |
+| R8 overload | 20 + 40 % of hit, r2 | (60 + 180 % of hit) × (1 + 15 % per shocked enemy detonated), r3 |
+| R9 crystalConduct | hit × 1.4 | hit × 2.2 |
+| R10 thermalCrack | hit × 1.6 | hit × 2.5 |
+| R11 crushingSpire | hit × 1.5 | hit × 2.2 |
+| R16 magnetize arc | 15 | 30 + 40 % of hit |
+| R18 evaporate | hit × 1.3 | hit × 2.0 |
+
+- **New reactions** (one each for Light, Earth, Dark-adjacent): R19 `mudRoot` 진흙 속박 (Wet × Earth), R20 `refraction`
+  굴절 (Chill 2+ / Freeze × Light), R21 `curseDischarge` 저주 방전 (Curse × Lightning) — numbers in FX_CONTRACT §9.6.
+- **Statuses** (felt): Wet slow 25 % / 6 s · Chill 12 % per stack (elite cap 40 %) · Shock stun 0.35 s (elite 0.15) per
+  1.5 s · Stagger 0.7 s (elite 0.35) · Curse = 2 × the spell's value (base +30 %), boss cap +15 %.
+- **Elite wards**: × 0.35 damage until the matching reaction (one per elite, from the run's pool) or 0.5 × max HP
+  erosion. **Pre-primed enemies**: 18 % of normal enemies from 0:40 are always wet / burning / frosted.
+- **Wind resonance collision** implemented (20 % of a knocking wind hit to the enemy and ≤ 2 it is pushed into).
+- **Reaction mana**: 3 per enemy affected, ≤ 9 / s (Stage A: 1.5, ≤ 7).
+
 ### 2.1 Reaction table
 "Hit" = the triggering damage instance after multipliers. "Max" = max targets affected by one reaction instance.
 ICD is per reaction **per target**. Damage numbers scale with `catalystReaction` and the run's reaction modifiers.
@@ -351,7 +388,7 @@ matching half of fused, and legendary spells of that element). Resonance Crystal
 
 | Event | `kind` keys |
 |---|---|
-| `reaction` | `shatter`, `toxicDetonation`, `conductiveSurge`, `flashFreeze`, `steamBurst`, `purgingFlare`, `gravitySlam`, `overload`, `crystalConduct`, `thermalCrack`, `crushingSpire`, `wildfire`, `windChill`, `corrosiveSpread`, `blight`, `magnetize`, `barrierBreak` (`evaporate` emits only a `hit` with the Reaction flag) |
+| `reaction` | `mudRoot`, `refraction`, `curseDischarge`, `wardBreak` (combat v3), `shatter`, `toxicDetonation`, `conductiveSurge`, `flashFreeze`, `steamBurst`, `purgingFlare`, `gravitySlam`, `overload`, `crystalConduct`, `thermalCrack`, `crushingSpire`, `wildfire`, `windChill`, `corrosiveSpread`, `blight`, `magnetize`, `barrierBreak` (`evaporate` emits only a `hit` with the Reaction flag) |
 | `env` | `puddleElectrify`, `puddleFreeze`, `puddleSteam`, `puddleToxic`, `puddleMud`, `puddleSpray`, `puddleLift`, `gasExplosion`, `gasPush`, `gasBurnOff`, `fireSpread`, `flammableIgnite`, `crystalRefract`, `crystalCapacitor`, `crystalShatter`, `metalRelay`, `rubblePull`, `rubbleSpawn`, `ventThermal`, `ventErupt`, `ventGeyser`, `corrosiveSpread`, `corrosiveSmoke`, `iceMelt`, `deviceOverload`, `deviceCharge`, `deviceBeam`, `resonanceEmpower`, `destructibleBreak` |
 | `status` | `burn`, `wet`, `chill`, `freeze`, `shock`, `poison`, `airborne`, `stagger`, `curse`, `purge`, `grounded`, `crush`, `exposed`, `root`, `fear`, `blind`, `stasis`, `corroded`, `submerged`, `dazzled`, `disoriented`, `fall` (only on application edge, rate-limited to 30/s total) |
 
