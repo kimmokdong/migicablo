@@ -19,6 +19,7 @@ function slot(id: string, level: number): SpellSlotRt {
   return {
     id, def, level, mastered: def.tier === 0 && level >= def.maxLevel, cooldown: 0, cooldownMax: def.levels[0].cd,
     damageDealt: 0, castCount: 0, acquiredAt: 0, state: new Float64Array(8),
+    manaCost: 0, activeT: 0, activeMax: 0, chan: [], chanIds: [], refunded: -1,
   };
 }
 

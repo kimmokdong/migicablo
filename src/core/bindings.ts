@@ -1,17 +1,19 @@
 // Key bindings (control redesign 2026-12-11). Codes are KeyboardEvent.code values plus the pseudo-codes
 // 'Mouse0' (left) / 'Mouse1' (middle) / 'Mouse2' (right) / 'WheelUp' / 'WheelDown'.
 // The settings screen stores only the changed actions (Settings.keys); everything else stays at the default.
-export type ActionId = 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'dash' | 'ultimate' | 'interact';
-export const ACTIONS: readonly ActionId[] = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'dash', 'ultimate', 'interact'];
+// Casting model v2 (2026-12-11): the ultimate action is gone. Saved maps that still hold an `ultimate` entry load fine —
+// keyMap() only reads the actions listed in ACTIONS, so the stale entry is ignored (and dropped at the next save).
+export type ActionId = 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'dash' | 'interact';
+export const ACTIONS: readonly ActionId[] = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'dash', 'interact'];
 export const DEFAULT_KEYS: Readonly<Record<ActionId, string>> = {
-  slot1: 'Mouse0', slot2: 'Mouse2', slot3: 'KeyQ', slot4: 'KeyE', slot5: 'KeyR', dash: 'Space', ultimate: 'KeyF', interact: 'KeyG',
+  slot1: 'Mouse0', slot2: 'Mouse2', slot3: 'KeyQ', slot4: 'KeyE', slot5: 'KeyR', dash: 'Space', interact: 'KeyG',
 };
 export type KeyMap = Record<ActionId, string>;
 
 /** Live bindings read by the game every frame. Rebuilt by setBindings(). */
 export const BIND = {
   slots: ['Mouse0', 'Mouse2', 'KeyQ', 'KeyE', 'KeyR'],
-  dash: ['Space'], ultimate: ['KeyF'], interact: ['KeyG'],
+  dash: ['Space'], interact: ['KeyG'],
   autoToggle: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'],   // fixed
 };
 
@@ -51,12 +53,12 @@ export function keyDiff(m: KeyMap): Partial<Record<ActionId, string>> {
 export function setBindings(saved?: Partial<Record<string, string>> | null): KeyMap {
   const m = keyMap(saved);
   BIND.slots = [m.slot1, m.slot2, m.slot3, m.slot4, m.slot5];
-  BIND.dash = [m.dash]; BIND.ultimate = [m.ultimate]; BIND.interact = [m.interact];
+  BIND.dash = [m.dash]; BIND.interact = [m.interact];
   return m;
 }
 /** True when a wheel direction is bound to something (then the wheel no longer zooms the camera). */
 export function wheelBound(code: 'WheelUp' | 'WheelDown'): boolean {
-  return BIND.slots.includes(code) || BIND.dash.includes(code) || BIND.ultimate.includes(code) || BIND.interact.includes(code);
+  return BIND.slots.includes(code) || BIND.dash.includes(code) || BIND.interact.includes(code);
 }
 
 const LABEL: Record<string, string> = {

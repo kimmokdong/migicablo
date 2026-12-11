@@ -18,6 +18,12 @@ const MOTE: PSpec = { life: [0.4, 0.8], size: [0.12, 0.2], speed: [0.3, 1.2], sp
 
 const MAIN: Partial<BoltStyle> = { width: 0.3, halo: [0.55, 0.32, 3.2], core: [3.2, 3.0, 5.0], outer: [0.12, 0.05, 0.7], outerWidth: 1.5, roughness: 0.13, forks: 2, forkLen: 0.32, rejitter: 0.055, segments: 5, arch: 0.6 };
 const BIG: Partial<BoltStyle> = { ...MAIN, width: 0.38, outerWidth: 2.0, forks: 3, forkLen: 0.4 };
+// miss (casting model v2: nothing on the aim line → one bolt player → max range at power 0.5): thinner, dimmer, no
+// node flare; the last 15 % is a frayed thread that fizzles out in a few falling sparks and crawling ground arcs.
+const MISS: Partial<BoltStyle> = { width: 0.16, halo: [0.38, 0.22, 2.1], core: [2.2, 2.1, 3.4], outer: [0.06, 0.03, 0.4], outerWidth: 0.9, roughness: 0.15, forks: 1, forkLen: 0.25, rejitter: 0.05, segments: 5, arch: 0.25 };
+const FRAY: Partial<BoltStyle> = { width: 0.07, halo: [0.3, 0.18, 1.5], core: [1.3, 1.2, 2.2], outer: [0, 0, 0], outerWidth: 0, roughness: 0.3, forks: 2, forkLen: 0.6, rejitter: 0.035, segments: 4, arch: 0 };
+const FIZZ: PSpec = { life: [0.25, 0.5], size: [0.04, 0.08], speed: [1.5, 4], drag: 2, gravity: 9, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.lightning, ramp0: [0.9, 1], ramp1: 0.6, intensity: [3, 5], fadeOut: 0.5, ground: true, priority: 2 };
+const FIZZ_GLOW: PSpec = { life: [0.18, 0.25], size: [0.7, 0.9], sizeEnd: 0.5, sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.6, ramp1: 0.4, intensity: 0.8, fadeIn: 0.05, priority: 2 };
 const GROUND: Partial<BoltStyle> = { width: 0.08, halo: [0.35, 0.2, 1.6], core: [1.6, 1.5, 2.6], outer: [0, 0, 0], outerWidth: 0, roughness: 0.22, forks: 1, forkLen: 0.4, rejitter: 0.07, segments: 4, arch: 0 };
 
 const MAXN = 16;
@@ -25,15 +31,18 @@ const MAXN = 16;
 export class ChainLightningVisual extends OneShotVisual {
   readonly pts = new Float32Array(MAXN * 3);
   n = 0;
+  /** casting model v2 miss bolt (no target on the aim line) */
+  miss = false;
   private fired = 0;
   private arcsT = 0;
 
   protected onStart(): void {
-    this.duration = 0.28 + this.n * 0.025 + 0.45;
+    this.duration = this.miss ? 0.55 : 0.28 + this.n * 0.025 + 0.45;
     this.fired = 0; this.arcsT = 0;
   }
   protected override onTick(dt: number): void {
     const sys = this.sys, P = sys.particles, em = this.em, lvl = clamp01(this.power);
+    if (this.miss) { this.tickMiss(); return; }
     // staggered hops
     while (this.fired < this.n - 1 && this.age >= this.fired * 0.025) {
       const i = this.fired, a = i * 3, b = a + 3, p = this.pts;
@@ -67,6 +76,32 @@ export class ChainLightningVisual extends OneShotVisual {
     }
     if (this.age < dt * 1.5 && lvl >= 0.79) sys.feedback.flash(0.6, 0.55, 1, 0.02);
   }
+
+  private tickMiss(): void {
+    const sys = this.sys, P = sys.particles, em = this.em, p = this.pts;
+    if (this.fired === 0) {
+      this.fired = 1;
+      const ax = p[0], ay = p[1], az = p[2], bx = p[3], by = p[4], bz = p[5];
+      const k = 0.84, mx = ax + (bx - ax) * k, my = ay + (by - ay) * k, mz = az + (bz - az) * k;
+      this.bolt().strike(ax, ay, az, mx, my, mz, sys.time, 0.3, this.seed * 13, MISS, 1);   // as long as a normal hop (0.26) + a bit
+      this.bolt().strike(mx, my, mz, bx, by - 0.15, bz, sys.time, 0.26, this.seed * 7 + 3, FRAY, 2);
+      const gy = sys.ground(bx, bz);
+      em.at(bx, by, bz); em.groundY = gy; em.vx = (bx - ax) * 0.08; em.vy = 0; em.vz = (bz - az) * 0.08;
+      P.sphere(FIZZ, 10, em, 0.25, 0.2);
+      em.vx = em.vz = 0; P.point(FIZZ_GLOW, 1, em);
+      sys.lights.pulse(bx, by, bz, 0.45, 0.35, 1, 7, 4, 0.01, 0.04, 0.18, 3);
+    }
+    // the spent charge crawls over the ground for a moment
+    if (this.fired === 1 && this.age > 0.12 && sys.budget.allow(3)) {
+      this.fired = 2;
+      const bx = p[3], bz = p[5];
+      for (let i = 0; i < 2; i++) {
+        const a0 = this.rng.next() * 6.283, x0 = bx + Math.cos(a0) * 0.2, z0 = bz + Math.sin(a0) * 0.2;
+        const a1 = a0 + this.rng.sym(0.7), r1 = 0.9 + this.rng.next() * 0.8, x1 = bx + Math.cos(a1) * r1, z1 = bz + Math.sin(a1) * r1;
+        this.bolt().strike(x0, sys.ground(x0, z0) + 0.06, z0, x1, sys.ground(x1, z1) + 0.06, z1, sys.time, 0.13, this.rng.next() * 100, GROUND, 3);
+      }
+    }
+  }
 }
 
 export function registerChainLightning(sys: VfxSystem): void {
@@ -75,6 +110,7 @@ export function registerChainLightning(sys: VfxSystem): void {
     const v = s.oneShot<ChainLightningVisual>('chainLightning'); if (!v) return;
     const n = Math.min(MAXN, Math.floor(ev.points.length / 3));
     for (let i = 0; i < n * 3; i++) v.pts[i] = ev.points[i];
+    v.miss = ev.kind === 'chainLightning' && n === 2 && Math.abs(ev.power - 0.5) < 1e-4;
     v.n = n; v.x = ev.points[0]; v.y = ev.points[1]; v.z = ev.points[2]; v.power = ev.power; v.seed = s.rng.next();
     v.start();
   });

@@ -1,6 +1,7 @@
 // Character select → difficulty → run briefing.
 import { h, elUi } from '../dom';
-import { t, characterName, spellName, elementName } from '../../i18n/index';
+import { t, has, characterName, spellName, elementName } from '../../i18n/index';
+import { CAST_PROFILES } from '../../data/spells/index';
 import { saveStore } from '../saveStore';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../../data/characters';
 import { ELEMENT_IDS, type ElementId } from '../../data/elements';
@@ -65,8 +66,9 @@ export const characterScreen: ScreenFactory = (ctx) => {
       h('div', 'char-lore', { text: t(`character.${s.id}.lore`) }),
       h('div', 'divider'),
       feature(t('char.trait'), uiIcon('star'), t(`character.${s.id}.trait`)),
-      feature(t('char.startSpell'), spellIcon(def.startSpell), spellName(def.startSpell), c),
-      feature(t('char.ultimate'), uiIcon('ultimate'), `${t('ultimate.' + def.ultimate)} — ${t('ultimate.' + def.ultimate + '.desc')}`),
+      // the start spell is the element's ordinary base spell (casting model v2): name · input model · aim · cost
+      feature(t('char.startSpell'), spellIcon(def.startSpell), `${spellName(def.startSpell)} — ${castSummary(def.startSpell)}`, c,
+        has(`spell.${def.startSpell}.desc`) ? t(`spell.${def.startSpell}.desc`) : undefined),
       h('div', 'char-stats', null,
         statBar(t('char.hp'), def.baseHp, 80, 120),
         statBar(t('char.speed'), def.moveSpeed, 5.5, 7.5)),
@@ -74,10 +76,17 @@ export const characterScreen: ScreenFactory = (ctx) => {
     if (!s.unlocked) info.append(h('div', 'char-locked-hint', null, icon(uiIcon('lock')), h('span', null, { text: t(s.hintKey) })));
     next.disabled = !s.unlocked;
   }
-  function feature(label: string, svg: string, text: string, color?: string): HTMLElement {
+  function feature(label: string, svg: string, text: string, color?: string, sub?: string): HTMLElement {
     return h('div', 'char-feature', null,
       h('span', 'char-feature-ico', { html: svg, style: color ? `color:${color}` : undefined }),
-      h('div', null, null, h('div', 'caption', { text: label }), h('div', 'char-feature-text', { text })));
+      h('div', null, null, h('div', 'caption', { text: label }), h('div', 'char-feature-text', { text }),
+        sub ? h('div', 'caption char-feature-sub', { text: sub }) : null));
+  }
+  function castSummary(id: string): string {
+    const p = CAST_PROFILES[id]; if (!p) return '';
+    const mana = Math.round(p.mana[0] ?? 0);
+    const cost = p.input === 'rapid' || mana <= 0 ? t('cast.free') : p.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
+    return `${t(`input.${p.input}`)} · ${t(`aim.${p.aim}`)} · ${cost}`;
   }
   function statBar(label: string, v: number, lo: number, hi: number): HTMLElement {
     const f = Math.max(0.08, Math.min(1, (v - lo) / (hi - lo)));

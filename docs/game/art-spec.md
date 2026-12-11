@@ -1,0 +1,50 @@
+# 아트 명세 — UI 이미지 (Codex 생성)
+
+작성 2026-12-11. 사용자 결정: UI 품질을 위해 Codex 이미지 생성을 쓴다(원래 기획서의 "외부 AI 이미지 금지"를 UI 에셋에 한해 변경). 사용한 에셋은 `THIRD_PARTY_NOTICES.md`에 기록한다.
+
+대상/소비 코드: DOM/CSS UI. 주문 칸(`src/ui/hud.ts` `.slot`, 4.3rem 마름모), 레벨업 카드(`src/ui/offer.ts` `.card` 18.5rem × 30rem 이상, 메달 7.6rem 마름모), 패널(`src/ui/theme.css` `--plate`), 초상화 고리(`.hud` 좌상단), 구분선. 아이콘은 지금 `src/ui/icons.ts`의 `spellIcon(id)`가 SVG 문자열을 돌려준다 — 래스터 아이콘은 같은 자리에 `<img>`로 들어가고 CSS 마름모 `clip-path`로 잘린다. three.js 텍스처로는 쓰지 않는다.
+팔레트: 바탕 #08060D / #120D1B (보랏빛 검정) · 금 #D4B06A, 밝은 금 #F6E3A8, 어두운 금 #6B5128 · 비전 보라 #9A7BFF · 위험(적 전용, UI 장식에 쓰지 않음) #FF2F6D · 원소 색: 화염 #FFB84A/#FF5A1F, 물 #4FC3F7, 얼음 #BEEBFF/#6FC8FF, 번개 #E9E4FF/#7C6CFF, 독 #9BE23C, 바람 #D8FFF2/#8FE8CF, 대지 #C98B4B/#E6C27A, 빛 #FFF3B0/#FFD35A, 암흑 #9D4EDD, 중력 #FF7AE0/#2B1B6B
+형태/선: 가는 금 세공선(1~3px 느낌), 마름모, 뾰족한 끝, 대칭. 둥근 웹 카드·알약 모양·두꺼운 테두리·그림자 패널·이모지 금지. 장식은 절제 — 모서리와 중심에만.
+시점/빛: 장식은 정면 평면, 위에서 오는 약한 빛으로 금속 광택. 아이콘은 정면 구도, 주제가 스스로 빛나는 발광체, 배경은 어두운 보랏빛.
+해상도/표시: 아이콘 원본 256×256 → 표시 55~120px (선형 필터), 주제는 가운데 마름모 안전 영역(가로·세로 중앙 60%) 안에. 장식은 원본 256~768px → 표시 1/2~1/4. 장식의 투명은 "순수 검정 배경으로 생성 → Claude가 밝기로 알파 추출"(가짜 체크무늬 방지).
+UI: 제목은 명조 계열 세리프, 본문은 산세리프(이미지에 글자를 넣지 않는다). 대비는 어두운 판 위 밝은 금/원소 색. 버튼 상태·피드백은 CSS가 담당.
+
+**방향 (사용자 선택 2026-12-11, 후보 3종 비교 뒤)**: 틀은 A "세공 금선"(가는 금선, 여백, 작은 마름모 끝장식), 아이콘은 B "보석 세공" 그림체(명암이 강한 고밀도 일러스트). 비교 보드: `captures/ui_cand_board.png`(git 제외), 후보 원본: `tools/ui/raw/cand/{A,B,C}/`.
+
+생성 프롬프트는 브리프 파일에 있다(영문): 후보 `docs/game/codex-brief-ui-art-candidates.md`, 본 묶음 `docs/game/codex-brief-ui-art.md`. 장식은 순수 검정 배경으로 생성하고 `tools/ui/key_alpha.py`로 밝기에서 알파를 뽑는다.
+
+| id | filename (게임용) | 원본 | px size | transparency | format | status |
+|---|---|---|---|---|---|---|
+| orn-slot | public/assets/ui/slot_frame.png | tools/ui/raw/final/slot_frame.png → `slot_frame_bold.png`(MaxFilter 5로 선을 굵힘) | 256 × 256 | transparent | PNG | verified |
+| orn-card | public/assets/ui/card_frame.png | tools/ui/raw/cand/A/card_frame.png | 512 × 832 | transparent | PNG | verified |
+| orn-corner | public/assets/ui/corner_ornament.png | tools/ui/raw/final/corner_ornament.png | 256 × 256 | transparent | PNG | verified |
+| orn-portrait | public/assets/ui/portrait_frame.png | tools/ui/raw/final/portrait_frame.png | 256 × 256 | transparent | PNG | verified |
+| orn-divider | public/assets/ui/divider.png | tools/ui/raw/final/divider.png | 1024 × 96 | transparent | PNG | verified |
+| tex-plate | public/assets/ui/plate_texture.webp | tools/ui/raw/final/plate_texture.png | 512 × 512 | opaque, seamless | WebP | verified |
+| ico-fireball | public/assets/ui/spell_fireball.webp | tools/ui/raw/cand/B/icon_fire.png | 256 × 256 | opaque | WebP | verified |
+| ico-frostLances | public/assets/ui/spell_frostLances.webp | tools/ui/raw/cand/B/icon_ice.png | 256 × 256 | opaque | WebP | verified |
+| ico-chainLightning | public/assets/ui/spell_chainLightning.webp | tools/ui/raw/cand/B/icon_lightning.png | 256 × 256 | opaque | WebP | verified |
+| ico-tidalWave | public/assets/ui/spell_tidalWave.webp | tools/ui/raw/final/icons/spell_tidalWave.png | 256 × 256 | opaque | WebP | verified |
+| ico-miasma | public/assets/ui/spell_miasma.webp | …/spell_miasma.png | 256 × 256 | opaque | WebP | verified |
+| ico-galeBlades | public/assets/ui/spell_galeBlades.webp | …/spell_galeBlades.png | 256 × 256 | opaque | WebP | verified |
+| ico-stoneSpires | public/assets/ui/spell_stoneSpires.webp | …/spell_stoneSpires.png | 256 × 256 | opaque | WebP | verified |
+| ico-prismRay | public/assets/ui/spell_prismRay.webp | …/spell_prismRay.png (2차 생성본) | 256 × 256 | opaque | WebP | verified |
+| ico-umbralField | public/assets/ui/spell_umbralField.webp | …/spell_umbralField.png | 256 × 256 | opaque | WebP | verified |
+| ico-gravityWell | public/assets/ui/spell_gravityWell.webp | …/spell_gravityWell.png | 256 × 256 | opaque | WebP | verified |
+
+## 나중 묶음 (이번에 만들지 않음)
+진화·융합 마법 아이콘(재설계 뒤), 각인 12종·유물 19종 아이콘, 순례자 초상화 3장(3D 모델과 맞춰야 함), 원소 문장 10종, 타이틀 화면 그림.
+
+## Claude 검증 (2026-12-11)
+| id | 파일 존재 | 실측 크기·형식 | 알파 실측 | 육안 결과·증거 | 판정 |
+|---|---|---|---|---|---|
+| 장식 5종 원본 | 있음 | 512 × 512 (구분선 1024 × 96, 카드 틀 512 × 832) PNG RGB | 네 모서리와 빈 영역 (0,0,0) → 키 추출 뒤 빈 영역 알파 0 | 가는 금선, 대칭. 주문 칸 틀은 요청보다 가늘게 나와 후처리로 굵힘. `captures/ui_final_raw_sheet.png` | verified |
+| tex-plate | 있음 | 512 × 512 | 불투명, 최대 채널값 25/255 | 무늬가 거의 없는 어두운 질감 | verified |
+| 아이콘 9종 | 있음 | 원본 512 × 512 PNG → 256 × 256 WebP | 불투명, 모서리 (8,6,13) | 한 벌로 보임, 주제가 중앙 마름모 안 | verified |
+| ico-prismRay 1차 | 있음 | 512 × 512 | 불투명 | 주제가 작고 배경에 기울어진 사각형이 보임 | rejected → 재생성 |
+| ico-prismRay 2차 | 있음 | 512 × 512, 모서리 (8,3,15) | 불투명 | 큰 수정 결정, 배경 깨끗. `captures/ui_prism_check.png` | verified |
+| 게임 적용 | — | — | — | HUD·카드·일시 정지·설정 화면 캡처 확인(`captures/my_art_hud.png`, `my_art_offer.png`, `art_pause_1280.png`, `manual_controls_v2.png`). 16개 파일 모두 HTTP 200(적용 에이전트 측정) | verified |
+
+적용 코드: `src/ui/art.ts`(아이콘이 있는 마법 id 목록 `SPELL_ART`, 미리 불러오기, 실패 시 예전 CSS/SVG로 대체).
+생성 브리프: docs/game/codex-brief-ui-art-pilot.md (시험), codex-brief-ui-art-candidates.md (후보 3종), codex-brief-ui-art.md (본 묶음)
+남은 문제: 진화·융합 마법, 각인, 유물, 초상화는 아직 도형 아이콘. 재사용 대기 중 어두워진 그림 아이콘은 예전 도형보다 덜 또렷함. `ui-noart` 대체 경로는 일부러 실패시켜 시험하지 않음. Codex는 백그라운드에서 `codex exec "<지시문>" < /dev/null`로 실행해야 한다(입력 대기로 멈춤).

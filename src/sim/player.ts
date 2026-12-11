@@ -1,5 +1,6 @@
 // [W1] Player: movement (acceleration), world collision with sliding, dash (charges, i-frames), damage intake
-// (armor, shield, brief invulnerability), regen, XP/level, ultimate charge & 원소 폭주 activation.
+// (armor, shield, brief invulnerability), regen (hp, mana), XP/level, mana gains.
+// Casting model v2 (2026-12-11): there is no ultimate (원소 폭주 removed); ultCharge / ultActive stay 0.
 import { playerSlowMul } from './enemyAI';
 import { MANA } from '../data/spells/cast';
 import { DIRECTOR } from '../data/director';
@@ -11,13 +12,11 @@ import { BALANCE, xpNext } from '../data/balance';
 import { Walk, walkAt } from '../world/types';
 import { groundY, moveCircle, resolveCircle } from './worldQuery';
 import { nearestEnemy } from './spatial';
-import { ultimateNova } from './spells/index';
 
 /** W1-private player fields (not part of the PlayerRt contract). */
 interface PlayerW1 extends PlayerRt {
   faceX: number; faceZ: number;          // last non-zero move direction
   dashSpeed: number;
-  ultReadyAnnounced: boolean;
   runEndSent: boolean;
 }
 const P = (p: PlayerRt) => p as PlayerW1;
@@ -41,7 +40,7 @@ export function createPlayer(ctx: SimCtx, ch: CharacterDef): PlayerRt {
     dashCooldown: 0, dashCooldownMax: BALANCE.dashCooldown, dashing: 0,
     ultCharge: 0, ultActive: 0,
     invuln: 0, alive: true, chilled: 0,
-    mana: MANA.max, maxMana: MANA.max, manaRegen: MANA.regen, faceAimT: 0, faceAimX: 0, faceAimZ: 1, channelT: 0,
+    mana: MANA.max, maxMana: MANA.max, manaRegen: MANA.regen, faceAimT: 0, faceAimX: 0, faceAimZ: 1, channelT: 0, autoSlots: 0,
     castPulse: 0,
     aimX: 0, aimZ: 1,
     spells: [], passives: [], relics: [],
@@ -54,7 +53,7 @@ export function createPlayer(ctx: SimCtx, ch: CharacterDef): PlayerRt {
     lastSafeX: x, lastSafeZ: z, damageTaken: 0, standingStillT: 0,
     spellViews: [], passiveViews: [], relicViews: [],
     faceX: 0, faceZ: 1, dashSpeed: BALANCE.dashDistance / BALANCE.dashDuration,
-    ultReadyAnnounced: false, runEndSent: false,
+    runEndSent: false,
   };
   p.spells = p.spellViews; p.passives = p.passiveViews; p.relics = p.relicViews;
   return p;
@@ -97,7 +96,7 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt);
   if (p.contactInvT > 0) p.contactInvT = Math.max(0, p.contactInvT - dt);
   if (p.castPulse > 0) p.castPulse = Math.max(0, p.castPulse - dt / BALANCE.castPulseDuration);
-  if (p.ultActive > 0) p.ultActive = Math.max(0, p.ultActive - dt);
+  p.ultCharge = 0; p.ultActive = 0;       // deprecated (no ultimate)
 
   if (p.faceAimT > 0) p.faceAimT = Math.max(0, p.faceAimT - dt);
   if (p.channelT > 0) p.channelT = Math.max(0, p.channelT - dt);
@@ -105,6 +104,9 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   // ---- regen (hp, mana)
   const regen = m.regen + (DIRECTOR.difficulties[ctx.cfg.difficulty]?.regen ?? 0);   // difficulty 0: base regen
   if (regen > 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + regen * dt);
+  p.maxMana = Math.max(1, MANA.max + m.maxMana);
+  p.manaRegen = Math.max(0, MANA.regen + m.manaRegen);
+  if (p.mana > p.maxMana) p.mana = p.maxMana;
   if (p.mana < p.maxMana) p.mana = Math.min(p.maxMana, p.mana + p.manaRegen * dt);
 
   // ---- dash recharge
@@ -199,20 +201,7 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
   else if (p.faceAimT > 0) p.yaw = Math.atan2(p.faceAimX, p.faceAimZ);      // ~0.35 s after a cast: face the cast
   else if (speed > 0.5) p.yaw = Math.atan2(p.vx, p.vz);
   else p.yaw = Math.atan2(p.aimX, p.aimZ);
-
-  // ---- ultimate (원소 폭주)
-  if (p.ultCharge >= 1 && !p.ultReadyAnnounced) {
-    p.ultReadyAnnounced = true;
-    ctx.events.push({ t: 'announce', key: 'announce.ultimateReady' });
-  }
-  if (input.ultimate && p.ultCharge >= 1 && p.ultActive <= 0) {
-    p.ultActive = BALANCE.ultimateDuration;
-    p.ultCharge = 0;
-    p.ultReadyAnnounced = false;
-    ctx.events.push({ t: 'ultimate', x: p.x, z: p.z });
-    ctx.events.push({ t: 'announce', key: 'announce.ultimate' });
-    ultimateNova(ctx);
-  }
+  // (input.ultimate is ignored: casting model v2 has no ultimate)
 }
 
 /** Apply damage to the player. Returns true if damage was taken (false: dash i-frames / invuln / dev invincible). */
@@ -276,9 +265,9 @@ export function addXp(ctx: SimCtx, amount: number): void {
   }
 }
 
-/** Add ultimate charge (0..1 scale, before ultCharge mods). No gain while the ultimate is active. */
-export function addUltCharge(ctx: SimCtx, amount: number): void {
+/** Restore mana (casting model v2 recovery sources: rapid hits, reactions, kills). Clamped to maxMana. */
+export function gainMana(ctx: SimCtx, amount: number): void {
   const p = ctx.player;
-  if (!p.alive || !(amount > 0) || p.ultActive > 0) return;
-  p.ultCharge = Math.min(1, p.ultCharge + amount * (1 + ctx.mods.ultCharge));
+  if (!p || !p.alive || !(amount > 0) || p.mana === undefined) return;
+  p.mana = Math.min(p.maxMana, p.mana + amount);
 }

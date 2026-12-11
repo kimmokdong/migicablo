@@ -19,12 +19,14 @@ export interface RunConfig {
 export interface InputState {
   moveX: number; moveZ: number;        // desired move direction in WORLD space (already camera-relative), length ≤ 1
   dash: boolean;                       // edge-triggered by the caller (true for one step)
-  ultimate: boolean;                   // edge-triggered
+  /** @deprecated casting model v2 (2026-12-11): there is no ultimate any more; the sim ignores this field. */
+  ultimate: boolean;
   interact: boolean;                   // edge-triggered
   // ---- manual casting (control redesign 2026-12-11) ----
   /** world-space aim point on the ground (mouse cursor / right stick). Absent = aim at the nearest enemy (bots, legacy). */
   targetX?: number; targetZ?: number;
-  /** bitmask of spell-slot buttons HELD this step (bit i = slot i). A held slot casts whenever it is ready (hold-to-repeat). */
+  /** bitmask of spell-slot buttons HELD this step (bit i = slot i). A held slot casts whenever it is ready (hold-to-repeat);
+   *  a held channel slot stays active. Absent = legacy mode (every owned slot held, aim at the nearest enemy, no mana). */
   cast?: number;
 }
 
@@ -104,31 +106,50 @@ export type SimEvent =
   | { t: 'pickup'; kind: number; value: number }
   | { t: 'levelUp'; level: number }
   | { t: 'spellChange'; spellId: string; change: 'new' | 'level' | 'master' | 'evolve' | 'fuse' | 'legendary' }
-  | { t: 'ultimate'; x: number; z: number }
+  | { t: 'ultimate'; x: number; z: number }                                       // @deprecated: never emitted (no ultimate, casting model v2)
   | { t: 'poi'; poi: number; state: string; x: number; z: number }
   | { t: 'seal'; poi: number; stage: 'start' | 'progress' | 'done'; count: number }
   | { t: 'env'; kind: string; x: number; z: number; radius: number }              // environment object changed (puddle frozen, crystal shattered…)
   | { t: 'announce'; key: string; params?: Record<string, string | number> }       // HUD banner (i18n key)
   | { t: 'boss'; stage: 'intro' | 'phase' | 'defeated'; phase: number }
   | { t: 'runEnd'; victory: boolean }
-  // ---- manual casting (control redesign 2026-12-11): a held slot button could not cast for lack of mana.
-  //      'mana' = not enough mana · 'noTarget' = a target spell found no enemy · 'invalid' = ground spell aimed at void /
-//      blocked ground with no walkable cell within 2 m. Once per press; no mana spent, no cooldown started.
+  // ---- manual casting (control redesign 2026-12-11): a pressed slot button could not cast.
+  //      'mana' = not enough mana (channel: below MANA.channelMin to start) · 'invalid' = point spell aimed at void /
+  //      blocked ground with no walkable cell within 2 m. Once per press; no mana spent, no cooldown started.
+  //      'noTarget' is deprecated (casting model v2 removed the auto-target cast type) and never emitted.
   | { t: 'castFail'; slot: number; reason: 'mana' | 'noTarget' | 'invalid' };
 
 // ---------------------------------------------------------------------------------------------------------------
+/** Casting model v2 (2026-12-11): how the button is used. rapid = hold, 0 mana, short cooldown · tap = one cast per
+ *  ready cooldown while held, mana per cast · channel = active while held, mana per second, no cooldown · sustained =
+ *  one press starts an effect lasting N s; its cooldown starts when the effect ends. */
+export type InputModel = 'rapid' | 'tap' | 'channel' | 'sustained';
+/** Casting model v2: direction = from the player toward the cursor · point = at the cursor's ground point ·
+ *  none = centred on / around the player (cursor irrelevant). */
+export type AimType = 'direction' | 'point' | 'none';
+
 export interface SpellSlotView {
   id: string; elements: ElementId[]; level: number; maxLevel: number; tier: number; mastered: boolean;
   cooldown: number; cooldownMax: number; damageDealt: number;
   // ---- manual casting (control redesign 2026-12-11) ----
-  manaCost?: number;                   // mana spent per cast (0 for rapid spells)
-  auto?: boolean;                      // per-slot auto-cast toggle (casts at the aim point whenever ready)
-  castType?: CastType;                 // how the spell is aimed — drives the reticle
+  manaCost?: number;                   // mana per cast after mods (0 for rapid; channel: the minimum mana needed to START)
+  auto?: boolean;                      // this slot POSITION is an unlocked auto slot and is switched on (acts as a held button)
+  castType?: CastType;                 // @deprecated best mapping of input/aim for old UI code (never 'target')
   range?: number;                      // max distance from the player to the aim point / reach of the spell (m)
-  aoe?: number;                        // radius drawn at the aim point for ground-targeted spells (m); 0 = none
+  aoe?: number;                        // radius drawn at the aim point for point spells (m); 0 = none
+  // ---- casting model v2 (2026-12-11) ----
+  input?: InputModel;
+  aim?: AimType;
+  shape?: 'line' | 'cone' | 'beam' | 'circle' | 'self';   // reticle hint
+  manaPerSec?: number;                 // channel: mana drained per second while active (after mods); else 0
+  active?: number;                     // sustained: seconds left of the running effect · channel: > 0 while channelling
+                                       // (= seconds of mana left at the current drain) · else 0
+  activeMax?: number;                  // sustained: total seconds of the running effect · channel: maxMana / drain · else 0
+  autoCapable?: boolean;               // this slot POSITION is an unlocked auto slot (setAutoCast works on it)
 }
-/** aimed = skillshot along the aim direction · target = picks the enemy nearest the aim point · ground = lands at the aim point
- *  cone = fan toward the aim direction · beam = channelled toward the aim direction · self = centred on the player */
+/** @deprecated (casting model v2 uses InputModel × AimType). aimed = skillshot along the aim direction · target = never
+ *  produced any more · ground = lands at the aim point · cone = fan toward the aim direction · beam = channelled toward the
+ *  aim direction · self = centred on the player */
 export type CastType = 'aimed' | 'target' | 'ground' | 'cone' | 'beam' | 'self';
 export interface PassiveView { id: string; level: number; }
 export interface RelicView { id: string; }
@@ -138,8 +159,8 @@ export interface PlayerState {
   hp: number; maxHp: number; shield: number;
   level: number; xp: number; xpNext: number;
   dashCooldown: number; dashCooldownMax: number; dashing: number;        // dashing: 1→0 during dash
-  ultCharge: number;                                                    // 0..1
-  ultActive: number;                                                    // seconds remaining
+  ultCharge: number;                                                    // @deprecated: always 0 (no ultimate, casting model v2)
+  ultActive: number;                                                    // @deprecated: always 0
   invuln: number; alive: boolean;
   castPulse: number;                                                    // 1→0 after any spell cast (drives cast animation)
   aimX: number; aimZ: number;                                           // current auto-aim direction (unit)
@@ -150,6 +171,10 @@ export interface PlayerState {
   chilled: number;                                                      // 0..1 player slowed by frost (frostCore contact)
   // ---- manual casting (control redesign 2026-12-11) ----
   mana?: number; maxMana?: number; manaRegen?: number;                  // manaRegen = per second
+  // ---- casting model v2 (2026-12-11) ----
+  /** number of unlocked auto slots (0..3); they are the LAST slot positions (index 4, then 3, then 2). Optional in the
+   *  type only so UI mocks stay valid — the sim always provides it. */
+  autoSlots?: number;
 }
 
 export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special';
@@ -198,9 +223,9 @@ export interface SimApi {
   /** additive (sim v1): spend one Catalyst to open the evolve/fuse choice (crucible-style offer). false if nothing eligible/no catalyst. */
   useCatalyst(): boolean;
   // ---- manual casting (control redesign 2026-12-11) ----
-  /** toggle auto-cast for a spell slot (0-based) */
+  /** switch an unlocked auto slot POSITION on/off (0-based); no effect on positions that are not unlocked auto slots */
   setAutoCast?(slot: number, on: boolean): void;
-  /** swap two spell slots (which spell sits on which button) */
+  /** swap two spell slots (which spell sits on which button). Auto flags stay with the positions. */
   swapSlots?(a: number, b: number): void;
   /** Dev/test hooks (used by the Spell Lab and automated tests). */
   dev: {

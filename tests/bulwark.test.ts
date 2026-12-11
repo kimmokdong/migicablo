@@ -39,12 +39,12 @@ function oneCast(spell: string, flank = false): number {
 }
 
 test('bulwark: frontal projectile is mostly blocked; flank, ground eruption and lightning are not', () => {
-  const front = oneCast('emberBolt');
-  const flank = oneCast('emberBolt', true);
+  const front = oneCast('frostLances');
+  const flank = oneCast('frostLances', true);
   const spire = oneCast('stoneSpires');
   const chain = oneCast('chainLightning');
-  assert.ok(front > 0 && front < 4, `front emberBolt ${front}`);
-  assert.ok(flank > front * 2, `flank emberBolt ${flank} vs front ${front}`);
+  assert.ok(front > 0 && front < 4, `front frostLances ${front}`);
+  assert.ok(flank > front * 2, `flank frostLances ${flank} vs front ${front}`);
   assert.ok(spire > 40, `stoneSpires ${spire}`);
   assert.ok(chain > 3, `chainLightning ${chain}`);          // 7 × armor 0.84 × guardian lightning resist; shielded would be < 1.5
 });

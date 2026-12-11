@@ -1,11 +1,11 @@
-// [W4] Passives: 5 slots, Lv1–3. `levels[i]` is the CUMULATIVE patch at level i+1 (not a delta).
+// [W4] Passives: 5 slots, Lv1–3 (autoCast: Lv1–2). `levels[i]` is the CUMULATIVE patch at level i+1 (not a delta).
 // Lv3 rule flags (reactionCatalyst 'wideReactions', lodestone 'levelVacuum') are documented with their consumers in
 // the relics.ts header. levelLines[i] = i18n keys describing level i+1 (`passive.<id>.lv<n>`).
 import type { ModPatch, PassiveDef } from './defs';
 
 export const MAX_PASSIVE_SLOTS = 5;
 
-function passive(id: string, nameKo: string, levels: [ModPatch, ModPatch, ModPatch]): PassiveDef {
+function passive(id: string, nameKo: string, levels: ModPatch[]): PassiveDef {
   const i18n = `passive.${id}`;
   return { id, nameKo, i18n, maxLevel: levels.length, levels, levelLines: levels.map((_, i) => [`${i18n}.lv${i + 1}`]) };
 }
@@ -43,4 +43,15 @@ export const PASSIVES: Record<string, PassiveDef> = {
   deadeye: passive('deadeye', '치명 각인', [
     { critChance: 0.04, critMul: 0.05 }, { critChance: 0.08, critMul: 0.12 }, { critChance: 0.13, critMul: 0.25 },
   ]),
+  // ---- casting model v2 (2026-12-11). Placeholder numbers.
+  /** 마력 순환 — max mana and mana regen (the mana axis that replaces the removed ultimate). */
+  manaFlow: passive('manaFlow', '마력 순환', [
+    { maxMana: 20, manaRegen: 1 }, { maxMana: 40, manaRegen: 2 }, { maxMana: 60, manaRegen: 3.5 },
+  ]),
+  /** 자동 술식 — 2 levels, each unlocks one more auto slot (from the last slot backwards). No stat patch: the sim reads
+   *  the passive's LEVEL (spells/index.ts autoSlotCount). Offered at least once within the first 4 level-ups. */
+  autoCast: passive('autoCast', '자동 술식', [{}, {}]),
 };
+
+/** Passive ids with a rule handled outside ModPatch (see the comments above). */
+export const AUTO_CAST_PASSIVE = 'autoCast';

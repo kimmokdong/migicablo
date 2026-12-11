@@ -149,7 +149,11 @@ export class OfferView {
     else if (c.kind === 'relic') card.style.setProperty('--c', c.rarity >= 3 ? '#ffb648' : '#e6cf96');
     else if (c.kind === 'newPassive' || c.kind === 'passiveLevel') card.style.setProperty('--c', '#d9c8ff');
     else if (c.kind === 'special') card.style.setProperty('--c', '#bfe8ff');
-    card.append(h('i', 'c-bg'), h('i', 'c-frame'));
+    // c-art = the painted filigree border (card_frame.png) cut into fixed-scale pieces (corners, top / bottom ornaments,
+    // side jewels) joined by CSS hairlines, so the ornaments never stretch at the 3- or 4-card width
+    const art = h('i', 'c-art');
+    for (const k of ['tl', 'tr', 'bl', 'br', 'tc', 'bc', 'ml', 'mr', 'lt1', 'lt2', 'lb1', 'lb2', 'll1', 'll2', 'lr1', 'lr2']) art.append(h('i', k));
+    card.append(h('i', 'c-bg'), h('i', 'c-frame'), art);
     card.append(h('span', 'key', { text: String(index + 1) }));
     card.append(h('div', 'c-kind', { text: t(`offer.kind.${c.kind}`) }));
     if (c.kind === 'relic') card.append(h('div', 'c-rarity', { text: t(`offer.rarity.${c.rarity}`) }));
@@ -157,7 +161,7 @@ export class OfferView {
     // medallion
     const medal = h('div', 'c-medal');
     medal.append(h('i', 'm-glow'), h('i', 'm-rays'), h('i', 'm-edge'), h('i', 'm-face'), h('i', 'm-inner'));
-    medal.append(h('div', 'm-icon', { html: this.iconFor(c) }));
+    medal.append(h('div', 'm-icon', { html: this.iconFor(c) }), h('i', 'm-frame'));
     if ((c.kind === 'fuse' || c.kind === 'legendary') && c.consumes && c.consumes.length >= 2) {
       medal.append(h('div', 'm-src a', { html: spellIcon(c.consumes[0]) }), h('div', 'm-src b', { html: spellIcon(c.consumes[1]) }), h('i', 'm-burst'));
       card.classList.add('animate');
@@ -175,16 +179,18 @@ export class OfferView {
       chips.append(chip);
     }
     card.append(chips);
-    // how the spell is cast (manual casting): type · mana · cooldown at the level this card gives
+    // how the spell is cast (casting model v2): input model · aim · cost at the level this card gives
     if (SPELL_KINDS.has(c.kind)) {
-      const prof = CAST_PROFILES[c.id], def = SPELLS[c.id];
-      if (prof && def) {
-        const li = Math.max(0, Math.min(def.levels.length - 1, (c.toLevel || 1) - 1));
-        const mana = prof.mana[Math.min(li, prof.mana.length - 1)] ?? 0, cd = def.levels[li]?.cd ?? 0;
+      const prof = CAST_PROFILES[c.id];
+      if (prof) {
+        const li = Math.max(0, (c.toLevel || 1) - 1);
+        const mana = Math.round(prof.mana[Math.min(li, prof.mana.length - 1)] ?? 0);
+        const cost = prof.input === 'rapid' || mana <= 0 ? t('cast.free')
+          : prof.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
         card.append(h('div', 'c-cast', null,
-          h('span', 'c-cast-type', { text: t(`cast.${prof.castType}`) }),
-          h('span', mana > 0 ? 'c-cast-mana' : 'c-cast-free', { text: mana > 0 ? t('cast.mana', { n: Math.round(mana) }) : t('cast.free') }),
-          cd > 0 && cd <= 0.6 ? h('span', 'c-cast-cd', { text: t('cast.rapid') }) : null));
+          h('span', `c-cast-type in-${prof.input}`, { text: t(`input.${prof.input}`) }),
+          h('span', 'c-cast-aim', { text: t(`aim.${prof.aim}`) }),
+          h('span', prof.input === 'rapid' || mana <= 0 ? 'c-cast-free' : 'c-cast-mana', { text: cost })));
       }
     }
 
@@ -222,6 +228,10 @@ export class OfferView {
         else if (key === 'card.fuse.consumes' || key === 'card.evolve.from') li.className = 'consumes';
       }
       ul.append(li);
+    }
+    // a fusion that eats a rapid (0-mana) spell and does not give one back: the build loses its mana-free attack
+    if ((c.kind === 'fuse' || c.kind === 'legendary') && c.consumes?.some((id) => CAST_PROFILES[id]?.input === 'rapid') && CAST_PROFILES[c.id]?.input !== 'rapid') {
+      ul.append(h('li', 'warn', { text: t('card.fuse.loseRapid') }));
     }
     card.append(ul);
 

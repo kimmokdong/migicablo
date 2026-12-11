@@ -71,6 +71,7 @@
 .char-feature-ico { flex: none; width: 2.4rem; height: 2.4rem; padding: 0.45rem; color: var(--gold-hi); background: radial-gradient(circle, rgba(212,176,106,0.14), transparent 70%); box-shadow: inset 0 0 0 1px var(--gold-a35); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .char-feature-ico svg { width: 100%; height: 100%; }
 .char-feature-text { font-size: var(--fs-m); color: var(--text); }
+.char-feature-sub { margin-top: 0.15rem; max-width: 26rem; line-height: 1.4; }
 .char-stats { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.3rem; }
 .char-stat { display: grid; grid-template-columns: 5rem 1fr 3rem; align-items: center; gap: 0.7rem; }
 .char-stat-bar { height: 0.3rem; background: rgba(212, 176, 106, 0.14); position: relative; overflow: hidden; }
@@ -198,6 +199,9 @@ button.build-spell.picked { background: rgba(212, 176, 106, 0.16); box-shadow: i
 .build-auto { flex: none; min-width: 5.2rem; padding: 0.3rem 0.6rem; font: inherit; font-size: 0.85em; color: var(--text-3); background: rgba(10, 8, 14, 0.5); border: 0; box-shadow: inset 0 0 0 1px var(--gold-a18); cursor: pointer; white-space: nowrap; }
 .build-auto:hover, .build-auto:focus-visible { color: var(--text); box-shadow: inset 0 0 0 1px var(--gold-a35); outline: none; }
 .build-auto.on { color: #1a1207; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); font-weight: 700; }
+.build-auto-need { flex: none; min-width: 5.2rem; padding: 0.3rem 0.6rem; text-align: center; font-size: 0.8em; color: var(--text-4); white-space: nowrap; }
+.build-input { margin-left: 0.2rem; padding: 0 0.4rem; white-space: nowrap; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--gold-a18); }
+.build-input.in-rapid { color: #9fe0a8; } .build-input.in-channel { color: #d9ccff; } .build-input.in-sustained { color: #ffe2a8; }
 .build-swap-hint { margin: -0.2rem 0 0.6rem; }
 .build-dia {
   flex: none; position: relative; width: 3rem; height: 3rem; padding: 0.55rem; color: var(--c);
@@ -469,3 +473,12 @@ button.keybind:hover, button.keybind:focus-visible { background: rgba(212, 176, 
 .err-stack { max-height: 16rem; margin: 0; padding: 0.8rem 1rem; font-family: Consolas, 'Courier New', monospace; font-size: var(--fs-xs); color: var(--text-3); background: rgba(0, 0, 0, 0.45); box-shadow: inset 0 0 0 1px rgba(212,176,106,0.15); white-space: pre-wrap; user-select: text; }
 
 .back-btn .key { margin-right: 0.1rem; }
+
+/* ── UI art: painted spell icons in the diamond icon wells (pause build, codex, results, character screen) ── */
+.build-dia:has(> .ico-art), .cx-cell-ico:has(> .ico-art), .res-dmg-ico:has(> .ico-art), .char-feature-ico:has(> .ico-art) { position: relative; padding: 0.1rem; }
+.cx-cell.evo .cx-cell-ico:has(> .ico-art), .cx-cell.apex .cx-cell-ico:has(> .ico-art) { padding: 0.1rem; }
+html.ui-art .build-dia:has(> .ico-art)::after, html.ui-art .cx-cell-ico:has(> .ico-art)::after,
+html.ui-art .res-dmg-ico:has(> .ico-art)::after, html.ui-art .char-feature-ico:has(> .ico-art)::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--art-slot) center / 100% 100% no-repeat;
+}
+.char-feature-ico:has(> .ico-art) { width: 3rem; height: 3rem; }

@@ -1,76 +1,263 @@
-// Manual casting (control redesign 2026-12-11): held/auto slots, mana, castFail rising edge, auto guards, aim clamp,
-// ultimate = free casts, setAutoCast / swapSlots, slot views.
+// Manual casting — CASTING MODEL v2 (2026-12-11): input models (rapid / tap / channel / sustained), aim types, earned
+// slot-bound auto slots (an auto slot = a held button), mana economy (regen, rapid hit, reaction cap, kill), no
+// ultimate, characters start with their element's base spell, castFail rising edge, aim clamp, legacy mode.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSim, type Sim } from '../src/sim/sim';
 import { makeArenaWorld } from '../src/world/testWorld';
 import type { InputState, SimEvent } from '../src/sim/api';
-import { MANA } from '../src/data/spells';
+import { MANA, SPELLS } from '../src/data/spells';
+import { grantPassive } from '../src/sim/mods';
+import { hitEnemy } from '../src/sim/combat';
+import { killEnemy } from '../src/sim/deaths';
 
-function mk(seed: string, character = 'emberPilgrim', extra: Array<{ id: string; level: number }> = []): Sim {
-  return createSim({ seed, characterId: character, difficulty: 0, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true, startSpells: extra } });
+function mk(seed: string, character = 'emberPilgrim', extra: Array<{ id: string; level: number }> = [], difficulty: 0 | 1 | 2 = 0): Sim {
+  return createSim({ seed, characterId: character, difficulty, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true, startSpells: extra } });
 }
 function inp(cast: number, tx?: number, tz?: number): InputState {
   return { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false, cast, targetX: tx, targetZ: tz };
 }
-function run(sim: Sim, input: InputState, steps: number): SimEvent[] {
+function run(sim: Sim, input: InputState, steps: number, each?: () => void): SimEvent[] {
   const ev: SimEvent[] = [];
-  for (let k = 0; k < steps; k++) { sim.step(input); while (sim.pendingOffer) sim.skipOffer(); ev.push(...sim.drainEvents()); }
+  for (let k = 0; k < steps; k++) { each?.(); sim.step(input); while (sim.pendingOffer) sim.skipOffer(); ev.push(...sim.drainEvents()); }
   return ev;
 }
 const casts = (ev: SimEvent[], id?: string) => ev.filter(e => e.t === 'cast' && (!id || e.spellId === id)).length;
+const mana = (sim: Sim) => sim.ctx.player.mana;
+/** Freeze mana regen (and keep it frozen through updatePlayer) so gains can be counted exactly. */
+function noRegen(sim: Sim): void { sim.ctx.mods.manaRegen = -MANA.regen; }
+/** Keep enemy `id` alive and in place (big HP, fixed position). */
+function pin(sim: Sim, id: number, x: number, z: number): number {
+  const e = sim.enemies;
+  for (let i = 0; i < e.count; i++) if (e.id[i] === id) { e.x[i] = x; e.z[i] = z; e.hp[i] = 1e6; return i; }
+  return -1;
+}
+function spawnAt(sim: Sim, type: string, x: number, z: number): number {
+  sim.dev.spawnEnemy(type, x, z);
+  return sim.enemies.id[sim.enemies.count - 1];
+}
 
-test('slot views expose manual-casting fields; starter is a 0-mana rapid spell for every character', () => {
-  for (const ch of ['emberPilgrim', 'frostArchivist', 'stormWanderer']) {
+test('characters start with their element base spell; slot views carry the v2 fields; no ultimate', () => {
+  const start: Record<string, string> = { emberPilgrim: 'fireball', frostArchivist: 'frostLances', stormWanderer: 'chainLightning' };
+  for (const ch of Object.keys(start)) {
     const sim = mk('mc-views', ch);
+    assert.equal(sim.player.spells.length, 1, ch);
     const v = sim.player.spells[0];
-    assert.equal(v.manaCost, 0, ch);
-    assert.ok(v.castType, ch);
+    assert.equal(v.id, start[ch], ch);
+    assert.ok(v.input && v.aim && v.shape && v.castType && v.castType !== 'target', ch);
     assert.ok((v.range ?? 0) > 0, ch);
-    assert.equal(v.auto, false, ch);
+    assert.equal(v.autoCapable, false, 'slot 0 is never an auto slot');
     assert.ok(sim.player.mana === 100 && sim.player.maxMana === 100 && sim.player.manaRegen === MANA.regen);
   }
+  assert.equal(SPELLS.emberBolt, undefined, 'emberBolt removed');
+  assert.equal(mk('x', 'emberPilgrim').player.spells[0].input, 'tap');
+  assert.equal(mk('x', 'stormWanderer').player.spells[0].aim, 'direction');
+  // no ultimate: the input is ignored, nothing charges, no event
+  const sim = mk('mc-noult', 'frostArchivist');
+  sim.ctx.player.ultCharge = 1;
+  const ev = run(sim, { ...inp(0), ultimate: true }, 30);
+  assert.equal(ev.some(e => e.t === 'ultimate'), false);
+  assert.equal(sim.player.ultCharge, 0);
+  assert.equal(sim.player.ultActive, 0);
+  sim.dev.killAll();
+  assert.equal(sim.player.ultCharge, 0);
 });
 
-test('held bit casts and repeats; no bit = no cast (no basic attack)', () => {
-  const sim = mk('mc-held');
-  sim.dev.spawnEnemy('geode', 0, 8);
+test('rapid: held bit casts and repeats; no bit = no cast; costs no mana', () => {
+  const sim = mk('mc-held', 'frostArchivist');
+  sim.dev.spawnEnemy('geode', sim.player.x, sim.player.z + 8);
   assert.equal(casts(run(sim, inp(0, 0, 8), 120)), 0);
-  const n = casts(run(sim, inp(1, 0, 8), 120));      // emberBolt cd 0.42 s → ~4–5 casts in 2 s
+  const n = casts(run(sim, inp(1, sim.player.x, sim.player.z + 8), 120));      // cd 0.40 s → ~5 casts in 2 s
   assert.ok(n >= 4 && n <= 6, `casts ${n}`);
+  assert.equal(mana(sim), 100);
 });
 
-test('mana: fireball spends mana; castFail once per press', () => {
-  const sim = mk('mc-mana', 'emberPilgrim', [{ id: 'fireball', level: 1 }]);
-  sim.dev.spawnEnemy('geode', 0, 10);
-  const ev = run(sim, inp(2, 0, 10), 60 * 6);          // hold slot 1 for 6 s
+test('tap: fireball spends mana; castFail once per press', () => {
+  const sim = mk('mc-mana');
+  sim.dev.spawnEnemy('geode', sim.player.x, sim.player.z + 10);
+  const ev = run(sim, inp(1, sim.player.x, sim.player.z + 10), 60 * 6);          // hold slot 0 for 6 s
   const fired = casts(ev, 'fireball');
-  assert.ok(fired >= 6, `fireball casts ${fired}`);
-  // cd 1.1 s, 14 mana, regen 6/s → net ≈ −7/s while held
-  assert.ok(sim.player.mana < 70, `mana ${sim.player.mana}`);
+  assert.ok(fired >= 5, `fireball casts ${fired}`);
+  assert.ok(mana(sim) < 70, `mana ${mana(sim)}`);
   assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'holding never spams castFail');
-  // drain to empty, release, press again with too little mana → exactly one castFail
-  run(sim, inp(2, 0, 10), 60 * 4);
-  sim.player.mana = 1;
-  run(sim, inp(0, 0, 10), 1);
-  (sim.player as { mana: number }).mana = 1;
-  const ev2 = run(sim, inp(2, 0, 10), 30);
+  run(sim, inp(0), 1);
+  sim.ctx.player.mana = 1;
+  const ev2 = run(sim, inp(1, sim.player.x, sim.player.z + 10), 150);
   const fails = ev2.filter(e => e.t === 'castFail');
   assert.equal(fails.length, 1);
-  assert.deepEqual(fails[0], { t: 'castFail', slot: 1, reason: 'mana' });
+  assert.deepEqual(fails[0], { t: 'castFail', slot: 0, reason: 'mana' });
 });
 
-test('auto slot: needs an enemy in the useful area and keeps the mana reserve', () => {
-  const sim = mk('mc-auto', 'emberPilgrim', [{ id: 'stoneSpires', level: 1 }]);
-  sim.setAutoCast(1, true);
-  assert.equal(sim.player.spells[1].auto, true);
-  // no enemy at the aim point → no cast
-  assert.equal(casts(run(sim, inp(0, 0, 8), 60), 'stoneSpires'), 0);
-  sim.dev.spawnEnemy('geode', 0, 8);
-  const ev = run(sim, inp(0, 0, 8), 60 * 3);
-  const n = casts(ev, 'stoneSpires');
-  assert.ok(n >= 2, `auto casts ${n}`);
-  assert.ok(sim.player.mana >= MANA.autoReserve * 100 - 1e-6, `reserve kept: ${sim.player.mana}`);
+test('channel: drains mana per second while held, needs MANA.channelMin to start, stops at 0 and on release', () => {
+  const sim = mk('mc-chan', 'emberPilgrim', [{ id: 'prismRay', level: 1 }]);
+  const p = sim.ctx.player;
+  const tx = p.x, tz = p.z + 8;
+  // starts, slows the player, drains (16/s − regen 6/s ≈ 10/s net)
+  run(sim, inp(2, tx, tz), 30);
+  assert.ok(sim.fx.some(f => f.kind === 'prismRay' && f.phase === 1), 'beam alive while held');
+  assert.ok(p.channelT > 0, 'player slowed while channelling');
+  assert.ok((sim.player.spells[1].active ?? 0) > 0 && (sim.player.spells[1].manaPerSec ?? 0) > 0);
+  const m0 = mana(sim);
+  run(sim, inp(2, tx, tz), 120);
+  const spent = m0 - mana(sim);
+  assert.ok(spent > 15 && spent < 25, `net drain over 2 s: ${spent}`);
+  assert.equal(sim.player.spells[1].cooldown, 0, 'channels have no cooldown');
+  // release → beam ends
+  run(sim, inp(0, tx, tz), 20);
+  assert.equal(sim.fx.some(f => f.kind === 'prismRay'), false, 'beam gone after release');
+  assert.equal(p.channelT, 0);
+  // below the minimum: no start, one castFail
+  p.mana = MANA.channelMin - 3;
+  const ev = run(sim, inp(2, tx, tz), 5);
+  assert.equal(sim.fx.some(f => f.kind === 'prismRay'), false);
+  assert.deepEqual(ev.filter(e => e.t === 'castFail'), [{ t: 'castFail', slot: 1, reason: 'mana' }]);
+  // runs dry: stops at 0 while still held
+  run(sim, inp(0), 1);
+  p.mana = 15;
+  let stoppedAt = -1;
+  for (let k = 0; k < 240 && stoppedAt < 0; k++) {
+    run(sim, inp(2, tx, tz), 1);
+    if (k > 2 && !sim.fx.some(f => f.kind === 'prismRay' && f.phase === 1)) stoppedAt = k;
+  }
+  assert.ok(stoppedAt > 0, 'channel stopped');
+  assert.ok(mana(sim) < MANA.channelMin, `stopped at low mana (${mana(sim)})`);
+});
+
+test('channelling does not block other slots', () => {
+  const sim = mk('mc-chan2', 'emberPilgrim', [{ id: 'umbralField', level: 1 }]);
+  const p = sim.player;
+  sim.dev.spawnEnemy('geode', p.x, p.z + 9);
+  const ev = run(sim, inp(1 | 2, p.x, p.z + 9), 150);
+  assert.ok(sim.fx.some(f => f.kind === 'umbralField' && f.phase === 1), 'field held');
+  assert.ok(casts(ev, 'fireball') >= 2, `fireball casts while channelling: ${casts(ev, 'fireball')}`);
+});
+
+test('sustained: cooldown starts when the effect ends (no re-cast while active)', () => {
+  const sim = mk('mc-sus', 'emberPilgrim', [{ id: 'galeBlades', level: 1 }]);
+  const ev = run(sim, inp(2), 60);
+  assert.equal(casts(ev, 'galeBlades'), 1);
+  const v = sim.player.spells[1];
+  assert.ok((v.active ?? 0) > 4 && (v.activeMax ?? 0) > 5, `active ${v.active}/${v.activeMax}`);
+  assert.ok(v.cooldown > 11.9, `cooldown frozen at full during the effect (${v.cooldown})`);
+  assert.ok(sim.fx.some(f => f.kind === 'galeStorm'));
+  const ev2 = run(sim, inp(2), 60 * 6);          // effect (6 s) ends ≈ 6.25 s; cooldown 12 s from then
+  assert.equal(casts(ev2, 'galeBlades'), 0);
+  assert.ok(sim.player.spells[1].cooldown < 12 && sim.player.spells[1].cooldown > 10, `cooldown ticking (${sim.player.spells[1].cooldown})`);
+  const ev3 = run(sim, inp(2), 60 * 11);
+  assert.equal(casts(ev3, 'galeBlades'), 0, 'still cooling');
+  const ev4 = run(sim, inp(2), 60 * 2);
+  assert.equal(casts(ev4, 'galeBlades'), 1, 're-cast after effect + cooldown');
+});
+
+test('auto slot = held button: fires with no enemy and spends mana down', () => {
+  const sim = mk('mc-auto', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'chainLightning', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
+  assert.equal(sim.player.autoSlots, 1, 'difficulty 0: one auto slot');
+  assert.equal(sim.player.spells[4].id, 'stoneSpires');
+  assert.equal(sim.player.spells[4].auto, true, 'a newly unlocked auto slot starts ON');
+  assert.equal(sim.player.spells[3].autoCapable, false);
+  let low = Infinity;
+  const ev = run(sim, inp(0, sim.player.x, sim.player.z + 6), 60 * 4, () => { low = Math.min(low, mana(sim)); });
+  assert.ok(casts(ev, 'stoneSpires') >= 3, `auto casts ${casts(ev, 'stoneSpires')}`);
+  assert.equal(casts(ev) - casts(ev, 'stoneSpires'), 0, 'only the auto slot casts');
+  assert.ok(low < 28, `mana spent down (${low})`);
+  assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'auto slots never emit castFail');
+  // switched off → stops
+  sim.setAutoCast(4, false);
+  assert.equal(sim.player.spells[4].auto, false);
+  assert.equal(casts(run(sim, inp(0), 120)), 0);
+});
+
+test('auto flags stay with the slot positions through swapSlots; setAutoCast only on unlocked positions', () => {
+  const sim = mk('mc-swap', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'chainLightning', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
+  sim.swapSlots(0, 4);
+  assert.equal(sim.player.spells[0].id, 'stoneSpires');
+  assert.equal(sim.player.spells[4].id, 'fireball');
+  assert.equal(sim.player.spells[0].auto, false);
+  assert.equal(sim.player.spells[4].auto, true, 'the flag stayed on position 4');
+  sim.setAutoCast(0, true);
+  assert.equal(sim.player.spells[0].auto, false, 'position 0 is not an auto slot');
+  sim.setAutoCast(4, false);
+  sim.swapSlots(3, 4);
+  assert.equal(sim.player.spells[4].auto, false);
+  assert.equal(sim.player.spells[4].id, 'prismRay');
+});
+
+test('auto slot count: difficulty 0 → 1, else 0; + passive autoCast level (2 levels), max 3, from the last slot back', () => {
+  const s1 = mk('mc-cnt1', 'emberPilgrim', [], 1);
+  assert.equal(s1.player.autoSlots, 0);
+  assert.ok(grantPassive(s1.ctx, 'autoCast'));
+  run(s1, inp(0), 1);
+  assert.equal(s1.player.autoSlots, 1);
+  assert.equal(s1.ctx.spells.autoOn[4], true, 'unlocked position 4 starts ON');
+  assert.ok(grantPassive(s1.ctx, 'autoCast'));
+  run(s1, inp(0), 1);
+  assert.equal(s1.player.autoSlots, 2);
+  assert.equal(grantPassive(s1.ctx, 'autoCast'), false, 'autoCast has 2 levels');
+  const s0 = mk('mc-cnt0');
+  grantPassive(s0.ctx, 'autoCast'); grantPassive(s0.ctx, 'autoCast');
+  run(s0, inp(0), 1);
+  assert.equal(s0.player.autoSlots, 3);
+  assert.deepEqual(s0.ctx.spells.autoOn, [false, false, true, true, true]);
+  const s2 = mk('mc-cnt2', 'emberPilgrim', [], 2);
+  assert.equal(s2.player.autoSlots, 0);
+});
+
+test('mana gains: rapid cast that hits +1 (once per cast), reaction +3 (≤ 3 per second), kill +0.5', () => {
+  // rapid hit
+  const sim = mk('mc-gain', 'stormWanderer');
+  noRegen(sim);
+  const p = sim.ctx.player;
+  const id = spawnAt(sim, 'geode', p.x, p.z + 6);
+  run(sim, inp(0), 40, () => pin(sim, id, p.x, p.z + 6));
+  p.mana = 50;
+  const ev = run(sim, inp(1, p.x, p.z + 6), 120, () => pin(sim, id, p.x, p.z + 6));
+  const n = casts(ev, 'chainLightning');
+  assert.ok(n >= 3, `casts ${n}`);
+  assert.ok(Math.abs(mana(sim) - (50 + n * MANA.rapidHit)) < 1e-6, `mana ${mana(sim)} after ${n} hitting casts`);
+  // a miss restores nothing
+  p.mana = 50;
+  run(sim, inp(1, p.x, p.z - 10), 90, () => pin(sim, id, p.x, p.z + 6));
+  assert.equal(mana(sim), 50);
+  // reactions: wet + lightning on 10 enemies in one step → 10 reactions, refund capped at 3 × 3
+  const r = mk('mc-react', 'frostArchivist');
+  noRegen(r);
+  const rp = r.ctx.player;
+  for (let k = 0; k < 10; k++) r.dev.spawnEnemy('geode', rp.x - 12 + (k % 5) * 6, rp.z + 6 + Math.floor(k / 5) * 7);
+  run(r, inp(0), 40);
+  r.ctx.player.mana = 20;
+  const e = r.ctx.enemies;
+  for (let i = 0; i < e.count; i++) { e.wetT[i] = 3; e.hp[i] = 1e6; }
+  for (let i = 0; i < e.count; i++) hitEnemy(r.ctx, i, { amount: 1, elements: ['lightning'], spellId: 'test', slot: -1, noCrit: true });
+  assert.ok((r.stats.reactionCounts.conductiveSurge ?? 0) >= 4, 'reactions happened');
+  assert.equal(mana(r), 20 + MANA.reaction * MANA.reactionPerSec);
+  // kills
+  r.ctx.player.mana = 20;
+  const alive = r.enemies.count;
+  for (let i = 0; i < alive; i++) killEnemy(r.ctx, i, null, { noDrop: true });
+  assert.equal(mana(r), 20 + alive * MANA.kill);
+});
+
+test('chainLightning runs along the aim line to the first enemy; nothing on the line → still fires, hits nothing', () => {
+  const sim = mk('mc-line', 'stormWanderer');
+  const p = sim.ctx.player;
+  const px = p.x, pz = p.z;
+  const onLine = spawnAt(sim, 'geode', px, pz + 10);
+  const offLine = spawnAt(sim, 'geode', px + 9, pz + 2);    // nearer to the player, far off the line
+  const hold = () => { pin(sim, onLine, px, pz + 10); pin(sim, offLine, px + 9, pz + 2); p.x = px; p.z = pz; };
+  run(sim, inp(0), 40, hold);
+  const ev = run(sim, inp(1, px, pz + 14), 1, hold);
+  const ev2 = ev.concat(run(sim, inp(0), 1, hold));
+  assert.equal(casts(ev2), 1);
+  const hitIds = new Set(ev2.filter(e => e.t === 'hit').map(e => (e as { enemy: number }).enemy));
+  assert.ok(hitIds.has(onLine), 'the enemy on the aim line is struck');
+  assert.ok(!hitIds.has(offLine), 'the nearer enemy off the line is not');
+  // aim at empty ground: casts (cooldown spent), a bolt event to max range, no hits
+  run(sim, inp(0), 60, hold);
+  const miss = run(sim, inp(1, px - 12, pz - 2), 1, hold);
+  assert.equal(casts(miss), 1);
+  assert.equal(miss.filter(e => e.t === 'hit').length, 0);
+  assert.ok(miss.some(e => e.t === 'chain' && e.kind === 'chainLightning'), 'bolt shown');
+  assert.ok(sim.player.spells[0].cooldown > 0, 'cooldown spent');
 });
 
 test('aim point is clamped to the spell range; ground telegraph appears there', () => {
@@ -82,31 +269,22 @@ test('aim point is clamped to the spell range; ground telegraph appears there', 
   assert.ok(Math.abs(Math.hypot(tel.x - sim.player.x, tel.z - sim.player.z) - r) < 0.2);
 });
 
-test('ultimate makes casts free; swapSlots moves the spell to the other button', () => {
-  const sim = mk('mc-ult', 'emberPilgrim', [{ id: 'fireball', level: 1 }]);
-  sim.dev.spawnEnemy('geode', 0, 10);
-  sim.player.ultCharge = 1;
-  const before = sim.player.mana;
-  run(sim, { ...inp(2, 0, 10), ultimate: true }, 1);
-  run(sim, inp(2, 0, 10), 120);
-  assert.ok(sim.player.mana >= before - 1e-6, 'no mana spent during the ultimate');
-  sim.swapSlots(0, 1);
-  assert.equal(sim.player.spells[0].id, 'fireball');
-  assert.equal(sim.player.spells[1].id, 'emberBolt');
-});
-
-test('legacy callers (no cast field) still auto-cast without mana', () => {
-  const sim = mk('mc-legacy');
-  sim.dev.spawnEnemy('geode', 0, 8);
+test('legacy callers (no cast field): every slot held at the nearest enemy, no mana spent; idle without enemies', () => {
+  const sim = mk('mc-legacy', 'emberPilgrim', [{ id: 'frostLances', level: 1 }]);
+  const idle = run(sim, { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false }, 60);
+  assert.equal(casts(idle), 0, 'nothing cast with no enemy in range');
+  sim.dev.spawnEnemy('geode', sim.player.x, sim.player.z + 8);
   const ev = run(sim, { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false }, 120);
-  assert.ok(casts(ev) >= 3);
+  assert.ok(casts(ev, 'frostLances') >= 3);
+  assert.ok(casts(ev, 'fireball') >= 1);
+  assert.equal(mana(sim), 100, 'legacy casting is free');
 });
 
-test('ground spell at void: snaps to walkable ground within 2 m, else castFail invalid without mana', () => {
+test('point spell at void: snaps to walkable ground within 2 m, else castFail invalid without mana', () => {
   const seed = 'mc-void';
   const world = makeArenaWorld(seed);
   const sim = createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world, dev: { noSpawn: true, invincible: true, startSpells: [{ id: 'stoneSpires', level: 1 }] } });
-  const p = sim.player, n = world.cells, half = (n * world.cell) / 2;
+  const p = sim.ctx.player, n = world.cells, half = (n * world.cell) / 2;
   const tx = p.x, tz = p.z + 8;
   const setVoid = (r: number) => {
     for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
@@ -136,17 +314,6 @@ test('ground spell at void: snaps to walkable ground within 2 m, else castFail i
   assert.ok(d > 1 && d <= 2.01, `snapped ${d}`);
 });
 
-test('target spell with no enemy: castFail noTarget once per press, no cooldown, no mana', () => {
-  const sim = mk('mc-notarget', 'stormWanderer');
-  const ev = run(sim, inp(1, 0, 8), 90);
-  assert.equal(casts(ev), 0);
-  assert.deepEqual(ev.filter(e => e.t === 'castFail'), [{ t: 'castFail', slot: 0, reason: 'noTarget' }]);
-  assert.equal(sim.player.spells[0].cooldown, 0);
-  // release and press again → reports again
-  run(sim, inp(0, 0, 8), 1);
-  assert.equal(run(sim, inp(1, 0, 8), 5).filter(e => e.t === 'castFail').length, 1);
-});
-
 test('bulwark bash: telegraphed cone wind-up (~0.45 s); stepping out of it avoids the hit', () => {
   for (const dodge of [false, true]) {
     const sim = mk('mc-bash');
@@ -164,5 +331,21 @@ test('bulwark bash: telegraphed cone wind-up (~0.45 s); stepping out of it avoid
     assert.ok(tele >= 0, 'telegraph shown');
     if (!dodge) assert.ok(hit - tele >= 0.4, `hit ${hit} after telegraph ${tele}`);
     else assert.equal(hit, -1, 'dodged');
+  }
+});
+
+test('autoCast is offered within the first 4 level-up offers when not owned', () => {
+  for (const seed of ['ac-1', 'ac-2', 'ac-3', 'ac-4', 'ac-5']) {
+    const sim = mk(seed, 'emberPilgrim', [], 1);
+    let seenAt = -1;
+    for (let k = 1; k <= 4 && seenAt < 0; k++) {
+      sim.dev.forceOffer('levelUp');
+      sim.step(inp(0));
+      const o = sim.pendingOffer;
+      assert.ok(o && o.reason === 'levelUp', `${seed}: level-up offer ${k}`);
+      if (o.cards.some(c => c.id === 'autoCast')) seenAt = k;
+      sim.skipOffer();
+    }
+    assert.ok(seenAt >= 1 && seenAt <= 4, `${seed}: autoCast shown at level-up ${seenAt}`);
   }
 });

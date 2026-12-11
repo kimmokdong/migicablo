@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const SHOTS = { hud: 'bot_manual_01', offer: 'offer_cast', pause: 'pause_swap', controls: 'settings_controls', boss: 'boss_gen', telegraph: 'hostile_fx', defeat: 'defeat' };
+const SHOTS = { hud: 'manual_hud_v3_01', offer: 'my_art_offer', pause: 'art_pause_1280', controls: 'manual_controls_v2', boss: 'boss_gen', telegraph: 'hostile_fx', defeat: 'defeat' };
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 for (const [name, src] of Object.entries(SHOTS)) {

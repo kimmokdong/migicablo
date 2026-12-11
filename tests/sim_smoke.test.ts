@@ -13,7 +13,6 @@ function run(steps: number): { hash: string; time: number; maxStepMs: number; en
     const a = s * 0.01;
     input.moveX = Math.cos(a); input.moveZ = Math.sin(a);
     input.dash = s % 240 === 120;
-    input.ultimate = sim.player.ultCharge >= 1;
     input.interact = s % 30 === 0;
     const t0 = performance.now();
     sim.step(input);

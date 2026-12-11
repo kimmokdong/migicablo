@@ -48,7 +48,7 @@ export const HOSTILE = {
 };
 export const LOOT = {
   healChance: 0.025, healFraction: 0.2, catalystChance: 0.15, catalystGrowth: 0.15, catalystGuarantee: 240,
-  eliteShards: 1, wardenShards: 3, ultNormal: 0.004, ultElite: 0.05, ultWarden: 0.15,
+  eliteShards: 1, wardenShards: 3,
 };
 export const OBJECTIVES = {
   interactRadius: 2.5, touchRadius: 1.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,

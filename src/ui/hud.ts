@@ -23,7 +23,7 @@ const USED_STATES = new Set(['used', 'opened', 'done', 'consumed', 'empty', 'act
 
 export interface HudOptions { characterId: string; unlockedSlots?: number; }
 
-interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; sig: string; cls: LiveClass; key: LiveText; cost: LiveText; fail: HTMLElement; }
+interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; actVar: string; sig: string; cls: LiveClass; key: LiveText; cost: LiveText; fail: HTMLElement; }
 
 export class Hud {
   readonly el: HTMLElement;
@@ -33,17 +33,16 @@ export class Hud {
   private opts: HudOptions = { characterId: 'emberPilgrim' };
 
   // refs
-  private portrait!: HTMLElement; private portraitCls!: LiveClass; private ultCharge!: SVGCircleElement; private ultLen = 0; private ultLast = -1;
+  private portrait!: HTMLElement;
   private lvBadge!: LiveText; private hpNum!: LiveText; private shNum!: LiveText;
   private hpBar!: HTMLElement; private hpFill!: LiveBar; private hpLag!: LiveBar; private shield!: LiveBar;
   private manaBar!: HTMLElement; private manaFill!: LiveBar; private manaNum!: LiveText;
   /** key labels shown on the five spell slots (set by the game scene from its bindings) */
   slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E', 'R'];
   /** key label shown in the interact prompt */
-  interactKey = 'G'; dashKey = 'Space'; ultimateKey = 'F';
+  interactKey = 'G'; dashKey = 'Space';
   private promptKey!: HTMLElement; private hint!: HTMLElement; private hintT = 0;
   private dashPips: Array<{ el: HTMLElement; fill: HTMLElement; last: number; cls: LiveClass }> = [];
-  private ultTag!: HTMLElement; private ultTagCls!: LiveClass;
   private time!: LiveText; private timeCls!: LiveClass; private inst!: HTMLElement; private instLast = -1;
   private env!: HTMLElement;
   private boss!: HTMLElement; private bossFill!: LiveBar; private bossLag!: LiveBar; private bossName!: LiveText; private bossPhases!: HTMLElement;
@@ -81,28 +80,22 @@ export class Hud {
     const el = this.el;
     // ── defs (gradients for SVG strokes)
     el.append(frag(`<svg width="0" height="0" style="position:absolute"><defs>
-      <linearGradient id="hud-ult-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2c0"/><stop offset="0.6" stop-color="#ffcf6b"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
       <linearGradient id="hud-ring-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3a8"/><stop offset="0.5" stop-color="#a88447"/><stop offset="1" stop-color="#d4b06a"/></linearGradient>
     </defs></svg>`));
 
     // ── top-left
     const tl = h('div', 'hud-tl');
     this.portrait = h('div', 'hud-portrait');
-    const R = 46, C = 2 * Math.PI * R;
-    this.ultLen = C;
+    // portrait frame (the ultimate charge ring was removed with the ultimate — casting model v2)
     const ring = frag(`<svg class="ring" viewBox="0 0 104 104">
       <circle cx="52" cy="52" r="50.5" fill="none" stroke="url(#hud-ring-gold)" stroke-width="1.2"/>
-      <circle class="track" cx="52" cy="52" r="${R}" fill="none" stroke-width="5"/>
-      <circle class="charge" cx="52" cy="52" r="${R}" fill="none" stroke-width="4" stroke-linecap="butt"
-        stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${C.toFixed(2)}" transform="rotate(-90 52 52)"/>
+      <circle class="track" cx="52" cy="52" r="46" fill="none" stroke-width="5"/>
       <circle cx="52" cy="52" r="42.5" fill="none" stroke="url(#hud-ring-gold)" stroke-width="1"/>
       ${[0, 90, 180, 270].map(a => `<path transform="rotate(${a} 52 52)" d="M52 0.5l2.6 2.6-2.6 2.6-2.6-2.6z" fill="#f6e3a8"/>`).join('')}
     </svg>`);
-    this.ultCharge = ring.querySelector('.charge') as unknown as SVGCircleElement;
     const face = h('div', 'face', { html: portraitSvg(this.opts.characterId) });
     const lv = h('div', 'lvbadge', { text: '1' });
-    this.portrait.append(ring, face, lv);
-    this.portraitCls = new LiveClass(this.portrait);
+    this.portrait.append(ring, face, h('i', 'pframe'), lv);   // pframe = portrait_frame.png (the SVG ring is the fallback)
     this.lvBadge = new LiveText(lv);
     const vit = h('div', 'hud-vitals');
     const nameRow = h('div', 'hud-namerow');
@@ -122,15 +115,15 @@ export class Hud {
       const dp = h('div', 'dp'); const f = h('i'); dp.append(f); dash.append(dp);
       this.dashPips.push({ el: dp, fill: f, last: -1, cls: new LiveClass(dp) });
     }
-    this.ultTag = h('div', 'hud-ulttag', null, frag(uiIcon('ultimate', { size: 14 })), h('span', null, { text: t('ultimate.overload') }));
-    this.ultTagCls = new LiveClass(this.ultTag);
-    sub.append(dash, this.ultTag);
+    sub.append(dash);
     // mana (manual casting): thinner bar under the HP bar; hidden until the sim reports mana
+    // (the number sits beside the bar, outside its clip-path, so it is not cut off)
+    const manaRow = h('div', 'hud-manarow');
     this.manaBar = h('div', 'hud-bar hud-mana');
     const mfill = h('i', 'fill'); const mnum = h('span', 'mnum shadowed');
-    this.manaBar.append(mfill, mnum); this.manaBar.style.display = 'none';
+    this.manaBar.append(mfill); manaRow.append(this.manaBar, mnum); manaRow.style.display = 'none';
     this.manaFill = new LiveBar(mfill); this.manaNum = new LiveText(mnum);
-    vit.append(nameRow, this.hpBar, this.manaBar, sub);
+    vit.append(nameRow, this.hpBar, manaRow, sub);
     tl.append(this.portrait, vit);
 
     // ── top-centre
@@ -183,7 +176,10 @@ export class Hud {
       const root = h('div', 'slot empty');
       const wrap = h('div', 'sd-wrap');
       const icon = h('div', 'sicon');
-      wrap.append(h('i', 'glow'), h('i', 'edge'), h('i', 'face'), icon, h('i', 'cd'));
+      // run = the 'effect running' ring outside the edge (sustained: time left · channel: channelling) — distinct from the
+      // dark cooldown wipe on the face
+      // frame = the painted filigree diamond (slot_frame.png) over icon + cooldown; edge = CSS fallback / state tint
+      wrap.append(h('i', 'glow'), h('i', 'run'), h('i', 'edge'), h('i', 'face'), icon, h('i', 'cd'), h('i', 'frame'));
       const lvEl = h('div', 'lv');
       const pips = h('div', 'pips');
       const keyEl = h('div', 'skey shadowed'), costEl = h('div', 'scost shadowed');
@@ -191,7 +187,7 @@ export class Hud {
       const failEl = h('div', 'sfail shadowed');   // why the last press did nothing (castFail)
       root.append(wrap, lvEl, pips, failEl);
       slots.append(root);
-      this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', sig: '#', cls: new LiveClass(root), key: new LiveText(keyEl), cost: new LiveText(costEl), fail: failEl });
+      this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', actVar: '', sig: '#', cls: new LiveClass(root), key: new LiveText(keyEl), cost: new LiveText(costEl), fail: failEl });
     }
     this.passives = h('div', 'hud-passives');
     bl.append(slots, this.passives);
@@ -224,7 +220,7 @@ export class Hud {
     this.hint.innerHTML = '';
     const k = this.slotKeys;
     const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
-    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row([this.dashKey], t('hint.dash')); row([this.ultimateKey], t('hint.ultimate')); row(['1–5'], t('hint.auto'));
+    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row([this.dashKey], t('hint.dash')); row(['1–5'], t('hint.auto'));
   }
 
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
@@ -258,14 +254,8 @@ export class Hud {
     const sim = this.sim; if (!sim) return;
     this.clock += dt;
     const p = sim.player;
-    // portrait / ult
+    // portrait
     this.lvBadge.set(p.level);
-    const uq = Math.round(p.ultCharge * 200);
-    if (uq !== this.ultLast) { this.ultLast = uq; this.ultCharge.setAttribute('stroke-dashoffset', (this.ultLen * (1 - uq / 200)).toFixed(1)); }
-    const ready = p.ultCharge >= 0.999 && p.ultActive <= 0;
-    this.portraitCls.set('ult-ready', ready);
-    this.portraitCls.set('ult-active', p.ultActive > 0);
-    this.ultTagCls.set('ready', ready);
     // HP
     const maxHp = Math.max(1, p.maxHp);
     const hpF = Math.max(0, p.hp) / maxHp;
@@ -280,7 +270,7 @@ export class Hud {
     this.hpNum.set(`${Math.ceil(Math.max(0, p.hp))} / ${Math.round(p.maxHp)}`);
     this.shNum.set(p.shield > 0.5 ? `+${Math.round(p.shield)}` : '');
     if (p.maxMana !== undefined && p.maxMana > 0) {
-      if (this.manaBar.style.display === 'none') this.manaBar.style.display = '';
+      const row = this.manaBar.parentElement!; if (row.style.display === 'none') row.style.display = '';
       this.manaFill.set((p.mana ?? 0) / p.maxMana); this.manaNum.set(`${Math.floor(p.mana ?? 0)}`);
     }
     // low HP vignette
@@ -356,6 +346,8 @@ export class Hud {
 
   private updateSlots(spells: SpellSlotView[]): void {
     const unlocked = this.opts.unlockedSlots ?? SLOTS;
+    const p = this.sim!.player, mana = p.mana;
+    const autoFrom = SLOTS - (p.autoSlots ?? 0);   // auto slots are the LAST positions (casting model v2)
     for (let i = 0; i < SLOTS; i++) {
       const s = this.slots[i];
       const sp = spells[i];
@@ -367,16 +359,38 @@ export class Hud {
         this.renderSlot(s, sp, i >= unlocked);
         if (sp && (wasSpell !== sp.id || sp.level > prevLv) && wasSpell !== '#') pulseClass(s.root, 'flash');
       }
+      const capable = sp ? !!sp.autoCapable : i >= autoFrom && i < unlocked;
+      s.cls.set('autocap', capable);
       if (sp) {
         const f = sp.cooldownMax > 0 ? Math.min(1, Math.max(0, sp.cooldown / sp.cooldownMax)) : 0;
         const v = (Math.round(f * 60) / 60).toFixed(3);
         if (v !== s.cdVar) { s.cdVar = v; s.root.style.setProperty('--cd', v); }
+        const input = sp.input ?? 'tap', active = sp.active ?? 0, activeMax = sp.activeMax ?? 0;
+        const channeling = input === 'channel' && active > 0, sustaining = input === 'sustained' && active > 0;
+        // running ring: sustained = effect time left; channel = mana left at the current drain
+        const af = (channeling || sustaining) && activeMax > 0 ? Math.min(1, active / activeMax) : 0;
+        const av = (Math.round(af * 90) / 90).toFixed(3);
+        if (av !== s.actVar) { s.actVar = av; s.root.style.setProperty('--act', av); }
+        s.cls.set('channeling', channeling); s.cls.set('sustaining', sustaining); s.cls.set('inchan', input === 'channel');
         const cost = sp.manaCost ?? 0;
-        s.key.set(this.slotKeys[i] ?? ''); s.cost.set(cost > 0 ? String(Math.round(cost)) : '');
+        s.key.set(this.slotKeys[i] ?? '');
+        // cost label: channel = mana per second · sustained while running = seconds left · tap / sustained = mana per cast
+        s.cost.set(input === 'channel' ? t('hud.perSec', { n: Math.round(sp.manaPerSec ?? 0) })
+          : sustaining ? t('hud.secLeft', { n: Math.ceil(active) })
+          : input === 'rapid' || cost <= 0 ? '' : String(Math.round(cost)));
         s.cls.set('auto', !!sp.auto);
-        s.cls.set('nomana', cost > 0 && this.sim!.player.mana !== undefined && this.sim!.player.mana! < cost && this.sim!.player.ultActive <= 0);
-      } else { s.key.set(i < unlocked ? (this.slotKeys[i] ?? '') : ''); s.cost.set(''); s.cls.set('auto', false); s.cls.set('nomana', false); }
+        // a channel needs `manaCost` (MANA.channelMin) to START; once running it drains to 0 without the tint
+        s.cls.set('nomana', cost > 0 && mana !== undefined && mana < cost && !channeling && !sustaining);
+      } else {
+        s.key.set(i < unlocked ? (this.slotKeys[i] ?? '') : ''); s.cost.set('');
+        for (const c of ['auto', 'nomana', 'channeling', 'sustaining', 'inchan']) s.cls.set(c, false);
+      }
     }
+  }
+  /** Number key on a slot position that is not an auto slot: say why nothing happened. */
+  autoDenied(slot: number): void {
+    const sl = this.slots[slot]; if (!sl) return;
+    pulseClass(sl.root, 'deny'); sl.fail.textContent = t('hud.notAutoSlot'); pulseClass(sl.fail, 'on');
   }
   private renderSlot(s: SlotRefs, sp: SpellSlotView | undefined, locked: boolean): void {
     for (const c of ['empty', 'locked', 'mastered', 'evolved', 'fused', 'legendary']) s.cls.set(c, false);
@@ -483,7 +497,7 @@ export class Hud {
       }
       case 'announce': {
         const danger = e.key.startsWith('announce.collapse');
-        const minor = e.key === 'announce.ultimateReady' || e.key === 'announce.relic' || e.key === 'announce.ultimate' || e.key === 'announce.crucibleEmpty';
+        const minor = e.key === 'announce.relic' || e.key === 'announce.crucibleEmpty';
         if (e.key === 'announce.runStart') break;   // the briefing card covers it
         this.banner_(t(e.key, e.params), has(`${e.key}.sub`) ? t(`${e.key}.sub`, e.params) : undefined, danger ? 'danger' : minor ? 'minor' : '');
         break;

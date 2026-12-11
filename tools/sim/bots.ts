@@ -151,8 +151,20 @@ const NAV_OUT = { x: 0, z: 0 };
 //  * mana slots: pressed only when worth it — ≥ 3 enemies within the spell's area of the best point in range, or an
 //    elite in range — and then the aim moves to that point for this step.
 const CQ: number[] = [];
+/** Last time the bot pressed each mana spell (round-robin). Reset when a new run starts (time goes backwards). */
+const LAST_PRESS = new Map<string, number>();
+let lastTime = -1;
+
 export function botCast(sim: SimApi, out: InputState): void {
   const p = sim.player, e = sim.enemies, views = p.spells;
+  if (sim.time < lastTime) LAST_PRESS.clear();
+  lastTime = sim.time;
+  // casting model v2: an auto slot is a held button. A channel left on auto would drain all mana, so the bot switches
+  // such a slot off and channels it by hand when it owns other mana spells (it never swaps slots).
+  for (let s = 0; s < views.length; s++) {
+    const v = views[s];
+    if (v.auto && v.input === 'channel' && views.some(o => o !== v && (o.input === 'tap' || o.input === 'sustained'))) sim.setAutoCast?.(s, false);
+  }
   let best = -1, bd = Infinity;
   CQ.length = 0;
   for (let i = 0; i < e.count; i++) {
@@ -169,24 +181,50 @@ export function botCast(sim: SimApi, out: InputState): void {
   let ax = e.x[best], az = e.z[best];
   let mask = 0;
   const mana = p.mana ?? 0;
+  // casting model v2: play each input model the way a person would (one shared aim point per step)
+  const near = (r: number) => { let c = 0, el = false; for (const i of CQ) if (Math.hypot(e.x[i] - p.x, e.z[i] - p.z) <= r) { c++; if (e.elite[i]) el = true; } return c >= 3 || (el && c >= 1); };
+  const maxMana = p.maxMana ?? 100;
+  // mana spells (tap / sustained) take turns: among the ready ones whose target condition holds, the one pressed
+  // longest ago goes next; if it is not affordable yet the bot saves up for it (no cheap spell jumps the queue)
+  let pick = -1, pickT = Infinity, pickX = ax, pickZ = az;
   for (let s = 0; s < views.length; s++) {
     const v = views[s];
     const range = v.range ?? 12, cost = v.manaCost ?? 0;
-    if (cost === 0) { if (nd <= range + 1) mask |= 1 << s; continue; }
-    if (v.cooldown > 0 || mana < cost) continue;
-    // best cluster point within range
-    const r = Math.max(2.5, v.aoe || 0);
-    let bc = 0, bx = 0, bz = 0, elite = false;
-    for (const i of CQ) {
-      const di = Math.hypot(e.x[i] - p.x, e.z[i] - p.z);
-      if (v.castType !== 'self' && di > range) continue;
-      if (e.elite[i]) elite = true;
-      let c = 0;
-      for (const j of CQ) if (Math.hypot(e.x[j] - e.x[i], e.z[j] - e.z[i]) <= r) c++;
-      if (c > bc) { bc = c; bx = e.x[i]; bz = e.z[i]; }
+    const input = v.input ?? (cost === 0 ? 'rapid' : 'tap');
+    if (input === 'rapid') { if (nd <= range + 1) mask |= 1 << s; continue; }
+    if (input === 'channel') {
+      // hold while something is inside the line / field reach; start at ≥ 35 % mana and, when other spells need
+      // mana too, let go below 15 % so they still get cast
+      const shares = views.some(o => o !== v && (o.input === 'tap' || o.input === 'sustained'));
+      const on = (v.active ?? 0) > 0;
+      if (nd <= range + 1 && (on ? !shares || mana >= maxMana * 0.15 : mana >= Math.max(cost + 4, maxMana * 0.35))) mask |= 1 << s;
+      continue;
     }
-    if (v.castType === 'self') { if (bc >= 3 || elite) mask |= 1 << s; continue; }
-    if (bc >= 3 || (elite && bc >= 1)) { mask |= 1 << s; ax = bx; az = bz; break; }   // one big spell per step
+    if (v.cooldown > 0 || (v.active ?? 0) > 0) continue;
+    let ok = false, tx = ax, tz = az;
+    if (input === 'sustained' && v.aim === 'none') ok = near(Math.max(6, range + 4));   // blade storm / poison trail
+    else {
+      // best cluster point within range
+      const r = Math.max(2.5, v.aoe || 0);
+      let bc = 0, bx = 0, bz = 0, elite = false;
+      for (const i of CQ) {
+        const di = Math.hypot(e.x[i] - p.x, e.z[i] - p.z);
+        if (di > range) continue;
+        if (e.elite[i]) elite = true;
+        let c = 0;
+        for (const j of CQ) if (Math.hypot(e.x[j] - e.x[i], e.z[j] - e.z[i]) <= r) c++;
+        if (c > bc) { bc = c; bx = e.x[i]; bz = e.z[i]; }
+      }
+      ok = v.aim === 'none' ? bc >= 3 || elite : bc >= 3 || (elite && bc >= 1);
+      if (v.aim !== 'none') { tx = bx; tz = bz; }
+    }
+    if (!ok) continue;
+    const last = LAST_PRESS.get(v.id) ?? -1;
+    if (last < pickT) { pickT = last; pick = s; pickX = tx; pickZ = tz; }
+  }
+  if (pick >= 0 && mana >= (views[pick].manaCost ?? 0)) {
+    mask |= 1 << pick; ax = pickX; az = pickZ;
+    LAST_PRESS.set(views[pick].id, sim.time);
   }
   out.cast = mask; out.targetX = ax; out.targetZ = az;
 }
@@ -357,7 +395,6 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   out.moveX = vx; out.moveZ = vz;
   // dash when something is about to touch us (only along a walkable direction: 7 m)
   if (!out.dash && !ringLive(sim) && closest < KITE.dashRange && p.dashCooldown <= 0 && walkable(w, px + vx * 7, pz + vz * 7) && walkable(w, px + vx * 3.5, pz + vz * 3.5)) out.dash = true;
-  if (p.ultCharge >= 1 && threat > 0.5) out.ultimate = true;
   return out;
 }
 

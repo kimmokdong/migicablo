@@ -23,14 +23,30 @@ export interface Target {
 
 export interface SpellBehaviour {
   kind: string;
+  /** One cast. Channel spells: called once when the channel STARTS; must return the steered FxRt(s) via CHANNEL_OUT. */
   cast(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, t: Target): void;
+  /** Channel spells only: called every step while the channel is held, with the current aim (after the start step). */
+  steer?(ctx: SimCtx, slot: SpellSlotRt, f: FxRt, t: Target, k: number): void;
+}
+
+/** Channel start output: a channel behaviour's cast() pushes the FxRt(s) it wants steered (k = index). */
+export const CHANNEL_OUT: FxRt[] = [];
+/** Channel fx: the tick of the last steer (fx self-ends when not steered for > 1 step — release, slot change, death). */
+export const N_STEER = 14;
+/** Mark a channel fx as steered this step (call from steer()). */
+export function steered(ctx: SimCtx, f: FxRt): void { f.n[N_STEER] = ctx.tick; }
+/** Inside a channel fx updater: true when the channel was released (not steered last step) → fade out and stop. */
+export function channelReleased(ctx: SimCtx, f: FxRt, fade = 0.15): boolean {
+  if (f.phase === 2) return true;
+  if (ctx.tick - f.n[N_STEER] > 1) { f.phase = 2; f.life = Math.min(f.life, f.age + fade); return true; }
+  return false;
 }
 
 /** Per-cast scalars computed by the framework before calling `cast` (read-only for behaviours). */
 export const CAST = {
   slotIdx: -1,
   def: null as SpellDef | null,
-  area: 1,                             // radius/size multiplier: (1 + mods.area) × (ult ? 1.3 : 1)
+  area: 1,                             // radius/size multiplier: 1 + mods.area
   dur: 1,                              // zone/summon lifetime multiplier: 1 + mods.duration
   extra: 0,                            // flat extra projectiles/blades/lances (mods.projectiles)
   pierce: 0,                           // flat extra pierce
@@ -41,9 +57,8 @@ export const CAST = {
 
 export function beginCast(ctx: SimCtx, slotIdx: number, slot: SpellSlotRt, range: number): void {
   const m = ctx.mods;
-  const ult = ctx.player.ultActive > 0;
   CAST.slotIdx = slotIdx; CAST.def = slot.def; CAST.range = range;
-  CAST.area = (1 + (m ? m.area : 0)) * (ult ? 1.3 : 1);
+  CAST.area = 1 + (m ? m.area : 0);
   CAST.dur = 1 + (m ? m.duration : 0);
   CAST.extra = Math.max(0, Math.round(m ? m.projectiles : 0));
   CAST.pierce = Math.max(0, Math.round(m ? m.pierce : 0));

@@ -21,7 +21,8 @@
 //
 // Non-rule stat fields are consumed as documented in defs.ts ModValues. Additionally consumed inside W4:
 // shieldOnKill (offers.ts onKill hook → player.addShield), offerCards + luck (offers.ts), maxHp/moveSpeed/pickupRadius/
-// dashCharges/armor (mods.ts writes PlayerRt). W1 must read regen, xpGain, dashCooldown, ultCharge; W3 the combat stats.
+// dashCharges/armor (mods.ts writes PlayerRt). W1 must read regen, xpGain, dashCooldown, maxMana, manaRegen; W3 the
+// combat stats and manaCost. (ultCharge was removed with the ultimate, casting model v2 2026-12-11.)
 //
 // One-shot grants (RELIC_GRANTS) are applied by mods.ts grantRelic at pickup; persistent max-HP multipliers
 // (RELIC_MAX_HP_MULTIPLIERS) are applied in recomputeMods after flat maxHp.

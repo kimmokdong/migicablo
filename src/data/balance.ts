@@ -39,13 +39,7 @@ export const BALANCE = {
   // ---- aim / animation drivers
   aimRange: 25,
   castPulseDuration: 0.25,
-  // ---- ultimate (원소 폭주)
-  ultimateDuration: 8,
-  ultimateCastRate: 2,       // read by spells (W3)
-  ultimateSizeMultiplier: 1.3,
-  /** Charge scale reference (W2 deaths.ts adds per kill via addUltCharge): ≈0.004 normal kill (≈250 kills),
-   *  ≈0.05 elite, ≈0.15 warden. Gains are × (1 + mods.ultCharge); no charge while the ultimate is active. */
-  ultChargeNormalKill: 0.004,
+  // (ultimate 원소 폭주 removed — casting model v2, 2026-12-11)
   // ---- falling enemies (knocked into the Void)
   fallTime: 0.8,
   fallGravity: 20,

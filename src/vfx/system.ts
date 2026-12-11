@@ -7,7 +7,7 @@ import type { Engine } from '../render/engine';
 import { initVfxTextures, VU } from './core/textures';
 import { Particles } from './core/particles';
 import { Ribbons } from './core/ribbons';
-import { MeshFxPool } from './core/meshfx';
+import { MeshFx, MeshFxPool } from './core/meshfx';
 import { Decals } from './core/decals';
 import { LightPool } from './core/lights';
 import { Screen, Feedback, type ShakeTarget } from './core/screen';
@@ -73,7 +73,29 @@ export class VfxSystem {
     if (opts.heightAt) this.setHeightSource(opts.heightAt);
     this.root.add(this.decals.alpha.mesh, this.decals.add.mesh, this.meshes.group, this.particles.alpha.mesh, this.particles.add.mesh,
       this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group);
+    this.root.add(this.makeWarmGroup());
     engine.scene.add(this.root);
+  }
+
+  /** Always-visible, zero-draw-range meshes carrying the VFX materials whose real meshes are hidden until first use
+   *  (FX-surface meshes add/alpha × double/front side, the alpha particle pages): renderer.compileAsync at run load only
+   *  compiles visible objects, so without these the first cast of a mesh-based spell compiled its programs mid-fight.
+   *  Zero draw range → nothing is rasterised; the cost is a few render-list entries. */
+  private makeWarmGroup(): THREE.Group {
+    const g = new THREE.Group(); g.name = 'vfx.warm';
+    // the attribute SET matters for the program key (position / normal / uv like the real geometry), the draw range is empty
+    const surf = new THREE.PlaneGeometry(1, 1); surf.setDrawRange(0, 0);
+    const pts = new THREE.BufferGeometry(); pts.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); pts.setDrawRange(0, 0);
+    for (const additive of [true, false]) for (const side of [THREE.DoubleSide, THREE.FrontSide]) {
+      const fx = new MeshFx(this.meshes, additive);
+      fx.mat.side = side; fx.mesh.geometry = surf; fx.mesh.visible = true; fx.mesh.frustumCulled = false;
+      g.add(fx.mesh);
+    }
+    for (const pool of [this.particles.add, this.particles.alpha]) {
+      const page = pool.mesh.children[0] as THREE.Mesh | undefined;
+      if (page) { const m = new THREE.Mesh(pts, page.material); m.frustumCulled = false; g.add(m); }
+    }
+    return g;
   }
 
   setHeightSource(fn: (x: number, z: number) => number): void { this.heightFn = fn; this.decals.setHeightSource(fn); }

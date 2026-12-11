@@ -9,7 +9,7 @@ import type { Rng } from '../core/rng';
 import type { SpellDef, ModValues } from '../data/defs';
 import type { EnemyRt } from './enemyStore';
 import type { EventQueue } from './events';
-import type { FxPool } from './fx';
+import type { FxPool, FxRt } from './fx';
 import type { PickupRt } from './pickups';
 import type { SpatialGrid } from './spatial';
 import type { FlowField } from './flowfield';
@@ -47,9 +47,14 @@ export interface SpellSlotRt {
   acquiredAt: number;                  // sim time
   /** behaviour-private persistent state (e.g. orbit angle, alternating pulse phase) */
   state: Float64Array;                 // length 8
-  // ---- manual casting (control redesign 2026-12-11)
-  auto: boolean;                       // per-slot auto-cast toggle
-  manaCost: number;                    // current mana cost (profile × level, before ultimate/mods)
+  // ---- manual casting (control redesign 2026-12-11) / casting model v2
+  manaCost: number;                    // current mana per cast after the manaCost mod (channel: MANA.channelMin to start)
+  /** sustained: seconds left of the running effect (cooldown does not tick while > 0); channel: seconds channelled */
+  activeT: number;
+  activeMax: number;                   // sustained: total seconds of the effect started by the last cast
+  /** channel: the steered FxRt(s) while channelling (validate with `alive && id === chanIds[k]`), else empty */
+  chan: FxRt[]; chanIds: number[];
+  refunded: number;                    // rapid: castCount whose hit already refunded mana (once per cast)
 }
 
 /** Per-step casting input (copied from InputState by sim.step; read by spells/index.ts). */
@@ -59,7 +64,7 @@ export interface CastInput {
   held: number;                        // slot bits held this step
   prevHeld: number;                    // slot bits held last step (rising-edge detection)
   failSent: number;                    // slot bits whose current press already emitted castFail
-  legacy: boolean;                     // InputState.cast absent → every slot behaves as an unguarded auto slot (old callers/tests)
+  legacy: boolean;                     // InputState.cast absent → every owned slot held, aim at the nearest enemy, no mana
 }
 
 /** Player runtime = public PlayerState + internals. */
@@ -81,7 +86,8 @@ export interface PlayerRt extends PlayerState {
   mana: number; maxMana: number; manaRegen: number;
   faceAimT: number;                    // seconds left facing the aim direction after a cast
   faceAimX: number; faceAimZ: number;
-  channelT: number;                    // seconds left of beam channelling (movement slowed)
+  channelT: number;                    // > 0 while a channel spell is active (refreshed every step; movement slowed)
+  autoSlots: number;                   // unlocked auto slot positions (casting model v2)
 }
 
 export interface Progress {

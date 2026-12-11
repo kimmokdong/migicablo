@@ -1,120 +1,118 @@
-// [W3] tidalWave 해일 — SPELL_DATABASE §1.2. Expanding annulus sector [G] toward Densest(4): leading edge from 1 m to
-// reach at 12 m/s, thickness 1.5 m; each enemy hit once per pass; knockback, Wet; puddles at max range on the arc.
-// Lv2 110°/12 m/2 puddles · Lv3 Undertow: returns to 3 m at 10 m/s, 60 % dmg, drags hit enemies sideways toward the
-// arc's centre line · Lv4 Twin tide (opposite wave), puddles r2 ×3 · Lv5 every 3rd cast a 360° Spring Tide (14 m,
-// ×1.4, knock 4) leaving 6 puddles on a 10 m ring; puddles 8 s, Wet 6 s. Weather: waterSize scales the wave.
-// fx 'tidalWave' / 'springTide' (beh 'tidalWave'): origin (n[0],n[1]); radius = current edge distance; length = thickness;
-//   data[0] arc (rad, 2π ring), data[1] current edge distance, data[2] returning 0/1; dx,dz = arc centre direction.
-//   n[2] speed, n[3] reach, n[4] puddles, n[5] dur mult, n[6] dmg mult (spring), n[7] knock m, n[8] puddle r,
-//   n[9] undertow fraction, n[10] spring flag.
+// [W3] tidalWave 해일 — CASTING MODEL v2 (2026-12-11): tap × direction, limited by its long cooldown (≈7 s, low mana).
+// A wide wall of water launched along the aim: the wall front (half-width `width`, depth `thick`) travels `reach` m at
+// `speed` m/s. Every enemy it meets is hit once (dmg + Wet; [G] = floaters take 50 % unless `tall`) and is SWEPT along
+// with the wall for up to `carry` m (its knockback velocity along the travel direction is held at the wall speed ×
+// mass factor: elite ×0.33, mini-boss ×0.15, boss 0) — a swept ground enemy pushed over a Void edge falls (movement.ts
+// knockFallSpeed rule). A puddle is left every `puddleEvery` m of travel (alternating sides, r `puddleR`,
+// `puddleLife` s). Water world reactions along the front every 0.15 s. Lv5: a `second` wave follows 0.6 s later, and the
+// wall is `tall` (floaters take full damage). Weather `waterSize` scales the wall width.
+// fx 'tidalWave' (beh 'tidalWave'): x,z = CENTRE of the wall front (moves); dx,dz = travel direction; radius = wall
+//   half-width; length = wall depth; data[0] = distance travelled, data[1] = reach, data[2] = 1 for the second wave.
+//   n[0..1] origin, n[2] speed, n[3] reach, n[4] carry m, n[5] next puddle distance, n[6] puddle side, n[7] dur mult,
+//   n[8] second wave pending delay (s, primary only), n[9] tall flag. Hit memory: hitIds / hitTimes = first contact time.
 import type { SimCtx, SpellSlotRt } from '../../ctx';
 import type { SpellLevel } from '../../../data/defs';
-import { fxCanHit, type FxRt } from '../../fx';
+import { fxCanHit, FX_HIT_MEMORY, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
+import { EF } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
-import { queryRing } from '../../spatial';
+import { queryCapsule } from '../../spatial';
 import { worldReaction, spawnPuddle, weatherMul } from '../../environment';
-import { CAST, fxSpec, hitRing, spawnSpellFx, envelope, Q, type SpellBehaviour, registerSpellFx } from '../common';
+import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx } from '../common';
 
-const START_R = 1;
-const RETURN_R = 3;
-const RETURN_SPEED = 10;
-const KNOCK_PER_M = 2.5;       // knockback impulse (m/s) per metre of push
-const ST_SPRING = 0;           // slot.state[0] = casts counted for the Spring Tide
+const Q = new Int32Array(2048);
+const START = 1;                 // the wall starts 1 m in front of the player
 
-function wave(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, dx: number, dz: number, spring: boolean): void {
+function wave(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, dx: number, dz: number, second: boolean): FxRt | null {
   const pl = ctx.player;
   const size = CAST.area * weatherMul(ctx, 'waterSize');
-  const reach = (spring ? p.springReach : p.reach) * size;
-  const speed = p.speed * CAST.speed;
-  const out = (reach - START_R) / speed;
-  const under = !spring && p.undertow ? p.undertow : 0;
-  const life = out + (under ? (reach - RETURN_R) / RETURN_SPEED : 0) + 0.05;
+  const reach = p.reach ?? 18;
+  const speed = (p.speed ?? 11) * CAST.speed;
   const f = spawnSpellFx(ctx, slot, {
-    kind: spring ? 'springTide' : 'tidalWave', beh: 'tidalWave', x: pl.x, z: pl.z, dx, dz, radius: START_R,
-    length: p.width * size, life, dmg: p.dmg * (spring ? p.springMul : 1), hitEvery: 0,
+    kind: 'tidalWave', beh: 'tidalWave', x: pl.x + dx * START, z: pl.z + dz * START, dx, dz,
+    radius: (p.width ?? 2.5) * size, length: p.thick ?? 1.4, life: (reach - START) / speed + 0.2, dmg: p.dmg, hitEvery: 0,
   });
-  if (!f) return;
-  const arc = spring ? Math.PI * 2 : p.arc;
-  f.n[0] = pl.x; f.n[1] = pl.z; f.n[2] = speed; f.n[3] = reach;
-  f.n[4] = spring ? 6 : (p.puddles ?? 0) + (p.puddles ? CAST.extra : 0);
-  f.n[5] = CAST.dur; f.n[7] = spring ? p.springKnock : p.knock; f.n[8] = p.puddleR ?? 1.5; f.n[9] = under; f.n[10] = spring ? 1 : 0;
-  f.data[0] = arc; f.data[1] = START_R; f.data[2] = 0;
+  if (!f) return null;
+  f.n[0] = pl.x; f.n[1] = pl.z; f.n[2] = speed; f.n[3] = reach; f.n[4] = p.carry ?? 4;
+  f.n[5] = Math.min(reach, (p.puddleEvery ?? 6) * 0.5); f.n[6] = 1; f.n[7] = CAST.dur;
+  f.n[8] = !second && p.second ? p.second : 0; f.n[9] = p.tall ? 1 : 0;
+  f.data[0] = START; f.data[1] = reach; f.data[2] = second ? 1 : 0;
+  return f;
 }
 
 export const tidalWave: SpellBehaviour = {
   kind: 'tidalWave',
   cast(ctx, slot, p, t) {
-    let spring = false;
-    if (p.springEvery) {
-      slot.state[ST_SPRING] += 1;
-      if (slot.state[ST_SPRING] >= p.springEvery) { slot.state[ST_SPRING] = 0; spring = true; }
-    }
-    if (spring) { wave(ctx, slot, p, t.dx, t.dz, true); return; }
     wave(ctx, slot, p, t.dx, t.dz, false);
-    if (p.twin) wave(ctx, slot, p, -t.dx, -t.dz, false);
   },
 };
 
-/** Puddles at max range: spread over the arc (spring: 6 on a 10 m ring). */
-function puddles(ctx: SimCtx, f: FxRt): void {
-  const n = f.n[4];
-  if (n <= 0) return;
-  const p = f.params!;
-  const arc = f.data[0];
-  const full = f.n[10] > 0 || arc >= 6.28;
-  const dist = full ? 10 * CAST.area : f.n[3];
-  const base = Math.atan2(f.dx, f.dz);
-  const life = (p.puddleLife ?? 6) * (f.n[5] || 1);
-  for (let k = 0; k < n; k++) {
-    const a = full ? base + k * (Math.PI * 2 / n) : base + (n === 1 ? 0 : (k / (n - 1) - 0.5) * arc * 0.8);
-    spawnPuddle(ctx, f.n[0] + Math.sin(a) * dist, f.n[1] + Math.cos(a) * dist, f.n[8], life);
-  }
-}
-
 registerSpellFx('tidalWave', (ctx, f) => {
   const p = f.params!;
-  const ox = f.n[0], oz = f.n[1];
-  const arc = f.data[0];
-  const cosHalf = arc >= 6.28 ? -2 : Math.cos(arc / 2);
-  const outT = (f.n[3] - START_R) / f.n[2];
-  f.power = envelope(f.age, f.life, 0.08, 0.15);
-  if (f.age < outT || f.n[9] <= 0) {
-    // ---- outbound pass
-    const prev = f.radius;
-    f.radius = Math.min(f.n[3], START_R + f.n[2] * f.age);
-    f.data[1] = f.radius;
-    const s = fxSpec(f);
-    s.status = 'wet'; s.statusPower = 1; s.statusDur = p.wet ?? 4;
-    s.knock = f.n[7] * KNOCK_PER_M; s.originX = ox; s.originZ = oz;
-    hitRing(ctx, ox, oz, Math.min(prev, f.radius) - f.length, f.radius, f.dx, f.dz, cosHalf, s, f);
-    f.tickT -= ctx.dt;
-    if (f.tickT <= 0) {
-      f.tickT += 0.15;
-      worldReaction(ctx, ox + f.dx * f.radius, oz + f.dz * f.radius, Math.max(1.5, f.radius * (arc >= 6.28 ? 1 : Math.sin(Math.min(1.5, arc / 2)))), 'water', f.depth);
-    }
-    if (f.radius >= f.n[3] - 1e-6 && f.n[11] === 0) { f.n[11] = 1; puddles(ctx, f); }
-    return;
-  }
-  // ---- Lv3 undertow: return pass (fresh hit memory), 60 % damage, drag sideways toward the centre line
-  if (f.data[2] === 0) { f.data[2] = 1; f.hitN = 0; f.phase = 1; }
-  const prev = f.radius;
-  f.radius = Math.max(RETURN_R, f.n[3] - RETURN_SPEED * (f.age - outT));
-  f.data[1] = f.radius;
-  const s = fxSpec(f, f.dmg * f.n[9]);
-  s.status = 'wet'; s.statusPower = 1; s.statusDur = p.wet ?? 4;
-  const n = queryRing(ctx, ox, oz, Math.max(0, f.radius - f.length), prev + 0.01, Q);
   const e = ctx.enemies;
+  const speed = f.n[2], reach = f.n[3];
+  // second wave (Lv5): spawned from the same origin `second` s after the first
+  if (f.n[8] > 0 && f.age >= f.n[8]) {
+    f.n[8] = 0;
+    const g = spawnChildFx(ctx, f, {
+      kind: 'tidalWave', beh: 'tidalWave', x: f.n[0] + f.dx * START, z: f.n[1] + f.dz * START, dx: f.dx, dz: f.dz,
+      radius: f.radius, length: f.length, life: (reach - START) / speed + 0.2, dmg: f.dmg, hitEvery: 0,
+    });
+    if (g) {
+      for (let k = 0; k < 8; k++) g.n[k] = f.n[k];
+      g.n[5] = Math.min(reach, (p.puddleEvery ?? 6) * 0.5); g.n[8] = 0; g.n[9] = f.n[9];
+      g.data[0] = START; g.data[1] = reach; g.data[2] = 1;
+    }
+  }
+  const d = Math.min(reach, START + speed * f.age);
+  f.data[0] = d;
+  f.x = f.n[0] + f.dx * d; f.z = f.n[1] + f.dz * d;
+  f.power = envelope(f.age, f.life, 0.08, 0.2);
+  const moving = d < reach - 1e-6;
+  // wall front: a capsule across the travel direction, depth = length
+  const px = f.dz, pz = -f.dx;                  // perpendicular
+  const hw = f.radius;
+  const n = queryCapsule(ctx, f.x - px * hw, f.z - pz * hw, f.x + px * hw, f.z + pz * hw, f.length * 0.5 + 0.2, Q);
+  const s = fxSpec(f);
+  s.status = 'wet'; s.statusPower = 1; s.statusDur = p.wet ?? 4;
+  if (f.n[9]) s.groundOnly = false;
+  s.originX = f.x - f.dx; s.originZ = f.z - f.dz;
+  const carryT = f.n[4] / Math.max(0.1, speed);
   for (let j = 0; j < n; j++) {
     const i = Q[j];
     if (e.state[i] !== EnemyState.Alive) continue;
-    const ex = e.x[i] - ox, ez = e.z[i] - oz; const l = Math.hypot(ex, ez);
-    if (cosHalf > -1 && l > 1e-4 && (ex * f.dx + ez * f.dz) / l < cosHalf) continue;
-    if (!fxCanHit(f, e.id[i], ctx.time)) continue;
-    // perpendicular offset from the centre line → drag 2 m toward it
-    const side = ex * f.dz - ez * f.dx;                   // >0: right of the line
-    const sg = side > 0.05 ? -1 : side < -0.05 ? 1 : 0;
-    s.knock = sg !== 0 ? 2 * KNOCK_PER_M : 0; s.knockX = f.dz * sg; s.knockZ = -f.dx * sg;
-    hitEnemy(ctx, i, s);
+    // first contact: damage + Wet (once per wave)
+    const first = fxCanHit(f, e.id[i], ctx.time);
+    if (first) hitEnemy(ctx, i, s);
+    if (!moving || e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss) !== 0) continue;
+    // sweep: carried with the wall for `carry` m after the first contact
+    const since = contactAge(f, e.id[i], ctx.time);
+    if (since > carryT) continue;
+    const m = (e.elite[i] === 1 ? 0.33 : e.elite[i] === 2 ? 0.15 : 1) / Math.max(1, e.mass[i] || 1);
+    const want = speed * m;
+    const along = e.kx[i] * f.dx + e.kz[i] * f.dz;
+    if (along < want) { e.kx[i] += (want - along) * f.dx; e.kz[i] += (want - along) * f.dz; }
+  }
+  // puddles in the wake
+  const every = p.puddleEvery ?? 6;
+  while (f.n[5] <= d && f.n[5] < reach + 1e-6) {
+    const side = f.n[6];
+    const off = hw * 0.45 * side;
+    const back = Math.max(0, f.n[5] - f.length);
+    spawnPuddle(ctx, f.n[0] + f.dx * back + px * off, f.n[1] + f.dz * back + pz * off, p.puddleR ?? 1.6, (p.puddleLife ?? 7) * (f.n[7] || 1));
+    f.n[6] = -side;
+    f.n[5] += every;
+  }
+  f.tickT -= ctx.dt;
+  if (f.tickT <= 0 && moving) {
+    f.tickT += 0.15;
+    worldReaction(ctx, f.x, f.z, Math.max(1.5, hw), 'water', f.depth);
   }
 });
+
+/** Seconds since the first contact with enemy `id` (hit memory written by fxCanHit; Infinity if unknown). */
+function contactAge(f: FxRt, id: number, now: number): number {
+  const n = f.hitN < FX_HIT_MEMORY ? f.hitN : FX_HIT_MEMORY;
+  for (let k = 0; k < n; k++) if (f.hitIds[k] === id) return now - f.hitTimes[k];
+  return Infinity;
+}

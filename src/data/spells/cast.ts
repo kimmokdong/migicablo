@@ -1,65 +1,79 @@
-// Manual-casting profiles (control redesign 2026-12-11, GAME_DESIGN top box). Pure data.
+// Manual-casting profiles — CASTING MODEL v2 (GAME_DESIGN.md top box 2, SPELL_DATABASE.md §0.6). Pure data.
+// ALL NUMBERS ARE PLACEHOLDERS (user decision 2026-12-11: balance comes later).
 //
-// Every spell has ONE obvious limiter:
-//   * rapid spells (manaCost 0): the cooldown is the only limiter — the player can always act;
-//   * big spells: a short cooldown, mana is the real limiter (sustained cadence = cost / MANA.regen).
-//
-// The four PROTOTYPE spells (frostLances, fireball, chainLightning, stoneSpires) are designed for manual play: their
-// `levels` rows are replaced by `MANUAL_LEVELS` below (absolute numbers, every level still changes behaviour). Every
-// other spell goes through the GENERIC profile (`genericProfile`): cast at/toward the aim point with the castType listed
-// in `GENERIC_CAST`, cooldown = max(0.5, autoCd × 0.6), mana = round(autoCd × 6) (0 when the cooldown ≤ 0.8 s). Those
-// numbers are untuned (prototype), never broken.
+// Every spell sits in one cell of the grid  input model × aim:
+//   input  rapid     hold; 0 mana; short cooldown (the cooldown is the only limiter)
+//          tap       one cast per ready cooldown while held; mana per cast (tidalWave: limited by its long cooldown)
+//          channel   active while held; drains `mana[level]` PER SECOND (regen keeps running); no cooldown; needs
+//                    MANA.channelMin to start; stops on release or at 0 mana; the player moves at MANA.channelSlow
+//          sustained one press starts an effect lasting N s; mana per cast; the cooldown starts when the effect ENDS
+//                    (the effect = the spell's `anchor` FxEntity kind; while one is alive the cooldown does not tick)
+//   aim    direction from the player toward the cursor · point at the cursor's ground point · none around the player
 //
 // Field meanings (CastProfile):
-//   castType  aimed | target | ground | cone | beam | self (api.ts CastType) — drives the reticle and aim resolution
-//   range     max distance player → aim point (aim point is clamped to it), or the reach of the spell
-//   aoe       reticle radius drawn at the aim point for ground spells (0 = none); also the auto-cast "useful area"
-//   mana      mana per cast, per level (index = level − 1)
-//   useful    auto-cast guard: an auto slot only fires if a living enemy is within `useful` m of the aim point
-//             (ground/target) or of the aim LINE up to `range` (aimed/cone/beam); self: within `useful` of the player
-//   channel   beam spells: seconds of slowed movement after a cast (player.channelT)
+//   input / aim / shape  see above; shape = reticle hint ('line' | 'cone' | 'beam' | 'circle' | 'self')
+//   castType  @deprecated mapping for old UI code: direction → aimed/cone/beam, point → ground, none → self
+//   range     max distance player → aim point (the aim point is clamped to it), or the reach of the spell
+//   aoe       reticle radius at the aim point for point spells (0 = none)
+//   mana      per level: mana per cast (rapid 0) — channel: mana PER SECOND
+//   anchor    sustained: FxEntity kind whose lifetime is "the effect" (cooldown waits for it)
+//   prototype true = the level `radius` param is the real hit radius at the aim point (reticle uses it)
 
 import type { SpellLevel } from '../defs';
-import type { CastType } from '../../sim/api';
+import type { AimType, CastType, InputModel } from '../../sim/api';
 
 export const MANA = {
   max: 100,
-  regen: 6,              // per second
-  autoReserve: 0.3,      // auto-cast never takes mana below this fraction of max (manual presses ignore it)
-  snap: 4,               // 'target' spells: enemy nearest the aim point within this radius
+  regen: 6,              // per second (runs while channelling too)
   faceAimT: 0.35,        // player.yaw faces the aim direction for this long after a cast
-  channelSlow: 0.5,      // move speed multiplier while channelling a beam
+  channelSlow: 0.5,      // move speed multiplier while channelling
+  channelMin: 10,        // a channel needs this much mana to START
   legacyAim: 25,         // no aim point given: aim at the nearest enemy within this range (bots / legacy callers)
+  snap: 4,               // direction/point spells: t.idx = the enemy nearest the aim point within this radius (info only)
+  lineAssist: 1,         // chainLightning: assist half-width of the aim line (m, + enemy radius)
+  // ---- mana recovery (GAME_DESIGN v2 box item 9; drafts)
+  rapidHit: 1,           // a rapid cast that hits ≥ 1 enemy (once per cast)
+  reaction: 3,           // a successful elemental reaction caused by a player spell
+  reactionPerSec: 3,     // at most this many reaction refunds per second
+  kill: 0.5,             // every kill
+  costCap: 0.5,          // max manaCost reduction (ModValues.manaCost)
 } as const;
 
+export type Shape = 'line' | 'cone' | 'beam' | 'circle' | 'self';
+
 export interface CastProfile {
+  input: InputModel;
+  aim: AimType;
+  shape: Shape;
   castType: CastType;
   range: number;
   aoe: number;
-  mana: number[];        // per level
-  useful: number;
-  channel: number;
+  mana: number[];        // per level (channel: per second)
+  anchor: string;        // sustained only ('' otherwise)
   prototype: boolean;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// emberPilgrim's rapid starter: fireball's starter version (0 mana, small blast). Not in the offer pool
-// (STARTER_SPELLS in data/spells/index.ts); uses the fireball behaviour and fx.
-export const EMBER_BOLT_LEVELS: SpellLevel[] = [
-  { cd: 0.42, dmg: 9, count: 1, radius: 1.2, speed: 24, burn: 1.5 },
-  { cd: 0.40, dmg: 10, count: 1, radius: 1.3, speed: 24, burn: 2 },
-  { cd: 0.40, dmg: 11, count: 1, radius: 1.4, speed: 25, burn: 2.5 },
-  { cd: 0.38, dmg: 13, count: 2, radius: 2.0, speed: 25, burn: 3, spread: 1.2 },
-  { cd: 0.36, dmg: 16, count: 2, radius: 2.2, speed: 26, burn: 3.5, spread: 1.4 },
-];
+/** Old cast type for the deprecated SpellSlotView.castType / offer-card label. */
+export function legacyCastType(aim: AimType, shape: Shape): CastType {
+  if (aim === 'point') return 'ground';
+  if (aim === 'none') return 'self';
+  return shape === 'cone' ? 'cone' : shape === 'beam' ? 'beam' : 'aimed';
+}
 
-// Prototype spells — absolute per-level overrides merged into SpellDef.levels by data/spells/index.ts.
+// ---------------------------------------------------------------------------------------------------------------
+// Level rows. MANUAL_LEVELS are merged over the authored rows (base.ts) so every other key survives; REPLACE_LEVELS
+// (the spells re-cut for v2) replace the authored rows entirely.
 // Numbers at a glance (Lv1 → Lv5):
-//   frostLances    aimed   cd 0.40→0.32  mana 0      dmg 9→12 per lance   range 16  (1 → 3 lances, pierce 2 → 5)
-//   chainLightning target  cd 0.55→0.45  mana 0      dmg 7→10 first hit   range 14  (4 → 6 targets, ×0.88 per jump)
-//   fireball       aimed   cd 1.1→0.9    mana 14→18  dmg 30→40 blast r2.5→3  range 16  (impact or aim point; 1 → 2 orbs at Lv4)
-//   stoneSpires    ground  cd 0.9→0.8    mana 28→32  dmg 60→100 r2.6→3.2 after 0.45→0.4 s  range 13 (+ ring of 6–8 spires)
-//   emberBolt      aimed   cd 0.42→0.36  mana 0      dmg 9→16 blast r1.2→2.2 (2 bolts at Lv4)  range 14  (emberPilgrim's starter)
+//   frostLances    rapid × direction  cd 0.40→0.32  0 mana   9→12 per lance (1 → 3 lances, pierce 2 → 5)
+//   chainLightning rapid × direction  cd 0.55→0.45  0 mana   7→10 first hit along the aim line (4 → 6 targets)
+//   fireball       tap × direction    cd 1.1→0.9    14→18    30→40 blast r2.5→3
+//   tidalWave      tap × direction    cd 7→6        8→10     wall half-width 2.5→3.5, 18–20 m, carries 4→7 m
+//   stoneSpires    tap × point        cd 0.9→0.8    28→32    60→100 r2.6→3.2 after 0.45→0.4 s
+//   prismRay       channel × direction  16→18 /s   5→7 per 0.1 s tick, reach 12→16, width 0.7→1.1
+//   umbralField    channel × point      12→14 /s   7→10 per 0.25 s tick, r3→3.8, follows the cursor ≤ 9 m/s
+//   galeBlades     sustained × none   cd 12 after   26       6→7.5 s of blades r3.2, 0.25 s ticks
+//   miasma         sustained × none   cd 11→10 after 18      5→6 s of trail, a cloud every 1.2 m
+//   gravityWell    sustained × point  cd 8→7 after  24       3 s pull → implosion
 export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
   frostLances: [
     { cd: 0.40, dmg: 9, count: 1, fan: 0, pierce: 2, speed: 28, reach: 16, width: 0.3, chill: 1 },
@@ -89,44 +103,109 @@ export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
     { cd: 0.85, dmg: 82, radius: 3.0, delay: 0.42, ring: 8, ringR: 1, ringDmg: 38, pillar: 4, aftershock: 0.5 },
     { cd: 0.8, dmg: 100, radius: 3.2, delay: 0.4, ring: 8, ringR: 1, ringDmg: 48, pillar: 4, aftershock: 0.5, starEvery: 4, pillarBlast: 30 },
   ],
+  // gravityWell keeps its authored behaviour rows; v2 only changes the cadence (long cooldown after the effect, 3 s pull)
+  gravityWell: [
+    { cd: 8, life: 3 }, { cd: 8, life: 3 }, { cd: 7.5, life: 3 }, { cd: 7.5, life: 3 }, { cd: 7, life: 3 },
+  ],
 };
 
-const PROTOTYPE: Record<string, Omit<CastProfile, 'prototype'>> = {
-  emberBolt: { castType: 'aimed', range: 14, aoe: 0, mana: [0, 0, 0, 0, 0], useful: 1.5, channel: 0 },
-  frostLances: { castType: 'aimed', range: 16, aoe: 0, mana: [0, 0, 0, 0, 0], useful: 1.2, channel: 0 },
-  chainLightning: { castType: 'target', range: 14, aoe: 0, mana: [0, 0, 0, 0, 0], useful: MANA.snap, channel: 0 },
-  fireball: { castType: 'aimed', range: 16, aoe: 2.5, mana: [14, 15, 16, 17, 18], useful: 3, channel: 0 },
-  stoneSpires: { castType: 'ground', range: 13, aoe: 2.6, mana: [28, 29, 30, 31, 32], useful: 2.6, channel: 0 },
+export const REPLACE_LEVELS: Record<string, SpellLevel[]> = {
+  // tidalWave: a wide wall of water launched along the aim. width = half-width of the wall front · reach = travel ·
+  // speed m/s · thick = wall depth · carry = metres an enemy is swept along (elite ×0.33, mini-boss ×0.15, boss 0) ·
+  // wet s · puddleEvery = one puddle per N m travelled (puddleR, puddleLife) · second = a second wave N s later ·
+  // tall = the wall hits floating enemies fully (no groundOnly half damage).
+  tidalWave: [
+    { cd: 7, dmg: 22, width: 2.5, reach: 18, speed: 11, thick: 1.4, carry: 4, wet: 4, puddleEvery: 6, puddleR: 1.6, puddleLife: 7 },
+    { cd: 7, dmg: 25, width: 3.5, reach: 18, speed: 11, thick: 1.4, carry: 4, wet: 4, puddleEvery: 6, puddleR: 1.6, puddleLife: 7 },
+    { cd: 6.5, dmg: 28, width: 3.5, reach: 20, speed: 12, thick: 1.4, carry: 7, wet: 4.5, puddleEvery: 6, puddleR: 1.6, puddleLife: 7 },
+    { cd: 6.5, dmg: 31, width: 3.5, reach: 20, speed: 12, thick: 1.4, carry: 7, wet: 4.5, puddleEvery: 3.5, puddleR: 2, puddleLife: 8 },
+    { cd: 6, dmg: 34, width: 3.5, reach: 20, speed: 12, thick: 1.6, carry: 7, wet: 5, puddleEvery: 3.5, puddleR: 2, puddleLife: 8, second: 0.6, tall: 1 },
+  ],
+  // prismRay: channelled beam. dmg per tick (tick s) to everything on the beam · reach · width (full) · turn rad/s cap ·
+  // refract: first enemy hit splits the beam ±30°, 8 m, 50 % · twin: two beams at ±twin rad around the aim.
+  // cd is unused (channels have no cooldown).
+  prismRay: [
+    { cd: 0.2, dmg: 5, tick: 0.1, reach: 12, width: 0.7, turn: 5 },
+    { cd: 0.2, dmg: 5.5, tick: 0.1, reach: 12, width: 1.1, turn: 5 },
+    { cd: 0.2, dmg: 6, tick: 0.1, reach: 16, width: 1.1, turn: 5.5 },
+    { cd: 0.2, dmg: 6.5, tick: 0.1, reach: 16, width: 1.1, turn: 5.5, refract: 1 },
+    { cd: 0.2, dmg: 7, tick: 0.1, reach: 16, width: 1.1, turn: 6, refract: 1, twin: 0.14 },
+  ],
+  // umbralField: channelled dark field at the cursor. dmg per tick (tick s) · radius · speed = max m/s toward the cursor ·
+  // curse (+taken) · linger s after leaving · slow inside · wraiths (death rule) · drain = extra lifesteal fraction vs
+  // cursed (capped by COMBAT.lifestealCapPerSecond) · second = radius fraction of a second field around the player.
+  umbralField: [
+    { cd: 0.2, dmg: 7, tick: 0.25, radius: 3, speed: 9, curse: 0.15, linger: 1.5, drain: 0.12 },
+    { cd: 0.2, dmg: 7.5, tick: 0.25, radius: 3.8, speed: 9, curse: 0.15, linger: 1.5, drain: 0.12 },
+    { cd: 0.2, dmg: 8, tick: 0.25, radius: 3.8, speed: 9, curse: 0.15, linger: 1.5, drain: 0.12, slow: 0.25, wraiths: 1 },
+    { cd: 0.2, dmg: 9, tick: 0.25, radius: 3.8, speed: 10, curse: 0.15, linger: 1.5, drain: 0.3, slow: 0.25, wraiths: 1 },
+    { cd: 0.2, dmg: 10, tick: 0.25, radius: 3.8, speed: 10, curse: 0.2, linger: 1.5, drain: 0.3, slow: 0.25, wraiths: 1, second: 0.6 },
+  ],
+  // galeBlades: blades whirl around the player for `dur` s. dmg per hit, one hit per enemy per `rehit` s, ticking every
+  // 0.25 s inside `radius` · count blades (damage × count / 3; visual blades) · knock m outward · lift: Airborne s
+  // (at most once per enemy per 2.5 s) · cyclone: on expiry a cyclone stays this many s (cycloneDmg per 0.5 s).
+  galeBlades: [
+    { cd: 12, dmg: 9, dur: 6, radius: 3.2, count: 3, rehit: 0.5, knock: 1.2 },
+    { cd: 12, dmg: 9.5, dur: 7.5, radius: 3.2, count: 3, rehit: 0.5, knock: 1.2 },
+    { cd: 12, dmg: 11, dur: 7.5, radius: 3.4, count: 3, rehit: 0.5, knock: 1.2, lift: 0.8 },
+    { cd: 12, dmg: 11.5, dur: 7.5, radius: 3.4, count: 5, rehit: 0.5, knock: 1.4, lift: 0.8 },
+    { cd: 12, dmg: 12, dur: 7.5, radius: 3.6, count: 5, rehit: 0.5, knock: 1.4, lift: 0.8, cyclone: 3, cycloneDmg: 14 },
+  ],
+  // miasma: for `dur` s after the cast the player leaves a poison cloud every `drop` m walked. dmg = the first puff's
+  // impact (r = radius) · radius / life of each cloud · tick s, stacks per tick · contagion (death rule) · drift: clouds
+  // creep toward enemies (m/s; 0 = stay) · pulse s / burst / stackCap as the authored cloud behaviour.
+  miasma: [
+    { cd: 11, dmg: 6, dur: 5, drop: 1.2, radius: 1.5, life: 3.5, tick: 0.5, stacks: 1, drift: 0 },
+    { cd: 11, dmg: 6.5, dur: 5, drop: 1.2, radius: 2, life: 3.5, tick: 0.5, stacks: 1, drift: 0 },
+    { cd: 11, dmg: 7, dur: 5.5, drop: 1.2, radius: 2, life: 5, tick: 0.5, stacks: 1, drift: 0, contagion: 1 },
+    { cd: 10.5, dmg: 7.5, dur: 5.5, drop: 1.2, radius: 2, life: 5, tick: 0.5, stacks: 1, drift: 0.7, contagion: 1 },
+    { cd: 10, dmg: 8, dur: 6, drop: 1.2, radius: 2, life: 5, tick: 0.5, stacks: 1, drift: 0.7, contagion: 1, pulse: 2, burst: 3, stackCap: 15 },
+  ],
 };
 
-/** Generic cast types (all non-prototype spells). Fusions inherit the majority parent's type; a 1–1 tie is broken by
- *  the fused spell's own shape (noted per entry). */
-export const GENERIC_CAST: Record<string, { castType: CastType; aoe: number; channel?: number; manaMul?: number }> = {
-  tidalWave: { castType: 'cone', aoe: 0 },
-  miasma: { castType: 'ground', aoe: 3 },
-  galeBlades: { castType: 'aimed', aoe: 0 },
-  prismRay: { castType: 'beam', aoe: 0, channel: 1.0, manaMul: 1.6 },   // outlier cap: in-run DPS was ~3.6× the generic median
-  umbralField: { castType: 'ground', aoe: 3.5 },
-  gravityWell: { castType: 'ground', aoe: 5 },
-  hellfire: { castType: 'ground', aoe: 4 },            // evolves fireball (aimed) but lands meteors on a point
-  thunderstorm: { castType: 'self', aoe: 0 },
-  absoluteZero: { castType: 'self', aoe: 0 },
-  infernoTornado: { castType: 'aimed', aoe: 0 },       // fireball aimed + galeBlades aimed → aimed (majority)
-  stormDeluge: { castType: 'ground', aoe: 7 },         // tidalWave cone + chainLightning target → tie → ground (rain field)
-  emSingularity: { castType: 'ground', aoe: 6 },       // chainLightning target + gravityWell ground → tie → ground (singularity)
-  thermalShock: { castType: 'aimed', aoe: 5 },         // fireball aimed + frostLances aimed → aimed (field at the aim point)
+// ---------------------------------------------------------------------------------------------------------------
+type ProfileRow = Omit<CastProfile, 'prototype' | 'castType' | 'anchor'> & { anchor?: string };
+const BASE: Record<string, ProfileRow> = {
+  frostLances: { input: 'rapid', aim: 'direction', shape: 'line', range: 16, aoe: 0, mana: [0, 0, 0, 0, 0] },
+  chainLightning: { input: 'rapid', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [0, 0, 0, 0, 0] },
+  fireball: { input: 'tap', aim: 'direction', shape: 'line', range: 16, aoe: 2.5, mana: [14, 15, 16, 17, 18] },
+  tidalWave: { input: 'tap', aim: 'direction', shape: 'beam', range: 18, aoe: 0, mana: [8, 8, 9, 9, 10] },
+  stoneSpires: { input: 'tap', aim: 'point', shape: 'circle', range: 13, aoe: 2.6, mana: [28, 29, 30, 31, 32] },
+  prismRay: { input: 'channel', aim: 'direction', shape: 'beam', range: 12, aoe: 0, mana: [16, 16, 17, 17, 18] },
+  umbralField: { input: 'channel', aim: 'point', shape: 'circle', range: 12, aoe: 3, mana: [12, 12, 13, 13, 14] },
+  galeBlades: { input: 'sustained', aim: 'none', shape: 'self', range: 3.2, aoe: 0, mana: [26, 26, 27, 27, 28], anchor: 'galeStorm' },
+  miasma: { input: 'sustained', aim: 'none', shape: 'self', range: 2, aoe: 0, mana: [18, 18, 19, 19, 20], anchor: 'miasmaTrail' },
+  gravityWell: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 5, mana: [24, 24, 25, 25, 26], anchor: 'gravityWell' },
+};
+/** Spells whose level `radius` is the hit radius at the aim point (reticle). */
+const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField']);
+
+/** Evolved / fused spells (redesign = next milestone): classified into the cell their CURRENT behaviour already has.
+ *  Mana / cooldown stay on the generic formula (genericProfile / genericCooldown). */
+export const GENERIC_CAST: Record<string, { input: InputModel; aim: AimType; shape: Shape; aoe: number; anchor?: string; manaMul?: number }> = {
+  hellfire: { input: 'tap', aim: 'point', shape: 'circle', aoe: 4 },                         // meteors on a point
+  thunderstorm: { input: 'sustained', aim: 'none', shape: 'self', aoe: 0, anchor: 'stormCloud' },   // cloud following the player
+  absoluteZero: { input: 'tap', aim: 'none', shape: 'self', aoe: 0 },                       // self nova + aura refresh
+  infernoTornado: { input: 'tap', aim: 'direction', shape: 'line', aoe: 0 },                // tornado launched toward the aim
+  stormDeluge: { input: 'sustained', aim: 'point', shape: 'circle', aoe: 7, anchor: 'stormDeluge' },  // storm cell over a point
+  emSingularity: { input: 'sustained', aim: 'point', shape: 'circle', aoe: 6, anchor: 'emSingularity' }, // stationary core
+  thermalShock: { input: 'tap', aim: 'point', shape: 'circle', aoe: 5 },                    // cold → heat at a point
 };
 
 export function genericProfile(id: string, autoCds: readonly number[], range: number): CastProfile {
-  const g = GENERIC_CAST[id] ?? { castType: 'aimed' as CastType, aoe: 0 };
+  const g = GENERIC_CAST[id] ?? { input: 'tap' as InputModel, aim: 'direction' as AimType, shape: 'line' as Shape, aoe: 0 };
   const mana = autoCds.map(cd => (cd <= 0.8 ? 0 : Math.round(cd * 6 * (g.manaMul ?? 1))));
-  const useful = g.castType === 'self' ? Math.max(4, range * 0.6) : g.aoe > 0 ? g.aoe : 1.5;
-  return { castType: g.castType, range, aoe: g.aoe, mana, useful, channel: g.channel ?? 0, prototype: false };
+  return {
+    input: g.input, aim: g.aim, shape: g.shape, castType: legacyCastType(g.aim, g.shape), range, aoe: g.aoe, mana,
+    anchor: g.anchor ?? '', prototype: false,
+  };
 }
 /** Manual cooldown for generic spells (short: mana is their limiter). */
 export function genericCooldown(autoCd: number): number { return Math.max(0.5, Math.round(autoCd * 0.6 * 100) / 100); }
 
-export function prototypeProfile(id: string): CastProfile | null {
-  const p = PROTOTYPE[id];
-  return p ? { ...p, prototype: true } : null;
+/** Designed profile of a base spell (null = generic). */
+export function baseProfile(id: string): CastProfile | null {
+  const p = BASE[id];
+  if (!p) return null;
+  return { ...p, anchor: p.anchor ?? '', castType: legacyCastType(p.aim, p.shape), prototype: RADIUS_RETICLE.has(id) };
 }

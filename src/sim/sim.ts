@@ -34,7 +34,7 @@ import './hostile';            // registers hostile fx behaviours at module load
 
 
 const FALLBACK_CHARACTER: CharacterDef = {
-  id: 'emberPilgrim', nameKo: '불의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'emberBolt',
+  id: 'emberPilgrim', nameKo: '불의 순례자', i18n: 'character.emberPilgrim', element: 'fire', startSpell: 'fireball',
   baseHp: 100, moveSpeed: 6.5, ultimate: 'overload', patch: {},
 };
 
@@ -104,6 +104,8 @@ export class Sim implements SimApi {
 
     mods.recomputeMods(ctx);
     ctx.player.hp = ctx.player.maxHp;
+    ctx.player.mana = ctx.player.maxMana;
+    spells.syncAutoSlots(ctx);
     spells.grantSpell(ctx, ch.startSpell, 1);
     for (const id of ch.extraStartSpells ?? []) spells.grantSpell(ctx, id, 1);
     for (const s of cfg.dev?.startSpells ?? []) spells.grantSpell(ctx, s.id, s.level);
@@ -175,7 +177,7 @@ export class Sim implements SimApi {
     let mx = Number.isFinite(raw.moveX) ? raw.moveX : 0, mz = Number.isFinite(raw.moveZ) ? raw.moveZ : 0;
     const l = Math.hypot(mx, mz);
     if (l > 1) { mx /= l; mz /= l; }
-    inp.moveX = mx; inp.moveZ = mz; inp.dash = !!raw.dash; inp.ultimate = !!raw.ultimate; inp.interact = !!raw.interact;
+    inp.moveX = mx; inp.moveZ = mz; inp.dash = !!raw.dash; inp.ultimate = false; inp.interact = !!raw.interact;   // no ultimate (v2)
     // manual casting input (control redesign): aim point + held slot bits; `cast` absent = legacy auto-cast
     const ci = ctx.cast;
     ci.prevHeld = ci.held;
@@ -217,7 +219,8 @@ export class Sim implements SimApi {
       }
       views.length = slots.length;
     }
-    for (let i = 0; i < slots.length; i++) spells.fillSlotView(ctx, slots[i], views[i]);
+    spells.syncAutoSlots(ctx);
+    for (let i = 0; i < slots.length; i++) spells.fillSlotView(ctx, slots[i], views[i], i);
     p.spells = views;
     p.passives = p.passiveViews;
     p.relics = p.relicViews;

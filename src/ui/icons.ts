@@ -5,6 +5,7 @@
 import type { ElementId } from '../data/elements';
 import { SPELLS } from '../data/spells/index';
 import { elUi } from './dom';
+import { spellArtUrl } from './art';
 
 export interface IconOpts {
   size?: number;            // px or omitted → 100% (fills its container; CSS sizes it)
@@ -12,6 +13,7 @@ export interface IconOpts {
   accent?: string;          // secondary colour, default derived
   cls?: string;             // extra class on <svg>
   title?: string;           // accessible title
+  svg?: boolean;            // spells: force the SVG glyph even when a painted raster icon exists
 }
 export type UiIconName =
   | 'reroll' | 'banish' | 'skip' | 'catalyst' | 'shard' | 'timer' | 'kills' | 'lock' | 'check' | 'weak' | 'resist'
@@ -273,6 +275,9 @@ function unknownGlyph(c: string): string {
 BASE_SPELL.emberBolt = BASE_SPELL.fireball;
 
 export function spellIcon(id: string, o?: IconOpts): string {
+  // painted raster icon (direction A) when one exists; the container's CSS sizes it and crops it to the diamond
+  const art = !o?.svg && !o?.size ? spellArtUrl(id) : null;
+  if (art) return `<img class="ico-art" src="${art}" alt="" draggable="false" decoding="async">`;
   const base = BASE_SPELL[id];
   if (base) return wrap(base.draw(o?.accent ?? elUi(base.el)), o, `spell-base el-${base.el}`);
   const evo = EVOLUTION_ELEMENT[id];
@@ -319,6 +324,9 @@ const PASSIVE: Record<string, Draw> = {
   ward: (c, a) => GLYPH.shield(c, a),
   lodestone: (c, a) => LS('M14 10 V30 C14 42 22 50 32 50 C42 50 50 42 50 30 V10', c, 8) + F('M10 6 H18 V14 H10 Z M46 6 H54 V14 H46 Z', a) + S(dia(32, 30, 4), a) + S(dia(22, 58, 2.6), a) + S(dia(42, 58, 2.6), a),
   vitality: (c, a) => GLYPH.heart(c, a) + S('M29 24 H35 V30 H41 V36 H35 V42 H29 V36 H23 V30 H29 Z', a),
+  // casting model v2: 마력 순환 (chalice of mana with a return stroke) · 자동 술식 (spellbook with a turning diamond)
+  manaFlow: (c, a) => fit(GLYPH.chalice(c, a), 32, 30, 0.85) + LS('M8 40 C4 52 18 60 32 60 C46 60 60 52 56 40', a, 3),
+  autoCast: (c, a) => fit(GLYPH.book(c, a), 32, 36, 0.85) + LS('M14 12 A24 24 0 0 1 50 12', a, 3) + S(poly(50, 4, 56, 13, 46, 15), a),
   deadeye: (c, a) => Ring(32, 32, 20, DK, 7) + Ring(32, 32, 20, c, 3.4) + LS('M32 2 V16 M32 48 V62 M2 32 H16 M48 32 H62', c, 3.2) + S(dia(32, 32, 7), a) + Ci(30, 30, 1.8, W, 0.7),
 };
 export function passiveIcon(id: string, o?: IconOpts): string {

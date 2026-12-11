@@ -31,33 +31,49 @@ playtest should answer:
 - Boss notes for later: untelegraphed body contact, phase-3 double patterns vs one dash charge, sweep beam only
   answerable by dashing through, ringOrb beams stacking with boss patterns.
 
-## Casting model v2 — implementation order (not started)
-1. Sim: input models `channel` (held, mana/s, min mana to start) and `sustained` (one press, N s; no re-cast while active
-   for 조준 없음, instance cap otherwise); remove cast type `target`; remove the ultimate (`ultCharge`, `F`, HUD meter,
-   weather / relic references); auto slots = held button (drop `usefulAt` guard and `MANA.autoReserve`), slot-bound,
-   unlocked by passive `autoCast` Lv1–2 (+1 on difficulty 0), from slot 5 backwards.
-2. Data: `prismRay` → channel × direction; `galeBlades` → sustained × none; `chainLightning` → direction aim; instance caps
-   for `miasma` / `umbralField` / `gravityWell`; mana classes per §0.6.
-3. UI: slot shows drain per second (channel) / remaining duration (sustained) / auto-capable marker; card tags for the
-   four input models and three aims; "연사형 소실" line on fusion cards; pause screen auto toggle limited to unlocked slots.
-4. Docs / manual: move manual §17 into §3 / §7 / §8 once built; `FX_CONTRACT.md` §9.1.
-5. Then re-author the evolution lines (§0.6 table) and continue with fusions.
-6. Fusion accessibility: `weightFusePartner` from Lv3 (`src/sim/offers.ts`); altar "replace" option when slots are full.
-7. World as spell material: first make the existing `WORLD_REACTIONS` visible (briefing / HUD / card lines name the
+## Casting model v2 — built 2026-12-11 (M1), not yet played by a person
+Done and checked (tsc clean, `npm test` 67/67, bot runs on seeds v1–v4, screen captures):
+- Sim: input models rapid / tap / channel / sustained and aims direction / point / none (`src/data/spells/cast.ts`,
+  `src/sim/spells/index.ts`); `target` cast type and the ultimate removed; auto slots are earned, slot-bound and behave
+  like a held button (passive `autoCast` Lv1–2, +1 on difficulty 0, from slot 5 backwards; guaranteed offer within the
+  first 4 level-ups); characters start with their element's base spell (`emberBolt` removed); mana gains (rapid hit +1,
+  reaction +3 ≤ 3/s, kill +0.5), `maxMana` / `manaRegen` / `manaCost` mods, passive `manaFlow`.
+- Base 10 re-cut: `prismRay` channel × direction, `umbralField` channel × point, `galeBlades` sustained × none,
+  `miasma` movement trail, `gravityWell` long cooldown, `tidalWave` long-cooldown sweeping wall, `chainLightning` along
+  the aim line. Sustained cooldown starts when the effect ends; channelling does not block other casts.
+- UI: ultimate removed everywhere; HUD slot states (per-second cost, remaining time ring, auto marker), reticle from
+  aim + shape, card tags input · aim · cost, "연사형 소실" on fuse cards, pause auto button only on auto rows.
+- VFX: bespoke visuals for `tidalWave`, `prismRay`, `umbralField`, `galeStorm` / `galeBlade` / `cyclone`,
+  `miasmaTrail` / `miasmaCloud`, `puddle`, chain-lightning miss. Two framework bugs fixed on the way (pooled ribbon /
+  decal colour arrays were shared → white lightning; effect-mesh shaders were not pre-warmed).
+- Manual regenerated: §3 / §7 / §8 describe the built model, §17 keeps only what is not built.
+Open after M1:
+- **All numbers are placeholders.** In bot runs the channels (`prismRay`, `umbralField`) and `miasma` do very little
+  damage because 6 mana/s cannot sustain them; `tidalWave` and `hellfire` dominate. Balance only after identities.
+- Evolved / fused spells are only CLASSIFIED into the grid; the three evolutions break "evolution keeps its cell"
+  (chainLightning rapid → thunderstorm sustained, with no warning on the evolve card). Re-author per §0.6.
+- A bot with a channel in an auto slot drains its mana forever (the bot switches that slot off); check how this feels
+  for a person.
+- Card footer pattern label for `galeBlades` still says '투사체' (`spellPatternId` in `src/ui/icons.ts`).
+- Echo-cast relic does not apply to sustained effects. Gamepad untested.
+
+## Next milestones (in this order unless the user says otherwise)
+1. Re-author the evolution lines (§0.6 table), then continue with fusions (전격 폭우 → sustained × none).
+2. Fusion accessibility: `weightFusePartner` from Lv3 (`src/sim/offers.ts`); altar "replace" option when slots are full.
+3. World as spell material: first make the existing `WORLD_REACTIONS` visible (briefing / HUD / card lines name the
    phenomenon; VFX pass on every env state — **their on-screen readability has not been checked**), then one signature
    phenomenon per weather.
-8. World laws: data table of laws, seal offer of 1-of-3 (reuses the offer screen), env / reaction hooks per law.
-9. Starter: remove `emberBolt`; `CHARACTERS[*].startSpell` = the element's base spell (emberPilgrim → `fireball`); drop the
-   "slot 0 must be a 0-mana rapid spell" rule in `src/data/defs.ts`.
-10. Mana economy: +mana on a rapid cast that hits, on a reaction (≤ 3/s), on a kill (to confirm); mana stats in
-    `ModValues`; a mana passive. `tidalWave`: long-cooldown sweeping wave (carry enemies, puddles in its wake).
-11. Base-spell re-cut (§0.6 grid): `miasma` → movement trail (sustained, no aim); `umbralField` → channel at the cursor
-    point with capped drain; `gravityWell` / `galeBlades` on long cooldowns; sustained cooldown starts at effect end;
-    channelling does not block other casts. `stoneSpires` unchanged. Then re-author the poison and dark evolution lines.
+4. World laws: data table of laws, seal offer of 1-of-3 (reuses the offer screen), env / reaction hooks per law.
 On hold (user): wards removing boss patterns. **Balance (mana, cooldowns, passives) only after identities are settled.**
-Known text / data mismatches found while reviewing the manual (2026-12-11): character unlocks are never granted (no code
-writes `unlockedCharacters`); `emSingularity` is missing from `REACTION_EXCLUSIONS` (magnetize); the "연사" card tag is
-cooldown-based, not mana-based; shards have no sink.
+Known text / data mismatches: character unlocks are never granted (no code writes `unlockedCharacters`);
+`emSingularity` is missing from `REACTION_EXCLUSIONS` (magnetize); shards have no sink.
+
+## UI art (user decision 2026-12-11: Codex image generation is allowed for UI quality)
+Direction chosen by the user from three candidates: **A frames (thin gold filigree) + B icons (rich painted)**.
+Spec and verification: `docs/game/art-spec.md`; briefs: `docs/game/codex-brief-ui-art*.md`; raw files `tools/ui/raw/`,
+alpha keying `tools/ui/key_alpha.py`, shipped files `public/assets/ui/`. `codex exec` must be run with `< /dev/null`
+(it otherwise waits on stdin forever when started in the background). Later batches: evolved / fused spell icons
+(after their redesign), passive and relic icons, portraits, element crests, title art.
 
 ## After the playtest (order to be confirmed with the feedback)
 1. Widen the manual design from 4 prototype spells to every base spell, then evolutions and the first fusions

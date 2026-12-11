@@ -1,55 +1,55 @@
-// [W3] prismRay 프리즘 광선 — SPELL_DATABASE §1.8. A beam from the player (length `reach` × weather beamLength, width 0.8,
-// chest height) centred on Best line(14, 0.8), sweeping `sweep` over 0.5 s (dmg once per enemy per sweep), then holding
-// 0.5 s at the end angle (holdDmg per 0.1 s). Every hit Purges (Light ×2 vs shields in combat).
-// Lv2 sweep 70°, 18 m · Lv3 Refraction: once per sweep the beam splits at the first elite/shielded enemy or crystal it
-// touches into 2 sub-beams ±30°, 8 m, 50 % · Lv4 Twin Rays: a mirrored beam sweeps the opposite arc · Lv5 the hold
-// becomes a Verdict lance on the Strongest in range (1.2 s, verdictDmg per 0.1 s, +5 % per tick, Purge); enemies killed
-// by Prism burst into 3 homing prism shards (8 m, 10 dmg). Light resonance: kills refract one 6 m ray at 50 %.
-// fx 'prismRay': x,z follow the player; dx,dz = current beam direction; length; radius = half-width.
-//   phase 0 sweep, 1 hold, 2 verdict. data[0] start angle, data[1] end angle (yaw rad, 0 = +Z), data[2] sweep t 0..1,
-//   data[3..4] refraction point x,z, data[5] refraction count (0/1; sub-beams at beam yaw ±30°, 8 m),
-//   data[6] verdict ramp (ticks). n[0] verdict target id, n[1] target idx hint, n[2] hold/verdict tick timer, n[3] 1 = Verdict beam, n[4] full beam length.
-// fx 'prismShard': homing shard (targetId), radius 0.3, hits once.
+// [W3] prismRay 프리즘 광선 — CASTING MODEL v2 (2026-12-11): channel × direction.
+// While the button is held a continuous beam (chest height) runs from the player toward the aim; its direction follows
+// the aim with a turn-rate cap (`turn` rad/s). Every `tick` s everything on the beam (capsule, half-width = width/2,
+// length `reach` × weather beamLength) takes `dmg` + Purge (Light ×2 vs shields in combat). Light world reactions along
+// the line every 0.1 s. Lv2 wider · Lv3 longer · Lv4 Refraction: the first enemy the beam hits (nearest along it) splits
+// it into two sub-beams ±30°, 8 m, 50 % (also on a crystal / frozen puddle it touches) · Lv5 Twin beams at ±`twin` rad
+// around the aim (two fx, both steered). Kill rules kept: light resonance refraction ray (death rule).
+// Ends when released / out of mana (fade 0.15 s, phase 2) or when not steered for > 1 step (slot gone, player dead).
+// fx 'prismRay': x,z = player; dx,dz = current beam direction; length; radius = half-width; phase 1 active, 2 ending.
+//   data[3..4] refraction point x,z, data[5] = 1 while a refraction is active this tick (sub-beams at beam yaw ±30°, 8 m),
+//   data[6] = twin offset (rad, 0 for a single beam). n[0] target yaw, n[1] tick timer, n[14] last steer tick.
+// fx 'prismShard': homing shard (targetId), radius 0.3, hits once (kept for the death rule; no level spawns it now).
 import type { SimCtx, SpellSlotRt } from '../../ctx';
 import { type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF, resolveEnemy } from '../../enemyStore';
+import { resolveEnemy } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { registerDeathRule } from '../../statuses';
-import { nearestEnemy, queryCapsule, queryCircle, strongestEnemy } from '../../spatial';
+import { nearestEnemy, queryCapsule, queryCircle } from '../../spatial';
 import { resonanceFactor, weatherMul, worldReactionLine } from '../../environment';
-import { CAST, fxSpec, spawnSpellFx, envelope, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
+import { CAST, CHANNEL_OUT, fxSpec, spawnSpellFx, envelope, channelReleased, steered, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
 
-const SWEEP_T = 0.5, HOLD_T = 0.5, VERDICT_T = 1.2, TICK = 0.1;
 const REFRACT_ANG = Math.PI / 6, REFRACT_LEN = 8, REFRACT_MUL = 0.5;
-const SHARD_RANGE = 8, SHARD_DMG = 10, SHARD_SPEED = 14;
+const SHARD_RANGE = 8, SHARD_SPEED = 14;
 const RES_RAY = 6;
 const Q = new Int32Array(2048);
 const QD = new Int32Array(256);
 const RS: HitSpec = { amount: 0, elements: ['light'], spellId: 'prismRay', slot: -1, purge: true, noCrit: true };
+
+function wrap(a: number): number { return Math.atan2(Math.sin(a), Math.cos(a)); }
 
 export const prismRay: SpellBehaviour = {
   kind: 'prismRay',
   cast(ctx, slot, p, t) {
     const pl = ctx.player;
     const aim = Math.atan2(t.dx, t.dz);
-    const sweep = p.sweep ?? 0.698;
-    const len = (p.reach ?? 14) * Math.sqrt(CAST.area) * weatherMul(ctx, 'beamLength');
-    const tail = p.verdict ? VERDICT_T : (p.hold ?? HOLD_T);
-    const beams = p.twin ? 2 : 1;
-    for (let k = 0; k < beams; k++) {
-      const c = k === 0 ? aim : aim + Math.PI;
-      // the twin mirrors the sweep: opposite arc, opposite rotation
-      const a0 = k === 0 ? c - sweep / 2 : c + sweep / 2;
-      const a1 = k === 0 ? c + sweep / 2 : c - sweep / 2;
+    const len = (p.reach ?? 12) * Math.sqrt(CAST.area) * weatherMul(ctx, 'beamLength');
+    const offs = p.twin ? [-p.twin, p.twin] : [0];
+    for (const off of offs) {
+      const a = aim + off;
       const f = spawnSpellFx(ctx, slot, {
-        kind: 'prismRay', x: pl.x, y: 1.3, z: pl.z, dx: Math.sin(a0), dz: Math.cos(a0), radius: (p.width ?? 0.8) * 0.5 * CAST.area,
-        length: len, life: (p.sweepT ?? SWEEP_T) + (k === 0 ? tail : (p.hold ?? HOLD_T)), dmg: p.dmg, phase: 0,
+        kind: 'prismRay', x: pl.x, y: 1.3, z: pl.z, dx: Math.sin(a), dz: Math.cos(a), radius: (p.width ?? 0.8) * 0.5 * CAST.area,
+        length: len, life: Infinity, dmg: p.dmg, phase: 1,
       });
       if (!f) continue;
-      f.data[0] = a0; f.data[1] = a1; f.data[2] = 0; f.n[0] = -1; f.n[2] = 0;
-      f.n[3] = k === 0 && p.verdict ? 1 : 0; f.n[4] = len;     // only the primary beam becomes the Verdict lance
+      f.n[0] = a; f.n[1] = 0; f.data[6] = off;
+      steered(ctx, f);
+      CHANNEL_OUT.push(f);
     }
+  },
+  steer(_ctx, _slot, f, t) {
+    f.n[0] = Math.atan2(t.dx, t.dz) + f.data[6];
   },
 };
 
@@ -73,14 +73,14 @@ function refract(ctx: SimCtx, f: FxRt, x: number, z: number): void {
   f.data[3] = x; f.data[4] = z; f.data[5] = 1;
   const base = Math.atan2(f.dx, f.dz);
   const s = fxSpec(f, f.dmg * REFRACT_MUL);
-  s.purge = true; s.status = 'purge'; s.originX = x; s.originZ = z;
+  s.purge = true; s.status = 'purge'; s.originX = x; s.originZ = z; s.noCrit = true;
   const e = ctx.enemies;
   for (let k = -1; k <= 1; k += 2) {
     const a = base + k * REFRACT_ANG;
     const dx = Math.sin(a), dz = Math.cos(a);
     const n = queryCapsule(ctx, x + dx * 0.3, z + dz * 0.3, x + dx * REFRACT_LEN, z + dz * REFRACT_LEN, f.radius, Q);
     for (let j = 0; j < n; j++) if (e.state[Q[j]] === EnemyState.Alive) hitEnemy(ctx, Q[j], s);
-    worldReactionLine(ctx, x, z, x + dx * REFRACT_LEN, z + dz * REFRACT_LEN, f.radius, 'light', f.depth);
+    if ((ctx.tick + f.id) % 6 === 0) worldReactionLine(ctx, x, z, x + dx * REFRACT_LEN, z + dz * REFRACT_LEN, f.radius, 'light', f.depth);
   }
 }
 
@@ -89,82 +89,43 @@ registerSpellFx('prismRay', (ctx, f) => {
   const p = f.params;
   f.x = pl.x; f.z = pl.z;
   f.n[Y_OFF] = 1.3;
-  const sweepT = p?.sweepT ?? SWEEP_T;
-  const e = ctx.enemies;
-  f.power = envelope(f.age, f.life, 0.05, 0.1);
-  if (f.age < sweepT) {
-    // ---- sweep: once per enemy
-    f.phase = 0;
-    const u = f.age / sweepT;
-    const a = f.data[0] + (f.data[1] - f.data[0]) * u;
-    f.data[2] = u;
-    f.dx = Math.sin(a); f.dz = Math.cos(a);
-    const x0 = f.x + f.dx * 0.4, z0 = f.z + f.dz * 0.4, x1 = f.x + f.dx * f.length, z1 = f.z + f.dz * f.length;
-    const n = queryCapsule(ctx, x0, z0, x1, z1, f.radius, Q);
-    if (n > 0) {
-      const s = fxSpec(f);
-      s.purge = true; s.status = 'purge';
-      let rx = NaN, rz = NaN, best = Infinity;
-      for (let j = 0; j < n; j++) {
-        const i = Q[j];
-        if (e.state[i] !== EnemyState.Alive || !fxCanHitOnce(f, e.id[i])) continue;
-        if (p?.refract && f.data[5] === 0 && (e.elite[i] > 0 || e.shield[i] > 0 || (e.flags[i] & EF.Shielded) !== 0)) {
-          const d = (e.x[i] - f.x) * f.dx + (e.z[i] - f.z) * f.dz;
-          if (d < best) { best = d; rx = e.x[i]; rz = e.z[i]; }
-        }
-        hitEnemy(ctx, i, s);
-      }
-      if (!Number.isNaN(rx)) refract(ctx, f, rx, rz);
-    }
-    if (p?.refract && f.data[5] === 0 && crystalTouched(ctx, x0, z0, x1, z1, f.radius, CP)) refract(ctx, f, CP.x, CP.z);
-    if ((ctx.tick + f.id) % 6 === 0) worldReactionLine(ctx, x0, z0, x1, z1, f.radius, 'light', f.depth);
-    return;
-  }
-  f.data[2] = 1;
-  f.n[2] -= ctx.dt;
-  if (p?.verdict && f.n[3] === 1) {
-    // ---- Verdict lance on the Strongest in range (kept while it lives)
-    f.phase = 2;
-    let i = f.n[0] >= 0 ? resolveEnemy(e, f.n[0], f.n[1] | 0) : -1;
-    if (i < 0) {
-      i = strongestEnemy(ctx, pl.x, pl.z, f.n[4]);
-      if (i < 0) { f.power = Math.min(f.power, 0.3); return; }
-      f.n[0] = e.id[i];
-    }
-    f.n[1] = i;
-    const dx = e.x[i] - pl.x, dz = e.z[i] - pl.z, l = Math.hypot(dx, dz);
-    if (l > 1e-3) { f.dx = dx / l; f.dz = dz / l; }
-    if (f.n[2] > 0) return;
-    f.n[2] += TICK;
-    const s = fxSpec(f, (p.verdictDmg ?? 6) * (1 + 0.05 * f.data[6]));
-    s.purge = true; s.status = 'purge'; s.noCrit = true;
-    f.data[6]++;
-    // single-target lance (the anti-elite part of the kit); length tracks the target for the renderer
-    f.length = Math.min(f.n[4], l + 0.5);
-    hitEnemy(ctx, i, s);
-    return;
-  }
-  // ---- hold at the end angle: holdDmg per 0.1 s
-  f.phase = 1;
-  const a = f.data[1];
+  f.power = envelope(f.age, f.life, 0.05, 0.15);
+  if (channelReleased(ctx, f)) return;
+  // turn toward the aim with a rate cap
+  const cur = Math.atan2(f.dx, f.dz);
+  const diff = wrap(f.n[0] - cur);
+  const maxTurn = (p?.turn ?? 5) * ctx.dt;
+  const a = cur + Math.max(-maxTurn, Math.min(maxTurn, diff));
   f.dx = Math.sin(a); f.dz = Math.cos(a);
-  if (f.n[2] > 0) return;
-  f.n[2] += TICK;
-  const s = fxSpec(f, p?.holdDmg ?? 3);
-  s.purge = true; s.status = 'purge'; s.noCrit = true;
-  const n = queryCapsule(ctx, f.x + f.dx * 0.4, f.z + f.dz * 0.4, f.x + f.dx * f.length, f.z + f.dz * f.length, f.radius, Q);
-  for (let j = 0; j < n; j++) if (e.state[Q[j]] === EnemyState.Alive) hitEnemy(ctx, Q[j], s);
+  f.n[1] -= ctx.dt;
+  if (f.n[1] > 0) return;
+  f.n[1] += p?.tick ?? 0.1;
+  const e = ctx.enemies;
+  const x0 = f.x + f.dx * 0.4, z0 = f.z + f.dz * 0.4, x1 = f.x + f.dx * f.length, z1 = f.z + f.dz * f.length;
+  const n = queryCapsule(ctx, x0, z0, x1, z1, f.radius, Q);
+  f.data[5] = 0;
+  let rx = NaN, rz = NaN, best = Infinity;
+  if (n > 0) {
+    const s = fxSpec(f);
+    s.purge = true; s.status = 'purge'; s.noCrit = true;
+    for (let j = 0; j < n; j++) {
+      const i = Q[j];
+      if (e.state[i] !== EnemyState.Alive) continue;
+      if (p?.refract) {
+        const d = (e.x[i] - f.x) * f.dx + (e.z[i] - f.z) * f.dz;
+        if (d < best) { best = d; rx = e.x[i]; rz = e.z[i]; }
+      }
+      hitEnemy(ctx, i, s);
+    }
+  }
+  if (p?.refract) {
+    if (!Number.isNaN(rx)) refract(ctx, f, rx, rz);
+    else if (crystalTouched(ctx, x0, z0, x1, z1, f.radius, CP)) refract(ctx, f, CP.x, CP.z);
+  }
+  worldReactionLine(ctx, x0, z0, x1, z1, f.radius, 'light', f.depth);
 });
 
-/** Once-per-sweep memory (hitEvery 0 semantics of fxCanHit, inlined to avoid importing the time argument). */
-function fxCanHitOnce(f: FxRt, id: number): boolean {
-  const n = f.hitN < f.hitIds.length ? f.hitN : f.hitIds.length;
-  for (let k = 0; k < n; k++) if (f.hitIds[k] === id) return false;
-  f.hitIds[f.hitN % f.hitIds.length] = id; f.hitN++;
-  return true;
-}
-
-// ---- death rule: Lv5 prism shards, light-resonance refraction ray
+// ---- death rule: Lv5-era prism shards (params.shards, unused by v2 levels), light-resonance refraction ray
 function slotOf(ctx: SimCtx): { slot: SpellSlotRt; idx: number } | null {
   const slots = ctx.spells.slots;
   for (let k = 0; k < slots.length; k++) if (slots[k].id === 'prismRay') return { slot: slots[k], idx: k };
@@ -184,7 +145,7 @@ registerDeathRule('prismRay', (ctx, i, cause, params, depth) => {
       const k = QD[j];
       if (k === i || e.state[k] !== EnemyState.Alive) continue;
       const f = spawnSpellFx(ctx, so.slot, {
-        kind: 'prismShard', x, y: 1.2, z, radius: 0.3, life: 1.2, dmg: SHARD_DMG, owner: so.idx, depth,
+        kind: 'prismShard', x, y: 1.2, z, radius: 0.3, life: 1.2, dmg: 10, owner: so.idx, depth,
       });
       if (!f) break;
       f.targetId = e.id[k]; f.targetIdx = k;
@@ -228,4 +189,3 @@ registerSpellFx('prismShard', (ctx, f) => {
   f.x += f.dx * st; f.z += f.dz * st;
   f.n[Y_OFF] = 1.2;
 });
-

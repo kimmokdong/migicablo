@@ -1,5 +1,6 @@
 // [W4] Modifier aggregation from character + passives + relics; passive/relic ownership.
 import { BALANCE } from '../data/balance';
+import { MANA } from '../data/spells/cast';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
 import type { ModPatch } from '../data/defs';
 import { ELEMENT_IDS, ELEMENTS } from '../data/elements';
@@ -11,7 +12,7 @@ const ZERO = {
   damage: 0, cooldown: 0, area: 0, duration: 0, projSpeed: 0, projectiles: 0, pierce: 0, chains: 0,
   critChance: 0, critMul: 0, statusPotency: 0, statusDuration: 0, reactionPotency: 0, moveSpeed: 0, maxHp: 0,
   armor: 0, regen: 0, pickupRadius: 0, dashCharges: 0, dashCooldown: 0, xpGain: 0, shieldOnKill: 0,
-  lifesteal: 0, ultCharge: 0, offerCards: 0, luck: 0,
+  lifesteal: 0, offerCards: 0, luck: 0, maxMana: 0, manaRegen: 0, manaCost: 0,
 } satisfies Omit<Mods, 'elemDamage' | 'rules'>;
 /** Scalar ModValues keys in a fixed order (also used by offers.ts to describe passive/relic cards). */
 export const STAT_KEYS = Object.keys(ZERO) as Array<keyof typeof ZERO>;
@@ -50,6 +51,14 @@ export function recomputeMods(ctx: SimCtx): void {
   mods.armor = Math.min(BALANCE.maxArmor, mods.armor);
   mods.critChance = Math.min(1, mods.critChance);
   mods.lifesteal = Math.min(0.5, mods.lifesteal);
+  mods.manaCost = Math.min(MANA.costCap, Math.max(0, mods.manaCost));
+  // mana axes (casting model v2): max mana keeps the current fraction, regen is base + bonus
+  const maxMana = Math.max(1, MANA.max + mods.maxMana);
+  if (player.maxMana !== undefined && player.maxMana !== maxMana) {
+    const ratio = player.maxMana > 0 ? (player.mana ?? 0) / player.maxMana : 1;
+    player.maxMana = maxMana; player.mana = Math.min(maxMana, Math.max(0, ratio * maxMana));
+  }
+  if (player.manaRegen !== undefined) player.manaRegen = Math.max(0, MANA.regen + mods.manaRegen);
 
   const hpRatio = player.maxHp > 0 ? player.hp / player.maxHp : 1;
   const maxHp = Math.max(1, (player.baseMaxHp + mods.maxHp) * maxHpMultiplier);

@@ -7,7 +7,6 @@
 .hud-portrait { position: relative; width: 5.2rem; height: 5.2rem; flex: none; z-index: 1; }
 .hud-portrait .ring { position: absolute; inset: 0; }
 .hud-portrait .ring .track { stroke: rgba(0,0,0,0.65); }
-.hud-portrait .ring .charge { stroke: url(#hud-ult-grad); transition: stroke-dashoffset 160ms linear; }
 .hud-portrait .face {
   position: absolute; inset: 0.55rem; border-radius: 50%; overflow: hidden;
   background: radial-gradient(circle at 50% 35%, #3a2a4d 0%, #17101f 60%, #0b0710 100%);
@@ -25,17 +24,6 @@
 .hud-portrait .lvbadge::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
 }
-.hud-portrait.ult-ready .ring .charge { animation: hud-ult-pulse 1.2s ease-in-out infinite; }
-.hud-portrait.ult-ready::after {
-  content: ''; position: absolute; inset: -0.3rem; border-radius: 50%;
-  box-shadow: 0 0 1.2rem rgba(255, 207, 107, 0.65), inset 0 0 0.8rem rgba(255, 207, 107, 0.4);
-  animation: ui-glow-pulse 1.2s ease-in-out infinite;
-}
-.hud-portrait.ult-active::after {
-  content: ''; position: absolute; inset: -0.4rem; border-radius: 50%;
-  box-shadow: 0 0 1.6rem rgba(255, 140, 80, 0.8); animation: ui-glow-pulse 0.4s ease-in-out infinite;
-}
-@keyframes hud-ult-pulse { 50% { filter: brightness(1.6) drop-shadow(0 0 4px #ffcf6b); } }
 
 .hud-vitals {
   position: relative; display: flex; flex-direction: column; gap: 0.28rem;
@@ -70,8 +58,6 @@
 .hud-dash .dp { position: relative; width: 0.82rem; height: 0.82rem; transform: rotate(45deg); background: rgba(0,0,0,0.65); box-shadow: inset 0 0 0 1px var(--xp); }
 .hud-dash .dp > i { position: absolute; inset: 2px; background: linear-gradient(135deg, var(--xp-hi), var(--xp)); transform-origin: center; will-change: transform; }
 .hud-dash .dp.ready > i { box-shadow: 0 0 6px var(--xp); }
-.hud-ulttag { font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.08em; color: var(--text-3); display: flex; align-items: center; gap: 0.35rem; }
-.hud-ulttag.ready { color: var(--ult); text-shadow: 0 0 0.5rem rgba(255,207,107,0.6); }
 
 /* ── Top-centre: world name, timer, environment ──────────────────────────────────── */
 .hud-tc { position: absolute; left: 50%; top: 0.8rem; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; }
@@ -145,8 +131,11 @@
 
 /* ── Bottom-left: spell slots + passives ─────────────────────────────────────────── */
 .hud-bl { position: absolute; left: 1.4rem; bottom: 1.75rem; display: flex; align-items: flex-end; gap: 1.1rem; }
-.hud-slots { display: flex; gap: 0.35rem; align-items: flex-start; }
-.slot { --c: var(--gold); --c2: var(--gold); position: relative; width: 4.3rem; display: flex; flex-direction: column; align-items: center; }
+.hud-slots { display: flex; gap: 0.15rem; align-items: flex-start; }
+/* Each slot owns a 5.6rem box: the 4.3rem diamond is centred, the key label sits above it, the cost (or per-second
+   cost / seconds left) in the top-right corner of the box, the auto marker in the bottom-left corner, level + pips
+   below. Nothing reaches into the neighbouring slot's box. */
+.slot { --c: var(--gold); --c2: var(--gold); position: relative; width: 5.6rem; display: flex; flex-direction: column; align-items: center; }
 .slot .sd-wrap { position: relative; width: 4.3rem; height: 4.3rem; }
 .slot .edge, .slot .face, .slot .cd, .slot .glow { position: absolute; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .slot .edge { inset: 0; background: linear-gradient(135deg, var(--gold-hi) 0%, var(--gold-mid) 40%, var(--gold-lo) 62%, var(--gold) 100%); }
@@ -259,19 +248,41 @@
 .hud.dim .hud-tc, .hud.dim .hud-boss { opacity: 0; transition: opacity 200ms; }
 
 /* ── manual casting: mana bar, key labels, mana cost, auto-cast marker ─────────────────────────────────────────── */
-.hud-mana { height: 0.5rem; margin-top: 0.22rem; width: 12.5rem; }
+.hud-manarow { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.22rem; }
+.hud-mana { height: 0.5rem; width: 12.5rem; }
 .hud-mana .fill { background: linear-gradient(180deg, #a9d4ff 0%, #4b8df0 45%, #2a56b8 100%); }
-.hud-mana .mnum { position: absolute; left: calc(100% + 0.4rem); top: 50%; transform: translateY(-50%); font-size: var(--fs-xs); font-family: var(--font-display); color: #b9d6ff; letter-spacing: 0.03em; }
+.hud-manarow .mnum { font-size: var(--fs-xs); font-family: var(--font-display); color: #b9d6ff; letter-spacing: 0.03em; }
 .hud-mana.hit { animation: hud-bar-hit 260ms ease-out; box-shadow: 0 0 0 1px #6fa8ff, 0 0 10px #4b8df0; }
 .slot .skey { position: absolute; left: 50%; top: -0.75rem; transform: translateX(-50%); z-index: 2; padding: 0 0.3rem; min-width: 1.1rem; text-align: center; white-space: nowrap;
   font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs); letter-spacing: 0.04em; color: #fff6d8;
   background: rgba(10,7,16,0.85); box-shadow: inset 0 0 0 1px var(--gold-mid); border-radius: 0.2rem; }
 .slot .skey:empty, .slot .scost:empty { display: none; }
-.slot .scost { position: absolute; right: -0.15rem; bottom: 0.55rem; z-index: 2; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs); color: #9cc6ff; }
-.slot .sauto { position: absolute; left: -0.1rem; bottom: 0.55rem; z-index: 2; width: 0.95rem; height: 0.95rem; border-radius: 50%; display: none;
-  background: conic-gradient(from 0deg, #8fe8a8, #2f9a58, #8fe8a8); box-shadow: 0 0 6px #5fd08a, inset 0 0 0 2px #0c1a12; animation: ui-spin 2.2s linear infinite; }
-.slot.auto .sauto { display: block; }
-.slot.auto .edge { box-shadow: 0 0 0 1px #5fd08a; }
+.slot .scost { position: absolute; right: -0.62rem; top: 0.22rem; line-height: 1; padding: 0.1rem 0.22rem; text-align: right; white-space: nowrap; background: rgba(10,7,16,0.82); box-shadow: inset 0 0 0 1px rgba(212,176,106,0.22); text-shadow: 0 1px 0 #000, 0 0 3px #000; z-index: 2; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs); color: #9cc6ff; }
+.slot.inchan .scost { color: #b9a6ff; }
+/* auto slot marker (casting model v2): a small diamond on every unlocked auto slot position, even when empty.
+   off = dark plate with a gold outline · on = green, lit, with a green rim on the slot */
+.slot .sauto { position: absolute; left: -0.45rem; top: 3.05rem; z-index: 2; width: 0.9rem; height: 0.9rem; display: none; transform: rotate(45deg);
+  background: #0c0912; box-shadow: inset 0 0 0 1px var(--gold-mid), 0 0 0 1px rgba(0,0,0,0.7); }
+.slot .sauto::after { content: ''; position: absolute; inset: 0.24rem; background: rgba(212,176,106,0.35); }
+.slot.autocap .sauto { display: block; }
+.slot.auto .sauto { background: linear-gradient(135deg, #c8f5d4, #5fd08a 55%, #23784a); box-shadow: inset 0 0 0 1px #e8ffe9, 0 0 0.45rem #5fd08a; }
+.slot.auto .sauto::after { background: #0c1a12; inset: 0.27rem; animation: slot-auto-tick 1.4s ease-in-out infinite; }
+@keyframes slot-auto-tick { 50% { background: #e8ffe9; } }
+.slot.auto .glow { inset: -0.25rem; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: rgba(95,208,138,0.55); z-index: 0; animation: none; }
+/* effect running (sustained: time left · channel: mana left while channelling): a bright diamond ring OUTSIDE the edge
+   that drains clockwise — the cooldown is the dark wipe INSIDE the face */
+.slot .run { position: absolute; inset: -0.3rem; display: none; z-index: 1;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 7%, 7% 50%, 50% 93%, 93% 50%, 50% 7%);
+  background: conic-gradient(from 0deg, color-mix(in srgb, var(--c) 55%, #fff) calc(var(--act, 0) * 360deg), rgba(0,0,0,0.55) 0); }
+.slot.sustaining .run, .slot.channeling .run { display: block; }
+.slot.sustaining .scost { color: color-mix(in srgb, var(--c) 45%, #fff); text-shadow: 0 0 0.4rem var(--c), 0 1px 0 #000; }
+.slot.sustaining .sicon { filter: drop-shadow(0 0 0.5rem var(--c)) brightness(1.25); }
+.slot.channeling .run { animation: slot-channel 0.6s ease-in-out infinite; }
+.slot.channeling .sicon { filter: drop-shadow(0 0 0.6rem var(--c)) brightness(1.35); }
+.slot.channeling .sd-wrap { transform: scale(1.06); }
+.slot.channeling .face { background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--c) 55%, #1c1426) 0%, #120c1a 70%, #08060c 100%); }
+.slot.channeling .scost { color: #efe6ff; text-shadow: 0 0 0.4rem #b9a6ff, 0 1px 0 #000; }
+@keyframes slot-channel { 50% { filter: brightness(1.7); } }
 .slot.nomana .sicon { filter: grayscale(0.85) brightness(0.6); }
 .slot.nomana .scost { color: #ff8a8a; }
 .slot .sfail { position: absolute; left: 50%; bottom: 100%; margin-bottom: 1.5rem; transform: translateX(-50%); white-space: nowrap; pointer-events: none;
@@ -290,3 +301,27 @@
 .hud-hint .hrow { display: inline-flex; align-items: center; gap: 0.3rem; }
 .hud-hint .key { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; padding: 0 0.3rem; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs);
   color: #fff6d8; background: rgba(10,7,16,0.9); box-shadow: inset 0 0 0 1px var(--gold-mid); border-radius: 0.2rem; }
+
+/* ── UI art: painted slot frame + raster spell icons (scoped to html.ui-art; the gradient edge is the fallback) ── */
+.slot .frame { position: absolute; inset: 0; z-index: 1; display: none; pointer-events: none;
+  background: var(--art-slot) center / 100% 100% no-repeat;
+  /* dark halo so the thin gold stays readable on bright ground */
+  filter: drop-shadow(0 0 1px rgba(0,0,0,0.95)) drop-shadow(0 0 2.5px rgba(0,0,0,0.75)); }
+html.ui-art .slot .frame { display: block; }
+/* the edge becomes a state tint behind the frame: invisible on plain slots, a soft coloured rim when mastered /
+   evolved / fused / legendary (same gradients as before) */
+html.ui-art .slot .edge { inset: 0.12rem; opacity: 0; }
+html.ui-art .slot.mastered .edge, html.ui-art .slot.evolved .edge, html.ui-art .slot.fused .edge, html.ui-art .slot.legendary .edge { opacity: 0.9; inset: -0.08rem; filter: blur(1.5px); }
+html.ui-art .slot .face { inset: 0.2rem; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c) 22%, #1c1426) 0%, #120c1a 62%, #08060c 100%); }
+html.ui-art .slot.empty .face, html.ui-art .slot.locked .face { background: rgba(8,6,12,0.72); }
+html.ui-art .slot .cd { inset: 0.2rem; }
+html.ui-art .slot.locked .frame { filter: grayscale(1) brightness(0.55) drop-shadow(0 0 1px #000); }
+html.ui-art .slot.empty .frame { opacity: 0.75; }
+.slot .sicon:has(> .ico-art) { inset: 0.24rem; filter: none; }
+.slot.nomana .sicon:has(> .ico-art) { filter: grayscale(0.5) brightness(0.82); }
+.slot.channeling .sicon:has(> .ico-art), .slot.sustaining .sicon:has(> .ico-art) { filter: brightness(1.25) saturate(1.15); }
+/* portrait ring */
+.hud-portrait .pframe { position: absolute; inset: -0.05rem; display: none; pointer-events: none;
+  background: var(--art-portrait) center / 100% 100% no-repeat; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)) drop-shadow(0 0 3px rgba(0,0,0,0.6)); }
+html.ui-art .hud-portrait .pframe { display: block; }
+html.ui-art .hud-portrait .ring { display: none; }

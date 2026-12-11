@@ -118,9 +118,12 @@ export interface ModValues {
   xpGain: number;          // additive bonus
   shieldOnKill: number;    // shield points per kill (shield capped at 25% maxHp)
   lifesteal: number;       // fraction of spell damage healed (capped 0.5 hp/s worth per hit stream; see mods.ts)
-  ultCharge: number;       // additive bonus to ultimate charge gain
   offerCards: number;      // flat extra cards (3 base)
   luck: number;            // additive; raises rare card/relic rarity odds
+  // ---- casting model v2 (2026-12-11): mana axes (replace the removed ultimate's ultCharge)
+  maxMana: number;         // flat extra max mana (base MANA.max)
+  manaRegen: number;       // flat extra mana per second (base MANA.regen)
+  manaCost: number;        // mana cost reduction fraction, additive, capped at MANA.costCap (cast cost and channel drain)
 }
 export type ModPatch = Partial<ModValues> & { elemDamage?: Partial<Record<ElementId, number>>; rules?: string[] };
 
@@ -140,9 +143,10 @@ export interface RelicDef {
 }
 export interface CharacterDef {
   id: string; nameKo: string; i18n: string;
-  element: ElementId; startSpell: string;          // slot 0 (LMB): must be a 0-mana rapid spell (manual casting)
+  element: ElementId; startSpell: string;          // slot 0: the character element's base spell (any input model)
   extraStartSpells?: string[];                     // further starting spells (slots 1..), e.g. the character's signature spell
   baseHp: number; moveSpeed: number;
-  ultimate: string;                    // 'overload' (원소 폭주)
+  /** @deprecated casting model v2 removed the ultimate; kept (always 'overload') only so the character screen compiles. */
+  ultimate: string;
   patch: ModPatch;                     // passive trait
 }

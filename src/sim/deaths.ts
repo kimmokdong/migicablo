@@ -1,4 +1,4 @@
-// [W2] Kill bookkeeping: state → Dying, kill event, XP/heal/catalyst drops (elite catalyst pity), ult charge, stats,
+// [W2] Kill bookkeeping: state → Dying, kill event, XP/heal/catalyst drops (elite catalyst pity), mana gain, stats,
 // mutation death effects (splitting, volatile), splitter children, then ctx.hooks.onKill.
 //
 // killEnemy is the ONLY way an enemy dies (combat calls it at hp ≤ 0, movement calls it with {fell:true} when the fall
@@ -9,7 +9,7 @@
 //   LOOT.healFraction (fraction of player max HP — W1's pickup applies it). Elites (elite 1/2): catalyst with pity
 //   (chance = catalystChance + catalystGrowth × elites-without-drop; guaranteed when progress.eliteCatalystPity ≥
 //   catalystGuarantee s), shards (elite 1: LOOT.eliteShards, mini-boss: LOOT.wardenShards).
-// Ult charge: normal LOOT.ultNormal, elite LOOT.ultElite, mini-boss/boss LOOT.ultWarden (also for NoXp enemies).
+// Mana: every kill restores MANA.kill (also for NoXp enemies). (The ultimate charge was removed, casting model v2.)
 // Death effects (always, also for NoXp): volatile → volatileBlast telegraph; fireCore → emberZone; corrosiveHull →
 // acidPool; splitter role → children splitterlings (inherit NoXp/Summoned/Seal flags; none when the parent fell).
 
@@ -23,7 +23,8 @@ import { enemyColumns, spawnEnemyOfType } from './director';
 import { EF, markDying, resolveEnemy } from './enemyStore';
 import { spawnTelegraph, spawnZone, DK_ZONE } from './hostile';
 import { spawnPickup } from './pickups';
-import { addUltCharge } from './player';
+import { gainMana } from './player';
+import { MANA } from '../data/spells/cast';
 import { isWalkable } from './worldQuery';
 
 export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opts?: { noDrop?: boolean; fell?: boolean }): void {
@@ -59,7 +60,7 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
       spawnPickup(ctx, PickupKind.Shard, x, z + 0.4, elite === 2 ? LOOT.wardenShards : LOOT.eliteShards);
     }
   }
-  addUltCharge(ctx, elite >= 2 ? LOOT.ultWarden : elite === 1 ? LOOT.ultElite : LOOT.ultNormal);
+  gainMana(ctx, MANA.kill);                    // casting model v2: every kill restores a little mana (replaces ult charge)
 
   // ---- summoner bookkeeping
   if (flags & EF.Summoned) {

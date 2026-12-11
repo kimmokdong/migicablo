@@ -18,6 +18,7 @@ import { registerAllVfx } from '../vfx/spells';
 import { vfxTexturesPending } from '../vfx/core/textures';
 import { AudioDirector } from '../audio';
 import { GameUI, type Settings, type StartRunOptions } from '../ui';
+import { preloadUiArt } from '../ui/art';
 import { ELEMENTS, type ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
@@ -73,7 +74,7 @@ class Run {
   paused = true; timeScale = 1; hitStop = 0; ended = false;
   /** dev autopilot (&bot=): overrides the input every sim step and observes the drained events */
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
-  private acc = 0; private castAnimT = 0; private edges = { dash: false, ultimate: false, interact: false };
+  private acc = 0; private castAnimT = 0; private edges = { dash: false, interact: false };
   /** a wheel notch bound to a spell slot holds that slot's button for a moment (seconds left, per slot) */
   private tapBits = 0; private toggleLockUntil = 0; private hadOffer = false; private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
@@ -83,6 +84,8 @@ class Run {
   private padAim = false;
   /** slot whose button was pressed last (drives the reticle's area ring / aim line) and its fade 1→0 */
   focusSlot = 0; focusT = 0;
+  /** a number key was pressed on a slot position that is not an auto slot (the HUD shows why nothing happened) */
+  onAutoDenied: ((slot: number) => void) | null = null;
 
   constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2 }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
     this.sim = createSim({ seed: opts.seed, characterId: opts.characterId, difficulty: opts.difficulty, world, dev });
@@ -100,12 +103,17 @@ class Run {
   key(code: string): void {
     if (this.paused || this.ended || this.sim.pendingOffer) return;   // menu / card keys (1–4, Space …) must not leak into the run
     if (BIND.dash.includes(code)) this.edges.dash = true;
-    if (BIND.ultimate.includes(code)) this.edges.ultimate = true;
     if (BIND.interact.includes(code)) this.edges.interact = true;
     const slot = BIND.slots.indexOf(code);
     if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; this.tapBits |= 1 << slot; }   // latch: reaches the next sim step even if the button is already up again
+    // 1–5: auto-cast toggle of that slot POSITION — only positions unlocked as auto slots (casting model v2)
     const at = BIND.autoToggle.indexOf(code);
-    if (at >= 0 && !this.paused && performance.now() > this.toggleLockUntil) { const sp = this.sim.player.spells[at]; if (sp) this.sim.setAutoCast?.(at, !sp.auto); }
+    if (at >= 0 && !this.paused && performance.now() > this.toggleLockUntil) {
+      const p = this.sim.player, sp = p.spells[at];
+      const capable = sp ? !!sp.autoCapable : at >= 5 - (p.autoSlots ?? 0);
+      if (!capable) this.onAutoDenied?.(at);
+      else if (sp) this.sim.setAutoCast?.(at, !sp.auto);     // an empty auto slot has nothing to switch
+    }
   }
 
   private readInput(): void {
@@ -116,10 +124,10 @@ class Run {
       if (!g) continue;
       const ax = g.axes[0] ?? 0, ay = g.axes[1] ?? 0; if (Math.hypot(ax, ay) > 0.22) { mx += ax; mz -= ay; }
       const b = (i: number) => !!g.buttons[i]?.pressed; let bits = 0;
-      // pad: A dash · Y ultimate · B interact · RT / RB / LT / LB / X = spell slots 1–5 · right stick aims
-      if (b(0)) bits |= 1; if (b(3)) bits |= 2; if (b(1)) bits |= 4;
+      // pad: A dash · B interact · RT / RB / LT / LB / X = spell slots 1–5 · right stick aims
+      if (b(0)) bits |= 1; if (b(1)) bits |= 4;
       const down = bits & ~this.padBits; this.padBits = bits;
-      if (down & 1) this.edges.dash = true; if (down & 2) this.edges.ultimate = true; if (down & 4) this.edges.interact = true;
+      if (down & 1) this.edges.dash = true; if (down & 4) this.edges.interact = true;
       const PAD_SLOTS = [7, 5, 6, 4, 2];
       for (let i = 0; i < 5; i++) if (b(PAD_SLOTS[i])) { cast |= 1 << i; this.focusSlot = i; this.focusT = 1; }
       const rx = g.axes[2] ?? 0, ry = g.axes[3] ?? 0;
@@ -171,18 +179,26 @@ class Run {
     if (this.hasAim) { this.input.targetX = this.aim.x; this.input.targetZ = this.aim.z; } else { this.input.targetX = undefined; this.input.targetZ = undefined; }
   }
 
-  /** Reticle: cursor ring at the (range-clamped) aim point; area ring / aim line of the slot pressed last. */
+  /** Reticle (casting model v2): cursor ring at the aim point plus the focused slot's shape — point: circle of `aoe` at
+   *  the range-clamped point · direction: line / beam / cone of length `range` · none: ring of `range` around the player.
+   *  A slot whose button is held, or a channel that is running, keeps its reticle fully visible. */
   private updateReticle(dt: number): void {
-    const st = this.stage, p = this.sim.player; this.focusT = Math.max(0, this.focusT - dt / 1.6);
+    const st = this.stage, p = this.sim.player;
     const sp = p.spells[this.focusSlot] ?? p.spells[0];
-    let x = this.aim.x, z = this.aim.z; const range = sp?.range ?? 0;
-    if (range > 0) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d > range) { x = p.x + (dx / d) * range; z = p.z + (dz / d) * range; } }
-    const y = heightAt(this.world, x, z); const ct = sp?.castType;
+    const held = sp && (((this.input.cast ?? 0) >> this.focusSlot) & 1) === 1;
+    const running = sp?.input === 'channel' && (sp.active ?? 0) > 0;
+    this.focusT = held || running ? 1 : Math.max(0, this.focusT - dt / 1.6);
+    const aim = sp?.aim ?? 'direction', range = sp?.range ?? 0, shape = sp?.shape ?? 'line';
+    let x = this.aim.x, z = this.aim.z;
+    if (aim === 'point' && range > 0) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d > range) { x = p.x + (dx / d) * range; z = p.z + (dz / d) * range; } }
+    const y = heightAt(this.world, x, z);
     const el = sp?.elements[0];
     st.reticle.update(dt, {
       visible: this.hasAim && !this.paused && !this.ended && !this.pilot, x, y: Number.isFinite(y) ? y : p.y, z, px: p.x, py: p.y, pz: p.z,
-      aoe: ct === 'ground' ? (sp?.aoe ?? 0) : 0,
-      line: ct === 'aimed' || ct === 'cone' || ct === 'beam' ? Math.min(range || 14, 16) : 0,
+      aoe: sp && aim === 'point' ? (sp.aoe ?? 0) : 0,
+      line: sp && aim === 'direction' ? (range || 14) : 0,
+      lineWidth: shape === 'beam' ? 1.2 : shape === 'cone' ? 3 : 0.5,
+      around: sp && aim === 'none' ? Math.max(1.5, range) : 0,
       focus: this.focusT, color: el ? ELEMENTS[el].core : 0xffffff,
     });
   }
@@ -206,7 +222,6 @@ class Run {
             st.flash(ELEMENTS[this.sim.player.spells.find((s) => s.id === e.spellId)?.elements[0] ?? 'light'].core, 0.5); st.shake(0.5); st.player.play('CastBig');
           }
           break;
-        case 'ultimate': st.flash(0xffffff, 0.45); st.shake(0.7); st.player.play('CastBig'); break;
         case 'boss': if (e.stage === 'defeated') { this.hitStop = 0.25; st.flash(0xffffff, 0.8); } else st.shake(0.6); break;
         case 'runEnd': if (!this.ended) { this.ended = true; st.player.play(e.victory ? 'Victory' : 'Death', 0.1); } break;
       }
@@ -225,15 +240,15 @@ class Run {
     if (!this.paused && !sim.pendingOffer) {
       this.acc += dt; let steps = 0;
       while (this.acc >= SIM_DT && steps < 5) {
-        this.input.dash = this.edges.dash; this.input.ultimate = this.edges.ultimate; this.input.interact = this.edges.interact;
-        this.edges.dash = this.edges.ultimate = this.edges.interact = false;
+        this.input.dash = this.edges.dash; this.input.interact = this.edges.interact;
+        this.edges.dash = this.edges.interact = false;
         if (this.tapBits) { this.input.cast = (this.input.cast ?? 0) | this.tapBits; this.tapBits = 0; }
         if (this.pilot) this.pilot.input(sim, this.input);
         sim.step(this.input); this.acc -= SIM_DT; steps++;
         if (sim.pendingOffer) { this.acc = 0; break; }
       }
       if (steps === 5) this.acc = 0;
-    } else { this.edges.dash = this.edges.ultimate = this.edges.interact = false; this.tapBits = 0; dt = 0; }
+    } else { this.edges.dash = this.edges.interact = false; this.tapBits = 0; dt = 0; }
     const events = sim.drainEvents();
     if (events.length) { this.onEvents(events); this.pilot?.observe(events); }
     tp = mark('sim', tp);
@@ -301,6 +316,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       await new Promise((r) => setTimeout(r, 30));
       ui.unbindRun();
       run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty }, keys, dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
+      run.onAutoDenied = (slot) => ui.hud.autoDenied(slot);
       aimFromCursor();   // the cursor may not move before the first cast
       await Promise.all(texturesPending);
       // Pre-compile every material in the scene (enemy types not spawned yet, VFX layers, props of the new world) while the
@@ -324,7 +340,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume });
     stage.shakeScale = s.screenShake; stage.flashScale = s.flashReduction ? 0.3 : 1;
     setBindings(s.keys);
-    ui.hud.slotKeys = BIND.slots.map(keyLabel); ui.hud.dashKey = keyLabel(BIND.dash[0]); ui.hud.ultimateKey = keyLabel(BIND.ultimate[0]); ui.hud.interactKey = keyLabel(BIND.interact[0]); ui.hud.refreshKeys();
+    ui.hud.slotKeys = BIND.slots.map(keyLabel); ui.hud.dashKey = keyLabel(BIND.dash[0]); ui.hud.interactKey = keyLabel(BIND.interact[0]); ui.hud.refreshKeys();
   };
 
   const ui = new GameUI(uiRoot, {
@@ -347,7 +363,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
 
   const assets = new Assets();
   const packs = [...WORLD_PACKS, ...ENEMY_PACKS, 'char_player']; let loaded = 0;
-  await Promise.all(packs.map((p) => assets.loadPack(p).then(() => ui.showLoading(0.05 + 0.6 * (++loaded / packs.length), 'loading.assets'))));
+  // UI art (frames + painted spell icons) loads with the asset packs so nothing pops in later
+  await Promise.all([...packs.map((p) => assets.loadPack(p).then(() => ui.showLoading(0.05 + 0.6 * (++loaded / packs.length), 'loading.assets'))), preloadUiArt()]);
   const audio = params.get('mute') === '1' ? null : new AudioDirector({ seed: 'arcane' });
   const stage = new Stage(engine, assets, audio, params);
   const keys = new Set<string>();

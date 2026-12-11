@@ -1,5 +1,7 @@
-// Aim reticle for manual casting: a small cursor ring at the aim point, an area ring for ground-targeted spells and a thin
-// aim line for skillshots. Drawn on top of the world (no depth test) in the player's spell colour — never the hostile red.
+// Aim reticle for manual casting (casting model v2): a small cursor ring at the aim point, plus the shape of the focused
+// slot's spell — point aim: area circle at the (range-clamped) aim point · direction aim: line / beam / cone of the spell's
+// reach toward the cursor · no aim: ring of the spell's radius around the player. Drawn on top of the world (no depth
+// test) in the player's spell colour — never the hostile red.
 import * as THREE from 'three';
 
 const VERT = /* glsl */ `
@@ -39,10 +41,14 @@ function mat(mode: number): THREE.ShaderMaterial {
 export interface ReticleState {
   /** aim point (already clamped to the spell's range) and the caster position */
   x: number; y: number; z: number; px: number; py: number; pz: number;
-  /** area radius for ground-targeted spells (0 = none) */
+  /** point aim: area radius drawn at the aim point (0 = none) */
   aoe: number;
-  /** show the aim line (skillshots / cones / beams) with this length; 0 = none */
+  /** direction aim: aim line / beam / cone of this length toward the aim point (0 = none) */
   line: number;
+  /** direction aim: strip width in metres (thin line ≈ 0.5, beam ≈ 1.2, cone ≈ 3 at the far end) */
+  lineWidth?: number;
+  /** no aim: ring of this radius around the player (0 = none) */
+  around?: number;
   /** 0..1 — 1 right after a button press, fades out */
   focus: number;
   color: THREE.ColorRepresentation;
@@ -51,7 +57,7 @@ export interface ReticleState {
 
 export class AimReticle {
   readonly group = new THREE.Group();
-  private cursor: THREE.Mesh; private area: THREE.Mesh; private line: THREE.Mesh; private self: THREE.Mesh;
+  private cursor: THREE.Mesh; private area: THREE.Mesh; private line: THREE.Mesh; private self: THREE.Mesh; private around: THREE.Mesh;
   private time = 0; private col = new THREE.Color();
 
   constructor() {
@@ -62,7 +68,8 @@ export class AimReticle {
     this.line = new THREE.Mesh(strip, mat(1));
     // faint ring at the player's feet, drawn over every effect: with the eyes on the cursor the player must still be findable
     this.self = new THREE.Mesh(quad, mat(0));
-    for (const m of [this.cursor, this.area, this.line, this.self]) { m.frustumCulled = false; m.renderOrder = 60; this.group.add(m); }
+    this.around = new THREE.Mesh(quad, mat(0));
+    for (const m of [this.cursor, this.area, this.line, this.self, this.around]) { m.frustumCulled = false; m.renderOrder = 60; this.group.add(m); }
     this.group.name = 'aimReticle'; this.group.visible = false;
   }
 
@@ -76,17 +83,24 @@ export class AimReticle {
     u(this.cursor).uColor.value.copy(this.col).lerp(WHITE, 0.45); u(this.cursor).uAlpha.value = 0.9; u(this.cursor).uTime.value = this.time; u(this.cursor).uInner.value = 0.35;
     this.self.position.set(s.px, s.py + 0.06, s.pz); this.self.scale.setScalar(0.62);
     u(this.self).uColor.value.set(1.0, 0.86, 0.55); u(this.self).uAlpha.value = 0.55; u(this.self).uTime.value = this.time * 0.5; u(this.self).uInner.value = 0;
-    // area ring for ground-targeted spells
+    // ring around the player for spells without aim (centred on the player)
+    const ar = s.around ?? 0;
+    this.around.visible = ar > 0.01;
+    if (this.around.visible) {
+      this.around.position.set(s.px, s.py + 0.07, s.pz); this.around.scale.setScalar(ar);
+      u(this.around).uColor.value.copy(this.col); u(this.around).uAlpha.value = 0.3 + s.focus * 0.6; u(this.around).uTime.value = this.time * 0.7; u(this.around).uInner.value = 0;
+    }
+    // area ring for point-aimed spells
     this.area.visible = s.aoe > 0.01;
     if (this.area.visible) {
       this.area.position.set(s.x, s.y + 0.08, s.z); this.area.scale.setScalar(s.aoe);
       u(this.area).uColor.value.copy(this.col); u(this.area).uAlpha.value = 0.35 + s.focus * 0.65; u(this.area).uTime.value = this.time; u(this.area).uInner.value = 0;
     }
-    // aim line for skillshots
+    // aim line / beam for direction-aimed spells
     this.line.visible = s.line > 0.01 && s.focus > 0.02;
     if (this.line.visible) {
       const dx = s.x - s.px, dz = s.z - s.pz;
-      this.line.position.set(s.px, s.py + 0.12, s.pz); this.line.rotation.y = Math.atan2(-dx, -dz); this.line.scale.set(0.5, 1, s.line);
+      this.line.position.set(s.px, s.py + 0.12, s.pz); this.line.rotation.y = Math.atan2(-dx, -dz); this.line.scale.set(s.lineWidth ?? 0.5, 1, s.line);
       u(this.line).uColor.value.copy(this.col); u(this.line).uAlpha.value = 0.5 * s.focus; u(this.line).uTime.value = this.time;
     }
   }

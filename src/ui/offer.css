@@ -138,6 +138,10 @@
 .card .c-cast .c-cast-type { color: #fff4d0; box-shadow: inset 0 0 0 1px var(--gold-a35); }
 .card .c-cast .c-cast-mana { color: #8fc4ff; }
 .card .c-cast .c-cast-free { color: #9fe0a8; }
+.card .c-cast .c-cast-type.in-channel { color: #d9ccff; }
+.card .c-cast .c-cast-type.in-sustained { color: #ffe2a8; }
+.card .c-lines li.warn { color: #ffb48a; font-size: var(--fs-xs); }
+.card .c-lines li.warn::before { background: #ff8a5a; box-shadow: 0 0 4px #ff8a5a; }
 .card .c-lv { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 0.55rem; font-size: var(--fs-s); color: var(--text-2); font-weight: 700; }
 .card .c-lv .arrow { color: var(--gold); }
 .card .c-lv .to { color: #fff4d0; }
@@ -208,3 +212,64 @@
 .offer.cursed .card { --c: #d77bff; }
 .offer.cursed .card.r3 > .c-frame { box-shadow: inset 0 0 0 1px #ffe39a, inset 0 0 0 4px rgba(0,0,0,0.6), inset 0 0 0 5px #c08a3a, inset 0 0 0 7px rgba(0,0,0,0.5), inset 0 0 0 8px rgba(215,123,255,0.5), inset 0 0 3rem rgba(200,90,255,0.2); }
 .offer.cursed .card.r3 .c-name { color: #f6dcff; text-shadow: 0 0 1rem rgba(200,90,255,0.7), 0 1px 0 #000; }
+
+/* ── UI art: painted card border + medal frame (scoped to html.ui-art) ─────────────────────────────────────────────
+   card_frame.png is 512×832; --u = rem per source pixel. Pieces keep the source scale (no distortion); hairlines join
+   them. Source geometry: side lines x = 19 / 493, top line y = 52, bottom line y = 810, corners 160×120, top ornament
+   x 160–352 / y 0–100, bottom jewel x 240–272, side jewels centred on y 416. */
+.card { --u: 0.03rem; }
+.o-cards.four .card { --u: 0.027rem; }
+.card > .c-art { display: none; position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+html.ui-art .card > .c-art { display: block; }
+.c-art > i { position: absolute; background-image: var(--art-card); background-repeat: no-repeat; background-size: calc(512 * var(--u)) calc(832 * var(--u)); }
+.c-art .tl { left: 0; top: 0; width: calc(160 * var(--u)); height: calc(120 * var(--u)); background-position: 0 0; }
+.c-art .tr { right: 0; top: 0; width: calc(160 * var(--u)); height: calc(120 * var(--u)); background-position: 100% 0; }
+.c-art .bl { left: 0; bottom: 0; width: calc(160 * var(--u)); height: calc(120 * var(--u)); background-position: 0 100%; }
+.c-art .br { right: 0; bottom: 0; width: calc(160 * var(--u)); height: calc(120 * var(--u)); background-position: 100% 100%; }
+.c-art .tc { left: 50%; top: 0; width: calc(192 * var(--u)); height: calc(100 * var(--u)); transform: translateX(-50%); background-position: 50% 0; }
+.c-art .bc { left: 50%; bottom: 0; width: calc(32 * var(--u)); height: calc(40 * var(--u)); transform: translateX(-50%); background-position: 50% 100%; }
+.c-art .ml { left: 0; top: 50%; width: calc(48 * var(--u)); height: calc(40 * var(--u)); transform: translateY(-50%); background-position: 0 50%; }
+.c-art .mr { right: 0; top: 50%; width: calc(48 * var(--u)); height: calc(40 * var(--u)); transform: translateY(-50%); background-position: 100% 50%; }
+/* hairlines between the pieces (colour sampled from the art) */
+.c-art [class^='l'] { background: #f0cc86; box-shadow: 0 0 2px rgba(255, 212, 127, 0.35); }
+.c-art .lt1, .c-art .lt2, .c-art .lb1, .c-art .lb2 { height: max(1px, calc(2.4 * var(--u))); }
+.c-art .lt1, .c-art .lt2 { top: calc(51 * var(--u)); }
+.c-art .lb1, .c-art .lb2 { bottom: calc(21 * var(--u)); }
+.c-art .lt1 { left: calc(160 * var(--u)); right: calc(50% + 96 * var(--u)); }
+.c-art .lt2 { right: calc(160 * var(--u)); left: calc(50% + 96 * var(--u)); }
+.c-art .lb1 { left: calc(160 * var(--u)); right: calc(50% + 16 * var(--u)); }
+.c-art .lb2 { right: calc(160 * var(--u)); left: calc(50% + 16 * var(--u)); }
+.c-art .ll1, .c-art .ll2, .c-art .lr1, .c-art .lr2 { width: max(1px, calc(2.4 * var(--u))); }
+.c-art .ll1, .c-art .ll2 { left: calc(18 * var(--u)); }
+.c-art .lr1, .c-art .lr2 { right: calc(18 * var(--u)); }
+.c-art .ll1, .c-art .lr1 { top: calc(120 * var(--u)); bottom: calc(50% + 20 * var(--u)); }
+.c-art .ll2, .c-art .lr2 { bottom: calc(120 * var(--u)); top: calc(50% + 20 * var(--u)); }
+/* plate and rarity line live INSIDE the painted border; content clears the top ornament */
+html.ui-art .card { padding: calc(100 * var(--u) + 0.35rem) 1.35rem 1.4rem; }
+html.ui-art .o-cards.four .card { padding-left: 1.1rem; padding-right: 1.1rem; }
+html.ui-art .card.ornate::before { display: none; }
+html.ui-art .card > .c-bg { inset: calc(52 * var(--u)) calc(19 * var(--u)) calc(22 * var(--u)); }
+html.ui-art .card > .c-frame,
+html.ui-art .card.r3 > .c-frame,
+html.ui-art .offer.cursed .card.r3 > .c-frame {
+  inset: calc(52 * var(--u) + 0.22rem) calc(19 * var(--u) + 0.22rem) calc(22 * var(--u) + 0.22rem);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 70%, transparent), inset 0 0 2.2rem color-mix(in srgb, var(--rc) 13%, transparent);
+}
+html.ui-art .card.r3 > .c-frame { box-shadow: inset 0 0 0 1px #ffcf7a, inset 0 0 0 3px rgba(0,0,0,0.5), inset 0 0 0 4px rgba(255, 182, 72, 0.45), inset 0 0 2.6rem rgba(255, 170, 60, 0.2); }
+html.ui-art .card > .c-frame::after { display: none; }
+html.ui-art .card:hover > .c-frame, html.ui-art .card:focus-visible > .c-frame, html.ui-art .card.is-focused > .c-frame {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 75%, #fff), inset 0 0 2.6rem color-mix(in srgb, var(--c) 22%, transparent);
+}
+html.ui-art .offer.banishing .card > .c-frame { box-shadow: inset 0 0 0 1px #ff6d8a, inset 0 0 2rem rgba(255, 47, 109, 0.22); }
+html.ui-art .card .key { left: calc(19 * var(--u) + 1rem); top: calc(52 * var(--u) + 0.75rem); }
+html.ui-art .card .c-rarity { right: calc(19 * var(--u) + 0.5rem); top: calc(52 * var(--u) + 0.45rem); }
+/* medal: painted diamond frame over the icon; the old gradient edge is a tint for fuse / evolve / legendary only */
+.c-medal .m-frame { inset: 0; display: none; pointer-events: none; background: var(--art-slot) center / 100% 100% no-repeat; filter: drop-shadow(0 0 2px rgba(0,0,0,0.8)); }
+html.ui-art .c-medal .m-frame { display: block; }
+html.ui-art .c-medal .m-edge { inset: 0.25rem; opacity: 0; }
+html.ui-art .card.k-fuse .c-medal .m-edge, html.ui-art .card.k-evolve .c-medal .m-edge, html.ui-art .card.k-legendary .c-medal .m-edge { opacity: 0.9; inset: 0.05rem; filter: blur(2px); }
+html.ui-art .c-medal .m-face { inset: 0.35rem; }
+html.ui-art .c-medal .m-inner { inset: 1rem; }
+.c-medal .m-icon:has(> .ico-art) { inset: 0.4rem; filter: none; }
+.c-medal .m-src:has(> .ico-art) { filter: drop-shadow(0 0 0.4rem color-mix(in srgb, var(--c) 70%, transparent)); }
+.card .c-foot .partners span:has(> .ico-art) { padding: 0; }

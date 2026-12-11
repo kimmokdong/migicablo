@@ -4,7 +4,8 @@
 // rule index; modifier reactions (crystalConduct, thermalCrack, crushingSpire, evaporate) multiply that same hit.
 // After damage, fireReaction() applies the effect (depth + 1 instances). Depth-2 instances never react
 // (chainCodex relic: 3). Caps: 64 reactions per step (excess dropped), 40 `reaction` events per kind per second.
-import { healPlayer } from './player';
+import { gainMana, healPlayer } from './player';
+import { MANA } from '../data/spells/cast';
 import type { SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
 import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, STATUS, type ReactionRule } from '../data/reactions';
@@ -131,6 +132,12 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const q = QR[Math.min(4, depth)];
   const alive = () => e.state[i] === EnemyState.Alive;
   REACT_OUT.last = k;
+  // casting model v2 mana recovery: a reaction caused by a player spell refunds MANA.reaction (≤ reactionPerSec per s)
+  if (src.spellId && ctx.spells) {
+    const sp = ctx.spells, sec = Math.floor(ctx.tick / 60);
+    if (sp.manaReactSec !== sec) { sp.manaReactSec = sec; sp.manaReactN = 0; }
+    if (sp.manaReactN < MANA.reactionPerSec) { sp.manaReactN++; gainMana(ctx, MANA.reaction); }
+  }
   switch (k) {
     case R.shatter: {
       e.frozenT[i] = 0; e.freezeImmT[i] = STATUS.freezeImmunity;

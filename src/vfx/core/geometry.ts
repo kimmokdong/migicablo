@@ -32,6 +32,9 @@ function grid(segU: number, segV: number, f: (u: number, v: number, p: THREE.Vec
 
 const TAU = Math.PI * 2;
 
+/** Rolling-wave end taper across the width (s = −1..1): level over the middle, short smooth drop at the ends. */
+export function waveEnd(s: number): number { const e = Math.min(1, Math.max(0, (Math.abs(s) - 0.72) / 0.28)); return 1 - 0.95 * e * e * (3 - 2 * e); }
+
 export const Geo = {
   /** Open funnel / tornado shell along +Y (height 1). Radius profile r(v) = rBottom + (rTop − rBottom)·v^curve + bulge·sin(πv).
    *  `lean` bends the axis sideways (x) by lean·v² for a swaying funnel. */
@@ -116,6 +119,30 @@ export const Geo = {
       g.computeVertexNormals();
       return g;
     });
+  },
+  /** Rolling surf bore moving toward +Z (a low, deep roller, NOT a sheet): x across (−0.5..0.5, width 1), unit height.
+   *  Profile in (z, y): back foot (z −0.5) → long gentle back slope → broad rounded top (crest y 1 at z ≈ +0.2) → steep
+   *  rounded front face → front foot (z +0.5). The top stays level across the width; the last ~14 % at each end tapers
+   *  down to a closed tip; the ends sweep back (crescent bow −0.28 × depth). u across (0..1), v along the profile
+   *  (0 back foot → ≈0.62 crest → 1 front foot). */
+  wave(segU = 48, segV = 28): THREE.BufferGeometry {
+    const PZ = [-0.5, -0.36, -0.2, -0.04, 0.1, 0.2, 0.3, 0.38, 0.44, 0.48, 0.5];
+    const PY = [0.0, 0.14, 0.38, 0.66, 0.88, 0.98, 1.0, 0.92, 0.72, 0.4, 0.0];
+    const prof = (v: number, out: THREE.Vector2) => {
+      const f = Math.min(PZ.length - 1.0001, Math.max(0, v * (PZ.length - 1))), i = Math.floor(f), t = f - i;
+      const i0 = Math.max(0, i - 1), i2 = Math.min(PZ.length - 1, i + 1), i3 = Math.min(PZ.length - 1, i + 2);
+      const cr = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+      out.set(cr(PZ[i0], PZ[i], PZ[i2], PZ[i3]), cr(PY[i0], PY[i], PY[i2], PY[i3]));
+    };
+    const a = new THREE.Vector2(), b = new THREE.Vector2();
+    return cached(`wave3:${segU}:${segV}`, () => grid(segU, segV, (u, v, p, n) => {
+      const s = u * 2 - 1, hk = waveEnd(s), bow = -0.28 * s * s;
+      prof(v, a); prof(Math.min(1, v + 0.01), b);
+      const tz = b.x - a.x, ty = (b.y - a.y) * hk, tl = Math.hypot(tz, ty) || 1;
+      // ends also pull in a little front-to-back so the roller closes off instead of ending in a cut
+      p.set(u - 0.5, a.y * hk, a.x * (0.15 + 0.85 * hk) + bow);
+      n.set(0, tz / tl, -ty / tl);
+    }));
   },
   /** Camera-facing quad helper geometry (−0.5..0.5 in XY). */
   quad(): THREE.BufferGeometry { return cached('quad', () => new THREE.PlaneGeometry(1, 1)); },

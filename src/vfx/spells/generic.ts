@@ -37,7 +37,8 @@ const HIT_BITS: Record<ElementId, PSpec> = {
 const CRIT_STAR: PSpec = { life: [0.14, 0.18], size: [1.2, 1.4], sizeEnd: 1.3, sprite: SPR.star_4pt, ramp: R.light, ramp0: 0.8, ramp1: 0.65, intensity: 1.4, fadeIn: 0.01, priority: 1 };
 
 const em = new Emitter();
-function hit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
+/** Default per-element hit flash (exported so element-specific hit handlers can chain to it). */
+export function hit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
   const P = sys.particles;
   em.reset().at(ev.x, ev.y, ev.z); em.groundY = sys.ground(ev.x, ev.z);
   const crit = (ev.flags & HitFlag.Crit) !== 0;

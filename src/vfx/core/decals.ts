@@ -8,9 +8,9 @@ import { VFX_COMMON } from './glsl';
 
 export const enum DecalType {
   Glow = 0, Sigil = 1, Scorch = 2, Frost = 3, Cracks = 4, TeleCircle = 5, TeleRing = 6, TeleRect = 7, TeleCone = 8,
-  FireRing = 9, Puddle = 10, Shock = 11, Shadow = 12, GlowRing = 13,
+  FireRing = 9, Puddle = 10, Shock = 11, Shadow = 12, GlowRing = 13, Wet = 14,
 }
-const ALPHA_TYPES = new Set<number>([DecalType.Scorch, DecalType.Frost, DecalType.TeleCircle, DecalType.TeleRing, DecalType.TeleRect, DecalType.TeleCone, DecalType.Shadow]);
+const ALPHA_TYPES = new Set<number>([DecalType.Scorch, DecalType.Frost, DecalType.TeleCircle, DecalType.TeleRing, DecalType.TeleRect, DecalType.TeleCone, DecalType.Shadow, DecalType.Wet]);
 export function decalIsAlpha(t: DecalType): boolean { return ALPHA_TYPES.has(t); }
 
 /** Reserved hostile telegraph colour (#ff2a5a, linear) — no player spell uses it at full saturation. */
@@ -149,10 +149,21 @@ void main() {
     a = (1.0 - smoothstep(0.15, 1.0, r));
     a *= a;
     rgb = vCol.rgb * a;
-  } else {                                            // Glow ring
+  } else if (type < 13.5) {                          // Glow ring
     float w = max(vP.z, 0.02);
     a = exp(-pow((r - (1.0 - w)) / w, 2.0) * 2.0);
     rgb = vCol.rgb * a;
+  } else {                                            // Wet patch (alpha): darkened ground + thin rim + drifting glint
+    float n = texture2D(tNoise, vW * 0.3 + seed * 3.7).r;
+    float n2 = texture2D(tNoise, vW * 0.9 - seed * 1.3).g;
+    float e = r + (n - 0.5) * 0.32 + (n2 - 0.5) * 0.06;
+    float m = 1.0 - smoothstep(0.8, 0.95, e);
+    float rim = exp(-pow((e - 0.875) / 0.03, 2.0));
+    float c = texture2D(tNoise2, vW * 0.22 + vec2(t * 0.025, t * 0.017)).a;
+    float c2 = texture2D(tNoise2, vW * 0.17 - vec2(t * 0.018, -t * 0.03)).a;
+    float gl = pow(c * c2, 1.5) * 2.5 * m * (1.0 - smoothstep(0.3, 1.0, e));
+    a = m * 0.4 * vP.x;
+    rgb = vCol.rgb * a + vCol2 * (gl + rim * 0.35 * m);
   }
   a *= vCol.a; rgb *= vCol.a;
   if (a < 0.002 && dot(rgb, rgb) < 1e-6) discard;
@@ -173,6 +184,9 @@ export class Decal {
   p0 = 1; p2 = 0.1; p3 = 1;            // type parameters (see DecalType docs in VFX_GUIDE.md)
   spawn = 0; life = 1e9; fadeIn = 0; fadeOut = 0;
   active = false; gen = 0;
+  // own colour arrays (callers may assign shared constant arrays to color / color2: never reset those in place)
+  readonly ownColor: [number, number, number] = [1, 1, 1];
+  readonly ownColor2: [number, number, number] = [0, 0, 0];
   constructor(readonly pool: DecalPool, readonly slot: number) {}
   /** Size helper: square half-extent */
   size(h: number): this { this.hx = this.hz = h; return this; }
@@ -220,7 +234,7 @@ export class DecalPool {
     const s = this.freeList.pop(); if (s === undefined) return null;
     const d = this.decals[s];
     d.active = true; d.gen++; d.x = d.z = 0; d.hx = d.hz = 1; d.rot = 0; d.spin = 0; d.type = DecalType.Glow; d.cell = 0; d.seed = 0;
-    d.color[0] = d.color[1] = d.color[2] = 1; d.alpha = 1; d.color2[0] = d.color2[1] = d.color2[2] = 0; d.yOffset = 0;
+    d.color = d.ownColor; d.color[0] = d.color[1] = d.color[2] = 1; d.alpha = 1; d.color2 = d.ownColor2; d.color2[0] = d.color2[1] = d.color2[2] = 0; d.yOffset = 0;
     d.p0 = 1; d.p2 = 0.1; d.p3 = 1; d.spawn = this.now; d.life = 1e9; d.fadeIn = 0; d.fadeOut = 0;
     this.used++;
     if (s > this.maxUsed) { this.maxUsed = s; (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = s + 1; }

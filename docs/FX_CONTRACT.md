@@ -1043,6 +1043,90 @@ Changed spell semantics (same kinds, same fields):
 - POI touch / interact distances are measured from the device edge (collider footprint), not its centre: the core
   engine (collider r 6.8) is entered by touching it or pressing interact within 2.5 m of its edge.
 
+> §9.1 is partly superseded by §9.2: the auto-cast guards (useful area, 30 % reserve), `target` spells / `noTarget`,
+> the ultimate and `emberBolt` no longer exist.
+
+### 9.2 Casting model v2 (2026-12-11, GAME_DESIGN.md box 2 — sim half, milestone M1)
+
+All numbers are placeholders (balance comes later). Data: `src/data/spells/cast.ts` (`MANA`, `CAST_PROFILES`,
+`REPLACE_LEVELS`); loop: `src/sim/spells/index.ts` `updateSpells`.
+
+**Input models** (`SpellSlotView.input`) and **aim types** (`SpellSlotView.aim`):
+| input | button | mana | cooldown |
+|---|---|---|---|
+| `rapid` | hold = cast whenever ready | 0 | short |
+| `tap` | hold = one cast per ready cooldown | per cast (`manaCost`) | per cast |
+| `channel` | active while held; stops on release or when mana runs out | per second (`manaPerSec`); needs `manaCost` (= `MANA.channelMin` 10) to start | none (`cooldown` stays 0) |
+| `sustained` | one press starts an effect of N s | per cast | set at the cast, but **does not tick while the effect lives** → starts when it ends |
+
+| aim | meaning | reticle |
+|---|---|---|
+| `direction` | toward the cursor from the player (line / beam) | line or beam of length `range` (`shape` `line`/`beam`) |
+| `point` | at the cursor, clamped to `range`, snapped to walkable ground (else `castFail invalid`) | circle of `aoe` at the clamped point (`shape` `circle`) |
+| `none` | centred on the player (cursor ignored) | ring of radius `range` around the player (`shape` `self`) |
+
+New / changed `SpellSlotView` fields (all filled by the sim every step):
+| Field | Type | Semantics |
+|---|---|---|
+| `input` | `InputModel` | see above |
+| `aim` | `AimType` | see above |
+| `shape` | `'line' \| 'beam' \| 'circle' \| 'self'` | reticle shape |
+| `manaCost` | `number` | tap / sustained: mana per cast (after the `manaCost` mod) · channel: mana needed to start · rapid: 0 |
+| `manaPerSec` | `number` | channel: drain per second (regen keeps running); others 0 |
+| `active` / `activeMax` | `number` | channel: while channelling, seconds of mana left at the current drain / at full mana (0 when idle) · sustained: effect seconds left / effect length (0 when idle) · others 0. Draw a "running" bar on the slot. |
+| `auto` | `boolean` | this slot POSITION is an unlocked auto slot AND switched on |
+| `autoCapable` | `boolean` | this slot POSITION is an unlocked auto slot (`setAutoCast` works on it) |
+| `castType` | `CastType` | **deprecated** best mapping (point → `ground`, none → `self`, beam → `beam`, else `aimed`); `target` is never produced |
+
+`PlayerState.autoSlots` (`number`, 0–3): unlocked auto slots = (difficulty 0 ? 1 : 0) + level of the passive `autoCast`
+'자동 술식' (2 levels). They unlock **from the last slot backwards** (index 4, then 3, then 2); a newly unlocked position
+starts ON. Flags belong to positions: `swapSlots` moves spells, not flags; evolve / fuse keep the position's flag.
+`setAutoCast(slot, on)` is ignored on positions that are not unlocked. **An ON auto slot behaves exactly like a held
+button** (no enemy check, no mana reserve — it will spend mana to 0; a channel on an auto slot channels until dry).
+`PlayerState.ultCharge` / `ultActive` are deprecated and always 0; `InputState.ultimate` is ignored; the `ultimate`
+event is never emitted. `castFail.reason` is `'mana' | 'invalid'` (`noTarget` never emitted); auto slots never emit it.
+A channel below `MANA.channelMin` emits `castFail mana` once per press.
+
+**Mana**: max 100, regen 6/s (passive `manaFlow` '마력 순환' and relic/mod axes `maxMana`, `manaRegen`, `manaCost`
+— cost reduction capped at 50 %). Gains: a rapid cast that hits ≥ 1 enemy +1 (once per cast) · a reaction caused by a
+player spell +3 (≤ 3 refunds per second) · a kill +0.5. Channelling: player moves at 50 % (`player.channelT > 0`);
+channelling never blocks other slots.
+
+**Legacy mode** (`InputState.cast` absent — headless tests / old callers only): every owned slot is held, aim = the
+nearest enemy within 25 m, casting is free (no mana), and with no enemy within 25 m nothing is cast.
+
+**Base spells** (ids, names, elements, statuses and reactions unchanged):
+| spell | input × aim | shape | placeholder cd / mana / duration | fx kinds |
+|---|---|---|---|---|
+| frostLances | rapid × direction | line | as before / 0 | unchanged (`frostLance` …) |
+| chainLightning | rapid × direction | line | as before / 0 | `chain` events kind `chainLightning` (+ `skyBolt`); **miss** = one `chain` player → max range, power 0.5 |
+| fireball | tap × direction | line | as before / 14–18 | unchanged |
+| tidalWave | tap × direction | beam | 7 → 6 s / 8–10 | **`tidalWave`** (new layout below) + `puddle` |
+| stoneSpires | tap × point | circle | as before / 28–32 | unchanged (`spireTelegraph`, `stoneSpire`) |
+| prismRay | channel × direction | beam | none / 16–18 per s | **`prismRay`** (new layout) |
+| umbralField | channel × point | circle | none / 12–14 per s | **`umbralField`** (new layout), `wraith` |
+| galeBlades | sustained × none | self | 12 s after the effect / 26–28 / 6–7.5 s | **`galeStorm`** (anchor), **`galeBlade`** (orbit), `cyclone` (Lv5) |
+| miasma | sustained × none | self | 11 → 10 s after the trail / 18–20 / 5–6 s | **`miasmaTrail`** (anchor), `miasmaCloud`, `miasmaMini` |
+| gravityWell | sustained × point | circle | 8 → 7 s after the well / 24–26 / pull 3 s | unchanged (`gravityWell` = anchor …) |
+
+Evolved / fused spells keep their behaviour, classified as: hellfire tap × point · thunderstorm sustained × none
+(anchor `stormCloud`) · absoluteZero tap × none · infernoTornado tap × direction · stormDeluge sustained × point
+(anchor `stormDeluge`) · emSingularity sustained × point (anchor `emSingularity`) · thermalShock tap × point.
+
+New / changed FxEntity layouts (fallback visuals by kind name still work: `prismRay` → beam; the others → ring at x,z):
+| kind | beh | fields | Visual suggestion |
+|---|---|---|---|
+| `tidalWave` | `tidalWave` | x,z = CENTRE of the moving wall front; dx,dz = travel direction; `radius` = wall half-width; `length` = wall depth; `data[0]` = distance travelled, `data[1]` = reach, `data[2]` = 1 for the Lv5 second wave; `power` envelope | a wide wall of water (perpendicular to dx,dz, width 2×radius) sweeping forward |
+| `prismRay` | `prismRay` | x,z = player, y offset 1.3; dx,dz = current beam direction (turn-rate capped, lags the cursor); `length` = reach; `radius` = half-width; `phase` 1 active / 2 ending (fades 0.15 s); `data[3..4]` refraction point, `data[5]` = 1 while refracting (sub-beams at yaw ±30°, 8 m); `data[6]` twin offset rad. Lv5 = two entities. `life` = Infinity while held | continuous beam; refraction fan at data[3..4] |
+| `umbralField` | — | zone at x,z (follows the cursor at ≤ 9–10 m/s); `radius`; `phase` 1 / 2 ending; `data[1]` = 1 for the Lv5 second field on the player. `life` = Infinity while held | dark ground field |
+| `galeStorm` | `galeStorm` | x,z = player; `radius` = whirl radius; `life` = effect length; `data[0]` spin angle (rad), `data[1]` blade count | wind ring around the player (the blades are separate) |
+| `galeBlade` | `galeOrbit` | x,z = blade position on the orbit (radius × 0.85 around the player); dx,dz = tangent; `radius` 0.6; `data[0]` index, `data[1]` count; `power` = the storm's; no damage | a spinning blade (generic projectile fallback works) |
+| `miasmaTrail` | `miasmaTrail` | x,z = player; `radius` 0.8; `life` = trail length; `data[0]` clouds dropped, `data[1]` progress to the next drop 0..1 | faint green mist at the feet while the trail is laid |
+| `miasmaCloud` | `miasmaCloud` | unchanged layout; now dropped every 1.2 m walked (r 1.5–2, 3.5–5 s) | unchanged |
+
+Removed kinds: `miasmaVial`, `galeBlade` boomerang flight (the kind now means an orbiting blade), prismRay sweep /
+verdict, umbralField collapse. `burst` kind `miasmaSplash` is no longer emitted.
+
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

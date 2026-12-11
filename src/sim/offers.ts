@@ -12,9 +12,9 @@ import { Rng } from '../core/rng';
 import type { ModPatch, PassiveDef, RelicDef, SpellDef } from '../data/defs';
 import { ELEMENT_IDS, ELEMENTS, pairKey, type ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
-import { MAX_PASSIVE_SLOTS, PASSIVES } from '../data/passives';
+import { AUTO_CAST_PASSIVE, MAX_PASSIVE_SLOTS, PASSIVES } from '../data/passives';
 import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
-import { BASE_SPELL_BY_ELEMENT, FUSIONS, SPELLS } from '../data/spells';
+import { BASE_SPELL_BY_ELEMENT, CAST_PROFILES, FUSIONS, SPELLS } from '../data/spells';
 import type { Weather } from '../world/types';
 import type { Offer, OfferCard, PassiveView, RelicView } from './api';
 import type { SimCtx } from './ctx';
@@ -82,7 +82,14 @@ export interface OfferRt {
   active: OfferRequest | null;  // request behind `pending`
   nextId: number;
   mastery: MasteryTracker;
+  // casting model v2: the passive `autoCast` is offered at least once within the first AUTO_CAST_BY level-ups
+  levelUps: number;             // level-up offers opened so far
+  autoCastShown: boolean;       // an autoCast card was shown in a level-up offer
 }
+
+/** The autoCast passive card is forced into the AUTO_CAST_BY-th level-up offer if it was not shown before (and is not
+ *  owned / banished / blocked by full passive slots). Normal weights otherwise. */
+export const AUTO_CAST_BY = 4;
 
 const MASTERY_KINDS: ReadonlySet<OfferCard['kind']> = new Set(['evolve', 'fuse', 'legendary']);
 
@@ -113,7 +120,7 @@ export function createOffers(ctx: SimCtx): OfferRt {
   }
   return {
     pending: null, pool, passives: [], relics: [], maxHpMultiplier: 1, banished: new Set(), queue: [], active: null,
-    nextId: 1, mastery: createMasteryTracker(),
+    nextId: 1, mastery: createMasteryTracker(), levelUps: 0, autoCastShown: false,
   };
 }
 
@@ -262,10 +269,14 @@ function spellCard(ctx: SimCtx, def: SpellDef, kind: OfferCard['kind'], fromLeve
   const prev = prevDef?.levels[fromLevel - 1];
   const next = def.levels[toLevel - 1];
   if (next) {
+    // a channel has no cooldown (its `cd` is the damage tick) — the card shows damage only
+    const channel = CAST_PROFILES[def.id]?.input === 'channel';
     if (prev) {
-      lines.push(`stat.cooldown|from=${num(prev.cd)};to=${num(next.cd)}`, `stat.damage|from=${num(prev.dmg)};to=${num(next.dmg)}`);
+      if (!channel) lines.push(`stat.cooldown|from=${num(prev.cd)};to=${num(next.cd)}`);
+      lines.push(`stat.damage|from=${num(prev.dmg)};to=${num(next.dmg)}`);
     } else {
-      lines.push(`stat.cooldown|to=${num(next.cd)}`, `stat.damage|to=${num(next.dmg)}`);
+      if (!channel) lines.push(`stat.cooldown|to=${num(next.cd)}`);
+      lines.push(`stat.damage|to=${num(next.dmg)}`);
     }
   }
   if (kind === 'evolve' && consumes) lines.push(`card.evolve.from|id=${consumes[0]}`);
@@ -430,10 +441,12 @@ function cardsFor(ctx: SimCtx, request: OfferRequest, guaranteedKeys: readonly s
     case 'levelUp': {
       const mastery = masteryCandidates(ctx);
       const guaranteed = guaranteedKeys ? mastery.filter(({ card }) => guaranteedKeys.includes(card.key)) : undefined;
-      return draw({
+      const cards = draw({
         count: OFFER_TUNING.baseCards + Math.max(0, Math.floor(ctx.mods.offerCards)),
         candidates: levelUpCandidates(ctx), mastery, guaranteed, filler,
       });
+      forceAutoCast(ctx, cards, keep.length);
+      return cards;
     }
     case 'crucible':
       return masteryCandidates(ctx).map(({ card }) => card);
@@ -461,6 +474,20 @@ function cardsFor(ctx: SimCtx, request: OfferRequest, guaranteedKeys: readonly s
   }
 }
 
+/** Casting model v2: put the autoCast passive card into the AUTO_CAST_BY-th level-up offer if it has not been shown yet
+ *  (replaces the last card). No-op when owned, banished, passive slots are full, or this is a banish redraw. */
+function forceAutoCast(ctx: SimCtx, cards: OfferCard[], kept: number): void {
+  const o = ctx.offers;
+  if (kept > 0 || o.autoCastShown || o.levelUps < AUTO_CAST_BY || cards.length === 0) return;
+  const def = PASSIVES[AUTO_CAST_PASSIVE];
+  if (!def || o.banished.has(def.id) || o.passives.some(p => p.id === def.id) || o.passives.length >= MAX_PASSIVE_SLOTS) return;
+  if (cards.some(c => c.id === def.id)) return;
+  cards[cards.length - 1] = passiveCard(def, 0);
+}
+function noteAutoCast(ctx: SimCtx, cards: readonly OfferCard[]): void {
+  if (cards.some(c => c.id === AUTO_CAST_PASSIVE && (c.kind === 'newPassive' || c.kind === 'passiveLevel'))) ctx.offers.autoCastShown = true;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Offer lifecycle
 
@@ -470,6 +497,8 @@ function openOffer(ctx: SimCtx, request: OfferRequest): boolean {
   if (request.reason === 'chest' && !isGuarded(ctx, request)) request.passiveChest = ctx.rng.offers.chance(OFFER_TUNING.passiveChestChance);
   let guaranteedKeys: readonly string[] | null = null;
   if (request.reason === 'levelUp') {
+    offers.levelUps++;
+    if (offers.passives.some(p => p.id === AUTO_CAST_PASSIVE)) offers.autoCastShown = true;
     guaranteedKeys = beginMasteryLevel(offers.mastery, masteryCandidates(ctx).map(({ card }) => card.key));
   }
   const cards = cardsFor(ctx, request, guaranteedKeys);
@@ -483,7 +512,7 @@ function openOffer(ctx: SimCtx, request: OfferRequest): boolean {
     id: offers.nextId++, reason: request.reason, cards,
     canReroll: redraw && player.rerolls > 0, canBanish: redraw && player.banishes > 0, canSkip: true,
   };
-  if (request.reason === 'levelUp') noteMasteryShown(offers.mastery, cards);
+  if (request.reason === 'levelUp') { noteMasteryShown(offers.mastery, cards); noteAutoCast(ctx, cards); }
   return true;
 }
 
@@ -557,7 +586,7 @@ export function rerollOffer(ctx: SimCtx): void {
   pending.cards = cards;
   ctx.player.rerolls--;
   pending.canReroll = ctx.player.rerolls > 0;
-  if (active.reason === 'levelUp') noteMasteryShown(ctx.offers.mastery, cards);
+  if (active.reason === 'levelUp') { noteMasteryShown(ctx.offers.mastery, cards); noteAutoCast(ctx, cards); }
 }
 
 /** Banish: the card's id never appears again this run; only that card is redrawn (if a replacement exists). */

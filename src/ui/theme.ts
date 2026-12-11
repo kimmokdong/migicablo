@@ -3,6 +3,7 @@
 import './theme.css';
 import { ELEMENT_IDS, type ElementId } from '../data/elements';
 import { elCore, elSecondary, elDark, elUi } from './dom';
+import { preloadUiArt } from './art';
 
 const GOLD = '#d4b06a', GOLD_HI = '#f6e3a8';
 
@@ -62,6 +63,7 @@ export function installTheme(): void {
   r.setProperty('--orn-bl-hi', corner(270, '#ffd36a', '#fff4c8'));
   r.setProperty('--orn-line', divider());
   r.setProperty('--orn-jewel', dividerJewel());
+  void preloadUiArt();   // raster frames + spell icons (src/ui/art.ts); the game scene awaits it behind the loading screen
 }
 
 /** Apply the user ui-scale (0.8–1.3) to the root font-size clamp. */

@@ -8,6 +8,12 @@ import { registerGravityWell } from './gravityWell';
 import { registerGeneric } from './generic';
 import { registerStoneSpires } from './stoneSpires';
 import { registerFallbacks } from './fallback';
+import { registerTidalWave } from './tidalWave';
+import { registerPrismRay } from './prismRay';
+import { registerUmbralField } from './umbralField';
+import { registerGaleBlades } from './galeBlades';
+import { registerMiasma } from './miasma';
+import { registerPuddle } from './puddle';
 
 export function registerAllVfx(sys: VfxSystem): void {
   registerFallbacks(sys);   // first: bespoke modules below override the '*' handlers they care about
@@ -18,4 +24,10 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerFrostLances(sys);
   registerGravityWell(sys);
   registerStoneSpires(sys);
+  registerTidalWave(sys);
+  registerPrismRay(sys);
+  registerUmbralField(sys);
+  registerGaleBlades(sys);
+  registerMiasma(sys);
+  registerPuddle(sys);
 }

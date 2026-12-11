@@ -1,13 +1,17 @@
-// [W3] miasma 독안개 — SPELL_DATABASE §1.5. Lobbed vial (0.7 s) → impact (r3) → poison cloud (tick 0.5 s, +stacks per
-// tick, hits floaters). The cloud drifts 0.6 m/s toward the enemy centroid within 8 m (gale: the weather wind instead)
-// and is an env 'poisonCloud' (fire → gas explosion, wind → push, light → burn-off).
-// Lv2 r3.6, 2 vials at the two densest clusters ≥ 6 m apart · Lv3 Contagion: enemies dying with ≥ 3 stacks spawn a
-// mini-cloud (r1.5, 2.5 s, cap 8 alive) · Lv4 Merge: overlapping clouds merge (r = larger + 0.5 ≤ 5, life = sum of
-// remaining ≤ 10 s), stack cap 15 · Lv5 Pulse every 2 s (ring r+1, +2 stacks); on expiry Burst: 3 × stacks, −30 % stacks.
-// fx 'miasmaVial': n[0..1] target, n[2..3] start, n[4] flight time, n[5] cloud r, n[6] cloud life.
+// [W3] miasma 독안개 — CASTING MODEL v2 (2026-12-11): sustained × none, a MOVEMENT TRAIL (가끔, cooldown ≥ 10 s after
+// the trail ends). One press: for `dur` s the player leaves a poison cloud every `drop` m walked (the first one at once,
+// with a small poison puff: dmg + stacks in the cloud radius). Moving is the aiming.
+// Each cloud is the authored cloud: tick 0.5 s (+stacks per tick, hits floaters), an env 'poisonCloud' (fire → gas
+// explosion — a laid trail is a fuse —, wind → push, light → burn-off); gale weather drifts it with the wind.
+// Lv2 wider clouds · Lv3 longer-lived clouds + Contagion (enemies dying with ≥ 3 stacks spawn a mini-cloud r1.5, 2.5 s,
+// cap 8) · Lv4 clouds creep toward enemies (`drift` m/s toward the enemy centroid within 8 m) · Lv5 Pulse every 2 s
+// (ring r+1, +2 stacks) and expiry Burst (3 × stacks, −30 % stacks), stack cap 15.
+// fx 'miasmaTrail' (beh 'miasmaTrail', the SUSTAINED ANCHOR: life = the trail duration): follows the player; radius 0.8;
+//   data[0] = clouds dropped, data[1] = progress to the next drop 0..1. n[0..1] last drop point, n[2] cloud r,
+//   n[3] cloud life, n[4] clouds dropped.
 // fx 'miasmaCloud' / 'miasmaMini' (beh 'miasmaCloud'): radius = cloud r; data[0] stack-pulse timer (0→1 over the
 //   2 s pulse period, 0 when no pulse), data[1] merged count; n[0..1] drift velocity, n[2] drift re-eval timer,
-//   n[3] pulse timer, n[4] burst done, n[5] mini flag.
+//   n[3] pulse timer, n[4] burst done, n[5] mini flag. (The authored Lv4 merge rule stays in code; no v2 level uses it.)
 import type { SimCtx } from '../../ctx';
 import { type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -15,78 +19,54 @@ import { hitEnemy } from '../../combat';
 import { queryCircle } from '../../spatial';
 import { addDynamicEnv, windDrift, weatherMul } from '../../environment';
 import { applyStatus, registerDeathRule, setStatusSource, statusSourceIndex, STATUS_OVR } from '../../statuses';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
+import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
-const VIAL_T = 0.7;
-const IMPACT_R = 3;
 const MERGE_MAX_R = 5, MERGE_MAX_LIFE = 10;
 const MINI_R = 1.5, MINI_LIFE = 2.5, MINI_CAP = 8;
 const PULSE_STACKS = 2, BURST_KEEP = 0.7;
 const QM = new Int32Array(2048);
-const QS = new Int32Array(2048);
-const P2 = { x: 0, z: 0, n: 0 };
-
-/** Densest cluster (most enemies within r of an enemy) among enemies within range of the player that is ≥ minSep from
- *  (ax,az). Samples up to 24 candidates. Result in P2 (n = 0 when none). */
-function densestAway(ctx: SimCtx, range: number, r: number, ax: number, az: number, minSep: number): void {
-  const e = ctx.enemies, pl = ctx.player;
-  const n = queryCircle(ctx, pl.x, pl.z, range, QM);
-  P2.n = 0;
-  const step = Math.max(1, Math.floor(n / 24));
-  for (let j = 0; j < n; j += step) {
-    const i = QM[j];
-    if (e.state[i] !== EnemyState.Alive) continue;
-    const dx = e.x[i] - ax, dz = e.z[i] - az;
-    if (dx * dx + dz * dz < minSep * minSep) continue;
-    const c = queryCircle(ctx, e.x[i], e.z[i], r, QS);
-    if (c > P2.n) { P2.n = c; P2.x = e.x[i]; P2.z = e.z[i]; }
-  }
-}
 
 export const miasma: SpellBehaviour = {
   kind: 'miasma',
-  cast(ctx, slot, p, t) {
+  // casting model v2: one press starts the TRAIL (the sustained anchor 'miasmaTrail'); the first cloud drops at once
+  // with a small poison puff (dmg, r = cloud radius).
+  cast(ctx, slot, p) {
     const pl = ctx.player;
-    const n = (p.count ?? 1) + CAST.extra;
     const radius = p.radius * CAST.area * weatherMul(ctx, 'cloudRadius');
     const life = p.life * CAST.dur * weatherMul(ctx, 'cloudLife');
-    let px = t.x, pz = t.z;
-    for (let k = 0; k < n; k++) {
-      let tx = t.x, tz = t.z;
-      if (k > 0) {
-        densestAway(ctx, CAST.range, p.dr ?? 3, px, pz, 6);
-        if (P2.n > 0) { tx = P2.x; tz = P2.z; } else { const a = k * 2.4; tx = t.x + Math.sin(a) * 6; tz = t.z + Math.cos(a) * 6; }
-        px = tx; pz = tz;
-      }
-      const f = spawnSpellFx(ctx, slot, { kind: 'miasmaVial', x: pl.x, y: 1.3, z: pl.z, radius: 0.25, life: VIAL_T + 0.2, dmg: p.dmg });
-      if (!f) continue;
-      f.n[0] = tx; f.n[1] = tz; f.n[2] = pl.x; f.n[3] = pl.z; f.n[4] = VIAL_T; f.n[5] = radius; f.n[6] = life;
-      const d = Math.hypot(tx - pl.x, tz - pl.z);
-      if (d > 1e-4) { f.dx = (tx - pl.x) / d; f.dz = (tz - pl.z) / d; }
-    }
+    const f = spawnSpellFx(ctx, slot, { kind: 'miasmaTrail', beh: 'miasmaTrail', x: pl.x, y: 0, z: pl.z, radius: 0.8, life: (p.dur ?? 5) * CAST.dur, dmg: p.dmg, phase: 1 });
+    if (!f) return;
+    f.n[0] = pl.x; f.n[1] = pl.z; f.n[2] = radius; f.n[3] = life; f.n[4] = 0;
+    dropCloud(ctx, f, pl.x, pl.z);
+    const s = fxSpec(f);
+    s.groundOnly = false;
+    s.status = 'poison'; s.statusPower = p.stacks ?? 1; s.statusDur = 5;
+    STATUS_OVR.poisonCap = p.stackCap ?? 0;
+    hitCircle(ctx, pl.x, pl.z, radius, s, null);
+    STATUS_OVR.poisonCap = 0;
   },
 };
 
-function land(ctx: SimCtx, v: FxRt): void {
-  const p = v.params!;
-  ctx.events.push({ t: 'burst', kind: 'miasmaSplash', x: v.x, y: gy(ctx, v.x, v.z) + 0.2, z: v.z, radius: IMPACT_R, elements: v.elements, power: 0.6 });
-  const s = fxSpec(v);
-  s.groundOnly = false;
-  s.status = 'poison'; s.statusPower = p.stacks ?? 1; s.statusDur = 5;
-  STATUS_OVR.poisonCap = p.stackCap ?? 0;
-  hitCircle(ctx, v.x, v.z, IMPACT_R * CAST.area, s, null);
-  STATUS_OVR.poisonCap = 0;
-  const c = spawnChildFx(ctx, v, { kind: 'miasmaCloud', beh: 'miasmaCloud', x: v.x, y: 0, z: v.z, radius: v.n[5], life: v.n[6], dmg: 0, hitEvery: 0, phase: 1 });
+/** One trail cloud (a regular 'miasmaCloud' + env 'poisonCloud', so fire still triggers gasExplosion). */
+function dropCloud(ctx: SimCtx, trail: FxRt, x: number, z: number): void {
+  const c = spawnChildFx(ctx, trail, { kind: 'miasmaCloud', beh: 'miasmaCloud', x, y: 0, z, radius: trail.n[2], life: trail.n[3], dmg: 0, hitEvery: 0, phase: 1 });
   if (!c) return;
+  c.tickT = 0.1;
+  trail.n[4]++;
   addDynamicEnv(ctx, 'poisonCloud', c.x, c.z, c.radius, c.life, c);
 }
 
-registerSpellFx('miasmaVial', (ctx, f) => {
-  const u = Math.min(1, f.age / f.n[4]);
-  f.x = f.n[2] + (f.n[0] - f.n[2]) * u;
-  f.z = f.n[3] + (f.n[1] - f.n[3]) * u;
-  f.n[Y_OFF] = 1.3 * (1 - u) + 3 * 4 * u * (1 - u);
-  if (u >= 1) { land(ctx, f); ctx.fx.kill(f); }
+/** The trail: follows the player; drops a cloud every `drop` m walked while it lives. data[0] = clouds dropped,
+ *  data[1] = metres since the last drop / drop (0..1). */
+registerSpellFx('miasmaTrail', (ctx, f) => {
+  const pl = ctx.player;
+  const p = f.params;
+  f.x = pl.x; f.z = pl.z;
+  f.power = envelope(f.age, f.life, 0.1, 0.3);
+  const step = p?.drop ?? 1.2;
+  const d = Math.hypot(pl.x - f.n[0], pl.z - f.n[1]);
+  f.data[0] = f.n[4]; f.data[1] = Math.min(1, d / step);
+  if (d >= step) { f.n[0] = pl.x; f.n[1] = pl.z; dropCloud(ctx, f, pl.x, pl.z); }
 });
 
 /** Lv4 merge: this cloud is absorbed by an older overlapping (> 30 %) cloud of the same spell. */

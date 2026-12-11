@@ -51,7 +51,7 @@ export const ENV_MAP: Record<string, string> = {
 };
 export const ANNOUNCE_MAP: Record<string, string> = {
   'announce.collapseWarning': 'warn.collapse', 'announce.collapseStart': 'warn.collapseStart', 'announce.weatherShiftWarning': 'warn.weather',
-  'announce.ultimateReady': 'player.ultReady', 'announce.relic': 'prog.relic', 'announce.curse': 'prog.curse', 'announce.crucibleEmpty': 'ui.deny',
+  'announce.relic': 'prog.relic', 'announce.curse': 'prog.curse', 'announce.crucibleEmpty': 'ui.deny',
   'announce.wardRemoved': 'seal.progress',
 };
 export const SPELL_CHANGE_MAP: Record<string, string> = {
@@ -319,7 +319,7 @@ export class AudioDirector {
           if (s) { this.queue(this.idx(s), 1, 1, NaN, NaN); e?.duck(ev.change === 'fuse' || ev.change === 'legendary' ? 0.6 : 0.4, 1.5); }
           break;
         }
-        case 'ultimate': this.queue(this.idx('player.ultimate'), 1, 1, ev.x, ev.z); e?.duck(0.6, 1.5); break;
+        // (no 'ultimate' case: casting model v2 removed the ultimate; the sfx 'player.ultimate' stays defined, unused)
         case 'poi': {
           const kind = sim?.config.world.pois[ev.poi]?.kind ?? '';
           if (ev.state === 'used') { const s = POI_USED_MAP[kind]; if (s) this.queue(this.idx(s), 1, 1, ev.x, ev.z); }

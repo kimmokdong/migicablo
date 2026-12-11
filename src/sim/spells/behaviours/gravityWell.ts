@@ -1,3 +1,5 @@
+// CASTING MODEL v2 (2026-12-11): sustained × point (가끔). Thrown at the aim point; pull `life` 3 s → implosion. The
+// 'gravityWell' fx is the sustained anchor: the 8 s cooldown starts when the last well of the cast ends. Behaviour as below.
 // [W3] gravityWell 중력장 — SPELL_DATABASE §1.10. Thrown singularity (0.5 s) onto Densest(5) → pull zone (radius × weather
 // gravityRadius, `pull` m/s via applyPull: elite/mini-boss/boss scaling + Grounded) for `life` s with tickDmg per 0.5 s
 // → implosion (r implR × weather implosionRadius): dmg + perEnemy per enemy inside (bonus ≤ +100 %), heavy, Grounded 1 s.

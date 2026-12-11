@@ -2,10 +2,10 @@
 // static dense pack in a minimal context (spatial grid, fx, statuses, environment — no AI/movement/deaths).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPELLS, SPELL_IDS, BASE_SPELLS, EVOLUTIONS, FUSIONS, BASE_SPELL_BY_ELEMENT } from '../src/data/spells';
+import { SPELLS, SPELL_IDS, BASE_SPELLS, EVOLUTIONS, FUSIONS, BASE_SPELL_BY_ELEMENT, CAST_PROFILES } from '../src/data/spells';
 import { ELEMENT_IDS, pairKey } from '../src/data/elements';
 import { BEHAVIOURS } from '../src/sim/spells/behaviours/index';
-import { createSpells, updateSpells, grantSpell, levelUpSpell, evolveSpell, fuseSpells, eligibleEvolutions, eligibleFusions, ultimateNova, MAX_SPELL_SLOTS } from '../src/sim/spells/index';
+import { createSpells, updateSpells, grantSpell, levelUpSpell, evolveSpell, fuseSpells, eligibleEvolutions, eligibleFusions, MAX_SPELL_SLOTS } from '../src/sim/spells/index';
 import { createEnemyStore, allocEnemy, EF } from '../src/sim/enemyStore';
 import { EnemyState, SIM_DT } from '../src/sim/api';
 import { EventQueue } from '../src/sim/events';
@@ -115,8 +115,12 @@ function runSpell(id: string, level: number, seconds: number, seed = 'w3'): { dm
   const life = H_LV[Math.min(4, level - 1)] * (SPELLS[id].tier === 0 ? 1 : 1.6);
   const e = ctx.enemies;
   const steps = Math.round(seconds / SIM_DT);
+  // casting model v2: self-centred spells (aim 'none': blade storm, poison trail) need the player to walk through
+  // the static pack; everyone else stands still at the origin.
+  const walk = CAST_PROFILES[id]?.aim === 'none';
   for (let s = 0; s < steps; s++) {
     ctx.events.beginStep(); ctx.tick++; ctx.time += SIM_DT;
+    if (walk) { ctx.player.x = 4 * Math.sin(ctx.time * 0.8); ctx.player.z = 7 + 3 * Math.cos(ctx.time * 0.5); }
     rebuildGrid(ctx); updateSpells(ctx); updateFx(ctx); updateStatuses(ctx); updateEnv(ctx);
     for (let i = 0; i < e.count; i++) {
       if (1e6 - e.hp[i] < life) continue;
@@ -190,14 +194,6 @@ test('casting is held (no wasted cooldown) when nothing is in range', () => {
   spawnPack(ctx, 3, 1, 5);
   ctx.tick++; rebuildGrid(ctx); updateSpells(ctx);
   assert.equal(ctx.spells.slots[0].castCount, 1);
-});
-
-test('ultimate nova hits everything within 9 m', () => {
-  const ctx = makeCtx();
-  spawnPack(ctx, 20, 3, 4);
-  rebuildGrid(ctx);
-  ultimateNova(ctx);
-  assert.ok((ctx.stats.damageBySpell.ultimate ?? 0) > 20 * 50);
 });
 
 test('reactions: wet + lightning → conductiveSurge (consumes Wet)', () => {

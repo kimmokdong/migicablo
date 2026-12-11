@@ -42,16 +42,23 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   if (run) {
     const p = run.sim.player;
     // Spell rows: click one, then another, to swap their slots (= which button casts them); the right-hand toggle is
-    // that slot's auto-cast. Both go straight to the sim (rules: docs/GAME_DESIGN.md, control redesign).
+    // that slot POSITION's auto-cast and exists only on unlocked auto slots (casting model v2: the flag stays with the row
+    // index when spells are swapped). Both go straight to the sim (rules: docs/GAME_DESIGN.md, CASTING MODEL v2 box).
     const spells = h('div', 'build-spells');
     let picked = -1;
     const renderSpells = (focus = -1): void => {
       const total = Math.max(1, ...p.spells.map((s) => s.damageDealt));
       spells.replaceChildren();
+      const autoFrom = 5 - (p.autoSlots ?? 0);
       for (let i = 0; i < 5; i++) {
         const s = p.spells[i];
         const keyTag = h('span', 'build-key key', { text: keyLabel(BIND.slots[i] ?? '') });
-        if (!s) { spells.append(h('div', 'build-spell empty', null, keyTag, h('span', 'build-dia empty'), h('span', 'caption', { text: t('hud.empty') }))); continue; }
+        if (!s) {
+          spells.append(h('div', 'build-spell-wrap', null,
+            h('div', 'build-spell empty', null, keyTag, h('span', 'build-dia empty'), h('span', 'caption', { text: t('hud.empty') })),
+            i >= autoFrom ? h('span', 'build-auto-need caption', { text: t('pause.autoSlot') }) : null));
+          continue;
+        }
         const c = elUi(s.elements[0]);
         const c2 = elUi(s.elements[1] ?? s.elements[0]);
         const row = h('button', `build-spell tier${s.tier}${s.mastered ? ' mastered' : ''}${picked === i ? ' picked' : ''}`, { 'data-nav': '', type: 'button', style: `--c:${c};--c2:${c2}`, title: t('pause.swapHint') },
@@ -61,6 +68,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
             h('div', 'build-spell-top', null,
               h('span', 'build-spell-name display', { text: spellName(s.id) }),
               s.tier ? h('span', 'build-tier caption', { text: t(`codex.tier.${s.tier}`) }) : null,
+              s.input ? h('span', `build-input caption in-${s.input}`, { text: `${t(`input.${s.input}`)} · ${t(`aim.${s.aim ?? 'direction'}`)}` }) : null,
               pips(s.level, s.maxLevel)),
             h('div', 'build-dmg', null,
               h('span', 'build-dmg-bar', null, h('span', 'build-dmg-fill', { style: `transform:scaleX(${(s.damageDealt / total).toFixed(3)})` })),
@@ -70,8 +78,12 @@ export const pauseScreen: ScreenFactory = (ctx) => {
           if (picked !== i) { run.sim.swapSlots?.(picked, i); ctx.sound('confirm'); } else ctx.sound('tick');
           picked = -1; renderSpells(i);
         });
-        const auto = h('button', `build-auto${s.auto ? ' on' : ''}`, { 'data-nav': '', type: 'button', title: t('pause.autoHint') }, t(s.auto ? 'pause.autoOn' : 'pause.autoOff'));
-        auto.addEventListener('click', () => { run.sim.setAutoCast?.(i, !s.auto); ctx.sound('tick'); renderSpells(); auto.blur(); });
+        const capable = s.autoCapable ?? i >= autoFrom;
+        let auto: HTMLElement;
+        if (capable) {
+          auto = h('button', `build-auto${s.auto ? ' on' : ''}`, { 'data-nav': '', type: 'button', title: t('pause.autoHint') }, t(s.auto ? 'pause.autoOn' : 'pause.autoOff'));
+          auto.addEventListener('click', () => { run.sim.setAutoCast?.(i, !p.spells[i]?.auto); ctx.sound('tick'); renderSpells(); auto.blur(); });
+        } else auto = h('span', 'build-auto-need caption', { text: t('pause.autoNeed') });
         spells.append(h('div', 'build-spell-wrap', null, row, auto));
         if (focus === i) queueMicrotask(() => row.focus());
       }

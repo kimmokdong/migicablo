@@ -13,11 +13,11 @@ import { MutationFlag } from '../data/defs';
 import { elementMultiplier, CONDUCTIVE_CHAIN_FLAG } from '../data/enemies';
 import { COMBAT, STATUS, type ExtStatusId } from '../data/reactions';
 import { RESONANCE } from '../data/environment';
-import { SPELLS } from '../data/spells';
+import { SPELLS, CAST_PROFILES, MANA } from '../data/spells';
 import { EnemyState, HitFlag } from './api';
 import { EF } from './enemyStore';
 import { killEnemy } from './deaths';
-import { healPlayer } from './player';
+import { gainMana, healPlayer } from './player';
 import { applyStatus, onKillSpread, setStatusSource, statusSourceIndex, vulnerability, isGrounded, STATUS_OVR } from './statuses';
 import { pickReaction, fireReaction, reactionHitMul, barrierBreak, R } from './reactions';
 import { weatherMul, weatherAdd, resonanceFactor, phaseDamageMul } from './environment';
@@ -224,7 +224,15 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const key = spec.spellId || (spec.dot ? 'dot' : spec.world ? 'world' : 'reaction');
   if (st) st.damageBySpell[key] = (st.damageBySpell[key] ?? 0) + dmg;
   const sIdx = slotFor(ctx, spec.slot, spec.spellId);
-  if (sIdx >= 0) ctx.spells.slots[sIdx].damageDealt += dmg;
+  if (sIdx >= 0) {
+    const sl = ctx.spells.slots[sIdx];
+    sl.damageDealt += dmg;
+    // casting model v2 mana recovery: a rapid cast that hits ≥ 1 enemy restores MANA.rapidHit, once per cast
+    if (!spec.reaction && !spec.world && !spec.dot && sl.refunded !== sl.castCount && CAST_PROFILES[sl.id]?.input === 'rapid') {
+      sl.refunded = sl.castCount;
+      gainMana(ctx, MANA.rapidHit);
+    }
+  }
 
   // ---- knockback (elite ×0.33, mini-boss ×0.15, boss 0; heavy mass ×0.55)
   const knock = spec.knock ?? 0;

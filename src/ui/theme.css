@@ -393,3 +393,27 @@ html {
 
 /* run in progress: the mouse aims spells */
 html.aiming, html.aiming canvas, html.aiming .ui-root { cursor: crosshair; }
+
+/* ── UI art (direction A "세공 금선": thin gold filigree frames + painted spell icons) ────────────────────────────
+   Raster art from public/assets/ui (src/ui/art.ts). Every rule is scoped to html.ui-art (set once the frames are
+   decoded); without it the gradient / SVG language above stays. Restraint: the art replaces lines, it does not add
+   new decoration. */
+/* painted spell icon: opaque square, subject inside the central diamond → always cropped to the diamond */
+.ui-root img.ico-art { display: block; width: 100%; height: 100%; object-fit: cover; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); -webkit-user-drag: none; }
+/* panel plates: barely-there painted grain over the plate gradient */
+html.ui-art .panel, html.ui-art .plate {
+  background: var(--art-plate) 0 0 / 18rem 18rem repeat, var(--plate);
+  background-blend-mode: screen, normal;
+}
+/* panel corners: the painted top-left ornament, mirrored for the other three */
+html.ui-art .ornate:not(.ornate-s)::before {
+  inset: -0.42rem;
+  background:
+    var(--art-orn-tl) top left / 9rem 9rem no-repeat,
+    var(--art-orn-tr) top right / 9rem 9rem no-repeat,
+    var(--art-orn-br) bottom right / 9rem 9rem no-repeat,
+    var(--art-orn-bl) bottom left / 9rem 9rem no-repeat;
+}
+/* divider: painted centre diamond over the fading hairline */
+html.ui-art .divider { height: 1.3rem; background: var(--art-divider) center / auto 100% no-repeat, var(--orn-line) center / 100% 100% no-repeat; }
+html.ui-art .divider::after { display: none; }

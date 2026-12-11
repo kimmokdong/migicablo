@@ -85,7 +85,7 @@ export function formatLine(line: string): string {
   return key;
 }
 
-const FLAT = new Set(['maxHp', 'projectiles', 'pierce', 'chains', 'dashCharges', 'offerCards', 'regen', 'shieldOnKill']);
+const FLAT = new Set(['maxHp', 'projectiles', 'pierce', 'chains', 'dashCharges', 'offerCards', 'regen', 'shieldOnKill', 'maxMana', 'manaRegen']);
 function formatBonus(stat: string, p: Record<string, string | number>): string {
   const label = has(`statBonus.${stat}`) ? t(`statBonus.${stat}`) : t(`stat.${stat}`);
   const fmt = (v: string | number | undefined): string => {

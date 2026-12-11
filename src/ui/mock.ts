@@ -4,7 +4,7 @@ import type { SimApi, SimEvent, PlayerState, EnemyStore, PickupStore, FxEntity, 
 import type { WorldData, Poi, PoiKind } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
-import { SPELLS } from '../data/spells/index';
+import { SPELLS, CAST_PROFILES } from '../data/spells/index';
 import type { EndInfo } from './screens/types';
 
 const CELLS = 384;
@@ -74,7 +74,15 @@ const slot = (id: string, level: number, cd = 1.6): SpellSlotView => {
   const tierFromId: Record<string, number> = { hellfire: 1, thunderstorm: 1, absoluteZero: 1, infernoTornado: 3, stormDeluge: 3, emSingularity: 3, thermalShock: 3 };
   const tier = d?.tier ?? tierFromId[id] ?? 0;
   const maxLevel = d?.maxLevel ?? (tier === 0 ? 5 : 3);
-  return { id, elements: d?.elements ?? ['fire'], level, maxLevel, tier, mastered: tier === 0 && level >= maxLevel, cooldown: cd * 0.5, cooldownMax: cd, damageDealt: 0 };
+  const pr = CAST_PROFILES[id];
+  const mana = pr ? pr.mana[Math.min(level, pr.mana.length) - 1] ?? 0 : 0;
+  const channel = pr?.input === 'channel';
+  return {
+    id, elements: d?.elements ?? ['fire'], level, maxLevel, tier, mastered: tier === 0 && level >= maxLevel,
+    cooldown: channel ? 0 : cd * 0.5, cooldownMax: channel ? 0 : cd, damageDealt: 0,
+    input: pr?.input ?? 'tap', aim: pr?.aim ?? 'direction', shape: pr?.shape ?? 'line', range: pr?.range ?? 12, aoe: pr?.aoe ?? 0,
+    manaCost: channel ? 10 : pr?.input === 'rapid' ? 0 : mana, manaPerSec: channel ? mana : 0, active: 0, activeMax: 0, auto: false, autoCapable: false,
+  };
 };
 
 function enemyStore(cap: number): EnemyStore {
@@ -165,8 +173,11 @@ export class MockSim implements SimApi {
     this.config = { seed: world.seed, characterId: 'emberPilgrim', difficulty: 1, world };
     this.player = {
       x: 0, y: 0, z: 6, vx: 0, vz: 0, yaw: 0, hp: 84, maxHp: 120, shield: 12, level: 12, xp: 46, xpNext: 120,
-      dashCooldown: 1.2, dashCooldownMax: 3.5, dashing: 0, ultCharge: 0.62, ultActive: 0, invuln: 0, alive: true, castPulse: 0, aimX: 0, aimZ: -1,
-      spells: [slot('hellfire', 2, 2.6), slot('infernoTornado', 1, 4.2), slot('chainLightning', 5, 1.5), slot('gravityWell', 3, 3.05)].map((s, i) => ({ ...s, damageDealt: [182400, 96400, 141200, 38200][i] })),
+      dashCooldown: 1.2, dashCooldownMax: 3.5, dashing: 0, ultCharge: 0, ultActive: 0, invuln: 0, alive: true, castPulse: 0, aimX: 0, aimZ: -1,
+      // casting model v2 slot states: rapid · tap · channel (channelling) · sustained (running) · auto slot (on)
+      spells: [slot('chainLightning', 5, 0.45), slot('hellfire', 2, 2.6), slot('prismRay', 3), slot('gravityWell', 3, 7.5), slot('infernoTornado', 1, 4.2)]
+        .map((s, i) => ({ ...s, damageDealt: [141200, 182400, 52100, 38200, 96400][i] })),
+      mana: 62, maxMana: 100, manaRegen: 6, autoSlots: 1,
       passives: [{ id: 'arcaneHaste', level: 2 }, { id: 'expansion', level: 3 }, { id: 'lodestone', level: 1 }],
       relics: [{ id: 'stormEye' }, { id: 'wayfarerCompass' }, { id: 'emberHeart' }],
       rerolls: 2, banishes: 1, catalysts: 1, shards: 482, chilled: 0,
@@ -185,6 +196,7 @@ export class MockSim implements SimApi {
         { time: 820, type: 'relic', id: 'emberHeart' }, { time: 905, type: 'seal', id: 'seal3' }, { time: 1012, type: 'legendary', id: 'kalpaFirestorm' },
       ],
     };
+    { const sp = this.player.spells; sp[3].active = 2.2; sp[3].activeMax = 3; sp[4].autoCapable = true; sp[4].auto = true; }
     this.spawnEnemies(90);
     const self = this;
     this.dev = {
@@ -249,11 +261,15 @@ export class MockSim implements SimApi {
     p.x = nx; p.z = nz;
     p.aimX = Math.cos(ang + 1.2); p.aimZ = Math.sin(ang + 1.2);
     // cooldowns
-    for (const s of p.spells) { s.cooldown -= dt; if (s.cooldown <= 0) s.cooldown += s.cooldownMax; }
+    for (const s of p.spells) {
+      if (s.input === 'channel') { s.active = Math.max(0.01, (p.mana ?? 0) / Math.max(1, s.manaPerSec ?? 1)); s.activeMax = (p.maxMana ?? 100) / Math.max(1, s.manaPerSec ?? 1); continue; }
+      if (s.input === 'sustained' && (s.active ?? 0) > 0) { s.active = Math.max(0, (s.active ?? 0) - dt); if (s.active <= 0) s.activeMax = 0; continue; }
+      if (s.cooldownMax > 0) { s.cooldown -= dt; if (s.cooldown <= 0) { s.cooldown += s.cooldownMax; if (s.input === 'sustained') { s.active = 3; s.activeMax = 3; } } }
+    }
+    p.mana = 40 + 30 * (0.5 + 0.5 * Math.sin(this.time * 0.4));
     p.dashCooldown = Math.max(0, p.dashCooldown - dt);
     if (p.dashCooldown <= 0 && rnd() < dt * 0.4) p.dashCooldown = p.dashCooldownMax;
     if (!this.ambient) return;
-    p.ultCharge = Math.min(1, p.ultCharge + dt * 0.02);
     p.xp += dt * 4;
     if (p.xp >= p.xpNext) { p.xp -= p.xpNext; p.level++; this.events.push({ t: 'levelUp', level: p.level }); }
     // enemies drift toward the player
