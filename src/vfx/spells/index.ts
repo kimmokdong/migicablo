@@ -19,6 +19,8 @@ import { registerGlacier } from './glacier';
 import { registerStormDeluge } from './stormDeluge';
 import { registerEmSingularity } from './emSingularity';
 import { registerThermalShock } from './thermalShock';
+import { registerFusionsA1 } from './fusionsA1';
+import { registerFusionsA2 } from './fusionsA2';
 
 export function registerAllVfx(sys: VfxSystem): void {
   registerFallbacks(sys);   // first: bespoke modules below override the '*' handlers they care about
@@ -40,4 +42,6 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerStormDeluge(sys);
   registerEmSingularity(sys);
   registerThermalShock(sys);
+  registerFusionsA1(sys);   // after registerGlacier: overrides the shared glacierShatter handler
+  registerFusionsA2(sys);
 }
