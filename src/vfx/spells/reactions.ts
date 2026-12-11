@@ -34,6 +34,7 @@ import type { SimEvent } from '../../sim/api';
 import type { VfxSystem } from '../system';
 import { wardColours } from '../core/statusBands';
 import { TAU } from './common';
+import { REACT_GLOW, REACT_COLS } from '../../render/enemies';
 
 type RGB = [number, number, number];
 type ReactionEv = Extract<SimEvent, { t: 'reaction' }>;
@@ -133,6 +134,45 @@ const LOOK: Record<string, Look> = {
 };
 const DEFAULT_LOOK: Look = { ring: [0.8, 0.8, 0.9], light: [0.8, 0.8, 0.9], ringK: 0.8 };
 
+// ---- signature layers (all kinds): a coloured cloud that holds its colour on bright daylight ground (alpha-blended,
+// partly additive) + coloured wisps that keep rising from every detonated enemy for ~1.5 s, so the reaction still reads
+// a beat after it fired (the player is usually looking elsewhere). Centre: scaled by count; each crowd enemy: smaller.
+interface Sig { cloud: PSpec; after: PSpec; pillar: PSpec; dark: boolean; }
+const sig = (c: readonly [number, number, number], dark = false, add = 0.45): Sig => ({
+  dark,
+  pillar: { life: [0.45, 0.6], size: [0.9, 1.1], sizeEnd: 0.6, sprite: SPR.glow_soft, ramp: RAMP.neutral, ramp0: 1, ramp1: 0.9, intensity: [1.6, 2],
+    tint: [Math.max(0.35, c[0] * (dark ? 2.6 : 1.2)), Math.max(0.35, c[1] * (dark ? 2.6 : 1.2)), Math.max(0.35, c[2] * (dark ? 2.6 : 1.2))], fadeIn: 0.05, fadeOut: 0.4, priority: 1 },
+  cloud: { blend: 'alpha', additive: dark ? 0.05 : add, life: [0.55, 0.85], size: [1.5, 2.0], sizeEnd: 1.7, sizePow: 0.6, speed: [0.6, 1.6], drag: 2.5, gravity: -0.6,
+    sprite: SPRG.smoke, spin: [0.3, 0.8], ramp: RAMP.neutral, ramp0: dark ? 0.35 : 0.95, ramp1: dark ? 0.25 : 0.8, rampTex: 0.35, intensity: dark ? 1 : 1.25, tint: c,
+    alpha: dark ? [0.7, 0.85] : [0.6, 0.75], fadeIn: 0.04, fadeOut: 0.45, priority: 1 },
+  after: { blend: 'alpha', additive: dark ? 0.15 : 0.7, life: [1.1, 1.7], size: [0.45, 0.7], sizeEnd: 1.4, speed: [0.5, 1.2], drag: 1.2, gravity: -1.4,
+    sprite: SPR.smoke_wisp, spin: [0.5, 1.5], ramp: RAMP.neutral, ramp0: dark ? 0.4 : 1, ramp1: dark ? 0.3 : 0.85, rampTex: 0.3, intensity: dark ? 1 : 1.6, tint: c,
+    alpha: [0.75, 0.9], turb: 0.3, fadeIn: 0.1, fadeOut: 0.5, delay: [0, 0.25], priority: 2 },
+});
+const SIG: Record<string, Sig> = {
+  shatter: sig([0.55, 0.85, 1.15]), toxicDetonation: sig([0.55, 1.0, 0.08]), conductiveSurge: sig([0.3, 0.5, 1.35]),
+  flashFreeze: sig([0.75, 0.92, 1.15]), steamBurst: sig([1.0, 1.0, 1.0], false, 0.2), purgingFlare: sig([1.35, 1.0, 0.3]),
+  gravitySlam: sig([0.2, 0.12, 0.55], true), overload: sig([1.35, 0.45, 0.08]), mudRoot: sig([0.34, 0.22, 0.1], true),
+  refraction: sig([1.1, 1.1, 1.25]), curseDischarge: sig([0.32, 0.06, 0.55], true), wardBreak: sig([1, 1, 1]),
+  crystalConduct: sig([0.55, 0.75, 1.4]), thermalCrack: sig([1.35, 0.55, 0.15]), crushingSpire: sig([0.4, 0.27, 0.13], true),
+  wildfire: sig([1.35, 0.4, 0.05]), windChill: sig([0.75, 1.0, 1.05]), corrosiveSpread: sig([0.45, 0.95, 0.1]),
+  blight: sig([0.2, 0.3, 0.05], true), magnetize: sig([0.3, 0.2, 0.9], true), barrierBreak: sig([1.35, 1.1, 0.5]),
+  evaporate: sig([1.0, 0.95, 0.9], false, 0.3),
+};
+// reaction glow on the bodies: every enemy the reaction went through glows in the reaction's colour for ~1.4 s (the
+// "beat after" read). Palette index per kind, uploaded once into the enemy shader's uReactCol.
+const GLOW: Array<[string, readonly [number, number, number]]> = [
+  ['shatter', [0.7, 1.1, 1.6]], ['toxicDetonation', [0.8, 1.7, 0.1]], ['conductiveSurge', [0.45, 0.7, 2.0]], ['flashFreeze', [0.45, 1.25, 1.9]],
+  ['steamBurst', [1.3, 1.3, 1.3]], ['purgingFlare', [2.0, 1.5, 0.4]], ['gravitySlam', [0.7, 0.4, 1.9]], ['overload', [2.0, 0.7, 0.15]],
+  ['mudRoot', [0.95, 0.48, 0.12]], ['refraction', [1.7, 1.45, 0.95]], ['curseDischarge', [1.2, 0.25, 1.9]], ['wardBreak', [1.6, 1.6, 1.6]],
+  ['crystalConduct', [0.8, 1.0, 2.0]], ['thermalCrack', [2.0, 0.8, 0.25]], ['crushingSpire', [1.1, 0.6, 0.2]], ['wildfire', [2.0, 0.6, 0.1]],
+  ['windChill', [1.0, 1.5, 1.6]], ['corrosiveSpread', [0.7, 1.5, 0.15]], ['blight', [0.6, 1.0, 0.2]], ['magnetize', [0.7, 0.5, 1.9]],
+  ['barrierBreak', [2.0, 1.7, 0.7]], ['evaporate', [1.9, 1.1, 0.6]],
+];
+const GLOW_IDX: Record<string, number> = {};
+GLOW.forEach(([k, c], i) => { if (i < REACT_COLS) { GLOW_IDX[k] = i; REACT_GLOW.palette[i].set(c[0], c[1], c[2]); } });
+function glowEnemy(id: number, idx: number, t: number): void { const k = id & 8191; REACT_GLOW.t[k] = t; REACT_GLOW.col[k] = idx; }
+
 /** burst scale from the number of enemies the reaction affected: 1 → 1, 4 → 2, 8 → 2.5, 14 → ~2.9 */
 const scaleOf = (count: number): number => 1 + 0.5 * Math.log2(Math.max(1, count));
 
@@ -188,12 +228,15 @@ export class ReactionBurst extends OneShotVisual {
   kind = ''; count = 1;
   wardA: readonly [number, number, number] = [1, 1, 1]; wardB: readonly [number, number, number] = [1, 1, 1];
   readonly tp = new Float32Array(MAXT * 4);   // x, y, z, delay
+  readonly tid = new Int32Array(MAXT);
   nt = 0; private popped = 0; private S = 1; private gy = 0;
 
   /** pick the nearest (count − 1) enemies inside the radius (they went off with the struck one) */
+  struck = -1;
   gather(sys: VfxSystem): void {
-    this.nt = 0;
+    this.nt = 0; this.struck = -1;
     const e = sys.enemies; const want = Math.min(MAXT, this.count - 1);
+    if (e) { let bd = 1.6; for (let i = 0; i < e.count; i++) { if (e.state[i] === 2) continue; const d = Math.hypot(e.x[i] - this.x, e.z[i] - this.z); if (d < bd) { bd = d; this.struck = e.id[i]; } } }
     if (!e || want <= 0) return;
     const R = Math.max(2, this.radius) * 1.2;
     let n = 0;
@@ -206,6 +249,7 @@ export class ReactionBurst extends OneShotVisual {
     for (let k = 0; k < want && k < n; k++) {
       let b = k; for (let j = k + 1; j < n; j++) if (candD[j] < candD[b]) b = j;
       const ti = candI[b], td = candD[b]; candI[b] = candI[k]; candD[b] = candD[k]; candI[k] = ti; candD[k] = td;
+      this.tid[this.nt] = e.id[ti];
       const o = this.nt++ * 4;
       this.tp[o] = e.x[ti]; this.tp[o + 1] = e.y[ti] + Math.max(1.5, e.radius[ti] * 2.8); this.tp[o + 2] = e.z[ti]; this.tp[o + 3] = 0.03 + td * 0.022;
     }
@@ -219,7 +263,7 @@ export class ReactionBurst extends OneShotVisual {
     const look = LOOK[k] ?? DEFAULT_LOOK, P = sys.particles;
     em.reset(); em.groundY = gy; em.at(x, y, z);
     // the crowd's reach: the ring and the light cover the furthest detonated enemy
-    let reach = R * 0.7;
+    let reach = Math.max(1.8, R * 0.7);
     for (let i = 0; i < this.nt; i++) reach = Math.max(reach, Math.hypot(this.tp[i * 4] - x, this.tp[i * 4 + 2] - z) + 1);
     if (look.ringK > 0) ring(sys, x, z, reach * 1.05, look.ring, 1.4 * look.ringK, 0.35 + 0.05 * S, 0.1 + 0.03 * S);
     sys.lights.pulse(x, gy + 1.2, z, look.light[0], look.light[1], look.light[2], 10 + 9 * S, reach * 1.6 + 2, 0.01, 0.05, 0.3 + 0.05 * S, 2);
@@ -323,15 +367,25 @@ export class ReactionBurst extends OneShotVisual {
       }
       // ---- small bespoke pops (single-target modifiers and spreads; the `chain` links carry the spreads)
       case 'crystalConduct': {
+        // the frozen enemy turns into a conductor: a crystal star + short bolts snapping out of it to the ground
         em.size = 3; P.point(ICE_FLASH, 1, em); em.size = 2.8; P.point(BOLT_CORE, 1, em); em.size = 1; P.sphere(SURGE_SPARK, 12, em, 0.2, 0.3);
+        P.sphere(ICE_SHARD, 8, em, 0.3, 0.4);
+        for (let i = 0; i < 4 && sys.budget.allow(2); i++) {
+          const a = (i / 4) * TAU + this.rng.next() * 0.6, r1 = 1.6 + this.rng.next() * 0.8, x1 = x + Math.cos(a) * r1, z1 = z + Math.sin(a) * r1;
+          sys.boltFromPool().strike(x, y, z, x1, sys.ground(x1, z1) + 0.1, z1, sys.time, 0.18, this.rng.next() * 100, OVR_ARC, 2);
+        }
         break;
       }
       case 'thermalCrack': {
-        em.size = 2.8; P.point(FIRE_FLASH, 1, em); em.size = 1; P.sphere(ICE_SHARD, 10, em, 0.3, 0.4); P.disc(STEAM, 2, em, 0.4, 0.3);
+        // ice cracked by heat: an orange-white flash, ice shards bursting out, a puff of steam
+        em.size = 3.2; P.point(FIRE_FLASH, 1, em); em.size = 2; P.point(ICE_CORE, 1, em); em.size = 1;
+        P.sphere(ICE_SHARD, 14, em, 0.3, 0.45); P.sphere(FIRE_SPARK, 10, em, 0.2, 0.3); em.size = 1.3; P.disc(STEAM, 3, em, 0.5, 0.4); em.size = 1;
         break;
       }
       case 'crushingSpire': {
-        em.at(x, gy + 0.2, z); em.size = 1; P.sphere(ROCK, 12, em, 0.3, 1.2); P.ring(DUST, 5, em, 0.4, 1, 0.1);
+        // the pulled enemy is crushed by the earth: rocks thrown up high, a dust ring, cracks
+        em.at(x, gy + 0.2, z); em.size = 1.4; P.sphere(ROCK, 18, em, 0.4, 1.6); em.size = 1.2; P.ring(DUST, 8, em, 0.5, 1, 0.1); em.size = 1;
+        ring(sys, x, z, 2.6, [0.85, 0.6, 0.3], 1.8, 0.35, 0.2);
         groundMark(sys, Mark.Cracks, x, z, 2.2);
         break;
       }
@@ -352,6 +406,12 @@ export class ReactionBurst extends OneShotVisual {
         em.size = 2.6; P.point(TOX_FLASH, 1, em); em.size = 1; P.sphere(DARK_WISP, 4, em, 0.4, 0.3); P.sphere(TOX_SMOKE, 2, em, 0.4, 0.2);
         break;
       }
+      case 'evaporate': {
+        // (the sim emits no event for evaporate yet — this is ready for when it does) hot flash + a burst of steam
+        em.size = 2.8; P.point(STEAM_HOT, 1, em); em.size = 1; P.sphere(FIRE_SPARK, 8, em, 0.2, 0.3);
+        em.at(x, gy + 1.0, z); em.size = 1.5; P.disc(STEAM, 4, em, 0.5, 0.6); em.size = 1;
+        break;
+      }
       case 'magnetize': {
         em.size = 2.8; P.point(MAG_FLASH, 1, em); em.size = 1; P.ring(SURGE_SPARK, 10, em, 1.2, -0.6, 0.2);
         break;
@@ -359,6 +419,21 @@ export class ReactionBurst extends OneShotVisual {
       default: {
         em.size = 2.8; P.point(WARD_FLASH, 1, em); em.size = 1; P.sphere(SURGE_SPARK, 8, em, 0.2, 0.3);
       }
+    }
+    const gi = GLOW_IDX[k];
+    if (gi !== undefined) {
+      if (this.struck >= 0) glowEnemy(this.struck, gi, sys.time);
+      for (let i = 0; i < this.nt; i++) glowEnemy(this.tid[i], gi, sys.time + this.tp[i * 4 + 3]);
+    }
+    // signature: coloured cloud over the struck enemy + wisps that linger (count-scaled at the centre)
+    const sg = SIG[k];
+    if (sg) {
+      em.reset(); em.groundY = gy; em.at(x, gy + 1.3, z);
+      em.size = Math.min(2.6, 1 + 0.35 * S); P.sphere(sg.cloud, 3 + Math.round(S), em, 0.5, 0.3);
+      em.size = 1; P.sphere(sg.after, 4 + 2 * Math.round(S), em, 0.6, 0.2);
+      // single-target modifiers (no crowd): a short coloured column over the one enemy + more lingering wisps, so a
+      // reaction that carries no burst damage still has its own clear cue
+      if (this.count <= 1) { em.at(x, gy + 0.3, z); em.size = 1.1; P.line(sg.pillar, 7, em, x, gy + 5.5, z); em.at(x, gy + 1.3, z); em.size = 1.1; P.sphere(sg.after, 8, em, 0.5, 0.2); }
     }
     // emphasis for a pack going off (VFX only, budgeted)
     if (this.count >= 5 && k !== 'gravitySlam' && sys.budget.allow(1)) sys.screen.shock(x, gy + 0.2, z, reach * 1.3, Math.min(0.045, 0.02 + 0.002 * this.count), 0.45);
@@ -385,6 +460,8 @@ export class ReactionBurst extends OneShotVisual {
         case 'curseDischarge': em.size = 2.4; P.point(CURSE_FLASH, 1, em); em.size = 1; P.sphere(CURSE_SPARK, 5, em, 0.2, 0.2); break;
         default: em.size = 1.2; P.point(WARD_FLASH, 1, em);
       }
+      const sg = SIG[k];
+      if (sg) { em.at(x, gy + 1.2, z); em.size = 0.9; P.point(sg.cloud, 1, em); em.size = 0.85; P.sphere(sg.after, 3, em, 0.4, 0.2); }
     }
   }
 }
@@ -428,6 +505,6 @@ export function registerReactions(sys: VfxSystem): void {
     v.start();
   };
   for (const k of Object.keys(LOOK)) sys.on('reaction', k, on);
-  for (const k of ['crystalConduct', 'thermalCrack', 'crushingSpire', 'wildfire', 'windChill', 'corrosiveSpread', 'blight', 'magnetize', 'barrierBreak']) sys.on('reaction', k, on);
+  for (const k of ['crystalConduct', 'thermalCrack', 'crushingSpire', 'wildfire', 'windChill', 'corrosiveSpread', 'blight', 'magnetize', 'barrierBreak', 'evaporate']) sys.on('reaction', k, on);
   for (const k of ['conductiveSurge', 'refraction', 'curseDischarge', 'magnetize', 'wildfire', 'corrosiveSpread', 'iceShards']) sys.on('chain', k, (s, ev) => { if (ev.t === 'chain') chainLinks(s, ev); });
 }

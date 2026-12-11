@@ -66,7 +66,7 @@ void aaAnimate(inout vec3 p, inout vec3 n) {
   float aaJolt = iStatus.y * step(0.8, fract(uTime * 3.1 + iAnim.w * 7.0));
   p.xz += aaJolt * vec2(sin(uTime * 91.0 + iAnim.w * 40.0), cos(uTime * 83.0 + iAnim.w * 30.0)) * (0.04 / max(uDim.z, 1e-3));
   // hit squash
-  p *= 1.0 + iFx.x * 0.06;
+  p *= 1.0 + (iFx.x - floor(iFx.x * 0.5) * 2.0) * 0.06;
 }
 `;
 
@@ -83,7 +83,8 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
       .replace('#include <common>', `#include <common>\n${ANIM_PARS}
         attribute vec3 aTint; attribute vec4 aSurf; attribute vec3 aEmis;
         varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
-        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack;
+        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack; varying vec3 vReact;
+        uniform vec3 uReactCol[${REACT_COLS}];
         ${U8_GLSL}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nvec3 aaP = position; aaAnimate(aaP, objectNormal);`)
       .replace('#include <begin_vertex>', `vec3 transformed = aaP;`)
@@ -91,13 +92,17 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         vObj = position; vObjN = normal; vTint = aTint; vSurf = aSurf; vEmis = aEmis; vStatus = iStatus; vStatus2 = iStatus2; vSeed = iAnim.w;
         // packed instance data (see sync): iFx.z = elite * 4 + frozen · iTint.x = 8-bit rgb, iTint.y = tint amount ·
         // iTint.zw / iFx.w = three 8-bit statuses each, decoded per fragment from a flat varying (exact integers)
-        float aaEl = floor(iFx.z * 0.25 + 0.1); vFx = vec4(iFx.xy, clamp(iFx.z - aaEl * 4.0, 0.0, 1.0), aaEl);
-        vITint = vec4(aaU8(iTint.x), iTint.y); vPack = vec3(iTint.zw, iFx.w);
+        float aaEl = floor(iFx.z * 0.25 + 0.1);
+        // iFx.x = flash (0..1) + 2 × reaction-glow level (0..63) · iTint.y = tint amount (0..1) + 2 × reaction colour index
+        float aaRq = floor(iFx.x * 0.5), aaTi = floor(iTint.y * 0.5);
+        vFx = vec4(iFx.x - aaRq * 2.0, iFx.y, clamp(iFx.z - aaEl * 4.0, 0.0, 1.0), aaEl);
+        vReact = uReactCol[int(aaTi + 0.5)] * (aaRq / 63.0);
+        vITint = vec4(aaU8(iTint.x), iTint.y - aaTi * 2.0); vPack = vec3(iTint.zw, iFx.w);
         vAAWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
-        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack;
+        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack; varying vec3 vReact;
         ${U8_GLSL}
         uniform sampler2D tDetail; uniform float uTime, uEmissiveBoost; uniform vec4 uDim;
         ${NOISE_GLSL}\n${FOG_GLSL}`)
@@ -148,10 +153,10 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           aaCol *= mix(vec3(1.0), vec3(0.30, 0.20, 0.16), aaBurn * 0.8);
         }
         if (aaPois > 0.001) {       // 중독: sickly green, bubbles swelling and popping on the skin
-          aaCol = mix(aaCol, vec3(0.17, 0.46, 0.0) * (0.55 + 0.7 * aaLum), aaPois * 0.92);
+          aaCol = mix(aaCol, vec3(0.20, 0.55, 0.0) * (0.6 + 0.6 * aaLum), aaPois * 0.96);
           vec3 bs = aaQ * 4.2; vec3 bc = floor(bs);
           float bph = fract(sin(dot(bc, vec3(17.13, 61.7, 23.9)) + vSeed * 7.7) * 43758.5453);
-          float br = fract(aaSt * 0.55 + bph * 3.0) * 0.34 * step(bph, 0.6);
+          float br = fract(aaSt * 0.55 + bph * 3.0) * 0.4 * step(bph, 0.7);
           float bd = length(fract(bs) - 0.5 - (vec3(fract(bph * 7.1), fract(bph * 13.3), fract(bph * 29.7)) - 0.5) * 0.3);
           float on = aaPois * step(0.05, br);
           aaBub = on * (1.0 - smoothstep(br - 0.03, br, bd));
@@ -217,7 +222,8 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         float aaHexM = aaHex * (aaHexBand * aaHexMark + (smoothstep(0.645, 0.66, aaHt) - smoothstep(0.66, 0.675, aaHt)) * 0.6);
         aaCol = mix(aaCol, vec3(0.08, 0.03, 0.12), aaHexM * 0.6);
         // hit flash: a brief brightness lift that keeps albedo and shading (iFx.x is the render-side flash, see sync)
-        diffuseColor.rgb *= aaCol * (1.0 + vFx.x * 0.35);`)
+        diffuseColor.rgb *= aaCol * (1.0 + vFx.x * 0.35);
+        diffuseColor.rgb += vReact * 0.05;   // reaction glow: the body takes the reaction's colour for a beat`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vSurf.x; roughnessFactor = mix(roughnessFactor, 0.3, aaWet * 0.9); roughnessFactor = mix(roughnessFactor, 0.28, aaRootB * 0.8); roughnessFactor = mix(roughnessFactor, 0.1, aaFrozen * 0.9); roughnessFactor = mix(roughnessFactor, 0.95, aaBurn * 0.5 * (1.0 - aaWet)); roughnessFactor = clamp(roughnessFactor, 0.04, 1.0);`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y * (1.0 - vFx.z);`)
       .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
@@ -232,7 +238,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           else if (vSurf.z > 0.5) { e = 1.0 + 0.25 * sin(uTime * 3.1 + vSeed * 40.0) + fr; }
           vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7) * (1.0 - 0.8 * aaBlind) * (1.0 - 0.55 * aaStasis) * (1.0 - 0.5 * aaBFm);   // blind / stasis / black-flame tongues dim the cores
           // readable cool rim on every enemy (muted under the blind veil)
-          rad += vec3(0.20, 0.16, 0.42) * fr * 0.55 * (1.0 - 0.6 * aaVeil) * (1.0 - 0.7 * aaBFm);
+          rad += vec3(0.20, 0.16, 0.42) * fr * 0.55 * (1.0 - 0.6 * aaVeil) * (1.0 - 0.7 * aaBFm) * (1.0 - 0.7 * vStatus.z);   // poison: the green carries the rim
           // element statuses: a coloured rim (sr) + the moving surface part (sd); each sum is capped so a stack of statuses
           // stays one rim and one surface layer instead of a white-hot body
           float st = aaSt; vec3 sr = vec3(0.0), sd = vec3(0.0);
@@ -252,7 +258,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           }
           if (aaPois > 0.001) {           // bubble rims glow lime
             sr += vec3(0.42, 0.85, 0.12) * aaPois * 0.85;
-            sd += (vec3(0.75, 1.5, 0.15) * (aaBubRim * 1.4 + aaBub * 0.4) + vec3(0.05, 0.16, 0.0) * aaPois) * (1.0 - 0.6 * aaSpore);
+            sd += (vec3(0.75, 1.5, 0.15) * (aaBubRim * 1.4 + aaBub * 0.4) + vec3(0.13, 0.34, 0.0) * aaPois) * (1.0 - 0.6 * aaSpore);
           }
           if (aaCurse > 0.001) {          // glowing violet veins + a pulsing aura rim
             float pu = 0.7 + 0.3 * sin(st * 2.6 + vSeed * 20.0);
@@ -316,6 +322,8 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           // hit flash: warm-white rim + a faint lift (the albedo lift is in map_fragment). iFx.x is a short render-side
           // pulse (≈0.12 s) with a refractory period, so rapid hits blink instead of holding the pack white
           rad += vec3(1.0, 0.93, 0.84) * vFx.x * (0.03 + fr * 0.75);
+          // reaction glow (vfx/spells/reactions.ts): every enemy a reaction went through glows in its colour for ~1.4 s
+          rad += vReact * (0.2 + fr * 1.4);
           // death dissolve edge burns in the colour of the killing element
           if (aaDis > 0.001) { float edge = smoothstep(aaDis * 1.15 + 0.1, aaDis * 1.15 - 0.06, aaDn); rad += vITint.rgb * edge * 7.0; }
           totalEmissiveRadiance = rad;
@@ -347,9 +355,19 @@ interface TypeRender {
 }
 
 export const ENEMY_PACKS = ['enemies', 'enemies2'];
+/** Reaction glow, written by the VFX layer (vfx/spells/reactions.ts) per enemy id (& 8191): `t` = VFX time the glow
+ *  starts, `col` = palette index; `now` = current VFX time (set by VfxSystem.update). Presentation only. */
+export const REACT_COLS = 24;
+export const REACT_GLOW = { t: new Float32Array(8192).fill(-1e9), col: new Uint8Array(8192), now: 0,
+  palette: Array.from({ length: REACT_COLS }, () => new THREE.Vector3(1, 1, 1)) };
+const reactGlowAt = (k: number): number => {
+  const a = REACT_GLOW.now - REACT_GLOW.t[k];
+  return a < 0 || a > 1.8 ? 0 : a < 0.4 ? 1 : 1 - (a - 0.4) / 1.4;   // hold, so the struck body still reads a beat later
+};
 /** Visual size multiplier applied to a model's native size (pack 1 was modelled small; pack 2 at gameplay size). */
 const VIS: Record<string, number> = { shardling: 1.3, dartling: 1.2, geode: 1.2, splitter: 1.25, splitterling: 1.6, wisp: 1.0, ringOrb: 1.0, sentinel: 0.62, warden: 1.25, shatteredGuardian: 1.5 };
 const BIG = new Set(['sentinel', 'warden', 'shatteredGuardian']);
+const REACT_UNIFORM = { value: REACT_GLOW.palette };
 
 // Hit flash: the sim sets hitFlash = 1 on every hit and decays it slowly, so under rapid hits it never falls. The renderer
 // turns each NEW hit into a short pulse (FLASH_LEN) and ignores hits during FLASH_GAP after a pulse started, so a pack
@@ -448,7 +466,7 @@ export class EnemyRenderer {
       geo.setAttribute('iAnim', tr.iAnim); geo.setAttribute('iFx', tr.iFx); geo.setAttribute('iStatus', tr.iStatus); geo.setAttribute('iStatus2', tr.iStatus2); geo.setAttribute('iTint', tr.iTint);
       // uDim: model-space height range (x min, y max, z 1/height) and w = 1 / widest xz radius (head-top marks)
       const hInv = 1 / Math.max(0.01, yMax - yMin);
-      const u = { uPivot: { value: uPivot }, uAxis: { value: uAxis }, uMotion: { value: uMotion }, uAtkAxis: { value: uAtkAxis }, uAtk: { value: uAtk },
+      const u = { uReactCol: REACT_UNIFORM, uPivot: { value: uPivot }, uAxis: { value: uAxis }, uMotion: { value: uMotion }, uAtkAxis: { value: uAtkAxis }, uAtk: { value: uAtk },
         uDim: { value: new THREE.Vector4(yMin, yMax, hInv, 1 / Math.max(0.05, rMax)) } };
       const material = enemyMaterial(u, id);
       // uniforms differ per type → each type needs its own program-independent uniform set; three shares the program (same cache key) and uploads per-material values
@@ -502,7 +520,8 @@ export class EnemyRenderer {
       const fAge = now - start[fk], flash = fAge < FLASH_LEN ? 1 - fAge / FLASH_LEN : 0;
       const fx = t.iFx.array as Float32Array;
       // packed: z = elite * 4 + frozen; w = irradiate | dazzle as 8-bit | low byte innate (0..3) + 4 if warded
-      fx[a] = dying ? 0 : flash * flash; fx[a + 2] = e.elite[i] * 4 + Math.min(1, e.frozen[i]);
+      const rg = dying ? 0 : reactGlowAt(fk);
+      fx[a] = (dying ? 0 : Math.min(0.999, flash * flash)) + 2 * Math.round(rg * 63); fx[a + 2] = e.elite[i] * 4 + Math.min(1, e.frozen[i]);
       fx[a + 3] = dying ? 0 : pack3(irr?.[i], daz?.[i], 0) + (inn ? inn[i] & 3 : 0) + (ward && ward[i] > 0 ? 4 : 0);   // low byte: innate | warded
       fx[a + 1] = dying ? Math.min(1, stT / 0.7) : -(blind ? blind[i] : 0);     // packed: dissolve > 0, blind as < 0
       const s1 = t.iStatus.array as Float32Array, s2 = t.iStatus2.array as Float32Array;
@@ -520,7 +539,8 @@ export class EnemyRenderer {
         const dc = this.deathColors[de]; ti[a] = pack3(dc.r, dc.g, dc.b); ti[a + 1] = 0; ti[a + 2] = 0; ti[a + 3] = 0; }
       else {
         const mt = e.mutation[i] ? this.mutationTint(e.mutation[i]) : null;
-        if (mt) { ti[a] = pack3(mt[0], mt[1], mt[2]); ti[a + 1] = mt[3]; } else { ti[a] = 16777215; ti[a + 1] = 0; }
+        const rc = rg > 0 ? 2 * REACT_GLOW.col[fk] : 0;
+        if (mt) { ti[a] = pack3(mt[0], mt[1], mt[2]); ti[a + 1] = Math.min(0.999, mt[3]) + rc; } else { ti[a] = 16777215; ti[a + 1] = rc; }
         ti[a + 2] = pack3(stz, bf?.[i], hex?.[i]); ti[a + 3] = pack3(root?.[i], fr, corr?.[i]);
       }
     }

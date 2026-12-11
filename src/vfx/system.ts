@@ -17,6 +17,7 @@ import { VRng } from './core/rng';
 import { StatusMarks } from './core/marks';
 import { PoiBeacons } from './core/poiBeacons';
 import { StatusBands } from './core/statusBands';
+import { REACT_GLOW } from '../render/enemies';
 import type { WorldData } from '../world/types';
 import type { EntityVisual, OneShotVisual } from './core/visual';
 
@@ -198,6 +199,7 @@ export class VfxSystem {
     if (this.warmDistort && ++this.updates >= 3) { this.engine.distortScene.add(this.warmDistort); this.warmDistort = null; }
     this.time += dt;
     VU.uVfxTime.value = this.time;
+    REACT_GLOW.now = this.time;   // reaction glow on enemy bodies (written by spells/reactions.ts)
     const now = this.time;
     this.particles.update(now);
     this.ribbons.update(now);

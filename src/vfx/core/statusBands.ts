@@ -8,8 +8,8 @@
 //   5 curse (violet-black) · 6 mud / root (brown)
 // Innate (pre-primed) enemies get a larger, denser band so a pre-primed pack is visible before it is touched.
 //
-// Ward shell: a camera-facing faceted bubble round a warded elite, tinted with the two element colours of the ONE
-// reaction that breaks it (status colour + trigger colour), turning slowly; it cracks and pops on `wardBreak`
+// Ward shell: a smooth instanced bubble round a warded elite (fresnel rim, two slow flowing bands, soft inner glow),
+// in the two element colours of the ONE reaction that breaks it (status colour + trigger colour); it pops on `wardBreak`
 // (the burst itself is in spells/reactions.ts).
 import * as THREE from 'three';
 import type { EnemyStore } from '../../sim/api';
@@ -98,18 +98,21 @@ uniform float uVfxTime;
 varying vec3 vN; varying vec3 vV; varying vec3 vObj; varying vec3 vC1; varying vec3 vC2; varying float vA; varying float vSeed;
 void main() {
   vec3 n = normalize(vN), v = normalize(vV);
-  float fr = pow(1.0 - abs(dot(n, v)), 2.2);
-  // two element colours swirl round the shell (status colour below, trigger colour above, turning)
-  float k = 0.5 + 0.5 * sin(vObj.y * 2.6 + atan(vObj.z, vObj.x) * 2.0 + uVfxTime * 1.4 + vSeed * 9.0);
-  vec3 col = mix(vC1, vC2, smoothstep(0.25, 0.75, k));
-  // facet edges: flat-shaded icosahedron normals change per face → the barycentric-free trick: brighten where the
-  // object-space position is far from the face centre is too costly; use a thin band on a hex-like lattice instead
-  vec3 q = vObj * 3.2;
-  float hx = abs(fract(q.x + q.y * 0.5) - 0.5) + abs(fract(q.z - q.y * 0.5) - 0.5);
-  float lat = 1.0 - smoothstep(0.03, 0.09, abs(hx - 0.5));
-  float a = (0.10 + fr * 0.75 + lat * 0.22) * vA;
-  vec3 rgb = col * (0.35 + fr * 1.6 + lat * 0.9) * vA;
-  gl_FragColor = vec4(rgb * a, a * 0.55);
+  float nd = abs(dot(n, v)), fr = pow(1.0 - nd, 2.6);
+  float t = uVfxTime + vSeed * 20.0;
+  // slow flowing energy: two families of soft bands drifting over the surface in the two element colours
+  vec3 q = vObj;
+  float f1 = sin(q.y * 5.0 + sin(q.x * 3.1 + t * 0.7) * 1.6 + t * 1.1);
+  float f2 = sin((q.x + q.z) * 4.2 + cos(q.y * 2.7 - t * 0.6) * 1.8 - t * 0.9);
+  float flow = smoothstep(0.55, 1.0, f1) * 0.7 + smoothstep(0.6, 1.0, f2) * 0.55;
+  float k = 0.5 + 0.5 * sin(q.y * 1.7 + atan(q.z, q.x) * 1.0 + t * 0.5);
+  vec3 col = mix(vC1, vC2, smoothstep(0.2, 0.8, k));
+  vec3 flowCol = mix(vC2, vC1, smoothstep(0.2, 0.8, k));
+  // a bright fresnel rim, the flowing bands, a soft inner glow toward the centre of the silhouette
+  float inner = pow(nd, 3.0) * 0.18;
+  vec3 rgb = col * (fr * 1.9 + inner) + flowCol * flow * (0.35 + 0.65 * fr);
+  float a = clamp(fr * 0.85 + flow * 0.25 + inner * 0.6 + 0.04, 0.0, 1.0) * vA;
+  gl_FragColor = vec4(rgb * vA, a * 0.5);
 }`;
 
 /** element colour (linear, emissive-ish) by reaction status / trigger */
@@ -164,10 +167,9 @@ export class StatusBands {
     this.band = new THREE.Mesh(g, mat);
     this.band.frustumCulled = false; this.band.renderOrder = 2; this.band.name = 'vfx.statusBands';
 
-    const ico = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
-    ico.computeVertexNormals();
+    const ico = new THREE.IcosahedronGeometry(1, 3);   // smooth sphere (indexed, smooth normals)
     const sg = new THREE.InstancedBufferGeometry();
-    sg.setAttribute('position', ico.getAttribute('position')); sg.setAttribute('normal', ico.getAttribute('normal'));
+    sg.setAttribute('position', ico.getAttribute('position')); sg.setAttribute('normal', ico.getAttribute('normal')); if (ico.getIndex()) sg.setIndex(ico.getIndex());
     this.sbuf = new THREE.InstancedInterleavedBuffer(this.sdata, SH_STRIDE, 1).setUsage(THREE.DynamicDrawUsage);
     sg.setAttribute('s0', new THREE.InterleavedBufferAttribute(this.sbuf, 4, 0));
     sg.setAttribute('s1', new THREE.InterleavedBufferAttribute(this.sbuf, 4, 4));
