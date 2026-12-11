@@ -27,6 +27,9 @@ const SURF: Record<string, Surf> = {
   M_Void:        { tint: [0.03, 0.02, 0.05], rough: 0.38, metal: 0, mode: 3, emis: [0.62, 0.14, 1.25] },
 };
 
+/** decode three 8-bit values packed as a * 65536 + b * 256 + c (exact in highp float) → 0..1 */
+const U8_GLSL = /* glsl */ `vec3 aaU8(float v) { float a = floor((v + 0.5) / 65536.0); float b = floor((v - a * 65536.0 + 0.5) / 256.0); return clamp(vec3(a, b, v - a * 65536.0 - b * 256.0) / 255.0, 0.0, 1.0); }`;
+
 const ANIM_PARS = /* glsl */ `
 attribute float aPart; attribute vec4 iAnim; attribute vec4 iFx; attribute vec4 iStatus; attribute vec4 iStatus2; attribute vec4 iTint;
 uniform vec3 uPivot[${MAX_PARTS}]; uniform vec3 uAxis[${MAX_PARTS}]; uniform vec4 uMotion[${MAX_PARTS}]; uniform vec3 uAtkAxis[${MAX_PARTS}]; uniform vec2 uAtk[${MAX_PARTS}];
@@ -73,17 +76,23 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${ANIM_PARS}
         attribute vec3 aTint; attribute vec4 aSurf; attribute vec3 aEmis;
-        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
-        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed;`)
+        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
+        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack;
+        ${U8_GLSL}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nvec3 aaP = position; aaAnimate(aaP, objectNormal);`)
       .replace('#include <begin_vertex>', `vec3 transformed = aaP;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-        vObj = position; vObjN = normal; vTint = aTint; vSurf = aSurf; vEmis = aEmis; vFx = iFx; vStatus = iStatus; vStatus2 = iStatus2; vITint = iTint; vSeed = iAnim.w;
-        vAAWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; vAAWorldNrm = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);`);
+        vObj = position; vObjN = normal; vTint = aTint; vSurf = aSurf; vEmis = aEmis; vStatus = iStatus; vStatus2 = iStatus2; vSeed = iAnim.w;
+        // packed instance data (see sync): iFx.z = elite * 4 + frozen · iTint.x = 8-bit rgb, iTint.y = tint amount ·
+        // iTint.zw / iFx.w = three 8-bit statuses each, decoded per fragment from a flat varying (exact integers)
+        float aaEl = floor(iFx.z * 0.25 + 0.1); vFx = vec4(iFx.xy, clamp(iFx.z - aaEl * 4.0, 0.0, 1.0), aaEl);
+        vITint = vec4(aaU8(iTint.x), iTint.y); vPack = vec3(iTint.zw, iFx.w);
+        vAAWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
-        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed;
+        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
+        varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack;
+        ${U8_GLSL}
         uniform sampler2D tDetail; uniform float uTime, uEmissiveBoost; uniform vec4 uDim;
         ${NOISE_GLSL}\n${FOG_GLSL}`)
       .replace('#include <map_fragment>', `
@@ -114,7 +123,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         // blind: a violet-black veil over the upper body (the "head" region, by height within the model) with a soft,
         // slowly drifting lower edge — the enemy reads as hooded and subdued (cores are dimmed in the emissive pass)
         float aaHt = (vObj.y - uDim.x) * uDim.z;
-        float aaVeilEdge = 0.5 + 0.09 * (aaNoise3(vec3(vObj.x * 2.5, uTime * 0.3, vObj.z * 2.5) * uDim.w + vSeed * 9.0) - 0.5) * 2.0;
+        float aaVeilEdge = 0.5 + 0.09 * (aaNoise3(vec3(vObj.x * 2.5 * uDim.z, uTime * 0.3, vObj.z * 2.5 * uDim.z) + vSeed * 9.0) - 0.5) * 2.0;
         float aaVeil = aaBlind * smoothstep(aaVeilEdge - 0.05, aaVeilEdge + 0.04, aaHt);
         aaCol = mix(aaCol, vec3(0.045, 0.03, 0.075) + aaCol * 0.15, aaVeil * 0.92);
         // spore: a few discrete pustules (one jittered dot per 3D cell, ~half the cells), dark olive base ring + lime core
@@ -126,6 +135,42 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         float aaPusRing = aaHas * (1.0 - smoothstep(0.24, 0.31, aaDd)) - aaPus;
         aaCol = mix(aaCol, vec3(0.10, 0.13, 0.03), max(aaPusRing, 0.0) * 0.75);
         aaCol = mix(aaCol, vec3(0.50, 0.78, 0.12), aaPus * 0.85);
+        // ---- fusion statuses (M5b / M5c), unpacked from the flat varying
+        vec3 aaP1 = aaU8(vPack.x), aaP2 = aaU8(vPack.y), aaP3 = aaU8(vPack.z);
+        float aaStasis = aaP1.x, aaBF = aaP1.y, aaHex = aaP1.z, aaRoot = aaP2.x, aaFear = aaP2.y, aaCorr = aaP2.z, aaIrr = aaP3.x, aaDaz = aaP3.y;
+        float aaR = length(vObj.xz) * uDim.w;                       // 0 at the model axis → 1 at its widest
+        // corrode: pitted green-brown eroded patches (darker pit cores)
+        float aaCn = aaNoise3(vObj * (5.0 * uDim.z) + vSeed * 4.0);
+        float aaCorP = aaCorr * smoothstep(0.6, 0.65, aaCn), aaCorPit = aaCorr * smoothstep(0.7, 0.75, aaCn);
+        aaCol = mix(aaCol, vec3(0.24, 0.21, 0.08) * (0.7 + aaLum), aaCorP * 0.85);
+        aaCol = mix(aaCol, vec3(0.04, 0.05, 0.015), aaCorPit * 0.85);
+        // root: a dark earthy shackle band at the feet with a slightly wavy top edge
+        float aaAng = atan(vObj.z, vObj.x);
+        float aaRootTop = 0.3 + 0.035 * sin(aaAng * 5.0 + vSeed * 20.0);
+        float aaRootB = aaRoot * (1.0 - smoothstep(aaRootTop - 0.015, aaRootTop + 0.01, aaHt));
+        // root tendrils climbing from the band (the feet are mostly hidden from the top-down camera)
+        float aaTend = aaRoot * smoothstep(0.86, 0.97, sin(aaAng * 6.0 + sin(aaHt * 14.0 + vSeed * 7.0) * 0.7 + vSeed * 11.0))
+          * (1.0 - smoothstep(0.45, 0.62, aaHt));
+        aaRootB = max(aaRootB, aaTend);
+        aaCol = mix(aaCol, vec3(0.10, 0.065, 0.05), aaRootB * 0.88);
+        // fear: drained, pale (shake is on the CPU)
+        aaCol = mix(aaCol, vec3(aaLum * 1.08 + 0.05) * vec3(1.02, 1.0, 0.96), aaFear * 0.35);
+        // stasis: time stopped — desaturated cool blue-grey, still shaded
+        aaCol = mix(aaCol, vec3(aaLum) * vec3(0.72, 0.82, 1.02) + vec3(0.01, 0.02, 0.04), aaStasis * 0.85);
+        // black flame: black-violet tongues licking up the body (edges glow in the emissive pass)
+        float aaBFg = clamp(aaBF * 6.0, 0.0, 1.0);
+        float aaBFx = aaNoise3(vec3(vObj.x * uDim.z * 3.5, aaHt * 2.6 - uTime * (1.7 - aaStasis * 1.7), vObj.z * uDim.z * 3.5) + vSeed * 7.0) * 0.9
+          + (0.6 - aaHt) * 0.4 + aaBF * 0.22;
+        float aaBFm = aaBFg * smoothstep(0.42, 0.47, aaBFx);
+        aaCol = mix(aaCol, vec3(0.02, 0.008, 0.035), aaBFm * 0.95);
+        // irradiate: faint gold-green cast (the speckle glints are emissive)
+        aaCol *= mix(vec3(1.0), vec3(1.02, 1.06, 0.84), aaIrr);
+        // hex: a crown of five turning violet sigil marks round the top of the head (darkened under their glow)
+        float aaHexA = aaAng + uTime * 0.9 * (1.0 - aaStasis);
+        float aaHexBand = smoothstep(0.66, 0.70, aaHt) - smoothstep(0.80, 0.84, aaHt);
+        float aaHexMark = smoothstep(0.55, 0.62, fract(aaHexA * 0.7958)) - smoothstep(0.88, 0.95, fract(aaHexA * 0.7958));
+        float aaHexM = aaHex * (aaHexBand * aaHexMark + (smoothstep(0.645, 0.66, aaHt) - smoothstep(0.66, 0.675, aaHt)) * 0.6);
+        aaCol = mix(aaCol, vec3(0.08, 0.03, 0.12), aaHexM * 0.6);
         // hit flash: a brief brightness lift that keeps albedo and shading (iFx.x is the render-side flash, see sync)
         diffuseColor.rgb *= aaCol * (1.0 + vFx.x * 0.35);`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(mix(vSurf.x, 0.42, max(vFx.z * 0.8, vStatus2.x * 0.5)), 0.04, 1.0);`)
@@ -133,19 +178,19 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
       .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
       .replace('#include <emissivemap_fragment>', `
         {
-          vec3 wn = normalize(vAAWorldNrm); vec3 V = normalize(cameraPosition - vAAWorldPos);
+          vec3 wn = inverseTransformDirection(normal, viewMatrix); vec3 V = normalize(cameraPosition - vAAWorldPos);
           float fr = pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 2.4);
           vec3 em = vEmis; if (vSurf.z > 0.5) em = mix(em, vITint.rgb * dot(em, vec3(0.4)), vITint.a);
           float e = 0.0;
           if (vSurf.z > 2.5) { e = fr * fr * 1.6 + smoothstep(0.62, 0.8, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.4, 0.0))) * 1.5; }
           else if (vSurf.z > 1.5) { vec3 rd = refract(-V, wn, 0.72); float inner = aaNoise3(vObj * 3.4 + rd * 1.3); e = 0.18 + inner * inner * inner * 3.0 + fr * 1.4; }
           else if (vSurf.z > 0.5) { e = 1.0 + 0.25 * sin(uTime * 3.1 + vSeed * 40.0) + fr; }
-          vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7) * (1.0 - 0.8 * aaBlind);   // blind: cores dimmed
+          vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7) * (1.0 - 0.8 * aaBlind) * (1.0 - 0.55 * aaStasis) * (1.0 - 0.5 * aaBFm);   // blind / stasis / black-flame tongues dim the cores
           // readable cool rim on every enemy (muted under the blind veil)
-          rad += vec3(0.20, 0.16, 0.42) * fr * 0.55 * (1.0 - 0.6 * aaVeil);
+          rad += vec3(0.20, 0.16, 0.42) * fr * 0.55 * (1.0 - 0.6 * aaVeil) * (1.0 - 0.7 * aaBFm);
           // statuses: each element's colour as a rim (sr) + a small animated surface detail (sd), never a body fill.
           // Both sums are capped, so any number of stacked statuses stays one rim and a few flecks; the body keeps its colours.
-          float st = uTime; vec3 sr = vec3(0.0), sd = vec3(0.0);
+          float st = uTime * (1.0 - aaStasis); vec3 sr = vec3(0.0), sd = vec3(0.0);   // stasis also stops the status animations
           if (vStatus.x > 0.001) {        // burn: ember rim + a few rising ember flecks
             float n = aaNoise3(vObj * 8.0 + vec3(0.0, -st * 2.6, 0.0) + vSeed * 11.0);
             sr += vec3(1.0, 0.34, 0.07) * vStatus.x * (0.85 + 0.15 * sin(st * 9.0 + vSeed * 30.0));
@@ -180,6 +225,41 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           rad += vec3(0.38, 0.12, 0.62) * aaBlind * (smoothstep(aaVeilEdge - 0.06, aaVeilEdge - 0.01, aaHt) - smoothstep(aaVeilEdge - 0.01, aaVeilEdge + 0.04, aaHt)) * 0.9;
           // spore: pustule cores pulse lime (each at its own phase) — the "kill me" marker, bright but small
           rad += vec3(0.75, 1.5, 0.12) * aaPus * (0.5 + 0.5 * sin(uTime * 4.2 + aaPh * 40.0)) * 1.3;
+          // ---- fusion statuses (restrained: small bright edges / marks; the albedo carries the read). Summed into fe and
+          // capped, so a stack of them stays a few marks instead of a glowing body
+          vec3 fe = vec3(0.0);
+          // black flame: violet-white edges on the black tongues + a dim violet under-glow — the spell's main feedback
+          float aaBFe = aaBFg * (smoothstep(0.375, 0.405, aaBFx) - smoothstep(0.415, 0.445, aaBFx));
+          fe += vec3(0.80, 0.48, 1.6) * aaBFe * (0.9 + 0.5 * aaBF) + vec3(0.14, 0.02, 0.26) * aaBFm * 0.1 + vec3(0.40, 0.12, 0.75) * aaBFg * fr * 0.22;
+          // stasis: faint glassy rim
+          fe += vec3(0.55, 0.70, 0.90) * aaStasis * (fr * fr * 1.3 + fr * 0.25);
+          // root: violet cords wound round the band + a thin glowing seam on its top edge
+          float aaCord = smoothstep(0.75, 0.95, sin(aaAng * 7.0 + aaHt * 45.0 + vSeed * 9.0));
+          float aaSeam = smoothstep(aaRootTop - 0.035, aaRootTop - 0.01, aaHt) - smoothstep(aaRootTop - 0.01, aaRootTop + 0.015, aaHt);
+          fe += vec3(0.45, 0.18, 0.72) * aaRoot * (aaRootB * aaCord * 0.8 + aaSeam * 1.2);
+          // corrode: faint sickly glow on the eroded rims
+          fe += vec3(0.30, 0.50, 0.08) * (aaCorP - aaCorPit) * 0.35;
+          // fear: cold pale rim
+          fe += vec3(0.55, 0.62, 0.75) * aaFear * fr * 0.5;
+          // irradiate: twinkling gold-green speckles
+          {
+            vec3 sc = vObj * (6.0 * uDim.z); vec3 cl = floor(sc);
+            float ph = fract(sin(dot(cl, vec3(41.3, 17.9, 63.1)) + vSeed * 5.3) * 43758.5453);
+            vec3 jt = vec3(fract(ph * 5.7), fract(ph * 11.3), fract(ph * 23.9)) * 0.4 + 0.3;
+            float dt = (1.0 - smoothstep(0.1, 0.17, length(fract(sc) - jt))) * step(ph, 0.5);
+            float tw = 0.5 + 0.5 * sin(uTime * (1.0 - aaStasis) * 6.0 + ph * 50.0);
+            fe += vec3(1.1, 1.3, 0.25) * aaIrr * dt * (0.25 + 0.75 * tw * tw) * 1.8 + vec3(0.30, 0.40, 0.06) * aaIrr * fr * 0.5;
+          }
+          // dazzle: a white-gold glint on the top of the head
+          {
+            // the highest part of the model (head top / crest tip) flares, with a twinkle
+            float cap = smoothstep(0.9, 0.985, aaHt);
+            fe += vec3(1.6, 1.4, 0.85) * aaDaz * cap * (0.6 + 0.4 * sin(uTime * 7.0 + vSeed * 30.0)) * 2.2
+              + vec3(0.9, 0.8, 0.45) * aaDaz * smoothstep(0.6, 0.85, aaHt) * fr * 0.5;
+          }
+          // hex: a slowly turning violet sigil (ring + five spokes) on the head
+          fe += vec3(0.80, 0.32, 1.30) * aaHexM * 2.2;
+          rad += fe / max(1.0, max(fe.r, max(fe.g, fe.b)) / 1.8);
           // elite: crimson-gold aura rim (a touch stronger on a frozen body so it survives the pale ice; slightly muted under
           // the blind veil but never removed)
           rad += vec3(1.8, 0.5, 0.25) * step(0.5, vFx.w) * fr * (0.9 + 0.3 * sin(uTime * 2.3)) * (1.0 + 0.5 * vFx.z) * (1.0 - 0.35 * aaVeil);
@@ -212,6 +292,8 @@ interface TypeRender {
   id: string; visScale: number; mesh: THREE.InstancedMesh; capacity: number; count: number;
   iAnim: THREE.InstancedBufferAttribute; iFx: THREE.InstancedBufferAttribute; iStatus: THREE.InstancedBufferAttribute; iStatus2: THREE.InstancedBufferAttribute; iTint: THREE.InstancedBufferAttribute;
   hover: number;
+  /** model-space height (yMax - yMin), for sinking a model fully below the ground */
+  height: number;
 }
 
 export const ENEMY_PACKS = ['enemies', 'enemies2'];
@@ -223,6 +305,11 @@ const BIG = new Set(['sentinel', 'warden', 'shatteredGuardian']);
 // turns each NEW hit into a short pulse (FLASH_LEN) and ignores hits during FLASH_GAP after a pulse started, so a pack
 // under fire blinks instead of staying lit.
 const FLASH_MASK = 8191, FLASH_LEN = 0.12, FLASH_GAP = 0.3;
+/** Sunk (sinkhole): drop into the ground over SINK_TIME s, hidden while fully under, rise back as the sim value fades. */
+const SINK_TIME = 0.2;
+/** 0..1 → 8-bit integer; three of them packed into one float (exact in fp32: < 2^24) */
+const q8 = (v: number | undefined): number => (v === undefined || !(v > 0) ? 0 : v >= 1 ? 255 : Math.round(v * 255));
+const pack3 = (a: number | undefined, b: number | undefined, c: number | undefined): number => q8(a) * 65536 + q8(b) * 256 + q8(c);
 
 export interface EnemyVisualInfo { id: string; radius: number; height: number; hover: number; }
 
@@ -234,6 +321,12 @@ export class EnemyRenderer {
   /** render-side hit flash per enemy id (& FLASH_MASK): last seen sim hitFlash, and when the current flash pulse started */
   private flashSeen = new Float32Array(FLASH_MASK + 1);
   private flashStart = new Float32Array(FLASH_MASK + 1).fill(-1e4);
+  /** per enemy id: render-side sink progress 0..1 (sunk enemies drop below the ground over SINK_TIME, then are hidden) */
+  private sinkVis = new Float32Array(FLASH_MASK + 1);
+  /** per enemy id: animation phase / attack pose held while in stasis */
+  private heldAnim = new Float32Array(FLASH_MASK + 1);
+  private heldAtk = new Float32Array(FLASH_MASK + 1);
+  private lastSync = -1;
   /** mutation bit → tint colour (rgb) + amount; set by the game from data */
   mutationTint: (mutation: number) => [number, number, number, number] | null = () => null;
 
@@ -287,8 +380,11 @@ export class EnemyRenderer {
           if (ix) for (let i = 0; i < ix.count; i++) idx.push(base + ix.getX(i)); else for (let i = 0; i < p.count; i++) idx.push(base + i);
         });
       });
-      let yMin = Infinity, yMax = -Infinity;
-      for (let q = 1; q < pos.length; q += 3) { if (pos[q] < yMin) yMin = pos[q]; if (pos[q] > yMax) yMax = pos[q]; }
+      let yMin = Infinity, yMax = -Infinity, rMax = 0;
+      for (let q = 0; q < pos.length; q += 3) {
+        const y = pos[q + 1]; if (y < yMin) yMin = y; if (y > yMax) yMax = y;
+        const r = Math.hypot(pos[q], pos[q + 2]); if (r > rMax) rMax = r;
+      }
       if (!(yMax > yMin)) { yMin = 0; yMax = 1; }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -298,12 +394,12 @@ export class EnemyRenderer {
       geo.setIndex(idx);
       const cap = BIG.has(id) ? 24 : capacityPerType;
       const mk = (size: number) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(cap * size), size); a.setUsage(THREE.DynamicDrawUsage); return a; };
-      const tr: TypeRender = { id, capacity: cap, count: 0, iAnim: mk(4), iFx: mk(4), iStatus: mk(4), iStatus2: mk(4), iTint: mk(4), hover: def.hover, visScale: (VIS[id] ?? 1) / Math.max(0.05, ty.radius), mesh: null as unknown as THREE.InstancedMesh };
+      const tr: TypeRender = { id, capacity: cap, count: 0, iAnim: mk(4), iFx: mk(4), iStatus: mk(4), iStatus2: mk(4), iTint: mk(4), hover: def.hover, height: Math.max(0.01, yMax - yMin), visScale: (VIS[id] ?? 1) / Math.max(0.05, ty.radius), mesh: null as unknown as THREE.InstancedMesh };
       geo.setAttribute('iAnim', tr.iAnim); geo.setAttribute('iFx', tr.iFx); geo.setAttribute('iStatus', tr.iStatus); geo.setAttribute('iStatus2', tr.iStatus2); geo.setAttribute('iTint', tr.iTint);
-      // uDim: model-space height range (x min, y max, z 1/height, w 1/height for height-relative noise scales)
+      // uDim: model-space height range (x min, y max, z 1/height) and w = 1 / widest xz radius (head-top marks)
       const hInv = 1 / Math.max(0.01, yMax - yMin);
       const u = { uPivot: { value: uPivot }, uAxis: { value: uAxis }, uMotion: { value: uMotion }, uAtkAxis: { value: uAtkAxis }, uAtk: { value: uAtk },
-        uDim: { value: new THREE.Vector4(yMin, yMax, hInv, hInv) } };
+        uDim: { value: new THREE.Vector4(yMin, yMax, hInv, 1 / Math.max(0.05, rMax)) } };
       const material = enemyMaterial(u, id);
       // uniforms differ per type → each type needs its own program-independent uniform set; three shares the program (same cache key) and uploads per-material values
       const mesh = new THREE.InstancedMesh(geo, material, cap);
@@ -318,37 +414,61 @@ export class EnemyRenderer {
   sync(e: EnemyStore): void {
     for (const t of this.types) if (t) t.count = 0;
     const now = performance.now() * 0.001;
+    const fdt = this.lastSync < 0 ? 0 : Math.min(0.1, now - this.lastSync); this.lastSync = now;
     const seen = this.flashSeen, start = this.flashStart, spore = e.spore, blind = e.blind;
+    const sinkV = this.sinkVis, hAnim = this.heldAnim, hAtk = this.heldAtk;
+    const sunk = e.sunk, stasis = e.stasis, bf = e.blackFlame, hex = e.hex, root = e.root, fear = e.fear, corr = e.corrode, irr = e.irradiate, daz = e.dazzle;
     for (let i = 0; i < e.count; i++) {
       const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
       const k = t.count++;
+      const fk = e.id[i] & FLASH_MASK;
+      // sunk: the sim value jumps to 1 when the enemy falls in and fades to 0 over its last 0.2 s; the renderer moves toward
+      // it at most 1 / SINK_TIME per second, so the drop takes ~0.2 s and the pop back up is never instant
+      const sTarget = sunk ? sunk[i] : 0, sv0 = sinkV[fk], sStep = fdt / SINK_TIME;
+      const sv = sTarget > sv0 ? Math.min(sTarget, sv0 + sStep) : Math.max(sTarget, sv0 - sStep);
+      sinkV[fk] = sv;
       const im = t.mesh.instanceMatrix.array as Float32Array; const o = k * 16;
-      const yaw = e.yaw[i], s = e.radius[i] > 0 ? e.radius[i] * t.visScale : e.scale[i], c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s;
+      // fully under → zero scale (hidden, casts no shadow); fear → a fast small shake on the CPU (shadow follows)
+      const hide = sv > 0.97;
+      const yaw = e.yaw[i], s = hide ? 0 : e.radius[i] > 0 ? e.radius[i] * t.visScale : e.scale[i], c = Math.cos(yaw) * s, sn = Math.sin(yaw) * s;
+      const fr = fear ? fear[i] : 0, shake = fr > 0 ? fr * 0.05 * Math.max(0.6, s) : 0;
       im[o] = c; im[o + 1] = 0; im[o + 2] = -sn; im[o + 3] = 0;
       im[o + 4] = 0; im[o + 5] = s; im[o + 6] = 0; im[o + 7] = 0;
       im[o + 8] = sn; im[o + 9] = 0; im[o + 10] = c; im[o + 11] = 0;
-      im[o + 12] = e.x[i]; im[o + 13] = e.y[i]; im[o + 14] = e.z[i]; im[o + 15] = 1;
+      im[o + 12] = e.x[i] + (shake ? shake * Math.sin(now * 53 + fk * 1.7) : 0); im[o + 13] = e.y[i];
+      im[o + 14] = e.z[i] + (shake ? shake * Math.sin(now * 61 + fk * 2.3) : 0); im[o + 15] = 1;
       const a = k * 4;
       const speed = Math.hypot(e.vx[i], e.vz[i]);
       const st = e.state[i], stT = e.stateTime[i];
       const dying = st === 2, spawning = st === 0;
       const ia = t.iAnim.array as Float32Array;
-      ia[a] = e.anim[i]; ia[a + 1] = Math.min(1.5, speed / 2.5 + 0.1); ia[a + 2] = e.attack[i]; ia[a + 3] = (e.id[i] * 0.6180339887) % 1;
-      const fk = e.id[i] & FLASH_MASK, hf = e.hitFlash[i];
+      // stasis: hold the animation phase and attack pose (completely still); otherwise keep tracking them
+      const stz = stasis ? stasis[i] : 0;
+      if (stz <= 0.01) { hAnim[fk] = e.anim[i]; hAtk[fk] = e.attack[i]; }
+      ia[a] = hAnim[fk]; ia[a + 1] = stz > 0.01 ? 0.15 : Math.min(1.5, speed / 2.5 + 0.1); ia[a + 2] = hAtk[fk]; ia[a + 3] = (e.id[i] * 0.6180339887) % 1;
+      const hf = e.hitFlash[i];
       if (hf > seen[fk] + 0.05 && now - start[fk] > FLASH_GAP) start[fk] = now;
       seen[fk] = hf;
       const fAge = now - start[fk], flash = fAge < FLASH_LEN ? 1 - fAge / FLASH_LEN : 0;
       const fx = t.iFx.array as Float32Array;
-      fx[a] = dying ? 0 : flash * flash; fx[a + 2] = e.frozen[i]; fx[a + 3] = e.elite[i];
+      // packed: z = elite * 4 + frozen; w = irradiate | dazzle | (spare) as 8-bit
+      fx[a] = dying ? 0 : flash * flash; fx[a + 2] = e.elite[i] * 4 + Math.min(1, e.frozen[i]);
+      fx[a + 3] = dying ? 0 : pack3(irr?.[i], daz?.[i], 0);
       fx[a + 1] = dying ? Math.min(1, stT / 0.7) : -(blind ? blind[i] : 0);     // packed: dissolve > 0, blind as < 0
       const s1 = t.iStatus.array as Float32Array, s2 = t.iStatus2.array as Float32Array;
       s1[a] = e.burn[i]; s1[a + 1] = e.shock[i]; s1[a + 2] = e.poison[i]; s1[a + 3] = e.curse[i];
       s2[a] = e.wet[i]; s2[a + 1] = e.chill[i];
-      s2[a + 2] = e.airborne[i] * 1.4 - (spawning ? Math.max(0, 1 - stT / 0.5) * 1.6 : 0);   // packed vertical offset
+      s2[a + 2] = e.airborne[i] * 1.4 - (spawning ? Math.max(0, 1 - stT / 0.5) * 1.6 : 0)   // packed vertical offset (model units)
+        - sv * (t.height * 1.1 + 1.6 / Math.max(0.05, s || 1));                       // sinking: below the ground incl. hover
       s2[a + 3] = spore && !dying ? spore[i] : 0;
+      // iTint packed: x = 8-bit rgb (death / mutation colour, 0..1), y = amount, z = stasis | blackFlame | hex, w = root | fear | corrode
       const ti = t.iTint.array as Float32Array;
-      if (dying) { const dc = this.deathColors[e.deathElement[i] % 10]; ti[a] = dc.r; ti[a + 1] = dc.g; ti[a + 2] = dc.b; ti[a + 3] = 0; }
-      else { const mt = e.mutation[i] ? this.mutationTint(e.mutation[i]) : null; if (mt) { ti[a] = mt[0]; ti[a + 1] = mt[1]; ti[a + 2] = mt[2]; ti[a + 3] = mt[3]; } else { ti[a] = 1; ti[a + 1] = 1; ti[a + 2] = 1; ti[a + 3] = 0; } }
+      if (dying) { const dc = this.deathColors[e.deathElement[i] % 10]; ti[a] = pack3(dc.r, dc.g, dc.b); ti[a + 1] = 0; ti[a + 2] = 0; ti[a + 3] = 0; }
+      else {
+        const mt = e.mutation[i] ? this.mutationTint(e.mutation[i]) : null;
+        if (mt) { ti[a] = pack3(mt[0], mt[1], mt[2]); ti[a + 1] = mt[3]; } else { ti[a] = 16777215; ti[a + 1] = 0; }
+        ti[a + 2] = pack3(stz, bf?.[i], hex?.[i]); ti[a + 3] = pack3(root?.[i], fr, corr?.[i]);
+      }
     }
     for (const t of this.types) {
       if (!t) continue;
