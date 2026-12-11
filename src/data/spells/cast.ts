@@ -74,6 +74,11 @@ export function legacyCastType(aim: AimType, shape: Shape): CastType {
 //   galeBlades     sustained × none   cd 12 after   26       6→7.5 s of blades r3.2, 0.25 s ticks
 //   miasma         sustained × none   cd 11→10 after 18      5→6 s of trail, a cloud every 1.2 m
 //   gravityWell    sustained × point  cd 8→7 after  24       3 s pull → implosion
+// M2 (rows authored in evolutions.ts / fusions.ts, DESIGNED_ROWS):
+//   hellfire       tap × direction    cd 1.2→1.1    18→22    60→72 blast r3.6→3.8 + burning ground r3→3.5
+//   glacierLances  rapid × direction  cd 0.42→0.40  0 mana   16→18 per lance (1 → 2 lances), statues shatter 4→6 shards
+//   arcLash        rapid × direction  cd 0.50→0.45  0 mana   10→11 first hit, 5→7 jumps, fork 30→50 %, re-strike
+//   stormDeluge    sustained × none   cd 9 after    30→34    6→7 s of rain r9→10 around the player, bolts on wet enemies
 export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
   frostLances: [
     { cd: 0.40, dmg: 9, count: 1, fan: 0, pierce: 2, speed: 28, reach: 16, width: 0.3, chill: 1 },
@@ -176,18 +181,22 @@ const BASE: Record<string, ProfileRow> = {
   galeBlades: { input: 'sustained', aim: 'none', shape: 'self', range: 3.2, aoe: 0, mana: [26, 26, 27, 27, 28], anchor: 'galeStorm' },
   miasma: { input: 'sustained', aim: 'none', shape: 'self', range: 2, aoe: 0, mana: [18, 18, 19, 19, 20], anchor: 'miasmaTrail' },
   gravityWell: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 5, mana: [24, 24, 25, 25, 26], anchor: 'gravityWell' },
+  // ---- milestone M2 (2026-12-11): evolutions keep their base spell's cell and mana class (SPELL_DATABASE §0.6 rule 1);
+  // tier II cost ≈ ×1.25 of the base's top cost. Fusions may change cells.
+  hellfire: { input: 'tap', aim: 'direction', shape: 'line', range: 16, aoe: 3.6, mana: [18, 20, 22] },          // = fireball
+  glacierLances: { input: 'rapid', aim: 'direction', shape: 'line', range: 18, aoe: 0, mana: [0, 0, 0] },       // = frostLances
+  arcLash: { input: 'rapid', aim: 'direction', shape: 'line', range: 15, aoe: 0, mana: [0, 0, 0] },             // = chainLightning
+  stormDeluge: { input: 'sustained', aim: 'none', shape: 'self', range: 9, aoe: 0, mana: [30, 32, 34], anchor: 'stormDeluge' },
 };
+/** Spells whose authored level rows are already manual-casting numbers (no auto → manual cooldown conversion). */
+export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge']);
 /** Spells whose level `radius` is the hit radius at the aim point (reticle). */
-const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField']);
+const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire']);
 
-/** Evolved / fused spells (redesign = next milestone): classified into the cell their CURRENT behaviour already has.
+/** Fused spells not redesigned yet: classified into the cell their CURRENT behaviour already has.
  *  Mana / cooldown stay on the generic formula (genericProfile / genericCooldown). */
 export const GENERIC_CAST: Record<string, { input: InputModel; aim: AimType; shape: Shape; aoe: number; anchor?: string; manaMul?: number }> = {
-  hellfire: { input: 'tap', aim: 'point', shape: 'circle', aoe: 4 },                         // meteors on a point
-  thunderstorm: { input: 'sustained', aim: 'none', shape: 'self', aoe: 0, anchor: 'stormCloud' },   // cloud following the player
-  absoluteZero: { input: 'tap', aim: 'none', shape: 'self', aoe: 0 },                       // self nova + aura refresh
   infernoTornado: { input: 'tap', aim: 'direction', shape: 'line', aoe: 0 },                // tornado launched toward the aim
-  stormDeluge: { input: 'sustained', aim: 'point', shape: 'circle', aoe: 7, anchor: 'stormDeluge' },  // storm cell over a point
   emSingularity: { input: 'sustained', aim: 'point', shape: 'circle', aoe: 6, anchor: 'emSingularity' }, // stationary core
   thermalShock: { input: 'tap', aim: 'point', shape: 'circle', aoe: 5 },                    // cold → heat at a point
 };

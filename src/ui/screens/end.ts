@@ -75,16 +75,23 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   const span = Math.max(s.time, 60);
   const axis = h('div', 'res-axis');
   for (let m = 0; m * 60 <= span - span * 0.06; m += 5) axis.append(h('span', 'res-tick', { style: `left:${((m * 60) / span) * 100}%` }, h('span', 'caption', { text: `${m}:00` })));
-  tl.forEach((e, i) => {
+  // labels go to the upper / lower lane with room; one that would overlap both lanes keeps only its diamond (+ tooltip)
+  const GAP = 9.5;   // % of the axis one label card needs
+  const laneEnd = { up: -100, down: -100 };
+  tl.forEach((e) => {
+    const x = (e.time / span) * 100;
+    const lane: 'up' | 'down' | null = x - laneEnd.up >= GAP && laneEnd.up <= laneEnd.down ? 'up' : x - laneEnd.down >= GAP ? 'down' : x - laneEnd.up >= GAP ? 'up' : null;
+    if (lane) laneEnd[lane] = x;
     const els = SPELLS[e.id]?.elements ?? catalogEntry(e.id)?.elements;
     const c = els ? elUi(els[0]) : 'var(--gold-hi)';
     const ico = e.type === 'seal' ? uiIcon('seal') : e.type === 'relic' ? relicIcon(e.id) : spellIcon(e.id);
     const label = `${has(`results.timeline.${e.type}`) ? t(`results.timeline.${e.type}`) : e.type}`;
-    axis.append(h('div', `res-mark ${e.type} ${i % 2 ? 'down' : 'up'}`, { style: `left:${(e.time / span) * 100}%;--c:${c}` },
+    const name = e.type === 'seal' ? t('poi.seal') : anyName(e.id);
+    axis.append(h('div', `res-mark ${e.type} ${lane ?? 'up compact'}`, { style: `left:${x}%;--c:${c}`, title: `${fmtTime(e.time)} · ${label} · ${name}` },
       h('span', 'res-mark-dia'),
-      h('span', 'res-mark-card', null,
+      lane === null ? null : h('span', 'res-mark-card', null,
         h('span', 'res-mark-ico', { html: ico }),
-        h('span', 'res-mark-text', null, h('span', 'caption', { text: `${fmtTime(e.time)} · ${label}` }), h('span', 'res-mark-name', { text: e.type === 'seal' ? t('poi.seal') : anyName(e.id) })))));
+        h('span', 'res-mark-text', null, h('span', 'caption', { text: `${fmtTime(e.time)} · ${label}` }), h('span', 'res-mark-name', { text: name })))));
   });
   axis.append(h('span', 'res-axis-end', { style: 'left:100%' }, h('span', 'caption', { text: fmtTime(s.time) })));
 

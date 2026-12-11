@@ -19,7 +19,7 @@ export type UiIconName =
   | 'reroll' | 'banish' | 'skip' | 'catalyst' | 'shard' | 'timer' | 'kills' | 'lock' | 'check' | 'weak' | 'resist'
   | 'heart' | 'shield' | 'dash' | 'ultimate' | 'xp' | 'seal' | 'core' | 'instability' | 'pause' | 'settings' | 'codex'
   | 'monster' | 'records' | 'copy' | 'arrowLeft' | 'arrowRight' | 'close' | 'star' | 'swap' | 'skull' | 'eye' | 'question';
-export type PatternId = 'projectile' | 'aoe' | 'beam' | 'chain' | 'zone' | 'line' | 'wave' | 'nova' | 'summon' | 'orbit';
+export type PatternId = 'projectile' | 'aoe' | 'beam' | 'chain' | 'zone' | 'line' | 'wave' | 'nova' | 'summon' | 'orbit' | 'aura';
 
 // ── primitives ──────────────────────────────────────────────────────────────────────────────────────────────────
 const DK = '#120a18';                 // engraving / outline ink
@@ -189,8 +189,8 @@ const BASE_BY_ELEMENT: Record<ElementId, string> = {
 export const EVOLUTION_ELEMENT: Record<string, { element: ElementId; tier: 1 | 2 }> = {
   hellfire: { element: 'fire', tier: 1 }, supernova: { element: 'fire', tier: 2 },
   greatTsunami: { element: 'water', tier: 1 }, abyssalMaelstrom: { element: 'water', tier: 2 },
-  absoluteZero: { element: 'ice', tier: 1 }, eternalGlacier: { element: 'ice', tier: 2 },
-  thunderstorm: { element: 'lightning', tier: 1 }, divineRetribution: { element: 'lightning', tier: 2 },
+  glacierLances: { element: 'ice', tier: 1 }, eternalGlacier: { element: 'ice', tier: 2 },
+  arcLash: { element: 'lightning', tier: 1 }, divineRetribution: { element: 'lightning', tier: 2 },
   plagueSpores: { element: 'poison', tier: 1 }, gardenOfDecay: { element: 'poison', tier: 2 },
   eyeOfStorm: { element: 'wind', tier: 1 }, skyrend: { element: 'wind', tier: 2 },
   tectonicShift: { element: 'earth', tier: 1 }, titansSpine: { element: 'earth', tier: 2 },
@@ -548,13 +548,23 @@ const PATTERN: Record<PatternId, Draw> = {
   nova: (c, a) => rays(8, 12, 30, 3, c) + CS(32, 32, 7, c),
   summon: (c, a) => `<ellipse cx="32" cy="50" rx="24" ry="8" fill="none" stroke="${c}" stroke-width="3"/>` + S('M32 8 C40 14 42 24 38 34 C36 40 32 44 32 44 C32 44 28 40 26 34 C22 24 24 14 32 8 Z', c),
   orbit: (c, a) => Ring(32, 32, 22, c, 2.4, 0.6) + CS(32, 32, 7, c) + S(dia(54, 32, 5), c) + S(dia(10, 32, 5), c),
+  // an effect that stays around the player for a while (sustained × none): figure diamond inside a dashed field
+  aura: (c, a) => `<circle cx="32" cy="32" r="25" fill="${c}" fill-opacity=".18" stroke="${c}" stroke-width="3" stroke-dasharray="7 5"/>` + S(dia(32, 32, 8, 11), c),
 };
 export function patternIcon(p: PatternId, o?: IconOpts): string {
   const c = main(o);
   return wrap((PATTERN[p] ?? PATTERN.aoe)(c, o?.accent ?? c), o, `pattern-${p}`);
 }
 /** Attack-pattern glyph for a spell id (derived from SpellDef.tags / targeting). */
+/** What the spell does NOW (casting model v2 / sim M2), where the authored tags still describe the old behaviour. */
+const PATTERN_OF: Record<string, PatternId> = {
+  frostLances: 'projectile', glacierLances: 'projectile', chainLightning: 'chain', arcLash: 'chain',
+  fireball: 'projectile', hellfire: 'projectile', tidalWave: 'wave', stoneSpires: 'aoe',
+  prismRay: 'beam', umbralField: 'zone', galeBlades: 'orbit', miasma: 'zone', gravityWell: 'aoe',
+  stormDeluge: 'aura',
+};
 export function spellPatternId(id: string): PatternId {
+  if (PATTERN_OF[id]) return PATTERN_OF[id];
   const def = SPELLS[id];
   if (!def) return 'aoe';
   const tags = def.tags ?? [];

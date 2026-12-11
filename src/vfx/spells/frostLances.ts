@@ -35,37 +35,43 @@ export class FrostLanceVisual extends EntityVisual {
   private body!: MeshFx; private rim!: MeshFx; private core!: MeshFx; private parts: MeshFx[] = [];
   private trail!: Ribbon; private lamp!: VLight;
   private lastFrost = 0; private sx = 0; private sz = 0; private len = 1.6; private lv = 0;
+  private w = 1; private small = false;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.25;
     this.lv = clamp01((s.level - 1) / 4);
-    this.len = 2.0 + this.lv * 0.6;
+    this.len = 2.0 + this.lv * 0.6; this.w = 1 + this.lv * 0.35;
+    // glacierLances (M2): thicker, heavier lance scaled by its capsule radius; iceShard: a small spinning shard
+    this.small = s.kind === 'iceShard';
+    if (this.small) { this.len = 0.9; this.w = 0.7; }
+    else if (s.spellId === 'glacierLances' || s.radius >= 0.4) { this.w = Math.max(1.6, s.radius / 0.27); this.len = Math.max(2.6, (s.length || 2) * 1.35); }
     this.body = this.mesh(Geo.shard(0.24, 6, 0.3), BODY, 'alpha');
     this.rim = this.mesh(Geo.shard(0.24, 6, 0.3), RIM);
     this.core = this.mesh(Geo.shard(0.09, 4, 0.22), CORE);
     this.parts.length = 0; this.parts.push(this.body, this.rim, this.core);
     this.trail = this.ribbon(2);
     this.trail.tex = RibbonTex.Wind; this.trail.noise = 0.7; this.trail.scroll = 1.5; this.trail.uvScale = 0.5; this.trail.seed = this.rng.next();
-    this.trail.halo = [0.15, 0.45, 1.1]; this.trail.core = [0.6, 1.2, 2.0]; this.trail.coreWidth = 0.15; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = 0.35 + this.lv * 0.1; this.trail.alpha = 0.8;
-    this.lamp = this.light(s.x, s.y, s.z, 0.3, 0.6, 1, 7, 4, 0.03, 3);
+    this.trail.halo = [0.15, 0.45, 1.1]; this.trail.core = [0.6, 1.2, 2.0]; this.trail.coreWidth = 0.15; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.small ? 0.16 : 0.35 * Math.max(1, this.w * 0.8) + this.lv * 0.1; this.trail.alpha = 0.8;
+    this.lamp = this.light(s.x, s.y, s.z, 0.3, 0.6, 1, this.small ? 3 : 7 * Math.min(1.6, this.w), 4, 0.03, 3);
     this.lastFrost = 0; this.sx = s.x; this.sz = s.z;
   }
   protected onUpdate(s: FxState, dt: number): void {
-    const yaw = Math.atan2(s.dx, s.dz), sc = this.len * smooth(0, 0.06, this.age), w = 1 + this.lv * 0.35;
+    const yaw = Math.atan2(s.dx, s.dz), sc = this.len * smooth(0, 0.06, this.age), w = this.w;
     for (const m of this.parts) { m.mesh.position.set(s.x, s.y, s.z); m.mesh.rotation.set(0, yaw, this.age * 2); m.mesh.scale.set(w, w, sc); }
     this.rim.mesh.scale.set(w * 1.06, w * 1.06, sc * 1.02);
     this.trail.trailPush(s.x - s.dx * sc * 0.25, s.y, s.z - s.dz * sc * 0.25, 0.3, 16); this.trail.commit();
     this.lamp.set(s.x, s.y, s.z);
     const P = this.sys.particles, em = this.em;
     em.at(s.x - s.dx * 0.4, s.y, s.z - s.dz * 0.4); em.groundY = this.sys.ground(s.x, s.z); em.vx = s.vx * 0.08; em.vz = s.vz * 0.08; em.vy = 0;
-    P.point(MIST, 9 * dt, em);
-    P.sphere(SNOW, 14 * dt, em, 0.25);
+    if (this.small) { P.point(SNOW, 10 * dt, em); return; }
+    P.point(MIST, 9 * dt * Math.min(2, this.w), em);
+    P.sphere(SNOW, 14 * dt * Math.min(2, this.w), em, 0.25 * this.w);
     // frost creep along the path every ~1.1 m
     const d = Math.hypot(s.x - this.sx, s.z - this.sz);
     if (d - this.lastFrost >= 1.2) {
       this.lastFrost = d;
       const f = this.sys.decals.alloc(DecalType.Frost);
-      f.x = s.x + this.rng.sym(0.15); f.z = s.z + this.rng.sym(0.15); f.hx = 0.45 + this.lv * 0.15; f.hz = 1.1 + this.lv * 0.2; f.rot = -yaw + this.rng.sym(0.3);
+      f.x = s.x + this.rng.sym(0.15); f.z = s.z + this.rng.sym(0.15); f.hx = (0.45 + this.lv * 0.15) * Math.min(1.6, this.w); f.hz = 1.1 + this.lv * 0.2; f.rot = -yaw + this.rng.sym(0.3);
       f.color = [0.22, 0.38, 0.6]; f.color2 = [0.15, 0.4, 0.9]; f.alpha = 0.7; f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.25; f.life = 2.4; f.fadeOut = 1.2; f.commit();
     }
   }
@@ -76,6 +82,7 @@ export class FrostLanceVisual extends EntityVisual {
     // shatter
     const sys = this.sys, P = sys.particles, em = this.em, lv = this.lv;
     em.at(s.x, s.y, s.z); em.vx = s.dx * 3; em.vz = s.dz * 3; em.vy = 0; em.groundY = sys.ground(s.x, s.z);
+    if (this.small) { P.sphere(SHARD, 4, em, 0.1, 0.4); em.vx = em.vz = 0; P.sphere(BURST_MIST, 1, em, 0.2); return; }
     P.sphere(SHARD, 10 + 8 * lv, em, 0.2, 0.4);
     P.sphere(FLAKE, 8 + 6 * lv, em, 0.3, 0.3);
     em.vx = em.vz = 0;
@@ -90,4 +97,5 @@ export function registerFrostLances(sys: VfxSystem): void {
   // sim v1 names: 'frostLance' = one lance, 'glacierSpear' = the Lv5 spear (same look, the sim gives it a larger radius)
   sys.register('frostLance', () => new FrostLanceVisual());
   sys.register('glacierSpear', () => new FrostLanceVisual());
+  sys.register('iceShard', () => new FrostLanceVisual());   // glacierLances statue shards (small mode)
 }

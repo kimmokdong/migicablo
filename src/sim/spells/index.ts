@@ -461,6 +461,25 @@ export function evolveSpell(ctx: SimCtx, fromId: string, toId: string): boolean 
   return true;
 }
 
+/** Elemental-altar replace (M2, GAME_DESIGN v2 box item 5b): the owned base spell `oldId` leaves and the base spell
+ *  `newId` takes ITS slot (the position's auto flag stays) at `level` (clamped 1..maxLevel). Both must be tier 0;
+ *  `newId` must not be owned. Emits spellChange 'new' for the new spell. */
+export function replaceSpell(ctx: SimCtx, oldId: string, newId: string, level: number): boolean {
+  if (oldId === newId || !Object.hasOwn(SPELLS, newId) || SPELLS[newId].tier !== 0) return false;
+  const k = findSlot(ctx, oldId);
+  if (k < 0 || findSlot(ctx, newId) >= 0) return false;
+  const old = ctx.spells.slots[k];
+  if (old.def.tier !== 0) return false;
+  retire(old);
+  const a = ctx.fx.active;
+  for (let j = 0; j < a.length; j++) if (a[j].alive && a[j].spellId === oldId && !a[j].hostile) ctx.fx.kill(a[j]);
+  ctx.spells.slots[k] = makeSlot(ctx, newId, level);
+  ctx.events.push({ t: 'spellChange', spellId: newId, change: 'new' });
+  timeline(ctx, 'spellNew', newId);
+  refreshSpellViews(ctx);
+  return true;
+}
+
 /** Fuse two mastered base spells into `resultId` at Lv1. The result takes the slot of `aId`; `bId`'s slot is freed. */
 export function fuseSpells(ctx: SimCtx, aId: string, bId: string, resultId: string): boolean {
   if (aId === bId || !Object.hasOwn(SPELLS, resultId)) return false;

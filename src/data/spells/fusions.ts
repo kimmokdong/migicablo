@@ -31,14 +31,18 @@ export const FUSED_SPELLS = [
     [{}, { count: 2, binary: 1 }, { life: 8, eject: 8, ejectDmg: 30 }],
   ), { fxKind: 'infernoTornado', tags: ['summon', 'zone', 'pull'] }),
 
-  // 2 stormDeluge (Water 30 / Lightning 70) — storm cell on Densest(7), drifts `drift` m/s toward the next densest.
-  // radius · life · everything inside Wet `wet` s · every `interval` s `bolts` bolt(s) on a random Wet enemy inside
-  // (not hit in the last 1 s preferred): dmg + Shock · arc `arc` × dmg to Wet enemies ≤ `arcR` m of the struck one
-  // (max `arcMax`) · torrent: in the last 1 s every Wet enemy inside takes `torrent` + Shock, 6 puddles (8 s) electrified.
-  spell('stormDeluge', '전격 폭우', ['water', 'lightning'], 3, 'densest', 14, ['wet', 'shock'], rows(
-    { cd: 7, dmg: 34, dr: 7, split: 0.3, radius: 7, life: 6, wet: 4, interval: 0.4, bolts: 1, arc: 0.5, arcR: 3, arcMax: 6, drift: 1 },
+  // 2 stormDeluge (Water 30 / Lightning 70) — CASTING MODEL v2 M2: sustained × none (cast.ts DESIGNED_ROWS: `cd` is the
+  // manual cooldown that starts when the downpour ends). A downpour over a wide disc around the player for `life` s
+  // (follows the player with `lag` s lag) · radius · everything inside Wet `wet` s · every `interval` s `bolts` bolt(s)
+  // on a random Wet enemy inside (not hit in the last 1 s preferred): dmg + Shock · arc `arc` × dmg to Wet enemies
+  // ≤ `arcR` m of the struck one (max `arcMax`) · a puddle (r`puddleR`, `puddleLife` s) every `puddleEvery` s ·
+  // torrent: in the last 1 s every Wet enemy inside takes `torrent` + Shock, 6 puddles (8 s) electrified.
+  // ALL NUMBERS ARE PLACEHOLDERS.
+  spell('stormDeluge', '전격 폭우', ['water', 'lightning'], 3, 'self', 9, ['wet', 'shock'], rows(
+    { cd: 9, dmg: 34, split: 0.3, radius: 9, life: 6, lag: 0.6, wet: 4, interval: 0.4, bolts: 1, arc: 0.5, arcR: 3, arcMax: 6,
+      puddleEvery: 1.5, puddleR: 1.5, puddleLife: 6 },
     ['dmg', 'torrent'],
-    [{}, { bolts: 2, radius: 8 }, { torrent: 60 }],
+    [{}, { bolts: 2, radius: 10 }, { torrent: 60, life: 7 }],
   ), { fxKind: 'stormDeluge', tags: ['zone', 'chain'] }),
 
   // 6 emSingularity (Lightning 70 / Gravity 30) — stationary magnetic core on Densest(5). Tethers the nearest

@@ -31,6 +31,13 @@ UI: 제목은 명조 계열 세리프, 본문은 산세리프(이미지에 글�
 | ico-prismRay | public/assets/ui/spell_prismRay.webp | …/spell_prismRay.png (2차 생성본) | 256 × 256 | opaque | WebP | verified |
 | ico-umbralField | public/assets/ui/spell_umbralField.webp | …/spell_umbralField.png | 256 × 256 | opaque | WebP | verified |
 | ico-gravityWell | public/assets/ui/spell_gravityWell.webp | …/spell_gravityWell.png | 256 × 256 | opaque | WebP | verified |
+| ico-hellfire | public/assets/ui/spell_hellfire.webp | tools/ui/raw/final/icons2/spell_hellfire.png | 256 × 256 | opaque | WebP | verified |
+| ico-glacierLances | public/assets/ui/spell_glacierLances.webp | tools/ui/raw/final/icons2/spell_glacierLances.png | 256 × 256 | opaque | WebP | verified |
+| ico-arcLash | public/assets/ui/spell_arcLash.webp | tools/ui/raw/final/icons2/spell_arcLash.png | 256 × 256 | opaque | WebP | verified |
+| ico-stormDeluge | public/assets/ui/spell_stormDeluge.webp | tools/ui/raw/final/icons2/spell_stormDeluge.png | 256 × 256 | opaque | WebP | verified |
+| ico-infernoTornado | public/assets/ui/spell_infernoTornado.webp | tools/ui/raw/final/icons2/spell_infernoTornado.png | 256 × 256 | opaque | WebP | verified |
+| ico-emSingularity | public/assets/ui/spell_emSingularity.webp | tools/ui/raw/final/icons2/spell_emSingularity.png | 256 × 256 | opaque | WebP | verified |
+| ico-thermalShock | public/assets/ui/spell_thermalShock.webp | tools/ui/raw/final/icons2/spell_thermalShock.png | 256 × 256 | opaque | WebP | verified |
 
 ## 나중 묶음 (이번에 만들지 않음)
 진화·융합 마법 아이콘(재설계 뒤), 각인 12종·유물 19종 아이콘, 순례자 초상화 3장(3D 모델과 맞춰야 함), 원소 문장 10종, 타이틀 화면 그림.
@@ -45,6 +52,9 @@ UI: 제목은 명조 계열 세리프, 본문은 산세리프(이미지에 글�
 | ico-prismRay 2차 | 있음 | 512 × 512, 모서리 (8,3,15) | 불투명 | 큰 수정 결정, 배경 깨끗. `captures/ui_prism_check.png` | verified |
 | 게임 적용 | — | — | — | HUD·카드·일시 정지·설정 화면 캡처 확인(`captures/my_art_hud.png`, `my_art_offer.png`, `art_pause_1280.png`, `manual_controls_v2.png`). 16개 파일 모두 HTTP 200(적용 에이전트 측정) | verified |
 
+**마름모 맞춤 (2026-12-11)**: 아이콘은 마름모로 잘려 보이므로 정사각형 모서리까지 닿는 그림은 끝이 잘린다. 실측(밝기 110 초과를 주제로 봄, 1.00 = 마름모 가장자리) 결과 화염구 1.25, 서리 창 1.27, 연쇄 번개 1.20, 프리즘 광선 1.38로 넷이 잘렸고 나머지 여섯은 0.91~0.97로 틀에 닿았다. `tools/ui/fit_diamond.py`가 주제를 가운데로 옮기고 0.90 안에 들어오게 줄인 뒤(최소 배율 0.76), 줄어든 그림의 네모 가장자리를 배경에 녹이고, 그래도 가장자리에 닿는 부분(긴 광선)은 흐려지게 한다. 보정 후 10종 모두 0.88~0.96. 실제 주문 칸·카드 메달·일시 정지 목록 캡처로 확인(`captures/fit_hud_slots.png`, `fit_offer_pause.png`). **새 아이콘은 반드시 이 스크립트를 거쳐 `public/assets/ui/`에 넣는다.** 생성 지시에는 "주제를 중앙 마름모 안에, 네 모서리는 비움"을 넣는다(이 문구를 넣은 본 묶음 6종은 잘리지 않았고, 넣지 않은 후보 3종과 재생성본이 잘렸다).
+
 적용 코드: `src/ui/art.ts`(아이콘이 있는 마법 id 목록 `SPELL_ART`, 미리 불러오기, 실패 시 예전 CSS/SVG로 대체).
 생성 브리프: docs/game/codex-brief-ui-art-pilot.md (시험), codex-brief-ui-art-candidates.md (후보 3종), codex-brief-ui-art.md (본 묶음)
-남은 문제: 진화·융합 마법, 각인, 유물, 초상화는 아직 도형 아이콘. 재사용 대기 중 어두워진 그림 아이콘은 예전 도형보다 덜 또렷함. `ui-noart` 대체 경로는 일부러 실패시켜 시험하지 않음. Codex는 백그라운드에서 `codex exec "<지시문>" < /dev/null`로 실행해야 한다(입력 대기로 멈춤).
+진화·융합 7종(브리프 `codex-brief-ui-art-evolved.md`): 원본 실측 0.86~0.89로 모두 마름모 안, 보정 도구가 5~24% 키워 0.90에 맞춤. `captures/ui_icon_evo_sheet.png`, 게임 화면 `captures/my_m2_hud_slots.png`.
+남은 문제: 각인, 유물, 초상화는 아직 도형 아이콘. 재사용 대기 중 어두워진 그림 아이콘은 예전 도형보다 덜 또렷함. `ui-noart` 대체 경로는 일부러 실패시켜 시험하지 않음. Codex는 백그라운드에서 `codex exec "<지시문>" < /dev/null`로 실행해야 한다(입력 대기로 멈춤).

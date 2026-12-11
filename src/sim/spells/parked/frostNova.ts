@@ -1,3 +1,19 @@
+// PARKED (casting model v2, milestone M2, 2026-12-11) — NOT registered, NOT obtainable, never imported by the build.
+// This was `absoluteZero` 절대 영도 (self-centred frost nova + cold aura + ice statues, tap × none), the old frostLances
+// evolution. Evolutions must keep their base spell's cell (frostLances = rapid × direction), so the ice evolution is now
+// `glacierLances` 빙하 창 (behaviours/glacierLances.ts) and this code waits for a fusion in the tap × none cell (none of
+// the 45 fusions in SPELL_DATABASE §0.6 is tap × none today; 백색 폭풍 whiteout is sustained × direction).
+// To use it: register `frostNova` in behaviours/index.ts under the new spell's kind, author SpellDef rows from
+// PARKED_FROST_NOVA_LEVELS, give it a CAST_PROFILES row. Fx kinds 'absoluteZeroNova', 'coldAura'; burst
+// 'statueShatter'; chain 'iceShards'. Uses the enemy column `statueT` (statuses.ts) — glacierLances uses it too, so do
+// not run both on the same enemies without separating the flags.
+// Original level rows (auto-cast numbers, II-1..II-3):
+export const PARKED_FROST_NOVA_LEVELS = [
+  { cd: 2.5, dmg: 40, radius: 6, chill: 3, aura: 3, auraChill: 1, freeze: 1.5 },
+  { cd: 2.5, dmg: 40, radius: 7.5, chill: 3, aura: 3, auraChill: 1, freeze: 2, statueChill: 1 },
+  { cd: 2.5, dmg: 40, radius: 7.5, chill: 3, aura: 3, auraChill: 1, freeze: 2, statueChill: 1, shatter: 60, shatterR: 3, shardChill: 2 },
+] as const;
+// ---- original header ----
 // [W3] absoluteZero 절대 영도 (frostLances evolution, tier 1) — docs/SPELL_DATABASE.md §2.3. Self-centred.
 // II-1: Frost Nova r6 from the player (40 + 3 Chill); permanent Cold Aura r3 (+1 Chill per 0.5 s). Non-elites frozen by
 //       this spell become Ice Statues (statueT flag while Frozen).
@@ -26,8 +42,8 @@ const QA = new Int32Array(2048);
 const QS = new Int32Array(512);
 const PTS: number[] = [];
 
-export const absoluteZero: SpellBehaviour = {
-  kind: 'absoluteZero',
+export const frostNova: SpellBehaviour = {
+  kind: 'frostNova',
   cast(ctx, slot, p) {
     const pl = ctx.player;
     const r = p.radius * CAST.area;

@@ -57,6 +57,16 @@ Open after M1:
 - Card footer pattern label for `galeBlades` still says '투사체' (`spellPatternId` in `src/ui/icons.ts`).
 - Echo-cast relic does not apply to sustained effects. Gamepad untested.
 
+## Casting model v2 — M2 sim built 2026-12-11 (visuals not done)
+- Evolutions re-authored in their base cell (sim + data + tests): `hellfire` tap × direction (heavy orb → blast →
+  burning ground, Lv2 path bursts, Lv3 eruption), `glacierLances` 빙하 창 rapid × direction (statues shatter into shards),
+  `arcLash` 뇌격 사슬 rapid × direction (more jumps, forks, re-strike). `stormDeluge` is sustained × none (rain around the
+  player). Old behaviours parked in `src/sim/spells/parked/` (meteor pits, frost nova, storm cloud) — not obtainable.
+- Fusion accessibility: partner weight from Lv3; altar `replaceSpell` card with five full slots. `emSingularity`
+  excludes Magnetize. Contract: `FX_CONTRACT.md` §9.2.1. All numbers placeholders.
+- Presentation still to do: `glacierStatue` / `glacierShatter` / `hellfireTrail` / `hellfireErupt` / `arcLash` chain
+  visuals, the replace card UI, codex / icon tables still naming `absoluteZero` / `thunderstorm`.
+
 ## Next milestones (in this order unless the user says otherwise)
 1. Re-author the evolution lines (§0.6 table), then continue with fusions (전격 폭우 → sustained × none).
 2. Fusion accessibility: `weightFusePartner` from Lv3 (`src/sim/offers.ts`); altar "replace" option when slots are full.

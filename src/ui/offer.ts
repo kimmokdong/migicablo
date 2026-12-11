@@ -18,7 +18,7 @@ const REASON_ICON: Record<Offer['reason'], () => string> = {
   seal: () => poiIcon('seal'),
   cursedAltar: () => poiIcon('cursedAltar'),
 };
-const SPELL_KINDS = new Set(['newSpell', 'spellLevel', 'evolve', 'fuse', 'legendary']);
+const SPELL_KINDS = new Set(['newSpell', 'spellLevel', 'evolve', 'fuse', 'legendary', 'replaceSpell']);
 
 const LOCKOUT_MS = 750;
 
@@ -168,6 +168,14 @@ export class OfferView {
     } else if (c.kind === 'evolve' && c.consumes?.[0]) {
       medal.append(h('div', 'm-src a', { html: spellIcon(c.consumes[0]) }), h('i', 'm-burst'));
       card.classList.add('animate');
+    } else if (c.kind === 'replaceSpell' && c.consumes?.[0]) {
+      // altar replace (sim M2): the owned spell that is given up drops out of the medal, then stays as a struck-out
+      // badge at the medal's lower left so the card always says WHICH spell leaves
+      const old = c.consumes[0];
+      medal.append(h('div', 'm-src a', { html: spellIcon(old) }), h('i', 'm-burst'),
+        h('div', 'm-old', { title: spellName(old), style: `--oc:${elUi((SPELLS[old]?.elements[0] ?? 'fire') as ElementId)}` },
+          h('span', 'm-old-ico', { html: spellIcon(old) }), h('i', 'm-old-x')));
+      card.classList.add('animate');
     }
     card.append(medal);
 
@@ -187,17 +195,22 @@ export class OfferView {
         const mana = Math.round(prof.mana[Math.min(li, prof.mana.length - 1)] ?? 0);
         const cost = prof.input === 'rapid' || mana <= 0 ? t('cast.free')
           : prof.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
+        // evolve (sim M2): an evolution keeps its cell — say so; a tag that differs from the consumed spell is marked
+        const from = c.kind === 'evolve' && c.consumes?.[0] ? CAST_PROFILES[c.consumes[0]] : undefined;
+        const inCh = !!from && from.input !== prof.input, aimCh = !!from && from.aim !== prof.aim;
+        const chg = t('cast.changed');
         card.append(h('div', 'c-cast', null,
-          h('span', `c-cast-type in-${prof.input}`, { text: t(`input.${prof.input}`) }),
-          h('span', 'c-cast-aim', { text: t(`aim.${prof.aim}`) }),
-          h('span', prof.input === 'rapid' || mana <= 0 ? 'c-cast-free' : 'c-cast-mana', { text: cost })));
+          h('span', `c-cast-type in-${prof.input}${inCh ? ' changed' : ''}`, { text: t(`input.${prof.input}`), title: inCh ? chg : undefined }),
+          h('span', `c-cast-aim${aimCh ? ' changed' : ''}`, { text: t(`aim.${prof.aim}`), title: aimCh ? chg : undefined }),
+          h('span', prof.input === 'rapid' || mana <= 0 ? 'c-cast-free' : 'c-cast-mana', { text: cost }),
+          from && !inCh && !aimCh ? h('span', 'c-cast-same', { text: t('cast.sameCell') }) : null));
       }
     }
 
     // level row
     const lvRow = h('div', 'c-lv');
     const max = this.maxLevelFor(c);
-    if (c.kind === 'newSpell' || c.kind === 'newPassive' || c.kind === 'fuse' || c.kind === 'legendary' || c.kind === 'evolve') {
+    if (c.kind === 'newSpell' || c.kind === 'newPassive' || c.kind === 'fuse' || c.kind === 'legendary' || c.kind === 'evolve' || c.kind === 'replaceSpell') {
       lvRow.append(h('span', 'new', { text: c.kind === 'newSpell' || c.kind === 'newPassive' ? t('offer.new') : `Lv.${c.toLevel}` }));
     } else if (c.kind === 'spellLevel' || c.kind === 'passiveLevel') {
       lvRow.append(h('span', null, { text: `Lv.${c.fromLevel}` }), h('span', 'arrow', { text: '→' }), h('span', 'to', { text: c.toLevel >= max ? 'MAX' : `Lv.${c.toLevel}` }));
@@ -226,6 +239,7 @@ export class OfferView {
         if (key === 'card.mastery') li.className = 'mastery';
         else if (key.startsWith('card.curse')) li.className = 'curse';
         else if (key === 'card.fuse.consumes' || key === 'card.evolve.from') li.className = 'consumes';
+        else if (key === 'card.replace.from') li.className = 'replace';
       }
       ul.append(li);
     }

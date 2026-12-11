@@ -117,6 +117,29 @@ test('weights: owned ×2.5, resonance ×1.3, fuse partner ×1.5', () => {
   for (const id in PASSIVES) assert.equal(byKey.get(`newPassive:${id}`), OFFER_TUNING.weightNewPassive);
 });
 
+test('M2: fuse-partner weight applies from Lv3 of an owned base spell (not only after mastery)', () => {
+  let seed = 0;
+  while (!['ice', 'wind'].every(e => buildElementPool(`fp-${seed}`, 'fire', 'fire').includes(e as ElementId))) seed++;
+  const w = (spells: Array<[string, number]>) => new Map(levelUpCandidates(makeCtx(`fp-${seed}`, 'fire', spells)).map(c => [c.card.key, c.weight]));
+  const lv2 = w([['fireball', 2], ['frostLances', 2]]);
+  const lv3 = w([['fireball', 3], ['frostLances', 2]]);
+  assert.ok(Math.abs(lv2.get('spellLevel:frostLances')! - 2.5) < 1e-9, 'fireball Lv2: no partner weight yet');
+  assert.ok(Math.abs(lv3.get('spellLevel:frostLances')! - 2.5 * 1.5) < 1e-9, 'fireball Lv3: ice is a fuse partner');
+  assert.ok(Math.abs(lv2.get('newSpell:galeBlades')! - 1) < 1e-9);
+  assert.ok(Math.abs(lv3.get('newSpell:galeBlades')! - 1.5) < 1e-9, 'unowned wind spell weighted too');
+  // statistical: over many level-ups the partner shows up more often from Lv3
+  const count = (lv: number) => {
+    let n = 0;
+    for (let s = 0; s < 6; s++) {
+      const ctx = makeCtx(`fp-${seed}-stat-${s}`, 'wind', [['fireball', lv]]);
+      for (let k = 0; k < 60; k++) if (rollLevelUp(ctx).some(c => c.id === 'galeBlades')) n++;
+    }
+    return n;
+  };
+  const a = count(2), b = count(3);
+  assert.ok(b > a, `galeBlades offers: Lv2 ${a} vs Lv3 ${b}`);
+});
+
 test('mastery guarantee on first eligible level-up, then pity after 3 misses', () => {
   const evolve: WeightedCard = { card: card('evolve:hellfire', 'evolve', ['fire'], 2), weight: 1 };
   const fuse: WeightedCard = { card: card('fuse:infernoTornado', 'fuse', ['fire', 'wind'], 2), weight: 1 };

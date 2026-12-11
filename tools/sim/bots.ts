@@ -538,6 +538,8 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
     case 'fuse': s = pol === 'fusion-greedy' ? 95 : pol === 'evolve-greedy' ? 70 : 85; break;
     case 'evolve': s = pol === 'evolve-greedy' ? 95 : pol === 'fusion-greedy' ? 70 : 88; break;
     case 'spellLevel': s = 40 + c.toLevel * 2 + (c.lines.includes('card.mastery') ? 8 : 0); break;
+    // M2 altar replace: worth it only when the replaced spell was weak (the new one starts at half its level)
+    case 'replaceSpell': s = 22 + c.toLevel * 3 + (pref && c.consumes?.[0] && !pref.includes(p.spells.find(v => v.id === c.consumes![0])?.elements[0] ?? 'fire') ? 8 : 0); break;
     case 'newSpell': {
       const owned = p.spells.length;
       s = owned < 3 ? 46 : owned < 5 ? 43 : 0;
@@ -549,7 +551,7 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
     case 'relic': s = 35 + c.rarity * 8; break;
     case 'special': s = c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'catalyst' ? 30 : 12; break;
   }
-  if (c.kind === 'newSpell' || c.kind === 'spellLevel') s += prefHit * 6;
+  if (c.kind === 'newSpell' || c.kind === 'spellLevel' || c.kind === 'replaceSpell') s += prefHit * 6;
   if (c.synergy?.favoured?.length) s += 2;
   if (c.synergy?.unfavoured?.length) s -= 2;
   return s;

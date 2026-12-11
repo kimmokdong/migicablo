@@ -177,7 +177,8 @@ export interface PlayerState {
   autoSlots?: number;
 }
 
-export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special';
+export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special'
+  | 'replaceSpell';                     // M2: altar replace — `id` = new base spell, `consumes` = [replaced id], `toLevel` = starting level
 export interface OfferCard {
   key: string;                         // unique within the offer
   kind: CardKind;

@@ -24,7 +24,7 @@ import { vacuumXp } from './pickups';
 import { addShield, healPlayer } from './player';
 import { queryCircle } from './spatial';
 import {
-  eligibleEvolutions, eligibleFusions, evolveSpell, fuseSpells, grantSpell, levelUpSpell, MAX_SPELL_SLOTS,
+  eligibleEvolutions, eligibleFusions, evolveSpell, fuseSpells, grantSpell, levelUpSpell, MAX_SPELL_SLOTS, replaceSpell,
 } from './spells';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -34,7 +34,8 @@ export const OFFER_TUNING = {
   baseCards: 3,
   maxSameElement: 2,            // never 3 cards sharing an element unless nothing else is available
   weightOwned: 2.5,             // owned-and-not-maxed spell / passive
-  weightFusePartner: 1.5,       // element that fuses with a mastered spell (and is not itself mastered)
+  weightFusePartner: 1.5,       // element that fuses with an owned base spell at ≥ fusePartnerFromLevel (and is not itself mastered)
+  fusePartnerFromLevel: 3,      // M2: the partner weight starts at Lv3 of an owned base spell (the fuse card still needs both Lv5)
   weightResonance: 1.3,         // run's resonant element
   weightNewPassive: 0.45,       // per unowned passive (bot-tuned: 12 passives at ×1 crowded out new spells)
   masteryChance: 0.35,          // per eligible evolve/fuse option per level-up after the first guarantee
@@ -347,9 +348,14 @@ function spellCandidates(ctx: SimCtx): WeightedCard[] {
   const { slots } = ctx.spells;
   const resonance = ctx.world.environment.resonance;
   const masteredElements: ElementId[] = [];
-  for (const s of slots) if (s.mastered && s.def.tier === 0) masteredElements.push(s.def.elements[0]);
+  const anchorElements: ElementId[] = [];               // owned base spells at ≥ fusePartnerFromLevel (M2: from Lv3)
+  for (const s of slots) {
+    if (s.def.tier !== 0) continue;
+    if (s.mastered) masteredElements.push(s.def.elements[0]);
+    if (s.level >= OFFER_TUNING.fusePartnerFromLevel) anchorElements.push(s.def.elements[0]);
+  }
   const isFusePartner = (e: ElementId) => !masteredElements.includes(e)
-    && masteredElements.some(m => m !== e && FUSIONS[pairKey(e, m)] !== undefined);
+    && anchorElements.some(m => m !== e && FUSIONS[pairKey(e, m)] !== undefined);
   const affinity = (def: SpellDef) => (def.elements.includes(resonance) ? OFFER_TUNING.weightResonance : 1)
     * (def.tier === 0 && isFusePartner(def.elements[0]) ? OFFER_TUNING.weightFusePartner : 1);
 
@@ -369,6 +375,50 @@ function spellCandidates(ctx: SimCtx): WeightedCard[] {
     }
   }
   return cards;
+}
+
+/** Altar replace (M2): with all spell slots full, the base spell of `element` can replace one owned base spell. Which one:
+ *  the owned tier-0 spell with the lowest level (ties → the later slot), never the only rapid spell when another
+ *  candidate exists. The new spell starts at ceil(old level / 2) (min 1) in the same slot. At most one card (one base
+ *  spell per element); none when a single-element spell of that element is owned or no tier-0 spell is owned. */
+export function replacePlan(ctx: SimCtx, element: ElementId): { newId: string; oldId: string; level: number } | null {
+  const { slots } = ctx.spells;
+  if (slots.length < MAX_SPELL_SLOTS) return null;
+  const newId = BASE_SPELL_BY_ELEMENT[element];
+  if (!newId || !SPELLS[newId]) return null;
+  if (slots.some(s => s.id === newId || (s.def.elements.length === 1 && s.def.elements[0] === element))) return null;
+  const rapid = (id: string) => CAST_PROFILES[id]?.input === 'rapid';
+  const rapidOwned = slots.filter(s => rapid(s.id)).length;
+  let best = -1;
+  const pick = (skipSoleRapid: boolean) => {
+    best = -1;
+    for (let k = 0; k < slots.length; k++) {
+      const s = slots[k];
+      if (s.def.tier !== 0) continue;
+      if (skipSoleRapid && rapidOwned === 1 && rapid(s.id)) continue;
+      if (best < 0 || s.level <= slots[best].level) best = k;        // `<=`: ties → the later slot
+    }
+  };
+  pick(true);
+  if (best < 0) pick(false);
+  if (best < 0) return null;
+  const old = slots[best];
+  return { newId, oldId: old.id, level: Math.max(1, Math.min(SPELLS[newId].maxLevel, Math.ceil(old.level / 2))) };
+}
+
+function replaceCard(ctx: SimCtx, plan: { newId: string; oldId: string; level: number }): OfferCard {
+  const def = SPELLS[plan.newId];
+  const lines = [...(def.levelLines[0] ?? [`${def.i18n}.lv1`])];
+  const row = def.levels[plan.level - 1];
+  if (row) {
+    if (CAST_PROFILES[def.id]?.input !== 'channel') lines.push(`stat.cooldown|to=${num(row.cd)}`);
+    lines.push(`stat.damage|to=${num(row.dmg)}`);
+  }
+  lines.push(`card.replace.from|old=${plan.oldId};n=${plan.level}`);
+  return {
+    key: `replaceSpell:${def.id}`, kind: 'replaceSpell', id: def.id, elements: def.elements, fromLevel: 0, toLevel: plan.level,
+    rarity: 0, consumes: [plan.oldId], lines, synergy: spellSynergy(ctx, def),
+  };
 }
 
 function passiveCandidates(ctx: SimCtx): WeightedCard[] {
@@ -454,7 +504,11 @@ function cardsFor(ctx: SimCtx, request: OfferRequest, guaranteedKeys: readonly s
       const requested = request.element;
       const element = requested && ctx.offers.pool.includes(requested) ? requested : ctx.world.environment.resonance;
       const spells = allowed(ctx, spellCandidates(ctx)).filter(({ card }) => card.elements.includes(element));
-      if (spells.length > 0) return draw({ count: Math.min(OFFER_TUNING.altarMaxCards, Math.max(spells.length, keep.length + 1)), candidates: spells });
+      // M2: all slots full → a "replace" card for the altar element's base spell (always shown when possible)
+      const plan = replacePlan(ctx, element);
+      const replace = plan ? allowed(ctx, [weighted(replaceCard(ctx, plan))]) : [];
+      const n = spells.length + replace.length;
+      if (n > 0) return draw({ count: Math.min(OFFER_TUNING.altarMaxCards, Math.max(n, keep.length + 1)), candidates: spells, guaranteed: replace });
       const mastery = masteryCandidates(ctx).filter(({ card }) => card.elements.includes(element));
       if (mastery.length > 0 && keep.length === 0) return mastery.map(({ card }) => card);
       return draw({ count: keep.length + 1, candidates: allowed(ctx, passiveCandidates(ctx)), filler });
@@ -550,6 +604,7 @@ export function chooseOffer(ctx: SimCtx, cardKey: string): void {
     case 'newPassive':
     case 'passiveLevel': applied = grantPassive(ctx, card.id); break;
     case 'evolve': applied = card.consumes !== undefined && evolveSpell(ctx, card.consumes[0], card.id); break;
+    case 'replaceSpell': applied = card.consumes !== undefined && replaceSpell(ctx, card.consumes[0], card.id, card.toLevel); break;
     case 'fuse':
     case 'legendary':
       applied = card.consumes !== undefined && fuseSpells(ctx, card.consumes[0], card.consumes[1], card.id);

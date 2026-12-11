@@ -10,7 +10,7 @@ import { Ribbons } from './core/ribbons';
 import { MeshFx, MeshFxPool } from './core/meshfx';
 import { Decals } from './core/decals';
 import { LightPool } from './core/lights';
-import { Screen, Feedback, type ShakeTarget } from './core/screen';
+import { Screen, Feedback, DistortFx, type ShakeTarget } from './core/screen';
 import { Budget } from './core/budget';
 import { LightningBolt } from './core/lightning';
 import { VRng } from './core/rng';
@@ -54,6 +54,8 @@ export class VfxSystem {
   private oneShots: Array<{ kind: string; v: OneShotVisual }> = [];
   private bolts: LightningBolt[] = [];
   private frame = 0;
+  private warmDistort: THREE.Mesh | null = null;
+  private updates = 0;
   private warned = new Set<string>();
   private heightFn: (x: number, z: number) => number = () => 0;
 
@@ -68,6 +70,15 @@ export class VfxSystem {
     this.lights = new LightPool(engine.q.maxLights, this.decals);
     this.screen = new Screen(engine.distortScene);
     this.screen.enabled = engine.q.distortion;
+    // screen distortion (shock rings, heat haze, lenses) renders in engine.distortScene with its own (empty) lighting, so
+    // its program key differs from anything in the main scene and the load-time compileAsync never builds it: keep one
+    // zero-draw-range distortion mesh in that scene so the program compiles at run load, not on the first blast. It is
+    // added on the 3rd update: the distortion pass renders before the shadow pass, and three switches the deprecated
+    // PCFSoft shadow type to PCF on the first shadow render (shadowMapType is part of the program key).
+    if (engine.q.distortion) {
+      const wg = new THREE.PlaneGeometry(1, 1); wg.setDrawRange(0, 0);
+      this.warmDistort = new THREE.Mesh(wg, new DistortFx(this.screen).mesh.material); this.warmDistort.frustumCulled = false; this.warmDistort.name = 'vfx.warmDistort';
+    }
     this.feedback = new Feedback(engine);
     this.feedback.rig = opts.rig ?? null;
     if (opts.heightAt) this.setHeightSource(opts.heightAt);
@@ -166,6 +177,7 @@ export class VfxSystem {
   }
 
   update(dt: number): void {
+    if (this.warmDistort && ++this.updates >= 3) { this.engine.distortScene.add(this.warmDistort); this.warmDistort = null; }
     this.time += dt;
     VU.uVfxTime.value = this.time;
     const now = this.time;

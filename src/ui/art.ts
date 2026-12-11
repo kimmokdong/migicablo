@@ -7,13 +7,21 @@
 //     `html.ui-noart` if any frame failed (CSS then keeps the old gradient / SVG language).
 // Paths respect Vite's `base` (import.meta.env.BASE_URL); no external requests.
 
+import UI_FILES from 'virtual:ui-art-manifest';
+
 const BASE = import.meta.env.BASE_URL;
+/** files actually present in public/assets/ui (read by the Vite plugin in vite.config.ts) */
+const PRESENT = new Set(UI_FILES);
 const dir = (): string => new URL(`${BASE}assets/ui/`, document.baseURI).href;
 
-/** Spell ids with a painted raster icon. */
+/** Spell ids that have (or are about to get) a painted raster icon `spell_<id>.webp`. An id whose file is not in
+ *  public/assets/ui yet is never requested and keeps its SVG glyph (no 404, no broken image). */
 export const SPELL_ART: ReadonlySet<string> = new Set([
   'fireball', 'frostLances', 'chainLightning', 'tidalWave', 'miasma', 'galeBlades', 'stoneSpires', 'prismRay', 'umbralField', 'gravityWell',
+  // evolutions (sim M2) and the implemented fusions
+  'hellfire', 'glacierLances', 'arcLash', 'stormDeluge', 'infernoTornado', 'emSingularity', 'thermalShock',
 ]);
+const hasArt = (id: string): boolean => SPELL_ART.has(id) && PRESENT.has(`spell_${id}.webp`);
 const FRAMES = {
   slot: 'slot_frame.png', card: 'card_frame.png', corner: 'corner_ornament.png', portrait: 'portrait_frame.png',
   divider: 'divider.png', plate: 'plate_texture.webp',
@@ -22,7 +30,7 @@ const FRAMES = {
 /** ids whose raster failed to load (fall back to the SVG glyph from then on) */
 const broken = new Set<string>();
 export function spellArtUrl(id: string): string | null {
-  return SPELL_ART.has(id) && !broken.has(id) ? `${dir()}spell_${id}.webp` : null;
+  return hasArt(id) && !broken.has(id) ? `${dir()}spell_${id}.webp` : null;
 }
 
 function load(url: string): Promise<HTMLImageElement> {
@@ -52,7 +60,7 @@ export function preloadUiArt(): Promise<void> {
   st.setProperty('--art-divider', `url("${d}${FRAMES.divider}")`);
   st.setProperty('--art-plate', `url("${d}${FRAMES.plate}")`);
   const frames = Object.entries(FRAMES).map(([k, f]) => load(d + f).then((img) => [k, img] as const));
-  const icons = [...SPELL_ART].map((id) => load(`${d}spell_${id}.webp`).catch(() => { broken.add(id); console.warn(`[ui] spell icon missing: ${id}`); }));
+  const icons = [...SPELL_ART].filter(hasArt).map((id) => load(`${d}spell_${id}.webp`).catch(() => { broken.add(id); console.warn(`[ui] spell icon missing: ${id}`); }));
   ready = Promise.all([Promise.all(frames).then((list) => {
     const corner = list.find((e) => e[0] === 'corner')![1];
     st.setProperty('--art-orn-tl', mirrored(corner, false, false)); st.setProperty('--art-orn-tr', mirrored(corner, true, false));

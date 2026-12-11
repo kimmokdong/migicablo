@@ -4,7 +4,7 @@ import { pairKey, type ElementId } from '../elements';
 import { BASE_SPELLS } from './base';
 import { EVOLVED_SPELLS, EVOLUTION_RECIPES } from './evolutions';
 import { FUSED_SPELLS, FUSION_RECIPES } from './fusions';
-import { MANUAL_LEVELS, REPLACE_LEVELS, baseProfile, genericCooldown, genericProfile, type CastProfile } from './cast';
+import { DESIGNED_ROWS, MANUAL_LEVELS, REPLACE_LEVELS, baseProfile, genericCooldown, genericProfile, type CastProfile } from './cast';
 
 export { BASE_SPELLS, EVOLVED_SPELLS, FUSED_SPELLS };
 export { MANA, type CastProfile } from './cast';
@@ -16,6 +16,7 @@ export { MANA, type CastProfile } from './cast';
 function toManual(def: SpellDef): SpellDef {
   const rep = REPLACE_LEVELS[def.id];
   if (rep) return { ...def, levels: rep.map(r => ({ ...r })) };
+  if (DESIGNED_ROWS.has(def.id)) return { ...def, levels: def.levels.map(r => ({ ...r })) };   // authored as manual numbers
   const man = MANUAL_LEVELS[def.id];
   const levels = def.levels.map((row, i) => man ? { ...row, ...man[i] } as SpellLevel : { ...row, cd: genericCooldown(row.cd) });
   return { ...def, levels };

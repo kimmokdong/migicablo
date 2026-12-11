@@ -14,6 +14,9 @@ import { registerUmbralField } from './umbralField';
 import { registerGaleBlades } from './galeBlades';
 import { registerMiasma } from './miasma';
 import { registerPuddle } from './puddle';
+import { registerHellfire } from './hellfire';
+import { registerGlacier } from './glacier';
+import { registerStormDeluge } from './stormDeluge';
 
 export function registerAllVfx(sys: VfxSystem): void {
   registerFallbacks(sys);   // first: bespoke modules below override the '*' handlers they care about
@@ -30,4 +33,7 @@ export function registerAllVfx(sys: VfxSystem): void {
   registerGaleBlades(sys);
   registerMiasma(sys);
   registerPuddle(sys);
+  registerHellfire(sys);
+  registerGlacier(sys);
+  registerStormDeluge(sys);
 }

@@ -85,6 +85,8 @@ export class Ribbon {
   /** optional per-point width multipliers (1 by default) */
   readonly pw = new Float32Array(RIBBON_MAXP).fill(1);
   n = 0;
+  /** point count at the last write (pool bookkeeping: only max(n, prevN) points are rewritten / uploaded) */
+  prevN = 0;
   width = 0.2;
   taper0 = 1; taper1 = 1;              // width multiplier at start / end (linear between)
   tipSoft = 0;                         // fraction of length rounded off at both tips (0..0.5)
@@ -144,6 +146,9 @@ class NullRibbon extends Ribbon {
   override fadeAway(): void {}
 }
 
+const MERGE_GAP = 2;
+const byNum = (x: number, y: number): number => x - y;
+
 export class RibbonPool {
   readonly mesh: THREE.Mesh;
   readonly data: Float32Array;
@@ -151,7 +156,9 @@ export class RibbonPool {
   private ribbons: Ribbon[] = [];
   private freeList: number[] = [];
   private fading: Ribbon[] = [];
-  private dMin = Infinity; private dMax = -1;
+  // dirty slots → one upload range per contiguous run (a single dMin..dMax span re-uploaded megabytes every frame
+  // when bolts at both ends of the pool re-jittered, which stalled the GPU pipeline for 20–60 ms on ANGLE/D3D11)
+  private dirty: Uint8Array; private dirtyList: number[] = [];
   private maxUsed = -1;
   used = 0;
   readonly nullRibbon: Ribbon;
@@ -159,6 +166,7 @@ export class RibbonPool {
 
   constructor(readonly capacity: number, readonly additive: boolean) {
     this.data = new Float32Array(capacity * VPS * VSTRIDE);
+    this.dirty = new Uint8Array(capacity);   // per slot: points to upload (0 = clean)
     this.buf = new THREE.InterleavedBuffer(this.data, VSTRIDE).setUsage(THREE.DynamicDrawUsage);
     const g = new THREE.BufferGeometry();
     for (let k = 0; k < 7; k++) g.setAttribute('b' + k, new THREE.InterleavedBufferAttribute(this.buf, 4, k * 4));
@@ -202,12 +210,15 @@ export class RibbonPool {
     // collapse: life = 0 hides every vertex of the slot
     const base = r.slot * VPS * VSTRIDE;
     for (let v = 0; v < VPS; v++) this.data[base + v * VSTRIDE + 21] = 0;
-    this.mark(r.slot);
+    this.mark(r.slot, RIBBON_MAXP); r.prevN = 0;
     this.freeList.push(r.slot); this.used--;
     const fi = this.fading.indexOf(r); if (fi >= 0) { this.fading[fi] = this.fading[this.fading.length - 1]; this.fading.pop(); }
   }
   autoFree(r: Ribbon): void { if (r.slot >= 0 && this.fading.indexOf(r) < 0) this.fading.push(r); }
-  private mark(s: number): void { if (s < this.dMin) this.dMin = s; if (s > this.dMax) this.dMax = s; }
+  private mark(s: number, pts: number): void {
+    if (!this.dirty[s]) this.dirtyList.push(s);
+    if (pts > this.dirty[s]) this.dirty[s] = pts;
+  }
 
   write(r: Ribbon): void {
     if (r.slot < 0 || !r.active) return;
@@ -219,7 +230,9 @@ export class RibbonPool {
     const inv = total > 1e-6 ? 1 / total : 0;
     let acc = 0;
     const lastX = n > 0 ? p[(n - 1) * 3] : 0, lastY = n > 0 ? p[(n - 1) * 3 + 1] : 0, lastZ = n > 0 ? p[(n - 1) * 3 + 2] : 0;
-    for (let i = 0; i < RIBBON_MAXP; i++) {
+    // only the live points plus whatever a longer previous write left behind (a freed slot's tail has life 0 = hidden)
+    const m = Math.min(RIBBON_MAXP, Math.max(n + 1, r.prevN));
+    for (let i = 0; i < m; i++) {
       let x: number, y: number, z: number, tx = 0, ty = 0, tz = 0, w = 0, t01 = 1;
       if (i < n) {
         x = p[i * 3]; y = p[i * 3 + 1]; z = p[i * 3 + 2];
@@ -246,7 +259,7 @@ export class RibbonPool {
         d[o + 24] = r.scroll; d[o + 25] = r.uvScale; d[o + 26] = r.tex; d[o + 27] = r.facing;
       }
     }
-    this.mark(r.slot);
+    this.mark(r.slot, m); r.prevN = n + 1;
   }
 
   update(now: number): void {
@@ -257,11 +270,25 @@ export class RibbonPool {
     }
   }
   flush(): void {
-    if (this.dMax < 0) return;
+    // Upload only what changed: dirty slots sorted, slots ≤ MERGE_GAP apart joined into one range (few bufferSubData
+    // calls), each range ending at the last slot's written points. A single dMin..dMax span used to re-upload megabytes
+    // whenever ribbons at both ends of the pool changed (lightning re-jitter), stalling the GPU for 20–60 ms; one range
+    // per slot fixed the stalls but cost hundreds of calls a frame in busy fights.
+    const L = this.dirtyList;
+    if (L.length === 0) return;
+    L.sort(byNum);
     this.buf.clearUpdateRanges();
-    this.buf.addUpdateRange(this.dMin * VPS * VSTRIDE, (this.dMax - this.dMin + 1) * VPS * VSTRIDE);
+    const S = VPS * VSTRIDE;
+    let a = L[0], b = a;
+    for (let i = 1; i <= L.length; i++) {
+      const sl = i < L.length ? L[i] : -1;
+      if (sl >= 0 && sl - b <= MERGE_GAP) { b = sl; continue; }
+      this.buf.addUpdateRange(a * S, (b - a) * S + this.dirty[b] * 2 * VSTRIDE);
+      a = b = sl;
+    }
+    for (let i = 0; i < L.length; i++) this.dirty[L[i]] = 0;
+    L.length = 0;
     this.buf.needsUpdate = true;
-    this.dMin = Infinity; this.dMax = -1;
   }
   clear(): void { for (const r of this.ribbons) if (r.active) this.free(r); this.fading.length = 0; }
   pressure(): number { return this.used / this.capacity; }

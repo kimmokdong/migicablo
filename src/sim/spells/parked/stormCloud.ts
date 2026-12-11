@@ -1,3 +1,17 @@
+// PARKED (casting model v2, milestone M2, 2026-12-11) — NOT registered, NOT obtainable, never imported by the build.
+// This was `thunderstorm` 천둥 폭풍 (a storm cloud following the player and striking around it), the old chainLightning
+// evolution. Its idea (lightning around the player for N s) now lives in the fusion `stormDeluge` 전격 폭우
+// (behaviours/stormDeluge.ts, sustained × none); the lightning evolution is `arcLash` 뇌격 사슬. Kept for its extras that
+// stormDeluge does not use: the roaming second cloud and the Thunderclap.
+// Fx kind 'stormCloud'; chain 'thunderstorm'; bursts 'thunderStrike', 'thunderclap'.
+// Original level rows (auto-cast numbers, II-1..II-3):
+export const PARKED_STORM_CLOUD_LEVELS = [
+  { cd: 1, dmg: 30, radius: 9, lag: 1, tick: 0.3, weight: 3, chains: 2, jumpR: 5, falloff: 0.7 },
+  { cd: 1, dmg: 30, radius: 9, lag: 1, tick: 0.22, weight: 3, chains: 2, jumpR: 5, falloff: 0.7, electrify: 2 },
+  { cd: 1, dmg: 30, radius: 9, lag: 1, tick: 0.22, weight: 3, chains: 2, jumpR: 5, falloff: 0.7, electrify: 2,
+    second: 1, roam: 6, roamRange: 18, clapEvery: 10, clapR: 4, clapDmg: 80 },
+] as const;
+// ---- original header ----
 // [W3] thunderstorm 천둥 폭풍 (chainLightning evolution, tier 1) — docs/SPELL_DATABASE.md §2.4.
 // II-1: a Storm Cloud (zone r9) follows the player with 1 s lag; every 0.3 s it strikes a random enemy inside
 //       (Shocked/Wet weighted ×3, combat RNG): 30 + Shock, chaining to 2 more within 5 m at 70 %.
@@ -21,8 +35,8 @@ const OPTS: ChainOpts = { kind: 'thunderstorm', elements: ['lightning'], jumps: 
 const QT = new Int32Array(2048);
 const DP = { x: 0, z: 0 };
 
-export const thunderstorm: SpellBehaviour = {
-  kind: 'thunderstorm',
+export const stormCloud: SpellBehaviour = {
+  kind: 'stormCloud',
   cast(ctx, slot, p) {
     const pl = ctx.player;
     const life = p.cd * 2 + 1.5;

@@ -56,7 +56,7 @@ function bolt(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, start: number): voi
 }
 
 /** First alive enemy along the ray (x,z)+(dx,dz)·[0, range] within `assist` (+ its radius) of the line; -1 if none. */
-function firstOnLine(ctx: SimCtx, x: number, z: number, dx: number, dz: number, range: number, assist: number): number {
+export function firstOnLine(ctx: SimCtx, x: number, z: number, dx: number, dz: number, range: number, assist: number): number {
   const e = ctx.enemies;
   const n = queryCapsule(ctx, x, z, x + dx * range, z + dz * range, assist, Q);
   let best = -1, bd = Infinity;

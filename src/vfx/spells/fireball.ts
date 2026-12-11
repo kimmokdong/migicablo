@@ -40,6 +40,20 @@ const BLAST_SMOKE: SurfacePreset = {
   noiseA: [3, 2, 0.05, -0.3], chanA: 'perlin', noiseB: [2, 2, 0.1, -0.2], chanB: 'swirl', mix: 0.7, distort: 0.5,
   erode: [0.3, 0.25, 0.05, 0], fresnel: [1.5, 0, 0.4, 0], displace: [0.4, 2, 0.3],
 };
+// hellfire orb (fireball entity with tier 1 / spellId 'hellfire'): a heavier, darker orb — dark-crimson alpha shell
+// with molten cracks (additive, 'cracks' channel) and a thick smoke-and-ember trail
+const HF_SHELL: SurfacePreset = {
+  ramp: RAMP.hellfire, rampLo: 0.12, rampHi: 0.55, rampGain: 1.6, intensity: 1.5, dark: 0.95,
+  noiseA: [3, 1.5, 0.1, -1.2], chanA: 'perlin', noiseB: [3, 2, 0.2, -0.7], chanB: 'worley', mix: 0.6, distort: 0.4,
+  erode: [0.18, 0.16, 0.05, 0.05], fresnel: [1.4, 0, 0.3, 0.0], displace: [0.18, 2, 0.9],
+};
+const HF_CRACK: SurfacePreset = {
+  ramp: RAMP.hellfire, rampLo: 0.62, rampHi: 0.92, rampGain: 2.4, intensity: 2.2,
+  noiseA: [2, 1.5, 0.05, -0.6], chanA: 'cracks', noiseB: [3, 2, 0.1, -0.8], chanB: 'perlin', mix: 0.35, distort: 0.25,
+  erode: [0.42, 0.12, 0.03, 0.1], fresnel: [1.5, 0, 0.5, 0], displace: [0.18, 2, 0.9],
+};
+const HF_SMOKE: PSpec = { blend: 'alpha', life: [0.6, 1.0], size: [0.5, 0.8], sizeEnd: 1.9, sprite: SPRG.smoke, gravity: -1.0, drag: 1.2, spin: [0.2, 0.6], ramp: RAMP.dark, ramp0: 0.22, ramp1: 0.08, rampTex: 0.5, intensity: 1, alpha: [0.28, 0.4], fadeIn: 0.08, fadeOut: 0.4, priority: 2 };
+const HF_EMBER: PSpec = { life: [0.6, 1.1], size: [0.07, 0.13], sizeEnd: 0.4, speed: [0.5, 2.5], gravity: -0.6, drag: 1.2, sprite: SPR.ember, ramp: RAMP.hellfire, ramp0: [0.7, 0.88], ramp1: 0.45, intensity: [2.5, 4], turb: 0.35, turbFreq: 1.5, fadeOut: 0.5, priority: 2 };
 const FLASH: SurfacePreset = { ramp: RAMP.fire, rampLo: 0.82, rampHi: 0.9, intensity: 2.5, mix: 0, erode: [0, 0.2, 0.01, 0], fresnel: [1.3, 0, 0.8, 0], side: 'front' };
 
 const TRAIL_EMBER: PSpec = { life: [0.35, 0.7], size: [0.08, 0.14], sizeEnd: 0.4, speed: [0.5, 2], gravity: 2, drag: 1.5, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.fire, ramp0: [0.78, 0.9], ramp1: 0.5, intensity: [3, 5], turb: 0.12, turbFreq: 2, priority: 2 };
@@ -59,19 +73,30 @@ export class FireballVisual extends EntityVisual {
   private lamp!: VLight;
   private size = 0.45;
   private lv = 0;
+  private heavy = false;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.35;
     this.lv = clamp01((s.level - 1) / 4);
-    this.size = 0.5 + this.lv * 0.2;
+    this.heavy = s.tier >= 1 || s.spellId === 'hellfire';
+    this.size = this.heavy ? 0.82 + this.lv * 0.1 : 0.5 + this.lv * 0.2;
     this.shells.length = 0;
-    const n = this.lv >= 0.99 ? 3 : this.lv >= 0.5 ? 2 : 1;
-    for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(32, 20), ORB_SHELL, 'alpha'); m.seed = i * 3.7 + this.rng.next(); this.shells.push(m); }
-    this.core = this.mesh(Geo.sphere(24, 16), ORB_CORE);
+    if (this.heavy) {
+      // dark crimson body + molten cracks on the same sphere, plus a faint outer flame skin
+      const b = this.mesh(Geo.sphere(32, 20), HF_SHELL, 'alpha'); b.seed = this.rng.next() * 9; this.shells.push(b);
+      const o = this.mesh(Geo.sphere(32, 20), ORB_SHELL, 'alpha', 2); o.seed = this.rng.next() * 9; o.intensity = 1.3; o.erode = 0.42; o.u.uRamp.value.x = RAMP.hellfire; this.shells.push(o);
+      this.core = this.mesh(Geo.sphere(32, 20), HF_CRACK); this.core.seed = this.rng.next() * 9;
+    } else {
+      const n = this.lv >= 0.99 ? 3 : this.lv >= 0.5 ? 2 : 1;
+      for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(32, 20), ORB_SHELL, 'alpha'); m.seed = i * 3.7 + this.rng.next(); this.shells.push(m); }
+      this.core = this.mesh(Geo.sphere(24, 16), ORB_CORE);
+    }
     this.trail = this.ribbon(1);
     this.trail.tex = RibbonTex.Flame; this.trail.noise = 0.9; this.trail.scroll = 2.5; this.trail.uvScale = 0.6; this.trail.seed = this.rng.next();
-    this.trail.halo = [2.0, 0.22, 0.03]; this.trail.core = [3.0, 1.0, 0.18]; this.trail.coreWidth = 0.3; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.size * 1.3;
-    this.lamp = this.light(s.x, s.y, s.z, 1, 0.5, 0.15, 30 + 20 * this.lv, 7, 0.05, 2, 0.4);
+    if (this.heavy) { this.trail.halo = [1.2, 0.1, 0.02]; this.trail.core = [2.2, 0.55, 0.08]; this.trail.coreWidth = 0.22; }
+    else { this.trail.halo = [2.0, 0.22, 0.03]; this.trail.core = [3.0, 1.0, 0.18]; this.trail.coreWidth = 0.3; }
+    this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.size * 1.3;
+    this.lamp = this.light(s.x, s.y, s.z, 1, this.heavy ? 0.32 : 0.5, 0.1, (this.heavy ? 40 : 30) + 20 * this.lv, this.heavy ? 9 : 7, 0.05, 2, 0.4);
   }
   protected onUpdate(s: FxState, dt: number): void {
     const t = this.sys.time, sz = this.size * smooth(0, 0.08, this.age);
@@ -83,7 +108,12 @@ export class FireballVisual extends EntityVisual {
       m.mesh.rotation.set(0, Math.atan2(s.dx, s.dz), t * (3 + i));
       m.mesh.position.x -= s.dx * sz * 0.25 * k; m.mesh.position.z -= s.dz * sz * 0.25 * k;
     }
-    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(sz * 0.55);
+    if (this.heavy) {
+      // [0] dark body (round, slow roll), [1] outer flame skin trailing behind, core = molten cracks on the body
+      const b = this.shells[0]; b.mesh.position.set(s.x, s.y, s.z); b.mesh.scale.setScalar(sz); b.mesh.rotation.set(t * 1.3, Math.atan2(s.dx, s.dz), 0);
+      const o = this.shells[1]; o.mesh.scale.set(sz * 1.18, sz * 1.18, sz * 1.7);
+      this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(sz * 1.01); this.core.mesh.rotation.copy(b.mesh.rotation);
+    } else { this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(sz * 0.55); }
     this.trail.trailPush(s.x, s.y, s.z, 0.25, 22); this.trail.commit();
     this.lamp.set(s.x, s.y, s.z);
     const P = this.sys.particles, em = this.em;
@@ -94,6 +124,11 @@ export class FireballVisual extends EntityVisual {
     P.sphere(TRAIL_LICK, (36 + 20 * this.lv) * dt, em, sz * 0.3);
     em.vx = s.vx * 0.05; em.vz = s.vz * 0.05;
     P.point(TRAIL_SMOKE, 14 * dt, em);
+    if (this.heavy) {
+      em.vx = s.vx * 0.1; em.vz = s.vz * 0.1; em.size = 1;
+      P.sphere(HF_SMOKE, 14 * dt, em, sz * 0.6);
+      P.sphere(HF_EMBER, 30 * dt, em, sz * 0.7, 0.2);
+    }
     em.size = 1;
   }
   protected override onEnd(_s: FxState): void {
@@ -112,10 +147,12 @@ export class FireballExplosion extends OneShotVisual {
   private lamp!: VLight;
   private patch: Decal | null = null;
   private big = false;
+  /** hellfire blast / eruption: darker hellfire ramp, more smoke, no Lv5 ground patch (the burning ground is its own entity) */
+  heavy = false;
 
   protected onStart(): void {
     const R = this.radius, sys = this.sys, P = sys.particles, em = this.em, gy = em.groundY;
-    this.big = this.power >= 0.99;
+    this.big = this.power >= 0.99 && !this.heavy;
     const lvl = clamp01(this.power);
     this.duration = this.big ? 3.2 : 1.6;
     const y = Math.max(this.y, gy + 0.4);
@@ -124,7 +161,8 @@ export class FireballExplosion extends OneShotVisual {
     this.flash.mesh.position.set(this.x, y, this.z);
     this.shells.length = 0;
     const n = 1 + (this.big ? 3 : lvl >= 0.6 ? 2 : 1);   // shell 0 = additive heat, then 1–3 alpha fire bodies
-    for (let i = 0; i < n; i++) { const m = this.mesh(Geo.sphere(32, 20), i === 0 ? BLAST_HOT : BLAST, i === 0 ? 'add' : 'alpha', i <= 1 ? 1 : 2); m.seed = this.rng.next() * 9; m.mesh.position.set(this.x, y, this.z); m.mesh.rotation.set(this.rng.next() * 6, this.rng.next() * 6, 0); this.shells.push(m); }
+    const nn = this.heavy ? 3 : n;
+    for (let i = 0; i < nn; i++) { const m = this.mesh(Geo.sphere(32, 20), i === 0 ? BLAST_HOT : BLAST, i === 0 ? 'add' : 'alpha', i <= 1 ? 1 : 2); m.seed = this.rng.next() * 9; m.mesh.position.set(this.x, y, this.z); m.mesh.rotation.set(this.rng.next() * 6, this.rng.next() * 6, 0); if (this.heavy && i > 0) m.u.uRamp.value.x = RAMP.hellfire; this.shells.push(m); }
     this.smoke = this.mesh(Geo.sphere(24, 16), BLAST_SMOKE, 'alpha', 2); this.smoke.seed = this.rng.next() * 9; this.smoke.mesh.position.set(this.x, y, this.z);
     // ground
     const shock = this.decal(DecalType.Shock); shock.x = this.x; shock.z = this.z; shock.size(R * 1.25); shock.color = [2.2, 0.45, 0.08]; shock.p2 = 0.15; shock.p3 = 0.07; shock.life = 0.45; shock.commit();
@@ -136,16 +174,17 @@ export class FireballExplosion extends OneShotVisual {
       this.patch = p;
     } else this.patch = null;
     sys.screen.shock(this.x, gy, this.z, R * 1.6, 0.05, 0.45, 0.12);
-    this.lamp = sys.lights.pulse(this.x, y + 1.5, this.z, 1, 0.35, 0.08, 60 + 50 * lvl, R * 4, 0.02, 0.08, 0.6, 1);
+    this.lamp = sys.lights.pulse(this.x, y + 1.5, this.z, 1, 0.35, 0.08, this.heavy ? 70 : 60 + 50 * lvl, R * 4, 0.02, 0.08, 0.6, 1);
     // particles
     em.at(this.x, y, this.z); em.vx = em.vy = em.vz = 0;
     em.size = R / 2.5;
     P.sphere(SPARK, 40 + 80 * lvl, em, 0.3, 0.45);
     P.sphere(BURST_FLAME, 18 + 12 * lvl, em, R * 0.3, 0.3);
-    P.sphere(PUFF, 8 + 8 * lvl, em, R * 0.4, 0.5);
+    P.sphere(PUFF, this.heavy ? 6 : 8 + 8 * lvl, em, R * 0.4, 0.5);   // hellfire: lighter so the burning ground stays visible
     P.sphere(PUFF_LIT, 4 + 4 * lvl, em, R * 0.3, 0.3);
+    if (this.heavy) P.sphere(HF_EMBER, 30, em, R * 0.35, 0.8);
     em.size = 1;
-    sys.feedback.shake(0.1 + 0.1 * lvl);
+    sys.feedback.shake(0.1 + 0.1 * lvl + (this.heavy ? 0.06 : 0));
     sys.feedback.flash(1, 0.55, 0.25, 0.05 + 0.04 * lvl);
   }
   protected override onTick(dt: number, t: number): void {
@@ -193,10 +232,11 @@ export function registerFireball(sys: VfxSystem): void {
   sys.register('fireball', () => new FireballVisual());
   sys.registerOneShot('fireballExplosion', () => new FireballExplosion());
   // sim v1 burst kinds (docs/FX_CONTRACT.md §7): fireballExplosion / fireballGreat / kindling, plus the legacy 'fireball'
-  for (const kind of ['fireball', 'fireballExplosion', 'fireballGreat', 'kindling', 'hellfireImpact', 'hellfireCombust']) {
+  for (const kind of ['fireball', 'fireballExplosion', 'fireballGreat', 'kindling', 'hellfireImpact', 'hellfireCombust', 'hellfireErupt']) {
+    const heavy = kind === 'hellfireImpact' || kind === 'hellfireErupt';
     sys.on('burst', kind, (s, ev) => {
       const v = s.oneShot<FireballExplosion>('fireballExplosion'); if (!v) return;
-      v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next();
+      v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next(); v.heavy = heavy;
       v.start();
     });
   }

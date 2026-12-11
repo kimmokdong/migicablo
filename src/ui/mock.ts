@@ -71,7 +71,7 @@ export function makeMockWorld(seed = 'ASH-4471'): WorldData {
 // ── Helpers ───────────────────────────────────────────────────────────────────────────
 const slot = (id: string, level: number, cd = 1.6): SpellSlotView => {
   const d = SPELLS[id];
-  const tierFromId: Record<string, number> = { hellfire: 1, thunderstorm: 1, absoluteZero: 1, infernoTornado: 3, stormDeluge: 3, emSingularity: 3, thermalShock: 3 };
+  const tierFromId: Record<string, number> = { hellfire: 1, arcLash: 1, glacierLances: 1, infernoTornado: 3, stormDeluge: 3, emSingularity: 3, thermalShock: 3 };
   const tier = d?.tier ?? tierFromId[id] ?? 0;
   const maxLevel = d?.maxLevel ?? (tier === 0 ? 5 : 3);
   const pr = CAST_PROFILES[id];
@@ -96,7 +96,7 @@ function enemyStore(cap: number): EnemyStore {
 const ENEMY_IDX = (id: string) => Math.max(0, ENEMY_TYPES.findIndex(e => e.id === id));
 
 // ── Sample offers ─────────────────────────────────────────────────────────────────────
-export type MockOfferKind = 'levelUp' | 'fuse' | 'evolve' | 'legendary' | 'chest' | 'altar' | 'crucible' | 'seal' | 'cursedAltar' | 'four';
+export type MockOfferKind = 'levelUp' | 'fuse' | 'evolve' | 'legendary' | 'chest' | 'altar' | 'crucible' | 'seal' | 'cursedAltar' | 'four' | 'replace';
 let offerId = 1;
 export function sampleOffer(kind: MockOfferKind): Offer {
   const C = (c: Partial<OfferCard> & Pick<OfferCard, 'kind' | 'id'>): OfferCard => ({
@@ -110,7 +110,7 @@ export function sampleOffer(kind: MockOfferKind): Offer {
     haste: C({ kind: 'newPassive', id: 'arcaneHaste', lines: ['passive.arcaneHaste.lv1', 'bonus.cooldown|to=0.08'] }),
     expansion: C({ kind: 'passiveLevel', id: 'expansion', fromLevel: 2, toLevel: 3, rarity: 1, lines: ['passive.expansion.lv3', 'bonus.area|from=0.24;to=0.38'] }),
     fuse: C({ kind: 'fuse', id: 'infernoTornado', elements: ['fire', 'wind'], rarity: 2, consumes: ['fireball', 'galeBlades'], lines: ['spell.infernoTornado.lv1', 'stat.cooldown|to=4.2', 'stat.damage|to=15', 'card.fuse.consumes|a=fireball;b=galeBlades'], synergy: { env: 'env.gale.spreadsFire', partners: ['fireball', 'galeBlades'], favoured: ['shardling', 'wisp'], unfavoured: [] } }),
-    evolve: C({ kind: 'evolve', id: 'thunderstorm', elements: ['lightning'], rarity: 2, fromLevel: 5, toLevel: 1, consumes: ['chainLightning'], lines: ['spell.thunderstorm.lv1', 'stat.cooldown|from=1.5;to=4.6', 'stat.damage|from=34;to=33', 'card.evolve.from|id=chainLightning'], synergy: { env: 'env.rain.conducts', partners: ['chainLightning'], favoured: ['shardling', 'ringOrb'], unfavoured: ['geode'] } }),
+    evolve: C({ kind: 'evolve', id: 'arcLash', elements: ['lightning'], rarity: 2, fromLevel: 5, toLevel: 1, consumes: ['chainLightning'], lines: ['spell.arcLash.lv1', 'stat.cooldown|from=0.45;to=0.5', 'stat.damage|from=10;to=10', 'card.evolve.from|id=chainLightning'], synergy: { env: 'env.rain.conducts', partners: ['chainLightning'], favoured: ['shardling', 'ringOrb'], unfavoured: ['geode'] } }),
     legendary: C({ kind: 'legendary', id: 'kalpaFirestorm', elements: ['fire', 'wind'], rarity: 3, consumes: ['infernoTornado', 'stoneSpires'], lines: ['spell.kalpaFirestorm.lv1', 'stat.cooldown|to=5.5', 'stat.damage|to=40', 'card.fuse.consumes|a=infernoTornado;b=stoneSpires'], synergy: { env: 'env.gale.spreadsFire', favoured: ['shardling', 'wisp', 'sentinel'], unfavoured: [] } }),
     newGravity: C({ kind: 'newSpell', id: 'gravityWell', elements: ['gravity'], lines: ['spell.gravityWell.lv1', 'stat.cooldown|to=3.2', 'stat.damage|to=39'], synergy: { partners: ['chainLightning'], favoured: [], unfavoured: ['ringOrb'] } }),
     newTidal: C({ kind: 'newSpell', id: 'tidalWave', elements: ['water'], lines: ['spell.tidalWave.lv1', 'stat.cooldown|to=2.1', 'stat.damage|to=27'], synergy: { env: 'env.rain.boostsWet', partners: ['chainLightning'], favoured: ['geode'], unfavoured: ['wisp'] } }),
@@ -125,6 +125,7 @@ export function sampleOffer(kind: MockOfferKind): Offer {
     evolve2: C({ kind: 'evolve', id: 'hellfire', elements: ['fire'], rarity: 2, fromLevel: 5, toLevel: 1, consumes: ['fireball'], lines: ['spell.hellfire.lv1', 'stat.cooldown|from=1.5;to=2.65', 'stat.damage|from=28;to=44', 'card.evolve.from|id=fireball'], synergy: { env: 'env.rain.dampensBurn', partners: ['fireball'], favoured: ['wisp'], unfavoured: ['geode'] } }),
     altar1: C({ kind: 'spellLevel', id: 'chainLightning', elements: ['lightning'], fromLevel: 3, toLevel: 4, lines: ['spell.chainLightning.lv4', 'stat.cooldown|from=1.6;to=1.55', 'stat.damage|from=26;to=30'], synergy: { env: 'env.resonance|element=lightning', favoured: ['shardling'], unfavoured: ['geode'] } }),
     heal: C({ kind: 'special', id: 'heal', lines: ['card.special.heal|percent=30'] }),
+    replace: C({ kind: 'replaceSpell', id: 'umbralField', elements: ['dark'], fromLevel: 0, toLevel: 2, consumes: ['gravityWell'], lines: ['spell.umbralField.lv1', 'stat.damage|to=7.5', 'card.replace.from|old=gravityWell;n=2'] }),
   };
   const pick = (...k: string[]) => k.map(x => cards[x]);
   const O = (reason: Offer['reason'], cs: OfferCard[], canReroll = true): Offer => ({ id: offerId++, reason, cards: cs, canReroll, canBanish: canReroll, canSkip: true });
@@ -137,6 +138,7 @@ export function sampleOffer(kind: MockOfferKind): Offer {
     case 'chest': return O('chest', pick('relicA', 'relicB', 'relicC'));
     case 'seal': return O('seal', pick('relicB', 'relicD', 'relicA'));
     case 'altar': return O('altar', pick('altar1', 'newGravity', 'newTidal'));
+    case 'replace': return O('altar', pick('replace', 'altar1', 'newTidal'));
     case 'crucible': return O('crucible', pick('fuse', 'evolve', 'fuse2'), false);
     case 'cursedAltar': return O('cursedAltar', pick('curseA', 'curseB', 'curseC'));
   }

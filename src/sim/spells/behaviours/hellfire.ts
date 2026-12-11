@@ -1,125 +1,138 @@
-// [W3] hellfire 지옥불 (fireball evolution, tier 1) — docs/SPELL_DATABASE.md §2.1.
-// II-1: a meteor (0.5 s telegraph) on Densest(3.5) ≤ 14 m: impact r3 (hits all, heavy) + Burn, opens a Hellfire Pit
-// (r3.5, 4 s, [G] 16 dps + Burn 6 dps per 0.5 s tick); enemies in a pit gain 1 Heat per 0.5 s, at 5 Heat they
-// Combust (r2: 40 + 4 % max HP, elite 1 %, boss 0.25 %; Heat reset). Max 3 pits (oldest removed).
-// II-2: 2 meteors per cast; pits ≤ 9 m apart are joined by a Fire Wall (capsule w1.2, 20 dps + Burn) while both live.
-// II-3: Combust gives 2 Heat to every enemy within r3 (chain combustions, rate cap 10/s); pits r4.
-// fx 'hellfireMeteor': x,z = impact point; y falls 14 → 0 over the telegraph (phase 0); radius = impact r.
-// fx 'hellfirePit': zone, radius = pit r, phase 1. fx 'fireWall': capsule from (x,z) along (dx,dz), length = span,
-// radius = half width; data[0..1] = ids of the two pits (render may ignore). Bursts: 'hellfireImpact', 'hellfireCombust'.
+// hellfire 지옥불 — fireball evolution (tier 1), CASTING MODEL v2 milestone M2 (2026-12-11).
+// Same cell as fireball: tap × direction, mid mana. A heavier, slower fireball flies straight toward the aim point
+// (clamped to range) and explodes on the first enemy it touches or at the aim point: a big blast (hits floaters fully,
+// heavy) + Burn, then BURNING GROUND (the `hellfirePit` zone: Burn ticks, Heat → Combust, fire world reactions so dry
+// brush ignites / ice sheets melt / gas explodes). ALL NUMBERS ARE PLACEHOLDERS.
+// Lv1: orb → blast r3.6 → burning ground r3, 3 s (max 3 grounds; the oldest is removed).
+// Lv2: secondary bursts along the flight path (one every `trailEvery` m: r`trailR`, `trailDmg` + Burn); ground 3.5 s.
+// Lv3: the burning ground erupts once more when it expires (r = ground r, `eruptDmg` + Burn, heavy, knock); ground r3.5.
+// The old meteor-pit behaviour of this id is parked in src/sim/spells/parked/meteorPits.ts.
+// fx 'fireball' (beh 'hellfireOrb') — the fireball visual, same layout as fireball (FX_CONTRACT §2.1): phase 0 flight,
+//   1 burst (0.25 s); radius = blast r; data[0..1] target point, data[2] flight time; n[9] distance flown at the last
+//   trail burst. Burst 'hellfireImpact' (blast), 'hellfireTrail' (Lv2 path bursts), 'hellfireErupt' (Lv3 expiry).
+// fx 'hellfirePit' (beh 'hellfirePit'): burning ground [G], radius, phase 1, data[0] = 1 once erupted (the step it
+//   expires); bursts 'hellfireCombust' when an enemy combusts.
 import type { SimCtx, SpellSlotRt } from '../../ctx';
 import type { FxRt } from '../../fx';
+import type { SpellLevel } from '../../../data/defs';
 import { EnemyState } from '../../api';
 import { EF } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
-import { queryCircle, randomEnemy } from '../../spatial';
+import { nearestEnemy, queryCircle } from '../../spatial';
 import { statusColumns } from '../../statuses';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCapsule, hitCircle, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
+import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, type Target, registerSpellFx, gy, Y_OFF } from '../common';
 
-const TELEGRAPH = 0.5;
-const FALL_H = 14;
+const START_Y = 1.4;
+const ARC_H = 0.5;               // heavier orb: flatter arc than fireball
+const IMPACT_R = 1.1;
+const MAX_FLIGHT = 1.8;
 const COMBUST_R = 2;
-const CHAIN_R = 3;
-const COMBUST_CAP = 10;            // per second per spell slot
+const COMBUST_CAP = 10;          // per second per slot (slot.state[0] = second stamp, state[1] = count)
+const ENV_EVERY = 1;             // burning ground re-touches the world (fire reaction) every N s
+
+function launch(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, t: Target): void {
+  const pl = ctx.player;
+  const tx = t.x, tz = t.z;
+  const dist = Math.hypot(tx - pl.x, tz - pl.z);
+  const speed = (p.speed ?? 16) * CAST.speed;
+  const T = Math.min(MAX_FLIGHT, Math.max(0.2, dist / speed));
+  const f = spawnSpellFx(ctx, slot, {
+    kind: 'fireball', beh: 'hellfireOrb', x: pl.x, y: START_Y, z: pl.z, radius: p.radius * CAST.area, life: T + 1,
+    dmg: p.dmg, dx: dist > 0 ? (tx - pl.x) / dist : t.dx, dz: dist > 0 ? (tz - pl.z) / dist : t.dz, phase: 0,
+  });
+  if (!f) return;
+  f.n[0] = tx; f.n[1] = tz; f.n[2] = pl.x; f.n[3] = pl.z; f.n[4] = T; f.n[5] = ARC_H; f.n[6] = CAST.dur; f.n[8] = CAST.area;
+  f.n[9] = 0;
+  f.data[0] = tx; f.data[1] = tz; f.data[2] = T;
+}
 
 export const hellfire: SpellBehaviour = {
   kind: 'hellfire',
   cast(ctx, slot, p, t) {
-    const n = (p.count ?? 1) + CAST.extra;
-    const r = p.radius * CAST.area;
-    let px = t.x, pz = t.z;
-    for (let k = 0; k < n; k++) {
-      let x = t.x, z = t.z;
-      if (k > 0) {
-        // further meteors: a random enemy ≥ 4 m away from the previous impact, else 5 m to the side
-        const pl = ctx.player;
-        const e = ctx.enemies;
-        let pick = -1;
-        for (let tries = 0; tries < 4 && pick < 0; tries++) {
-          const i = randomEnemy(ctx, ctx.rng.combat, pl.x, pl.z, CAST.range);
-          if (i >= 0 && Math.hypot(e.x[i] - px, e.z[i] - pz) >= 4) pick = i;
-        }
-        if (pick >= 0) { x = e.x[pick]; z = e.z[pick]; }
-        else { x = px + t.dz * 5 * (k % 2 ? 1 : -1); z = pz - t.dx * 5 * (k % 2 ? 1 : -1); }
-      }
-      const delay = k * 0.12;
-      const f = spawnSpellFx(ctx, slot, { kind: 'hellfireMeteor', x, y: FALL_H, z, dx: 0.35, dz: 0.94, radius: r, life: delay + TELEGRAPH + 0.05, dmg: p.dmg, phase: 0 });
-      if (f) { f.n[0] = delay; f.n[1] = CAST.area; f.n[2] = CAST.dur; }
-      px = x; pz = z;
-    }
+    launch(ctx, slot, p, t);
   },
 };
+
+/** Remove this spell's oldest burning grounds until fewer than `max` remain. */
+function capGrounds(ctx: SimCtx, spellId: string, max: number): void {
+  const a = ctx.fx.active;
+  for (;;) {
+    let n = 0, oldest: FxRt | null = null;
+    for (let k = 0; k < a.length; k++) {
+      const o = a[k];
+      if (!o.alive || o.beh !== 'hellfirePit' || o.spellId !== spellId) continue;
+      n++;
+      if (!oldest || o.age > oldest.age) oldest = o;
+    }
+    if (n < max || !oldest) return;
+    ctx.fx.kill(oldest);
+  }
+}
+
+function explode(ctx: SimCtx, f: FxRt): void {
+  const p = f.params;
+  const x = f.x, z = f.z, r = f.radius;
+  ctx.events.push({ t: 'burst', kind: 'hellfireImpact', x, y: gy(ctx, x, z) + 0.5, z, radius: r, elements: f.elements, power: 1 });
+  const s = fxSpec(f);
+  s.groundOnly = false; s.heavy = true;
+  s.status = 'burn'; s.statusPower = p?.burn ?? 6; s.statusDur = 3; s.originX = x; s.originZ = z; s.knock = 3;
+  hitCircle(ctx, x, z, r, s, null);
+  worldReaction(ctx, x, z, r, 'fire', f.depth, true);
+  if (!p) return;
+  capGrounds(ctx, f.spellId, p.maxPits ?? 3);
+  const g = spawnChildFx(ctx, f, {
+    kind: 'hellfirePit', beh: 'hellfirePit', x, y: 0.05, z, radius: (p.pitR ?? 3) * f.n[8], life: (p.pitLife ?? 3) * (f.n[6] || 1),
+    dmg: (p.pitDps ?? 14) * 0.5, phase: 1,
+  });
+  if (g) { g.tickT = 0.25; g.n[0] = ENV_EVERY; }
+}
+
+/** Lv2: a small burst under the orb every `trailEvery` m flown. */
+function trailBurst(ctx: SimCtx, f: FxRt, p: Readonly<Record<string, number>>): void {
+  const x = f.x, z = f.z, r = (p.trailR ?? 1.6) * f.n[8];
+  ctx.events.push({ t: 'burst', kind: 'hellfireTrail', x, y: gy(ctx, x, z) + 0.3, z, radius: r, elements: f.elements, power: 0.5 });
+  const s = fxSpec(f, p.trailDmg ?? 15);
+  s.groundOnly = false; s.noCrit = true; s.status = 'burn'; s.statusPower = p.burn ?? 6; s.statusDur = 3;
+  hitCircle(ctx, x, z, r, s, null);
+  worldReaction(ctx, x, z, r, 'fire', f.depth);
+}
+
+registerSpellFx('hellfireOrb', (ctx, f) => {
+  if (f.phase === 1) { f.power = envelope(f.age, f.life, 0, 0.25); return; }
+  const T = f.n[4];
+  const u = Math.min(1, f.age / T);
+  const px = f.x, pz = f.z;
+  f.x = f.n[2] + (f.n[0] - f.n[2]) * u;
+  f.z = f.n[3] + (f.n[1] - f.n[3]) * u;
+  f.n[Y_OFF] = START_Y * (1 - u) + 0.5 * u + f.n[5] * 4 * u * (1 - u);
+  const dx = f.x - px, dz = f.z - pz; const l = Math.hypot(dx, dz);
+  if (l > 1e-4) { f.dx = dx / l; f.dz = dz / l; }
+  f.power = 1;
+  const p = f.params;
+  if (p?.trailEvery) {
+    const flown = Math.hypot(f.x - f.n[2], f.z - f.n[3]);
+    if (flown - f.n[9] >= p.trailEvery) { f.n[9] = flown; trailBurst(ctx, f, p); }
+  }
+  const hit = f.age > 0.05 && nearestEnemy(ctx, f.x, f.z, IMPACT_R) >= 0;
+  if (u >= 1 || hit) {
+    explode(ctx, f);
+    f.phase = 1; f.n[Y_OFF] = 0.6; f.life = f.age + 0.25;
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Burning ground: Burn tick, Heat → Combust, fire world reactions, Lv3 eruption on expiry
+
+const QH = new Int32Array(1024);
+const QC = new Int32Array(512);
 
 function slotOf(ctx: SimCtx, f: FxRt): SpellSlotRt | null {
   const s = ctx.spells.slots[f.owner];
   return s && s.id === f.spellId ? s : null;
 }
 
-function findFx(ctx: SimCtx, id: number): FxRt | null {
-  const a = ctx.fx.active;
-  for (let k = 0; k < a.length; k++) if (a[k].id === id) return a[k].alive ? a[k] : null;
-  return null;
-}
-
-function impact(ctx: SimCtx, f: FxRt): void {
-  const p = f.params;
-  ctx.events.push({ t: 'burst', kind: 'hellfireImpact', x: f.x, y: gy(ctx, f.x, f.z) + 0.4, z: f.z, radius: f.radius, elements: f.elements, power: 1 });
-  const s = fxSpec(f);
-  s.groundOnly = false; s.heavy = true;
-  s.status = 'burn'; s.statusPower = p?.burn ?? 6; s.statusDur = 3; s.knock = 3; s.originX = f.x; s.originZ = f.z;
-  hitCircle(ctx, f.x, f.z, f.radius, s, null);
-  worldReaction(ctx, f.x, f.z, f.radius, 'fire', f.depth, true);
-  if (!p) return;
-  // ---- pit cap: remove the oldest pits of this spell
-  const a = ctx.fx.active;
-  const maxPits = p.maxPits ?? 3;
-  for (;;) {
-    let n = 0, oldest: FxRt | null = null;
-    for (let k = 0; k < a.length; k++) {
-      const o = a[k];
-      if (!o.alive || o.beh !== 'hellfirePit' || o.spellId !== f.spellId) continue;
-      n++;
-      if (!oldest || o.age > oldest.age) oldest = o;
-    }
-    if (n < maxPits || !oldest) break;
-    ctx.fx.kill(oldest);
-  }
-  const pr = (p.pitR ?? 3.5) * f.n[1];
-  const pit = spawnChildFx(ctx, f, { kind: 'hellfirePit', x: f.x, y: 0.05, z: f.z, radius: pr, life: (p.pitLife ?? 4) * f.n[2], dmg: (p.pitDps ?? 16) * 0.5, phase: 1 });
-  if (!pit) return;
-  pit.tickT = 0.25;
-  // ---- II-2 fire walls to every live pit of this spell within wallRange
-  if (p.wall) {
-    const range = p.wallRange ?? 9;
-    for (let k = 0; k < a.length; k++) {
-      const o = a[k];
-      if (o === pit || !o.alive || o.beh !== 'hellfirePit' || o.spellId !== f.spellId) continue;
-      const dx = o.x - pit.x, dz = o.z - pit.z, d = Math.hypot(dx, dz);
-      if (d > range || d < 0.5) continue;
-      const w = spawnChildFx(ctx, pit, { kind: 'fireWall', x: pit.x, y: 0.05, z: pit.z, dx: dx / d, dz: dz / d, length: d, radius: (p.wallW ?? 1.2) / 2, life: Math.min(pit.life, o.life - o.age), dmg: (p.wallDps ?? 20) * 0.5, phase: 1 });
-      if (w) { w.data[0] = pit.id; w.data[1] = o.id; w.tickT = 0.25; }
-    }
-  }
-}
-
-registerSpellFx('hellfireMeteor', (ctx, f) => {
-  const delay = f.n[0];
-  if (f.age < delay) { f.phase = 0; f.power = 0; return; }
-  f.phase = 0;
-  const u = Math.min(1, (f.age - delay) / TELEGRAPH);
-  f.n[Y_OFF] = FALL_H * (1 - u);
-  f.power = 1;
-  if (u >= 1) { f.phase = 1; impact(ctx, f); ctx.fx.kill(f); }
-});
-
-// ---------------------------------------------------------------------------------------------------------------
-// Pit: [G] burn tick + Heat → Combust
-
-const QH = new Int32Array(1024);
-const QC: Int32Array[] = Array.from({ length: COMBUST_CAP + 2 }, () => new Int32Array(512));
-
-function combust(ctx: SimCtx, f: FxRt, i: number, lvl: number): void {
+function combust(ctx: SimCtx, f: FxRt, i: number): void {
   const p = f.params!;
   const e = statusColumns(ctx.enemies);
   const slot = slotOf(ctx, f);
@@ -132,38 +145,43 @@ function combust(ctx: SimCtx, f: FxRt, i: number, lvl: number): void {
   e.pitHeat[i] = 0;
   const x = e.x[i], z = e.z[i];
   ctx.events.push({ t: 'burst', kind: 'hellfireCombust', x, y: gy(ctx, x, z) + 0.8, z, radius: COMBUST_R, elements: f.elements, power: 1 });
-  const q = QC[Math.min(QC.length - 1, lvl)];
-  const n = queryCircle(ctx, x, z, COMBUST_R, q);
+  const n = queryCircle(ctx, x, z, COMBUST_R, QC);
   const s = fxSpec(f);
   s.groundOnly = false; s.noCrit = true; s.originX = x; s.originZ = z; s.knock = 2;
   for (let j = 0; j < n; j++) {
-    const k = q[j];
+    const k = QC[j];
     if (e.state[k] !== EnemyState.Alive) continue;
-    const frac = (e.flags[k] & EF.Boss) ? 0.0025 : e.elite[k] > 0 ? 0.01 : (p.combustHp ?? 0.04);
-    s.amount = (p.combust ?? 40) + frac * e.maxHp[k];
+    const frac = (e.flags[k] & EF.Boss) ? 0.0025 : e.elite[k] > 0 ? 0.01 : (p.combustHp ?? 0.03);
+    s.amount = (p.combust ?? 30) + frac * e.maxHp[k];
     hitEnemy(ctx, k, s);
   }
-  if (!p.chain || lvl >= COMBUST_CAP) return;
-  const m = queryCircle(ctx, x, z, CHAIN_R, q);
-  const at = p.combustAt ?? 5;
-  for (let j = 0; j < m; j++) {
-    const k = q[j];
-    if (k === i || e.state[k] !== EnemyState.Alive) continue;
-    e.pitHeat[k] += p.chainHeat ?? 2;
-    if (e.pitHeat[k] >= at) combust(ctx, f, k, lvl + 1);
-  }
+}
+
+function erupt(ctx: SimCtx, f: FxRt, p: Readonly<Record<string, number>>): void {
+  f.data[0] = 1;
+  ctx.events.push({ t: 'burst', kind: 'hellfireErupt', x: f.x, y: gy(ctx, f.x, f.z) + 0.4, z: f.z, radius: f.radius, elements: f.elements, power: 0.9 });
+  const s = fxSpec(f, p.eruptDmg ?? 45);
+  s.groundOnly = false; s.heavy = true; s.status = 'burn'; s.statusPower = p.burn ?? 6; s.statusDur = 3;
+  s.originX = f.x; s.originZ = f.z; s.knock = 2.5;
+  hitCircle(ctx, f.x, f.z, f.radius, s, null);
+  worldReaction(ctx, f.x, f.z, f.radius, 'fire', f.depth, true);
 }
 
 registerSpellFx('hellfirePit', (ctx, f) => {
   const p = f.params;
   f.power = envelope(f.age, f.life, 0.2, 0.5);
+  if (!p) return;
+  if (p.erupt && f.data[0] === 0 && f.age >= f.life) { erupt(ctx, f, p); return; }
+  // world: the ground keeps touching objects with fire (ignite brush, melt ice, light gas)
+  f.n[0] -= ctx.dt;
+  if (f.n[0] <= 0) { f.n[0] += ENV_EVERY; worldReaction(ctx, f.x, f.z, f.radius, 'fire', f.depth); }
   f.tickT -= ctx.dt;
-  if (f.tickT > 0 || !p) return;
+  if (f.tickT > 0) return;
   f.tickT += 0.5;
   const s = fxSpec(f);
   s.noCrit = true; s.groundOnly = true; s.status = 'burn'; s.statusPower = p.burn ?? 6; s.statusDur = 3;
   hitCircle(ctx, f.x, f.z, f.radius, s, null);
-  // Heat (ground enemies, or floaters that are Grounded)
+  // Heat (ground enemies, or floaters that are Grounded) → Combust
   const e = statusColumns(ctx.enemies);
   const n = queryCircle(ctx, f.x, f.z, f.radius, QH);
   const at = p.combustAt ?? 5;
@@ -173,18 +191,6 @@ registerSpellFx('hellfirePit', (ctx, f) => {
     if (e.state[i] !== EnemyState.Alive) continue;
     if ((e.flags[i] & EF.Floating) !== 0 && !(grounded && grounded[i] > 0)) continue;
     e.pitHeat[i] += p.heat ?? 1;
-    if (e.pitHeat[i] >= at) combust(ctx, f, i, 0);
+    if (e.pitHeat[i] >= at) combust(ctx, f, i);
   }
-});
-
-registerSpellFx('fireWall', (ctx, f) => {
-  const a = findFx(ctx, f.data[0]), b = findFx(ctx, f.data[1]);
-  if (!a || !b) { ctx.fx.kill(f); return; }
-  f.power = Math.min(a.power, b.power, envelope(f.age, f.life, 0.25, 0.3));
-  f.tickT -= ctx.dt;
-  if (f.tickT > 0) return;
-  f.tickT += 0.5;
-  const s = fxSpec(f);
-  s.noCrit = true; s.groundOnly = true; s.status = 'burn'; s.statusPower = f.params?.burn ?? 6; s.statusDur = 3;
-  hitCapsule(ctx, a.x, a.z, b.x, b.z, f.radius, s, null);
 });

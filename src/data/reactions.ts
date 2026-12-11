@@ -115,4 +115,8 @@ export const REACTION_EXCLUSIONS: Readonly<Record<string, readonly string[]>> = 
   stormDeluge: ['conductiveSurge'],
   thermalShock: ['thermalCrack'],
   infernoTornado: ['wildfire'],
+  // M2 (2026-12-11): the core's own tethers already reel (pull + Grounded) its Shocked targets and arc on snap — the
+  // generic Magnetize (Shock + gravity hit → pull ×2, Grounded, arcs) would fire on every 0.25 s tether tick of its own
+  // gravity share and double the mechanic.
+  emSingularity: ['magnetize'],
 };

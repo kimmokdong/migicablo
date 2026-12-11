@@ -1109,9 +1109,8 @@ nearest enemy within 25 m, casting is free (no mana), and with no enemy within 2
 | miasma | sustained × none | self | 11 → 10 s after the trail / 18–20 / 5–6 s | **`miasmaTrail`** (anchor), `miasmaCloud`, `miasmaMini` |
 | gravityWell | sustained × point | circle | 8 → 7 s after the well / 24–26 / pull 3 s | unchanged (`gravityWell` = anchor …) |
 
-Evolved / fused spells keep their behaviour, classified as: hellfire tap × point · thunderstorm sustained × none
-(anchor `stormCloud`) · absoluteZero tap × none · infernoTornado tap × direction · stormDeluge sustained × point
-(anchor `stormDeluge`) · emSingularity sustained × point (anchor `emSingularity`) · thermalShock tap × point.
+Evolved / fused spells (M1 state; **superseded by §9.2.1 M2** for the evolutions and stormDeluge): infernoTornado
+tap × direction · emSingularity sustained × point (anchor `emSingularity`) · thermalShock tap × point.
 
 New / changed FxEntity layouts (fallback visuals by kind name still work: `prismRay` → beam; the others → ring at x,z):
 | kind | beh | fields | Visual suggestion |
@@ -1127,6 +1126,74 @@ New / changed FxEntity layouts (fallback visuals by kind name still work: `prism
 Removed kinds: `miasmaVial`, `galeBlade` boomerang flight (the kind now means an orbiting blade), prismRay sweep /
 verdict, umbralField collapse. `burst` kind `miasmaSplash` is no longer emitted.
 
+
+#### 9.2.1 M2 — evolutions in their cell, stormDeluge, altar replace (2026-12-11)
+
+All numbers are placeholders. **Rule:** an evolution keeps its base spell's cell (input × aim), mana class and slot
+(the position's auto flag stays); a fusion may change cells. §2.11–§2.13 and §2.15 above describe the pre-M2 behaviours
+and are **superseded** by this subsection.
+
+| spell | cell (= base) | cd / mana (Lv1 → Lv3) | cast event `kind` | fx / events |
+|---|---|---|---|---|
+| `hellfire` 지옥불 (fireball →) | tap × direction, shape `line`, `aoe` = blast r (reticle) | 1.2 → 1.1 s / 18 → 22 | `hellfire` | `fireball` entity (orb), `hellfirePit` (burning ground), bursts `hellfireImpact`, `hellfireTrail`, `hellfireErupt`, `hellfireCombust` |
+| `glacierLances` 빙하 창 (frostLances →) | rapid × direction, `line` | 0.42 → 0.40 s / 0 | `frostLances` | `frostLance` entity (thicker), **`glacierStatue`**, `iceShard`, burst **`glacierShatter`** |
+| `arcLash` 뇌격 사슬 (chainLightning →) | rapid × direction, `line` | 0.5 → 0.45 s / 0 | `chainLightning` | `chain` kind **`arcLash`**, invisible `chainEcho` timer |
+| `stormDeluge` 전격 폭우 (fusion water+lightning) | **sustained × none**, `self`, anchor `stormDeluge` | 9 s after the effect / 30 → 34 | `stormDeluge` | `stormDeluge` (new layout), `puddle`, `chain` `stormBolt` / `stormArc`, burst `stormTorrent` |
+
+Level behaviour:
+| spell | Lv1 | Lv2 | Lv3 |
+|---|---|---|---|
+| hellfire | heavy orb (16 m/s) → blast r3.6 (60, heavy, Burn) → burning ground r3, 3 s (Burn ticks, Heat → Combust), max 3 grounds | + a burst every 3 m of flight (r1.6, 18, Burn); ground 3.5 s; blast r3.8 | ground r3.5; it **erupts** on expiry (r = ground r, 50, heavy, Burn) |
+| glacierLances | 1 lance (16, pierce 2, r0.45, +2 Chill); a hit enemy that is Frozen becomes a statue; statue death / thaw / break → 4 shards (8, 5 m) | 2 lances, pierce 3; 6 shards (9, 6 m) | shards +1 Chill; a shard that leaves an enemy Frozen makes one more statue (one generation) |
+| arcLash | 5 jumps (10, ×0.9), fork 30 %, re-strike the first target 60 % after 0.35 s | 6 jumps, fork 50 %, 2 bolts (2nd 0.12 rad off) | 7 jumps; re-strike 70 % and it chains on to 3 more enemies |
+| stormDeluge | 6 s of rain r9 around the player (follows with 0.6 s lag): Wet every 0.5 s, 1 bolt / 0.4 s on a Wet enemy + arcs, a puddle every 1.5 s | 2 bolts per interval, r10 | 7 s; Torrent in the last 1 s + 6 electrified puddles |
+
+**FxEntity layouts (new / changed)**
+| kind | beh | fields | Visual suggestion |
+|---|---|---|---|
+| `fireball` (hellfire orb) | `hellfireOrb` | same layout as fireball §2.1 (phase 0 flight / 1 burst 0.25 s, `data[0..1]` target point, `data[2]` flight time); `radius` = blast r 3.6–3.8 (bigger than fireball's 2.5–3); `spellId` 'hellfire', `tier` 1 | today's fireball visual works; ideally a larger, darker orb with a heavier trail when `tier` = 1 |
+| `hellfirePit` | `hellfirePit` | **changed meaning**: burning ground under a hellfire blast. x,z ground point, `radius` 3–3.5, `phase` 1, `life` 3–3.5 s, env(0.2/0.5) power; `data[0]` = 1 on the step it erupts (Lv3). Touches world objects with fire every 1 s. No `fireWall` any more | burning ground decal + low flames; flare on eruption |
+| `frostLance` (glacierLances) | `glacierLance` | as §2.3 but `radius` 0.45–0.5 (capsule r) and `length` 2.0; `spellId` 'glacierLances' | thicker, longer lance (scale by `radius`) |
+| **`glacierStatue`** (new) | `glacierStatue` | x,z = the statue enemy (follows it), y = ground; `radius` = enemy radius + 0.3; `phase` 1; `power` 1; `data[0]` = generation (0 from a lance, 1 from a shard); `targetId` = enemy id. Removed the step it shatters. ≤ 24 alive. Deals no damage | ice-statue shell around the enemy (the enemy's `frozen` channel is > 0 meanwhile) |
+| `iceShard` (glacierLances) | `glacierShard` | x,z flies along dx,dz at 20 m/s for `shardRange` m (5–6), y ≈ statue chest, `radius` 0.22, `length` 0.6 | small ice shard (generic projectile fallback works) |
+| `chainEcho` (arcLash) | `arcLashEcho` | invisible timer (power 0) on the first target; on expiry emits the re-strike `chain` | — |
+| `stormDeluge` | `stormDeluge` | **changed**: x,z = centre, follows the PLAYER with ~0.6 s lag (no drift, no aim); y = ground; `radius` 9 (F1) / 10 (F2+) (+2 in rain) ×area; `phase` 1; `life` 6 / 7 s = the sustained effect (slot `active`); `data[0]` bolt flash 1 → 0 (4/s); `data[1]` = 1 once the Torrent fired | rain over the whole disc around the player, cloud cover above; bolts from ~9 m |
+
+**Events (new / changed)**
+| event | kind | data | Meaning |
+|---|---|---|---|
+| `burst` | `hellfireImpact` | x,y(ground+0.5),z, `radius` = blast r, power 1 | hellfire blast (fireball explosion visual already registered for this kind) |
+| `burst` | **`hellfireTrail`** (new) | ground + 0.3, `radius` 1.6, power 0.5 | Lv2 burst under the flying orb |
+| `burst` | **`hellfireErupt`** (new) | ground + 0.4, `radius` = ground r, power 0.9 | Lv3 eruption of an expiring burning ground |
+| `burst` | `hellfireCombust` | unchanged (r2, enemy ground + 0.8) | an enemy combusts on burning ground |
+| `burst` | **`glacierShatter`** (new) | x,y = statue chest, z, `radius` = shard range, power 1 | a statue breaks (shards fly out as `iceShard` entities) |
+| `chain` | **`arcLash`** (new) | points = player chest → first target → jumps (xyz triplets); power 1. Forks: separate 2-point chains, power 0.7. Re-strike: vertical 2-point chain (target + 6 m → chest), power 0.8, then (Lv3) a chain from the target onward, power 0.8. Miss: player → max range, power 0.5 | lightning bolt; the chainLightning `chain '*'` visual already draws it |
+| `spellChange` | `new` | `spellId` = the new spell | also emitted for an altar replace (the replaced spell simply leaves its slot) |
+
+**Altar replace card** (GAME_DESIGN v2 box item 5b). New `CardKind` **`replaceSpell`**: offered by an elemental altar
+(`Offer.reason` `altar`) when all 5 spell slots are full and a single-element spell of the altar's element is not
+owned; at most one per offer, always shown when possible (with the usual altar cards of that element).
+| field | value |
+|---|---|
+| `key` | `replaceSpell:<newId>` |
+| `id` / `elements` | the altar element's base spell (tier 0) |
+| `consumes` | `[oldId]` — the owned tier-0 spell it replaces: lowest level, ties → the later slot, never the only rapid spell while another candidate exists |
+| `fromLevel` / `toLevel` | 0 / the starting level = ceil(old level / 2), min 1 |
+| `rarity` | 0 |
+| `lines` | `spell.<newId>.lv1`, `stat.cooldown\|to=…` (not for channels), `stat.damage\|to=…` (at the starting level), `card.replace.from\|old=<oldId>;n=<level>` |
+| `synergy` | as a new spell card |
+Choosing it: the new spell takes the replaced spell's slot at `toLevel` (the position's auto flag stays), the old one
+and its effects are removed. i18n: `offer.kind.replaceSpell` '교체', `card.replace.from` '{old} 대신 얻습니다 (레벨 {n}로
+시작)' (`{old}` is a spell id → `src/i18n/index.ts` formats it as a name like `{id}`). The current offer UI renders an
+unknown kind generically (kind label via `offer.kind.<kind>`, spell icon / name, level pips up to `toLevel`, the lines);
+it does not show the input/aim tags, the pattern footer or a "consumes" medallion for it yet.
+
+**Other M2 sim changes**: fuse-partner weight (×1.5) applies from Lv3 of an owned base spell (`OFFER_TUNING.
+fusePartnerFromLevel`); the fuse card still needs both parents at Lv5. `REACTION_EXCLUSIONS.emSingularity =
+['magnetize']`. `HitSpec.noRefund` (arcLash re-strike, glacierLances shards): never the rapid-hit mana gain.
+**Removed from the obtainable set**: `thunderstorm`, `absoluteZero` (no SpellDef, profile or behaviour; kinds
+`stormCloud`, `absoluteZeroNova`, `coldAura`, `hellfireMeteor`, `fireWall`, chain `thunderstorm` / `iceShards`, bursts
+`thunderStrike`, `thunderclap`, `statueShatter` are no longer emitted). Their code is parked in `src/sim/spells/parked/`.
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

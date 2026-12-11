@@ -176,8 +176,8 @@ test('grant / level / master / evolve / fuse rules', () => {
   assert.equal(ctx.spells.slots[0].level, 1);
   assert.equal(ctx.spells.slots[0].def.maxLevel, 3);
   assert.ok(grantSpell(ctx, 'chainLightning', 5));
-  assert.ok(evolveSpell(ctx, 'chainLightning', 'thunderstorm'));
-  assert.equal(ctx.spells.slots[1].id, 'thunderstorm');
+  assert.ok(evolveSpell(ctx, 'chainLightning', 'arcLash'));
+  assert.equal(ctx.spells.slots[1].id, 'arcLash');
   assert.equal(ctx.spells.slots[1].mastered, false);
   for (const id of ['frostLances', 'miasma', 'prismRay']) assert.ok(grantSpell(ctx, id, 1));
   assert.equal(ctx.spells.slots.length, MAX_SPELL_SLOTS);

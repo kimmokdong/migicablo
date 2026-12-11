@@ -6,10 +6,11 @@ export const BASE_BY_ELEMENT: Record<ElementId, string> = {
   fire: 'fireball', water: 'tidalWave', ice: 'frostLances', lightning: 'chainLightning', poison: 'miasma',
   wind: 'galeBlades', earth: 'stoneSpires', light: 'prismRay', dark: 'umbralField', gravity: 'gravityWell',
 };
-/** [Tier II, Tier III apex] per element. */
+/** [Tier II, Tier III apex] per element. Sim M2: ice → glacierLances, lightning → arcLash (absoluteZero / thunderstorm
+ *  are no longer obtainable and must not appear in the codex). */
 export const EVOLUTION_CHAIN: Record<ElementId, [string, string]> = {
-  fire: ['hellfire', 'supernova'], water: ['greatTsunami', 'abyssalMaelstrom'], ice: ['absoluteZero', 'eternalGlacier'],
-  lightning: ['thunderstorm', 'divineRetribution'], poison: ['plagueSpores', 'gardenOfDecay'], wind: ['eyeOfStorm', 'skyrend'],
+  fire: ['hellfire', 'supernova'], water: ['greatTsunami', 'abyssalMaelstrom'], ice: ['glacierLances', 'eternalGlacier'],
+  lightning: ['arcLash', 'divineRetribution'], poison: ['plagueSpores', 'gardenOfDecay'], wind: ['eyeOfStorm', 'skyrend'],
   earth: ['tectonicShift', 'titansSpine'], light: ['sanctumPrisms', 'lightOfGenesis'], dark: ['voidVeil', 'endlessNight'],
   gravity: ['singularity', 'gravitationalCollapse'],
 };

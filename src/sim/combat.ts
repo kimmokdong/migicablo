@@ -45,6 +45,7 @@ export interface HitSpec {
   fromReaction?: number;               // REACTIONS index that produced this hit (never re-triggers itself)
   world?: boolean;                     // world-object damage (stats key 'world')
   chain?: boolean;                     // lightning chain / strike (ignores the bulwark frontal shield)
+  noRefund?: boolean;                  // M2: a delayed follow-up of an earlier cast (re-strike) — never the rapid-hit mana gain
   below?: boolean;                     // eruption from the ground under the target (ignores the bulwark frontal shield)
   conduct?: boolean;                   // shock conduct arc (does not conduct again)
   split?: readonly number[];           // fusion damage split per element part (defaults to even)
@@ -228,7 +229,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     const sl = ctx.spells.slots[sIdx];
     sl.damageDealt += dmg;
     // casting model v2 mana recovery: a rapid cast that hits ≥ 1 enemy restores MANA.rapidHit, once per cast
-    if (!spec.reaction && !spec.world && !spec.dot && sl.refunded !== sl.castCount && CAST_PROFILES[sl.id]?.input === 'rapid') {
+    if (!spec.reaction && !spec.world && !spec.dot && !spec.noRefund && sl.refunded !== sl.castCount && CAST_PROFILES[sl.id]?.input === 'rapid') {
       sl.refunded = sl.castCount;
       gainMana(ctx, MANA.rapidHit);
     }
