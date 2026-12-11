@@ -74,6 +74,19 @@ Open after M1:
   singularity ring brightness, stormDeluge rain on bright ground, hellfire pit light washing out enemies.
   All numbers placeholders; damage share is very uneven (hellfire ≫ eyeOfStorm / plagueSpores).
 
+## Fusion reachability — needs a user decision (found 2026-12-11, M4)
+Measured (`tools/sim/run.ts` prints a `mastery:` line per run): with a bot that evolves on mastery, a fusion was eligible
+for 0 s in 8 of 8 runs. A fusion needs two un-evolved Lv5 base spells; the evolve card arrives 1 s after mastery and
+spells master 0:30–6 min apart. Also only 4 of 45 recipes exist and off-pool elements are filtered, so 3 of 12 runs never
+owned a recipe pair. The bots now hold the evolution while a recipe partner is owned (they fuse via a catalyst crucible
+1–5 min later) — on seed m4a the fusing build did worse than the evolving one.
+Options (none chosen): (1) author more recipes — the main lever; (2) fuse with one Lv5 parent + a partner at Lv3+;
+(3) show "evolving closes fusion with X" on the evolve card (information only); (4) allow fusing a tier-II evolution
+(contradicts "evolved spells cannot fuse").
+M4 built: `infernoTornado` sustained × direction, `emSingularity` sustained × point, `thermalShock` tap × point (reuses
+the parked meteor pit); `EnemyStore.spore` / `.blind` exposed (0..1); contract `FX_CONTRACT.md` §9.2.3.
+Presentation still to do for M4: `hellfireMeteor` / `meteorPit` visuals, per-enemy spore / blind markers.
+
 ## Next milestones (in this order unless the user says otherwise)
 1. (done) Evolution lines tier 1 for all ten elements. Apex tier (III) is not designed in detail yet.
 2. (done) Fusion accessibility. Next for fusions: re-author the three classified-only fusions (infernoTornado,

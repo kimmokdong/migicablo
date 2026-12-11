@@ -68,7 +68,7 @@ function spellCard(s: SpellDef): string {
   const st = s.statuses.map((x) => t(`status.${x}`)).join(', ');
   const tierName = s.tier === 0 ? '기본' : s.tier === 3 ? '융합' : s.tier === 4 ? '전설' : '진화';
   return `<article class="spell" style="--c:${hex(ELEMENTS[s.elements[0]].core)};--c2:${hex(ELEMENTS[s.elements[s.elements.length - 1]].core)}">
-  <header><h4>${esc(s.nameKo)}</h4><span class="tags">${s.elements.map(el).join('')}<span class="tag">${tierName}</span>${['infernoTornado', 'emSingularity', 'thermalShock'].includes(s.id) ? '<span class="tag wip">분류만 됨 (조정 전)</span>' : ''}</span></header>
+  <header><h4>${esc(s.nameKo)}</h4><span class="tags">${s.elements.map(el).join('')}<span class="tag">${tierName}</span></span></header>
   ${desc ? `<p>${esc(desc)}</p>` : ''}
   <dl>
     <div><dt>입력 × 조준</dt><dd>${prof ? `${INPUT_KO[prof.input]} × ${AIM_KO[prof.aim]}` : '-'}</dd></div>
@@ -402,7 +402,7 @@ ${table(['원래 마법', '', '진화'], EVOLUTIONS.map((e) => [esc(SPELLS[e.fro
 <h3>융합 마법 (현재 ${fused.length}종)</h3>
 ${table(['재료 (둘 다 마스터)', '', '융합 결과'], Object.values(FUSIONS).map((f) => [`${el(f.a)} ${esc(base.find((b) => b.elements[0] === f.a)?.nameKo ?? '')} + ${el(f.b)} ${esc(base.find((b) => b.elements[0] === f.b)?.nameKo ?? '')}`, '→', `<b>${esc(SPELLS[f.result].nameKo)}</b>`]))}
 <div class="spells">${fused.map(spellCard).join('')}</div>
-${note('now', '<b>진화는 원래 마법의 입력 방식·조준·마나 부류를 유지합니다.</b> 원소 10개 모두 1단계 진화가 있고, 전부 이 원칙으로 만들었습니다. 연사형은 진화해도 마나 없이 쏘는 연사형이고, 집중형은 진화해도 누르는 동안 초당 마나를 쓰는 집중형입니다. 융합은 조작이 바뀔 수 있고, 전격 폭우는 내 주변에 폭우와 낙뢰가 쏟아지는 지속형입니다. 나머지 융합 3종(지옥불 토네이도, 전자기 특이점, 열충격)은 아직 분류만 해 둔 상태입니다. 수치는 모두 임시값입니다.')}
+${note('now', '<b>진화는 원래 마법의 입력 방식·조준·마나 부류를 유지합니다.</b> 원소 10개 모두 1단계 진화가 있고, 전부 이 원칙으로 만들었습니다. 연사형은 진화해도 마나 없이 쏘는 연사형이고, 집중형은 진화해도 누르는 동안 초당 마나를 쓰는 집중형입니다. 융합은 조작이 바뀔 수 있습니다. 융합 4종은 모두 새 체계로 만들었습니다: 전격 폭우(내 주변에 폭우와 낙뢰, 지속 × 조준 없음), 지옥불 토네이도(조준한 방향으로 달려가 머무는 불기둥, 지속 × 방향), 전자기 특이점(커서 지점의 핵이 적을 사슬로 묶어 끌어당긴 뒤 방전, 지속 × 지점), 열충격(커서 지점을 얼린 뒤 유성이 떨어져 깨뜨림, 단발 × 지점). 수치는 모두 임시값입니다.')}
 ${note('plan', '기획상으로는 모든 원소 쌍의 융합 45종, 원소마다 진화 2단계(II, III), 융합 마법과 세 번째 마법을 합치는 <b>전설 융합</b> 6~8종이 있습니다. 지금은 원소마다 진화 1단계(II) 10종과 융합 4종만 있고, 전설 융합과 진화 III단계는 없습니다. 위 표에 없는 조합은 마스터해도 융합되지 않습니다.')}`);
 
 sec('passives', '8. 각인', `
@@ -598,9 +598,10 @@ sec('tips', '15. 처음 하는 사람을 위한 요령', `
 sec('limits', '16. 현재 빌드의 한계', `
 <ul>
 <li>기본 마법 10종은 새 시전 체계로 다시 만들었지만 <b>수치는 전부 임시값</b>임 (마나, 재사용 대기, 피해). 집중형은 마나 회복에 비해 비쌈.</li>
-<li>진화는 원소마다 1단계(II)만, 융합은 4종만 구현. 융합 3종은 새 체계에 분류만 해 둠. 전설 융합, 진화 III단계, 재앙 3종은 없음.</li>
+<li>진화는 원소마다 1단계(II)만, 융합은 4종만 구현(기획 45종). 한 판의 원소 풀에 융합 조합이 하나도 없을 수 있음. 전설 융합, 진화 III단계, 재앙 3종은 없음.</li>
 <li>포자가 붙은 적(역병 포자), 눈먼 적(공허의 장막)은 적 위에 따로 표시되지 않음.</li>
-<li>융합 마법 일부(전자기 특이점, 열충격)는 전용 연출 없이 원소색 기본 연출.</li>
+<li><b>융합에 닿기 어렵습니다.</b> 융합은 진화하지 않은 Lv5 마법 두 개가 필요한데, 마스터하자마자 진화 카드가 나오므로 진화를 미루고 기다려야 합니다. 구조를 어떻게 바꿀지는 정하지 않았습니다.</li>
+<li>열충격의 유성과 불구덩이, 전자기 특이점은 전용 연출이 부족해 원소색 기본 연출이 섞여 있음.</li>
 <li>캐릭터가 커서를 보며 옆·뒤로 걷는 전용 동작이 없음.</li>
 <li>기억의 파편의 쓰임새, 튜토리얼, 영어 번역 없음.</li>
 <li>보스 패턴 일부가 불합리할 수 있음 (13장).</li>

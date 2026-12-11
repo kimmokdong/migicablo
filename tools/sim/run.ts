@@ -15,10 +15,12 @@ const WORLD_KIND = process.argv.includes('--world') ? process.argv[process.argv.
 const GOD = process.argv.includes('--god');
 // --autocast: every slot toggled to auto, no buttons held (the bot still aims) — "everything on auto" comparison
 const AUTOCAST = process.argv.includes('--autocast');
-import { BASE_SPELLS, SPELLS } from '../../src/data/spells/index';
+import { BASE_SPELLS, FUSIONS, SPELLS } from '../../src/data/spells/index';
+import { eligibleFusions } from '../../src/sim/spells/index';
+import { pairKey } from '../../src/data/elements';
 import { Rng } from '../../src/core/rng';
 import {
-  createBot, botInput, botObserve, createCardBot, resolveOffer,
+  createBot, botInput, botObserve, createCardBot, resolveOffer, wantsCatalyst,
   MOVEMENT_POLICIES, CARD_POLICIES, type MovementPolicy, type CardPolicy,
 } from './bots';
 
@@ -103,6 +105,17 @@ export interface RunResult {
   hpAtMinute: number[];
   lowManaShare: number;            // share of steps with mana < 20 % of max (manual casting)
   castFails: number;
+  mastery: MasteryLog;
+}
+/** M4: why fusions do / do not happen. */
+export interface MasteryLog {
+  masteredAt: Array<{ time: number; id: string }>;                    // base spell reached Lv5
+  recipePairAt: number | null;                                         // first time two OWNED base spells form a recipe (any level)
+  fuseEligibleSeconds: number;                                         // seconds with ≥ 1 eligible fusion
+  firstFuseEligible: number | null;
+  offersWithFuse: Array<{ time: number; reason: string; picked: string }>;   // offers that showed a fuse card, and what was picked
+  offersWithEvolve: number;
+  evolvedBeforeFusable: string[];                                      // evolved base spells that were part of an owned recipe pair
 }
 
 export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, minutes: number, character = 'emberPilgrim', difficulty: 0 | 1 | 2 = 0): RunResult {
@@ -122,6 +135,17 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
   const owned = new Map<string, { from: number; total: number; active: boolean }>();
   const lastHits: RunResult['lastHits'] = [];
   const idle = bot === 'idle';
+  const mlog: MasteryLog = { masteredAt: [], recipePairAt: null, fuseEligibleSeconds: 0, firstFuseEligible: null, offersWithFuse: [], offersWithEvolve: 0, evolvedBeforeFusable: [] };
+  const recipeIds = (): Set<string> => {
+    const base = sim.ctx.spells.slots.filter(sl => sl.def.tier === 0);
+    const out = new Set<string>();
+    for (let i = 0; i < base.length; i++) for (let j = i + 1; j < base.length; j++) {
+      const ea = base[i].def.elements[0], eb = base[j].def.elements[0];
+      if (ea === eb) continue;
+      if (FUSIONS[pairKey(ea, eb)]) { out.add(base[i].id); out.add(base[j].id); }
+    }
+    return out;
+  };
 
   const trackOwnership = () => {
     const ids = new Set(sim.player.spells.map(s => s.id));
@@ -135,7 +159,8 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
       else if (e.t === 'boss' && e.stage === 'intro') bossStart = r2(sim.time);
       else if (e.t === 'boss' && e.stage === 'defeated') bossEnd = r2(sim.time);
       else if (e.t === 'runEnd') victory = e.victory;
-      else if (e.t === 'spellChange' && (e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary' || e.change === 'new' || e.change === 'master')) {
+      else if (e.t === 'spellChange' && e.change === 'master') mlog.masteredAt.push({ time: r2(sim.time), id: e.spellId });
+      if (e.t === 'spellChange' && (e.change === 'evolve' || e.change === 'fuse' || e.change === 'legendary' || e.change === 'new' || e.change === 'master')) {
         spellTimeline.push({ time: r2(sim.time), spellId: e.spellId, change: e.change });
       } else if (e.t === 'castFail') castFails++;
       else if (e.t === 'playerHit') { lastHits.push({ time: r2(sim.time), amount: r2(e.amount), element: e.element }); if (lastHits.length > 8) lastHits.shift(); }
@@ -149,15 +174,26 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     if (sim.pendingOffer) {
       offers++;
       const before = sim.pendingOffer;
+      const hasFuse = before.cards.some(c => c.kind === 'fuse');
+      if (before.cards.some(c => c.kind === 'evolve')) mlog.offersWithEvolve++;
+      const pairs = recipeIds();
+      const slotsBefore = sim.player.spells.map(v => v.id);
       resolveOffer(cb, sim, idle);
-      onEvents(sim.drainEvents());
+      const evs = sim.drainEvents();
+      const ch = evs.find(e => e.t === 'spellChange' && e.change !== 'master') as { change?: string; spellId?: string } | undefined;
+      if (hasFuse) mlog.offersWithFuse.push({ time: r2(sim.time), reason: before.reason, picked: ch ? `${ch.change}:${ch.spellId}` : 'other (passive/relic/special/skip)' });
+      for (const e of evs) if (e.t === 'spellChange' && e.change === 'evolve') {
+        const from = slotsBefore.find(id => !sim.player.spells.some(v => v.id === id));
+        if (from && pairs.has(from)) mlog.evolvedBeforeFusable.push(`${mmss(sim.time)} ${from}`);
+      }
+      onEvents(evs);
       trackOwnership();
       if (sim.pendingOffer === before) { if (++guard > 5) throw new Error(`offer ${before.id} (${before.reason}) could not be resolved`); }
       else guard = 0;
       continue;
     }
     if (!sim.player.alive || sim.ctx.progress.runOver) break;
-    if (!idle && sim.player.catalysts > 0 && step % 60 === 0) { if (sim.useCatalyst()) { catalystsUsed++; continue; } }
+    if (!idle && sim.player.catalysts > 0 && step % 60 === 0 && wantsCatalyst(cb, sim)) { if (sim.useCatalyst()) { catalystsUsed++; continue; } }
     botInput(mb, sim, input);
     if (AUTOCAST) { input.cast = 0; const sv = sim.player.spells; for (let k = 0; k < sv.length; k++) if (!sv[k].auto) sim.setAutoCast?.(k, true); }
     timer.time(() => sim.step(input));
@@ -166,6 +202,8 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     if (step % 30 === 0) trackOwnership();
     manaN++; if ((sim.player.mana ?? 100) < 0.2 * (sim.player.maxMana ?? 100)) lowMana++;
     if (step % STEPS_PER_S === 0) {
+      if (mlog.recipePairAt === null && recipeIds().size > 0) mlog.recipePairAt = r2(sim.time);
+      if (eligibleFusions(sim.ctx).length > 0) { mlog.fuseEligibleSeconds++; if (mlog.firstFuseEligible === null) mlog.firstFuseEligible = r2(sim.time); }
       const a = aliveCount(sim);
       minSum += a; minN++; if (a > minMax) minMax = a;
       allSum += a; allN++; if (a > allMax) allMax = a;
@@ -194,7 +232,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     levelAtMinute, hpAtMinute, aliveAvg: r2(allSum / Math.max(1, allN)), aliveMax: allMax, alivePerMinute,
     seals, bossStart, bossEnd, spellTimeline, dps, step: roundStep(timer.summary()),
     eventsDropped: sim.ctx.events.dropped, hash: simHash(sim), offers, catalystsUsed, lastHits,
-    lowManaShare: r3(lowMana / Math.max(1, manaN)), castFails,
+    lowManaShare: r3(lowMana / Math.max(1, manaN)), castFails, mastery: mlog,
   };
 }
 function roundStep(s: { avg: number; p95: number; max: number; n: number }) { return { avg: r3(s.avg), p95: r3(s.p95), max: r3(s.max), n: s.n }; }
@@ -215,6 +253,8 @@ function printRun(r: RunResult, quiet: boolean): void {
   console.log(`evolutions/fusions: ${evo.length ? evo.map(e => `${mmss(e.time)} ${e.change} ${e.spellId}`).join(', ') : 'none'}`);
   if (!quiet) console.log(`spell timeline: ${r.spellTimeline.map(e => `${mmss(e.time)} ${e.change}:${e.spellId}`).join(', ')}`);
   console.log(`DPS per spell: ${Object.entries(r.dps).sort((a, b) => b[1].dps - a[1].dps).map(([id, d]) => `${id}=${d.dps} (${d.damage} over ${Math.round(d.owned)}s)`).join(', ')}`);
+  const m = r.mastery;
+  console.log(`mastery: mastered ${m.masteredAt.map(x => `${mmss(x.time)} ${x.id}`).join(', ') || 'none'}; recipe pair owned from ${m.recipePairAt === null ? '-' : mmss(m.recipePairAt)}; fuse eligible ${m.fuseEligibleSeconds}s (first ${m.firstFuseEligible === null ? '-' : mmss(m.firstFuseEligible)}); offers with evolve ${m.offersWithEvolve}, with fuse ${m.offersWithFuse.length}${m.offersWithFuse.length ? ' [' + m.offersWithFuse.map(o => `${mmss(o.time)} ${o.reason} → ${o.picked}`).join('; ') + ']' : ''}; evolved a recipe parent: ${m.evolvedBeforeFusable.join(', ') || 'none'}`);
   console.log(`step ms avg=${r.step.avg} p95=${r.step.p95} max=${r.step.max} (n=${r.step.n}); events dropped=${r.eventsDropped}; offers=${r.offers}; catalysts used=${r.catalystsUsed}`);
   if (r.cause === 'death' && !quiet) console.log(`last hits: ${r.lastHits.map(h => `${mmss(h.time)} ${h.amount}${h.element ? ' ' + h.element : ''}`).join(', ')}`);
   console.log(`hash=${r.hash}`);

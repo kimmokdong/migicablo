@@ -4,7 +4,8 @@
 import type { SimApi, InputState, OfferCard, Offer, SimEvent } from '../../src/sim/api';
 import { EnemyState } from '../../src/sim/api';
 import { Walk, walkAt, type WorldData, type Poi } from '../../src/world/types';
-import type { ElementId } from '../../src/data/elements';
+import { pairKey, type ElementId } from '../../src/data/elements';
+import { FUSIONS, SPELLS } from '../../src/data/spells/index';
 import { Rng } from '../../src/core/rng';
 
 export type MovementPolicy = 'kite' | 'idle' | 'objective';
@@ -528,6 +529,44 @@ const POLICY_PASSIVES: Partial<Record<CardPolicy, Record<string, number>>> = {
   'fire-first': { amplifier: 3.5, reactionCatalyst: 2 },
 };
 
+/** M4: the owned base spell that `id` (an owned base spell) could fuse with — un-evolved, a registered recipe, and far
+ *  enough along (≥ FUSE_PLAN.partnerFrom) that waiting for its Lv5 is a plan. null = no plan. */
+export const FUSE_PLAN = { partnerFrom: 1, until: 14 * 60 };
+export function fusePartner(sim: SimApi, id: string): { id: string; level: number } | null {
+  const me = sim.player.spells.find(v => v.id === id);
+  if (!me || me.tier !== 0) return null;
+  let best: { id: string; level: number } | null = null;
+  for (const v of sim.player.spells) {
+    if (v.id === id || v.tier !== 0 || v.elements[0] === me.elements[0]) continue;
+    const r = FUSIONS[pairKey(me.elements[0], v.elements[0])];
+    if (!r || !Object.hasOwn(SPELLS, r.result) || sim.player.spells.some(o => o.id === r.result)) continue;
+    if (v.level >= FUSE_PLAN.partnerFrom && (!best || v.level > best.level)) best = { id: v.id, level: v.level };
+  }
+  return best;
+}
+
+/** M4: spend a Catalyst only when the crucible would hold something the policy wants now: a fusion of two mastered base
+ *  spells, or an evolution of a mastered spell with no fusion plan (otherwise the crucible would force the held evolution). */
+export function wantsCatalyst(cb: CardBot, sim: SimApi): boolean {
+  const m = sim.player.spells.filter(v => v.mastered && v.tier === 0);
+  if (m.length === 0) return false;
+  if (cb.policy === 'evolve-greedy' || sim.time >= FUSE_PLAN.until) return true;
+  for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) {
+    if (m[i].elements[0] !== m[j].elements[0] && FUSIONS[pairKey(m[i].elements[0], m[j].elements[0])]) return true;
+  }
+  return m.some(v => !fusePartner(sim, v.id));
+}
+
+function completesRecipe(sim: SimApi, c: OfferCard): boolean {
+  const el = c.elements[0];
+  if (!el || SPELLS[c.id]?.tier !== 0) return false;
+  return sim.player.spells.some(v => {
+    if (v.tier !== 0 || v.elements[0] === el) return false;
+    const r = FUSIONS[pairKey(el, v.elements[0])];
+    return !!r && Object.hasOwn(SPELLS, r.result) && !sim.player.spells.some(o => o.id === r.result);
+  });
+}
+
 export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
   const pol = cb.policy, p = sim.player;
   const pref = PREF[pol];
@@ -535,15 +574,29 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
   let s = 0;
   switch (c.kind) {
     case 'legendary': s = 100; break;
-    case 'fuse': s = pol === 'fusion-greedy' ? 95 : pol === 'evolve-greedy' ? 70 : 85; break;
-    case 'evolve': s = pol === 'evolve-greedy' ? 95 : pol === 'fusion-greedy' ? 70 : 88; break;
-    case 'spellLevel': s = 40 + c.toLevel * 2 + (c.lines.includes('card.mastery') ? 8 : 0); break;
+    // M4: a fuse card frees a slot and gives a tier-3 spell — worth more than an evolution unless the bot is evolve-greedy
+    case 'fuse': s = pol === 'fusion-greedy' ? 97 : pol === 'evolve-greedy' ? 70 : 92; break;
+    case 'evolve': {
+      s = pol === 'evolve-greedy' ? 95 : pol === 'fusion-greedy' ? 70 : 88;
+      // M4: hold the evolution while this spell has a fusion partner on the way (≥ Lv3, before the late game): evolving
+      // would close the fusion branch for good (evolved spells cannot fuse). The evolve card keeps coming back.
+      if (pol !== 'evolve-greedy' && c.consumes?.[0] && sim.time < FUSE_PLAN.until && fusePartner(sim, c.consumes[0])) s = 20;
+      break;
+    }
+    case 'spellLevel': {
+      s = 40 + c.toLevel * 2 + (c.lines.includes('card.mastery') ? 8 : 0);
+      // M4: levelling the partner of a mastered spell that waits to fuse
+      if (pol !== 'evolve-greedy' && sim.player.spells.some(v => v.mastered && v.tier === 0 && fusePartner(sim, v.id)?.id === c.id)) s += 12;
+      break;
+    }
     // M2 altar replace: worth it only when the replaced spell was weak (the new one starts at half its level)
     case 'replaceSpell': s = 22 + c.toLevel * 3 + (pref && c.consumes?.[0] && !pref.includes(p.spells.find(v => v.id === c.consumes![0])?.elements[0] ?? 'fire') ? 8 : 0); break;
     case 'newSpell': {
       const owned = p.spells.length;
       s = owned < 3 ? 46 : owned < 5 ? 43 : 0;
       if (pol === 'fusion-greedy' && c.synergy?.partners?.length) s += 10;
+      // M4: a new base spell that completes an authored fusion recipe with an owned, un-evolved base spell
+      else if (pol !== 'evolve-greedy' && completesRecipe(sim, c)) s += 6;
       break;
     }
     case 'passiveLevel': s = 24 + (GOOD_PASSIVES[c.id] ?? 1) * 3 + (POLICY_PASSIVES[pol]?.[c.id] ?? 0) * 3; break;

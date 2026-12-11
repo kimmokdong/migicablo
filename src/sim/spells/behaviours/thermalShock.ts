@@ -9,6 +9,11 @@
 //   (−1 cold → +1 heat), data[1] = fractures this cycle; n[0] start delay, n[1] cycles left after this one,
 //   n[2] chain fractures this cycle, n[3] cold phase done.
 // bursts 'thermalCold' / 'thermalHeat' / 'thermalFracture'; chain 'thermalShard' (fracture → shard targets).
+// CASTING MODEL v2 M4 (2026-12-11): tap × point at the cursor (no Densest). The Heat phase is delivered by a METEOR
+// (fx 'hellfireMeteor', beh 'thermalMeteor', reused from the parked meteor pits): x,z = the cast point, y offset falls
+// 14 → 0 m over `delay` s, radius = phase radius; it lands exactly when the Heat phase fires. II-2 `pit`: the landing
+// opens a 'meteorPit' (parked meteorPits.ts updater: burning ground, Heat → Combust), at most `maxPits` per spell.
+// Heat damage key is `heatDmg` (`heat` is the pit's Heat per tick); rows without `heatDmg` fall back to `heat`.
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -17,7 +22,8 @@ import { hitEnemy, type HitSpec } from '../../combat';
 import { statusColumns } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, Q, Q2, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, Q, Q2, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
+import '../parked/meteorPits';   // M4: registers the 'meteorPit' updater (burning pit + Heat → Combust) used at II-2
 
 const FIRE: ['fire'] = ['fire'];
 const ICE: ['ice'] = ['ice'];
@@ -30,8 +36,46 @@ export const thermalShock: SpellBehaviour = {
     if (!f) return;
     f.n[0] = 0; f.n[1] = (p.cycles ?? 1) - 1;
     f.data[0] = -1;
+    meteor(ctx, f);
   },
 };
+
+const FALL_H = 14;
+/** The falling meteor that IS the Heat phase (visual + II-2 pit on landing). */
+function meteor(ctx: SimCtx, f: FxRt): void {
+  const delay = f.params?.delay ?? 0.8;
+  const m = spawnChildFx(ctx, f, { kind: 'hellfireMeteor', beh: 'thermalMeteor', x: f.x, y: FALL_H, z: f.z, dx: 0.35, dz: 0.94, radius: f.radius, life: delay + 0.05, dmg: 0, phase: 0 });
+  if (m) { m.n[0] = delay; m.n[Y_OFF] = FALL_H; }
+}
+
+registerSpellFx('thermalMeteor', (ctx, f) => {
+  const delay = f.n[0] || 0.8;
+  const u = Math.min(1, f.age / delay);
+  f.n[Y_OFF] = FALL_H * (1 - u);
+  f.power = 1;
+  if (u < 1) return;
+  f.phase = 1;
+  const p = f.params;
+  if (p?.pit) pit(ctx, f, p);
+  ctx.fx.kill(f);
+});
+
+function pit(ctx: SimCtx, f: FxRt, p: Readonly<Record<string, number>>): void {
+  const a = ctx.fx.active;
+  for (;;) {
+    let n = 0, oldest: FxRt | null = null;
+    for (let k = 0; k < a.length; k++) {
+      const o = a[k];
+      if (!o.alive || o.beh !== 'meteorPit' || o.spellId !== f.spellId) continue;
+      n++;
+      if (!oldest || o.age > oldest.age) oldest = o;
+    }
+    if (n < (p.maxPits ?? 2) || !oldest) break;
+    ctx.fx.kill(oldest);
+  }
+  const c = spawnChildFx(ctx, f, { kind: 'meteorPit', x: f.x, y: 0.05, z: f.z, radius: (p.pitR ?? 3) * CAST.area, life: (p.pitLife ?? 4) * CAST.dur, dmg: (p.pitDps ?? 16) * 0.5, phase: 1 });
+  if (c) c.tickT = 0.25;
+}
 
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const FR: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
@@ -109,7 +153,7 @@ function heat(ctx: SimCtx, f: FxRt): void {
   const e = statusColumns(ctx.enemies);
   const cy = gy(ctx, f.x, f.z);
   ctx.events.push({ t: 'burst', kind: 'thermalHeat', x: f.x, y: cy + 0.4, z: f.z, radius: f.radius, elements: FIRE, power: 1 });
-  const amt = (p?.heat ?? 25) * (ctx.env?.weather === 'heatWave' ? 1.2 : 1);
+  const amt = (p?.heatDmg ?? p?.heat ?? 25) * (ctx.env?.weather === 'heatWave' ? 1.2 : 1);
   const n = queryCircle(ctx, f.x, f.z, f.radius, Q);
   SNAP.set(Q.subarray(0, n));
   // first pass: heat damage (Burn only on non-marked); remember marked ones
@@ -144,7 +188,7 @@ registerSpellFx('thermalShock', (ctx, f) => {
     // F2: next cycle at the then-densest point
     if (f.n[1] > 0 && densestPoint(ctx, f.x, f.z, 12, p?.dr ?? 5, DP) > 0) {
       const c = spawnChildFx(ctx, f, { kind: 'thermalShock', x: DP.x, y: 0, z: DP.z, radius: f.radius, life: f.life, dmg: f.dmg, phase: 0 });
-      if (c) { c.n[0] = 0.3; c.n[1] = f.n[1] - 1; c.data[0] = -1; }
+      if (c) { c.n[0] = 0.3; c.n[1] = f.n[1] - 1; c.data[0] = -1; meteor(ctx, c); }
     }
   }
   if (f.phase === 1 && f.age >= delay + 0.3) f.phase = 2;

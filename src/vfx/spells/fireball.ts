@@ -96,7 +96,7 @@ export class FireballVisual extends EntityVisual {
     if (this.heavy) { this.trail.halo = [1.2, 0.1, 0.02]; this.trail.core = [2.2, 0.55, 0.08]; this.trail.coreWidth = 0.22; }
     else { this.trail.halo = [2.0, 0.22, 0.03]; this.trail.core = [3.0, 1.0, 0.18]; this.trail.coreWidth = 0.3; }
     this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.size * 1.3;
-    this.lamp = this.light(s.x, s.y, s.z, 1, this.heavy ? 0.32 : 0.5, 0.1, (this.heavy ? 40 : 30) + 20 * this.lv, this.heavy ? 9 : 7, 0.05, 2, 0.4);
+    this.lamp = this.light(s.x, s.y, s.z, 1, this.heavy ? 0.32 : 0.5, 0.1, this.heavy ? 22 : 30 + 20 * this.lv, this.heavy ? 6 : 7, 0.05, 2, 0.4);   // heavy (hellfire): dimmer, so enemies it passes keep their colour
   }
   protected onUpdate(s: FxState, dt: number): void {
     const t = this.sys.time, sz = this.size * smooth(0, 0.08, this.age);
@@ -149,6 +149,8 @@ export class FireballExplosion extends OneShotVisual {
   private big = false;
   /** hellfire blast / eruption: darker hellfire ramp, more smoke, no Lv5 ground patch (the burning ground is its own entity) */
   heavy = false;
+  /** hellfireCombust: burning enemies pop often, close to other enemies — a small short light only */
+  dim = false;
 
   protected onStart(): void {
     const R = this.radius, sys = this.sys, P = sys.particles, em = this.em, gy = em.groundY;
@@ -174,7 +176,7 @@ export class FireballExplosion extends OneShotVisual {
       this.patch = p;
     } else this.patch = null;
     sys.screen.shock(this.x, gy, this.z, R * 1.6, 0.05, 0.45, 0.12);
-    this.lamp = sys.lights.pulse(this.x, y + 1.5, this.z, 1, 0.35, 0.08, this.heavy ? 70 : 60 + 50 * lvl, R * 4, 0.02, 0.08, 0.6, 1);
+    this.lamp = sys.lights.pulse(this.x, y + 1.5, this.z, 1, 0.35, 0.08, this.dim ? 18 : this.heavy ? 45 : 60 + 50 * lvl, this.dim ? R * 2 : this.heavy ? R * 3 : R * 4, 0.02, 0.06, this.dim ? 0.25 : this.heavy ? 0.4 : 0.6, 1);
     // particles
     em.at(this.x, y, this.z); em.vx = em.vy = em.vz = 0;
     em.size = R / 2.5;
@@ -236,7 +238,7 @@ export function registerFireball(sys: VfxSystem): void {
     const heavy = kind === 'hellfireImpact' || kind === 'hellfireErupt';
     sys.on('burst', kind, (s, ev) => {
       const v = s.oneShot<FireballExplosion>('fireballExplosion'); if (!v) return;
-      v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next(); v.heavy = heavy;
+      v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next(); v.heavy = heavy; v.dim = kind === 'hellfireCombust';
       v.start();
     });
   }

@@ -19,16 +19,19 @@ function rows(base: SpellLevel, scaled: string[], lv: Array<Partial<SpellLevel>>
 }
 
 export const FUSED_SPELLS = [
-  // 1 infernoTornado (Fire 60 / Wind 40) — roaming firestorm. Spawns 6 m toward Densest(5); roams `roam` m/s toward
-  // Densest (re-target 1 s), never within 3 m of the player. dmg per `tick` in core r`core` + Burn + Airborne `air` s ·
-  // pull r`pullR` at `pull` m/s · trail [G] (w2, `trailLife` s, `trailDps` + Burn `trailBurn`) · feeding: Burning
-  // enemies touched lose Burn, tornado +0.15 m core / +5 % dmg (cap +1.5 m / +50 %) · count · binary: tornadoes ≤ 5 m
-  // lock 2 s at +30 % · eject: on expiry N ember bolts (10 m, ejectDmg, Burn) + trail flare ×2 for 1 s.
-  spell('infernoTornado', '지옥불 토네이도', ['fire', 'wind'], 3, 'densest', 14, ['burn', 'airborne', 'pull'], rows(
-    { cd: 6, dmg: 22, dr: 5, split: 0.6, count: 1, life: 6, core: 2.5, tick: 0.25, air: 0.5, pull: 2, pullR: 5, roam: 4,
-      trailLife: 3, trailDps: 15, trailBurn: 8 },
+  // 1 infernoTornado (Fire 60 / Wind 40) — CASTING MODEL v2 M4: sustained × direction (cast.ts DESIGNED_ROWS: `cd` is the
+  // manual cooldown that starts when the tornado dies; anchor 'infernoTornado'; high mana). A firestorm LAUNCHED along the
+  // aim: it runs `lane` m straight out at `roam` m/s, pulling enemies (r`pullR`, `pull` m/s) into its path, and holds at
+  // the end of the lane. Core r`core`: dmg per `tick` + Burn + Airborne `air` s; burning trail [G] (`trailLife` s,
+  // `trailDps` + Burn `trailBurn`); its fire and wind act on the world every tick (brush ignites, clouds explode/drift).
+  // II-2 `feed`: Burning enemies it touches are consumed (tornado +0.15 m core / +5 % dmg, cap +1.5 m / +50 %) and
+  // `seek`: after the lane it chases the densest pack · II-3 longer life, `eject` ember bolts + trail flare on expiry.
+  // Never within 3 m of the player. ALL NUMBERS ARE PLACEHOLDERS.
+  spell('infernoTornado', '지옥불 토네이도', ['fire', 'wind'], 3, 'aim', 14, ['burn', 'airborne', 'pull'], rows(
+    { cd: 10, dmg: 22, dr: 5, split: 0.6, count: 1, life: 6, core: 2.5, tick: 0.25, air: 0.5, pull: 2, pullR: 5, roam: 4,
+      lane: 12, trailLife: 3, trailDps: 15, trailBurn: 8 },
     ['dmg', 'trailDps', 'ejectDmg'],
-    [{}, { count: 2, binary: 1 }, { life: 8, eject: 8, ejectDmg: 30 }],
+    [{}, { feed: 1, seek: 1 }, { cd: 9, life: 8, eject: 8, ejectDmg: 30 }],
   ), { fxKind: 'infernoTornado', tags: ['summon', 'zone', 'pull'] }),
 
   // 2 stormDeluge (Water 30 / Lightning 70) — CASTING MODEL v2 M2: sustained × none (cast.ts DESIGNED_ROWS: `cd` is the
@@ -45,28 +48,36 @@ export const FUSED_SPELLS = [
     [{}, { bolts: 2, radius: 10 }, { torrent: 60, life: 7 }],
   ), { fxKind: 'stormDeluge', tags: ['zone', 'chain'] }),
 
-  // 6 emSingularity (Lightning 70 / Gravity 30) — stationary magnetic core on Densest(5). Tethers the nearest
-  // untethered enemy ≤ `reach` m every 0.25 s (max `tethers`); tethered: dmg per 0.25 s + Shock, reeled `reel` m/s
-  // (Grounded); tether lines hit non-tethered enemies they touch (w0.6) for `lineDmg` per 0.25 s. After `flip` s all
-  // tethered are yanked in and the core Discharges r3: `discharge` + `perTether` each (cap +`perCap`), Shock + Stagger;
-  // snapped tethers arc once (`snap`). second: tethered enemies also tether a neighbour ≤ 4 m (max 16) ·
-  // magnetar: core stays N s pulling (r8) and absorbing enemy projectiles.
-  spell('emSingularity', '전자기 특이점', ['lightning', 'gravity'], 3, 'densest', 14, ['shock', 'pull', 'stagger'], rows(
-    { cd: 6, dmg: 20, dr: 5, split: 0.7, tethers: 8, reach: 8, reel: 2, lineDmg: 20, flip: 3, discharge: 40, perTether: 12, perCap: 120, snap: 30 },
+  // 6 emSingularity (Lightning 70 / Gravity 30) — CASTING MODEL v2 M4: sustained × point (DESIGNED_ROWS: `cd` starts when
+  // the core is gone; anchor 'emSingularity'; mid mana — it consumes the lightning rapid, so it must stay affordable). A
+  // stationary magnetic core placed at the cursor tethers the nearest untethered enemy within `reach` every 0.25 s (max
+  // `tethers`); tethered: dmg per 0.25 s + Shock, reeled `reel` m/s; tether lines hit non-tethered enemies they touch
+  // (`lineDmg`). After `flip` s all tethered are yanked in and the core Discharges r3 (`discharge` + `perTether` each, cap
+  // `perCap`; Shock + Stagger; lightning + heavy gravity world reactions); snapped tethers arc once (`snap`).
+  // II-2 `second`: tethered enemies tether a neighbour ≤ 4 m (a net through the pack, max 16) · II-3 `magnetar`: the core
+  // stays N s after the discharge, pulling r`reach` and swallowing enemy projectiles within 3 m. ALL NUMBERS ARE PLACEHOLDERS.
+  spell('emSingularity', '전자기 특이점', ['lightning', 'gravity'], 3, 'aim', 14, ['shock', 'pull', 'stagger'], rows(
+    { cd: 9, dmg: 20, dr: 5, split: 0.7, tethers: 8, reach: 8, reel: 2, lineDmg: 20, flip: 3, discharge: 40, perTether: 12, perCap: 120, snap: 30 },
     ['dmg', 'lineDmg', 'discharge', 'perTether', 'perCap', 'snap'],
-    [{}, { second: 1 }, { magnetar: 2 }],
+    [{}, { second: 1 }, { cd: 8.5, magnetar: 2 }],
   ), { fxKind: 'emSingularity', tags: ['zone', 'pull', 'chain'] }),
 
-  // 11 thermalShock (Fire 50 / Ice 50) — mark-and-detonate on Densest(5). Cold phase r`radius`: dmg + `chill` Chill +
-  // Mark (`mark` s) · Heat phase `delay` s later, same spot: `heat` dmg (Burn on non-marked only); every marked enemy
-  // Fractures: `fracture` + maxHp% (`hpPct`, elite 2 %, boss 0.5 %; Frozen ×2) and 3 shards (4 m, `shard` dmg, mark) ·
-  // cycles: per cast (2nd at the next densest point) · chainFracture: Fracture on ≥ 3 Chill fractures marked
-  // neighbours ≤ 3 m (max 6 per cycle).
-  spell('thermalShock', '열충격', ['fire', 'ice'], 3, 'densest', 12, ['burn', 'chill', 'freeze'], rows(
-    { cd: 3.5, dmg: 20, dr: 5, split: 0.5, radius: 5, chill: 3, mark: 3, delay: 0.8, heat: 25, fracture: 50, hpPct: 0.06,
-      shards: 3, shard: 15, cycles: 1 },
-    ['dmg', 'heat', 'fracture', 'shard'],
-    [{}, { cycles: 2 }, { chainFracture: 6 }],
+  // 11 thermalShock (Fire 50 / Ice 50) — CASTING MODEL v2 M4: tap × point (DESIGNED_ROWS; mid mana, short cooldown: the
+  // "often" cadence, unlike the expensive earth point nuke; it consumes the ice rapid, so mid rather than high). Cold at
+  // the cursor point: r`radius` dmg (Ice) + `chill` Chill + Thermal Mark (`mark` s) and ice world reaction; a meteor
+  // (reused from the parked meteor pits) falls during `delay` s and lands as the Heat phase: `heatDmg` (Fire; Burn on
+  // non-marked only), fire world reaction; every marked enemy FRACTURES (`fracture` + `hpPct` max HP, elite 2 %, boss
+  // 0.5 %; Frozen ×2) and throws `shards` shards (4 m, `shard`, they mark). II-2 `pit`: the meteor opens a burning pit
+  // (parked meteorPit: r`pitR`, `pitLife` s, `pitDps` + Burn `burn`; +`heat` Heat per 0.5 s → Combust at `combustAt`:
+  // `combust` + `combustHp` max HP r2; ≤ `maxPits` pits) · II-3 `chainFracture`: a Fracture on an enemy with ≥ 3 Chill
+  // fractures marked neighbours ≤ 3 m (max N per cast). This spell's Fire never triggers the generic Thermal Crack.
+  // ALL NUMBERS ARE PLACEHOLDERS.
+  spell('thermalShock', '열충격', ['fire', 'ice'], 3, 'aim', 12, ['burn', 'chill', 'freeze'], rows(
+    { cd: 1.5, dmg: 20, dr: 5, split: 0.5, radius: 4, chill: 3, mark: 3, delay: 0.8, heatDmg: 25, fracture: 50, hpPct: 0.06,
+      shards: 3, shard: 15 },
+    ['dmg', 'heatDmg', 'fracture', 'shard', 'pitDps', 'combust'],
+    [{}, { pit: 1, pitR: 3, pitLife: 4, pitDps: 16, burn: 6, heat: 1, combustAt: 5, combust: 40, combustHp: 0.04, maxPits: 2 },
+      { cd: 1.4, radius: 4.5, chainFracture: 6 }],
   ), { fxKind: 'thermalShock', tags: ['zone', 'reaction'] }),
 ];
 

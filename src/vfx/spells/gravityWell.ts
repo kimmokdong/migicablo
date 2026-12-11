@@ -65,7 +65,11 @@ export class GravityWellVisual extends EntityVisual {
     this.grounds.length = 0; this.grounds.push(this.well, this.ring, this.sigil);
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.35, 0.9, 25, R * 2.5, 0.1, 1, 0.15);
     this.lensFx = this.lens(s.x, s.y, s.z, 1, 0, 0.5, 1);
-    if (this.sing) { this.horizon.intensity = 2.4; this.well.size(R * 0.95); }
+    if (this.sing) {      // sustained for 4 s: a thin dim rim, faint web, dark core carries it
+      this.horizon.intensity = 2.0; this.well.size(R * 0.95);
+      this.ring.p2 = 0.016; this.ring.color = [0.9, 0.22, 0.75];
+      this.sigil.color = [0.8, 0.2, 0.7]; this.sigil.color2 = [0.12, 0.03, 0.15];
+    }
   }
   protected onUpdate(s: FxState, dt: number): void {
     this.cx = s.x; this.cy = s.y; this.cz = s.z;
@@ -80,17 +84,17 @@ export class GravityWellVisual extends EntityVisual {
     this.horizon.mesh.position.set(s.x, s.y, s.z); this.horizon.mesh.scale.setScalar(cr + 0.001);
     const dr = (cr * 2.8 + a * 0.6) * live;
     this.disc.mesh.position.set(s.x, s.y, s.z); this.disc.mesh.scale.set(dr, 1, dr); this.disc.mesh.rotation.set(0.38, t * 0.4, 0.12);
-    this.disc.alpha = 0.4 + 0.6 * a;
+    this.disc.alpha = (0.4 + 0.6 * a) * (this.sing ? 0.5 : 1); this.torus.alpha = this.sing ? 0.6 : 1;
     this.torus.mesh.position.set(s.x, s.y, s.z); this.torus.mesh.scale.set(dr * 0.75, dr * 0.75, dr * 0.75); this.torus.mesh.rotation.set(0.38, -t * 0.7, 0.12);
     const gy = this.sys.ground(s.x, s.z);
     for (const d of this.grounds) { d.x = s.x; d.z = s.z; }
-    this.well.alpha = 0.85 * a * live; this.ring.alpha = a * live; this.sigil.alpha = 0.9 * a * live; this.sigil.p0 = a;
+    this.well.alpha = (sing ? 0.95 : 0.85) * a * live; this.ring.alpha = (sing ? 0.4 : 1) * a * live; this.sigil.alpha = (sing ? 0.14 : 0.9) * a * live; this.sigil.p0 = a;
     for (const d of this.grounds) d.commit();
-    this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (25 + 60 * a) * live;
-    const lk = sing ? 1.25 : 1;
+    this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (sing ? 10 + 22 * a : 25 + 60 * a) * live;
+    const lk = sing ? 0.55 : 1;
     this.lensFx.at(s.x, s.y, s.z); this.lensFx.u.uSize.value.set(R * 1.3, R * 1.3); this.lensFx.u.uStrength.value = (0.012 + 0.05 * a) * live * lk;
     if (sing && dt > 0 && live > 0.05) {                       // photon ring hugging the core (camera-facing)
-      const em = this.em; em.at(s.x, s.y, s.z); em.vx = em.vy = em.vz = 0; em.size = cr * 3.4; em.intensity = 0.4 + 0.6 * a;
+      const em = this.em; em.at(s.x, s.y, s.z); em.vx = em.vy = em.vz = 0; em.size = cr * 2.7; em.intensity = 0.15 + 0.25 * a;
       this.sys.particles.point(PHOTON, 1, em); em.size = 1; em.intensity = 1;
     }
     if (a > 0 && live > 0.5 && !this.ending) {
@@ -99,7 +103,7 @@ export class GravityWellVisual extends EntityVisual {
       const k = a * dt * (1 + lv * 0.6);
       P.orbit(DEBRIS, 16 * k, em, R * 0.7, R * 1.05, [1.5, 2.6], [-R * 0.75, -R * 0.55], [0.6, 1.3], 0.2, 0.8);
       em.at(s.x, s.y - 0.4, s.z);
-      P.orbit(SPARK, 40 * k, em, R * 0.4, R * 1.0, [2.5, 4], [-R * 0.85, -R * 0.6], [-0.2, 0.3], -0.6, 0.6);
+      P.orbit(SPARK, 40 * k * (this.sing ? 0.45 : 1), em, R * 0.4, R * 1.0, [2.5, 4], [-R * 0.85, -R * 0.6], [-0.2, 0.3], -0.6, 0.6);
       em.at(s.x, gy + 0.2, s.z);
       P.orbit(DUST, 8 * k, em, R * 0.8, R * 1.05, [0.8, 1.4], [-R * 0.8, -R * 0.6], [0.2, 0.6], 0, 0.3);
     }
@@ -153,8 +157,8 @@ export class DebrisShardVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.15; this.fade = 1;
     this.ax = this.rng.range(2, 5); this.ay = this.rng.range(1, 3); this.az = this.rng.range(2, 4);
-    this.rock = this.mesh(Geo.shard(0.34, 5, 0.4), DEBRIS_ROCK, 'alpha');
-    this.rim = this.mesh(Geo.shard(0.34, 5, 0.4), DEBRIS_RIM, 'add', 2);
+    this.rock = this.mesh(Geo.shard(0.58, 5, 0.45), DEBRIS_ROCK, 'alpha');
+    this.rim = this.mesh(Geo.shard(0.58, 5, 0.45), DEBRIS_RIM, 'add', 2);
     this.rock.seed = this.rng.next() * 10; this.rim.seed = this.rock.seed;
     const t = this.trail = this.ribbon(2);
     t.tex = RibbonTex.Plain; t.noise = 0.5; t.scroll = 2; t.uvScale = 0.6; t.seed = this.rng.next();
@@ -168,7 +172,7 @@ export class DebrisShardVisual extends EntityVisual {
     this.px = s.x; this.pz = s.z;
     const pw = clamp01(s.power + 0.3) * this.fade, a = this.age, sc = Math.max(0.45, s.radius * 2.2) * (0.4 + 0.6 * this.fade);
     const rm = this.rock.mesh, im = this.rim.mesh;
-    rm.position.set(s.x, s.y, s.z); rm.rotation.set(a * this.ax, a * this.ay, a * this.az); rm.scale.set(sc, sc, sc * 1.2);
+    rm.position.set(s.x, s.y, s.z); rm.rotation.set(a * this.ax, a * this.ay, a * this.az); rm.scale.set(sc, sc * 0.85, sc);
     im.position.copy(rm.position); im.quaternion.copy(rm.quaternion); im.scale.set(sc * 1.06, sc * 1.06, sc * 1.26);
     this.rock.alpha = this.fade; this.rim.alpha = 0;
     if (!this.ending) {

@@ -51,7 +51,7 @@ const HOOD: SurfacePreset = {        // near-black smoky violet (NOT a crystal: 
   erode: [0.02, 0.32, 0.04, 0], side: 'front',
 };
 const TAIL: SurfacePreset = {        // the smoky tail under the hood, frayed toward its tip
-  ...HOOD, alpha: 0.85, noiseA: [4, 2, 0.05, 1.2], erode: [0.0, 0.35, 0.04, 0], maskV: [-1, 0, 0.55, 1.0], side: 'double',
+  ...HOOD, alpha: 0.85, noiseA: [4, 2, 0.05, 1.2], erode: [-0.12, 0.42, 0.04, 0], maskV: [0.0, 0.5, 2, 3], side: 'double',
 };
 const HOOD_RIM: SurfacePreset = {   // pale lavender rim light (lower contrast than the enemies' rims)
   ramp: RAMP.dark, rampLo: 0.86, rampHi: 0.97, rampGain: 1.5, intensity: 0.7,
@@ -217,13 +217,13 @@ export class VoidShadeVisual extends EntityVisual {
     const hm = this.hood.mesh, rm = this.rim.mesh, bm = this.body.mesh;
     // body: inverted cone (point at the bottom), 0.75 m tall; the hood dome sits on top of it, both leaning into the heading
     bm.quaternion.setFromEuler(EUL.set(this.lean, this.yaw, 0, 'YXZ'));
-    bm.position.set(s.x, y - 0.3, s.z); bm.scale.set(0.24 * sc, 0.9 * sc, 0.24 * sc);
+    bm.position.set(s.x, y - 0.55, s.z); bm.scale.set(0.22 * sc, 1.2 * sc, 0.22 * sc);
     hm.quaternion.copy(bm.quaternion); rm.quaternion.copy(bm.quaternion);
-    const tx = Math.sin(this.yaw) * Math.sin(this.lean) * 0.6 * sc, tz = Math.cos(this.yaw) * Math.sin(this.lean) * 0.6 * sc;
-    hm.position.set(s.x + tx, y - 0.3 + 0.82 * sc, s.z + tz); hm.scale.set(0.24 * sc, 0.4 * sc, 0.24 * sc);
-    rm.position.copy(hm.position); rm.scale.set(0.255 * sc, 0.42 * sc, 0.255 * sc);
+    const tx = Math.sin(this.yaw) * Math.sin(this.lean) * 1.1 * sc, tz = Math.cos(this.yaw) * Math.sin(this.lean) * 1.1 * sc;
+    hm.position.set(s.x + tx, y - 0.55 + 1.12 * sc, s.z + tz); hm.scale.set(0.23 * sc, 0.42 * sc, 0.23 * sc);
+    rm.position.copy(hm.position); rm.scale.set(0.245 * sc, 0.44 * sc, 0.245 * sc);
     this.hood.alpha = 0.82 * pw; this.body.alpha = 0.75 * pw; this.rim.alpha = (0.7 + 1.0 * this.flash) * pw;
-    if (!this.ending) { const t = this.tail; t.trailPush(s.x, y + 0.3, s.z, 0.35, 10); t.width = 0.22 * sc; t.alpha = 0.6 * pw; t.commit(); }
+    if (!this.ending) { const t = this.tail; t.trailPush(s.x, y - 0.1, s.z, 0.4, 10); t.width = 0.2 * sc; t.alpha = 0.6 * pw; t.commit(); }
     if (dt <= 0 || pw < 0.1) return;
     const P = this.sys.particles, em = this.em, gy = this.sys.ground(s.x, s.z);
     em.groundY = gy; em.vx = em.vy = em.vz = 0; em.at(s.x, y + 0.2, s.z);

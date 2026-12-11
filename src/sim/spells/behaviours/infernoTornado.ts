@@ -1,4 +1,8 @@
 // [W3] infernoTornado 지옥불 토네이도 (Fire 60 / Wind 40, SPELL_DATABASE §3 #1) — a roaming firestorm.
+// CASTING MODEL v2 M4 (2026-12-11): sustained × direction. With `lane` (all v2 rows) the tornado is LAUNCHED from 2.5 m
+// in front of the player and runs `lane` m straight along the aim at `roam` m/s, then holds at the lane end; with `seek`
+// (II-2) it chases Densest after the lane. Feeding only with `feed` (II-2). n[9] = 1 once the lane end is reached.
+// The text below describes the original roaming behaviour (rows without `lane`).
 // Spawns 6 m toward Densest(5); roams toward Densest at params.roam m/s (re-target 1 s, 강풍 ×1.4 + wind drift), never
 // within 3 m of the player. Core: dmg per 0.25 s + Burn + Airborne; pull r5; burning trail [G] segments; Feeding
 // (consumes Burn of enemies in the core to grow). F2: 2 tornadoes, binary orbit lock ≤ 5 m (2 s, +30 %). F3: life 8,
@@ -28,11 +32,12 @@ export const infernoTornado: SpellBehaviour = {
     const pl = ctx.player;
     for (let k = 0; k < n; k++) {
       // first: 6 m toward Densest; second: 8 m off to the side (next cluster)
-      let x = pl.x + t.dx * 6, z = pl.z + t.dz * 6;
+      let x = pl.x + t.dx * (p.lane ? 2.5 : 6), z = pl.z + t.dz * (p.lane ? 2.5 : 6);
       if (k === 1) { x += t.dz * 8; z -= t.dx * 8; if (densestPoint(ctx, x, z, 6, p.dr ?? 5, DP) > 0) { x = DP.x; z = DP.z; } }
       const f = spawnSpellFx(ctx, slot, { kind: 'infernoTornado', x, y: 0, z, radius: p.core * CAST.area, length: p.pullR * CAST.area, life: p.life * CAST.dur, dmg: p.dmg, phase: 1 });
       if (!f) continue;
       f.n[0] = t.x; f.n[1] = t.z; f.n[2] = 1; f.n[3] = 0; f.n[7] = k * Math.PI; f.n[8] = CAST.dur;
+      if (p.lane) { f.n[0] = x + t.dx * p.lane; f.n[1] = z + t.dz * p.lane; f.n[2] = 1e9; f.n[9] = 0; f.dx = t.dx; f.dz = t.dz; }
       f.tickT = 0.05;
     }
   },
@@ -98,6 +103,8 @@ registerSpellFx('infernoTornado', (ctx, f) => {
     f.data[2] = f.n[5] > 0 ? 1 : 0;
     if (f.n[5] <= 0) { f.n[6] = 3; f.n[2] = 0; }
   } else {
+    // v2 lane: straight out along the aim, then hold (or, with `seek`, start chasing Densest)
+    if (p?.lane && f.n[9] === 0 && Math.hypot(f.n[0] - f.x, f.n[1] - f.z) <= 0.3) { f.n[9] = 1; if (p.seek) f.n[2] = 0; }
     f.n[2] -= dt;
     if (f.n[2] <= 0) {
       f.n[2] = 1;
@@ -146,7 +153,7 @@ registerSpellFx('infernoTornado', (ctx, f) => {
   for (let j = 0; j < nc; j++) {
     const i = Q[j];
     if (e.state[i] !== EnemyState.Alive) continue;
-    feed(ctx, f, i);
+    if (!p?.lane || p.feed) feed(ctx, f, i);
     hitEnemy(ctx, i, s);
   }
   worldReaction(ctx, f.x, f.z, f.radius, 'fire', f.depth);

@@ -7,7 +7,7 @@
 // Lv2: burst clouds spore too (chain), cap 6; clouds creep toward enemies.
 // Lv3: a burst also puffs `burstStacks` Poison stacks onto everything in its radius; burst clouds r2.5.
 // fx 'miasmaTrail' / 'miasmaCloud' as miasma. Burst clouds: fx 'miasmaMini' (beh 'miasmaCloud'), n[5] = 1 (mini: no
-//   drift / pulse), n[6] = 1 (burst cloud). Burst event 'sporeBurst' (x, y ground + 0.5, z, radius = burst r, power 0.7).
+//   drift / pulse), n[6] = 1 and data[2] = 1 (burst cloud; data[2] readable by presentation, M4). Burst event 'sporeBurst' (x, y ground + 0.5, z, radius = burst r, power 0.7).
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -59,7 +59,7 @@ registerDeathWatch((ctx, i, depth) => {
     owner: k, depth: Math.min(2, depth),
   });
   if (!c) return;
-  c.n[5] = 1; c.n[6] = 1; c.tickT = 0.1;
+  c.n[5] = 1; c.n[6] = 1; c.data[2] = 1; c.tickT = 0.1;   // data[2] = 1: burst cloud (readable by presentation, M4)
   addDynamicEnv(ctx, 'poisonCloud', x, z, r, c.life, c);
   ctx.events.push({ t: 'burst', kind: 'sporeBurst', x, y: gy(ctx, x, z) + 0.5, z, radius: r, elements: slot.def.elements, power: 0.7 });
   if (p.burstStacks) {

@@ -672,6 +672,12 @@ export function skipOffer(ctx: SimCtx): void {
   finishOffer(ctx);
 }
 
+/** M4: a fusion that consumes a rapid (0-mana) parent and is not rapid itself leaves the build without its mana-free
+ *  attack — the card shows "연사형 소실" (src/ui/offer.ts applies the same rule; SPELL_DATABASE §0.6 rule 2). */
+export function fuseLosesRapid(consumes: readonly string[], resultId: string): boolean {
+  return consumes.some(id => CAST_PROFILES[id]?.input === 'rapid') && CAST_PROFILES[resultId]?.input !== 'rapid';
+}
+
 /** Spend one Catalyst: opens a crucible-style offer with every valid evolution/fusion. False if nothing eligible,
  *  no catalyst, an offer is already open, or the run is over. (API REQUEST: SimApi.useCatalyst(): boolean) */
 export function useCatalyst(ctx: SimCtx): boolean {

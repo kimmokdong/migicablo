@@ -1204,7 +1204,7 @@ has a built-in reaction, so no `REACTION_EXCLUSIONS` were added. `spellId` on ev
 | id | 이름 | cell (= base) | mana | fx kinds (new **bold**) | events (new **bold**) |
 |---|---|---|---|---|---|
 | greatTsunami | 대해일 | tap × direction, cd 7→6.5 | 11→13 | tidalWave (data[2] = **2** backwash), puddle | as tidalWave |
-| plagueSpores | 역병 포자 | sustained × none, anchor miasmaTrail | 22→24 | miasmaTrail, miasmaCloud, miasmaMini (n[6] = 1 burst cloud) | **sporeBurst** |
+| plagueSpores | 역병 포자 | sustained × none, anchor miasmaTrail | 22→24 | miasmaTrail, miasmaCloud, miasmaMini (n[6] = 1 burst cloud; M4: data[2] = 1) | **sporeBurst** |
 | eyeOfStorm | 폭풍의 눈 | sustained × none, anchor galeStorm | 30→34 | galeStorm (radius grows), galeBlade, **stormBlade**, cyclone (Lv3) | as galeBlades |
 | tectonicShift | 지각 변동 | tap × point | 36→40 | spireTelegraph, stoneSpire (data[3] = 1 leaves rubble) | as stoneSpires + env `rubbleSpawn` |
 | sanctumPrisms | 성광의 프리즘 | channel × direction (per s) | 20→22 | prismRay × 3/5 (from the prism), **sanctumPrism** | as prismRay |
@@ -1254,6 +1254,40 @@ Per kind / event (layouts; unchanged fields as in the base spell's section):
 `sporeT`, `blindT`; enemyAI blind branch; small optional hooks in the base behaviours (tidalWave `backwash`, miasma
 `CLOUD_HOOK`, galeBlades `grow` / `throwEvery`, stoneSpires data[3] rubble, prismRay `prism` / `prismAt`, umbralField
 `blind`, gravityWell `orbit` / `fling`) — base rows do not carry these keys, so the base spells are unchanged.
+
+#### 9.2.3 M4 — fusions in the v2 model, spored / blinded in the enemy view (2026-12-11)
+
+The three classified-only fusions are re-authored with designed rows (`DESIGNED_ROWS`; `GENERIC_CAST` is now empty), in
+the cell of the SPELL_DATABASE §0.6 fusion index. All numbers are placeholders. `spellId` = the fusion id.
+
+| id | 이름 | cell | mana (class) | fx kinds (new / changed **bold**) | events |
+|---|---|---|---|---|---|
+| infernoTornado | 지옥불 토네이도 | sustained × direction, anchor infernoTornado, cd 10→9 after | 32→36 (high) | **infernoTornado** (now launched along the aim), tornadoTrail, emberBolt (Lv3) | tornadoBinary (unused by v2 rows) |
+| stormDeluge | 전격 폭우 | sustained × none (M2, unchanged) | 30→34 (high) | as §9.2.1 | as §9.2.1 |
+| emSingularity | 전자기 특이점 | sustained × point, anchor emSingularity, cd 9→8.5 after | 22→24 (mid) | emSingularity (unchanged meaning; placed at the cursor) | emTether, emSnap, emDischarge |
+| thermalShock | 열충격 | tap × point, cd 1.5→1.4 | 18→22 (mid) | thermalShock, **hellfireMeteor** (beh thermalMeteor), **meteorPit** (Lv2) | thermalCold, thermalHeat, thermalFracture, chain thermalShard |
+
+- **infernoTornado** (changed): spawns 2.5 m in front of the player, `dx,dz` = the aim direction (fixed), x,z runs
+  `lane` = 12 m straight along it at 4 m/s, then holds at the lane end (Lv2: then chases the densest pack). Other fields
+  as §2 (radius = core radius, grows with feeding — Lv2+ only; length = pull radius; data[0] spin, data[1] feed 0..1,
+  data[2] binary lock, always 0 with v2 rows). Only one alive at a time (sustained anchor: cooldown after it dies).
+- **emSingularity**: unchanged layout (§2); x,z = the cursor point at cast (no Densest). Lv2 second-order tethers,
+  Lv3 magnetar phase 3 (2 s).
+- **thermalShock**: `thermalShock` fx at the cursor point as before (radius 4 → 4.5, phase 0 cold → 1 heat at `delay`
+  0.8 s). New: **`hellfireMeteor`** (beh `thermalMeteor`, no damage of its own): x,z = the cast point, y offset
+  n[15] falls 14 → 0 m over the 0.8 s delay, dx,dz = (0.35, 0.94) tilt, radius = phase radius, phase 0 falling → 1 on
+  landing (the same step as the `thermalHeat` burst), then removed. The fallback draws it as a projectile (name
+  matches `meteor`); no dedicated visual exists today. Lv2: on landing a **`meteorPit`** (parked meteorPits.ts
+  updater): zone at the impact, radius 3, life 4 s, phase 1, burning ground (Burn) + Heat → Combust (burst
+  `hellfireCombust`, r2); at most 2 pits per spell (oldest removed). No dedicated visual (zone-ring fallback).
+- **Rapid loss**: `fuseLosesRapid(consumes, result)` in `src/sim/offers.ts` is the sim-side form of the 연사형 소실
+  rule the card UI already applies; true for thermalShock (frostLances), emSingularity and stormDeluge
+  (chainLightning), false for infernoTornado.
+
+**Enemy view (api.ts `EnemyStore`, additive optional fields — the sim always fills them):** `spore` and `blind`,
+Float32 0..1 in the same convention as `wet` / `curse`: 1 while more than 0.4 s remain, fading linearly to 0 at expiry
+(`spore` = 역병 포자 plagueSpores, `blind` = 공허의 장막 voidVeil). **`miasmaMini` burst flag:** plagueSpores burst
+clouds carry `data[2] = 1` (trail clouds and miasma contagion clouds 0).
 ---
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)

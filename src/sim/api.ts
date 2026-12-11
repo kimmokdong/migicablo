@@ -58,6 +58,8 @@ export interface EnemyStore {
   grounded?: Float32Array;              // 0..1 Grounded (floating enemy pulled/frozen down) — render at ground height
   stagger?: Float32Array;               // 0..1 stagger/stun intensity (interrupted)
   shieldMax?: Float32Array;             // max shield for shield-bar visuals (shield / shieldMax)
+  spore?: Float32Array;                 // M4: 0..1 spored by 역병 포자 (plagueSpores; 1 while > 0.4 s left, fades to 0 at expiry)
+  blind?: Float32Array;                 // M4: 0..1 blinded by 공허의 장막 (voidVeil; same convention)
 }
 
 export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4, Catalyst = 5 }

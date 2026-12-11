@@ -28,6 +28,12 @@ const ROCK: SurfacePreset = {
   noiseA: [1.5, 1.2, 0, 0], chanA: 'cracks', noiseB: [2, 2, 0, 0], chanB: 'worley', mix: 0.45, distort: 0,
   erode: [-0.3, 0.1, 0.01, 0], fresnel: [2.2, 0.35, 0, 0], side: 'front',
 };
+// tectonicShift: warm sandstone (#C9A26B / #8A6A3E) with amber in the cracks, so the pattern reads from above and the
+// enemies among the spires stay visible
+const TECT_ROCK: SurfacePreset = {
+  ...ROCK, rampLo: 0.3, rampHi: 0.66, rampGain: 1.2, intensity: 1.0, dark: 0.85, tint: [0.62, 0.8, 1.3], heatV: [0.6, 1.4],
+  erode: [-0.3, 0.1, 0.05, 0.3], fresnel: [1.6, -0.5, 0, 0],
+};
 const SEAM: SurfacePreset = {
   ramp: RAMP.earth, rampLo: 0.7, rampHi: 0.98, rampGain: 2.2, intensity: 1.6,
   noiseA: [1.5, 1.2, 0, 0], chanA: 'cracks', mix: 0, erode: [0.45, 0.2, 0.02, 0], fresnel: [2.0, 0.3, 0, 0.5], side: 'front',
@@ -136,8 +142,9 @@ class StoneSpire extends EntityVisual {
       const big = this.tect && !this.small ? 1.3 : 1;             // tectonicShift centre: taller, broader
       for (let i = 0; i < n; i++) {
         const centre = i === 0, a = rng.next() * TAU, d = centre ? 0 : r * (0.3 + rng.next() * 0.45);
-        const rock = this.mesh(Geo.cone(6, 5), ROCK, 'alpha'), seam = this.small ? this.sys.meshes.nullFx : this.mesh(Geo.cone(6, 5), SEAM, 'add', 2);
-        this.wedges.push({ rock, seam, ox: Math.cos(a) * d, oz: Math.sin(a) * d, h: (centre ? 2.6 * big : 1.2 + rng.next() * 1.1) * (0.75 + r * 0.22), w: (centre ? 0.55 * big : 0.3 + rng.next() * 0.2) * (0.7 + r * 0.2), lean: centre ? 0.05 : 0.2 + rng.next() * 0.35, yaw: a, delay: centre ? 0 : rng.next() * 0.07 });
+        const rock = this.mesh(Geo.cone(6, 5), this.tect ? TECT_ROCK : ROCK, 'alpha'), seam = this.small ? this.sys.meshes.nullFx : this.mesh(Geo.cone(6, 5), SEAM, 'add', 2);
+        const sh = this.small ? 0.55 : 1, sw = this.small ? 0.75 : 1;   // small line / ring spires: short and slim
+        this.wedges.push({ rock, seam, ox: Math.cos(a) * d * sw, oz: Math.sin(a) * d * sw, h: (centre ? 2.6 * big : 1.2 + rng.next() * 1.1) * (0.75 + r * 0.22) * sh, w: (centre ? 0.55 * big : 0.3 + rng.next() * 0.2) * (0.7 + r * 0.2) * sw, lean: centre ? 0.05 : 0.2 + rng.next() * 0.35, yaw: a, delay: centre ? 0 : rng.next() * 0.07 });
       }
     }
     const em = this.em; em.at(s.x, this.gy + 0.1, s.z); em.groundY = this.gy; em.vx = em.vz = 0; em.vy = 2.5;
@@ -158,14 +165,18 @@ class StoneSpire extends EntityVisual {
   private pose(endT: number): void {
     if (this.t0 < 0) return;
     const t = this.age - this.t0, s = this.s;
+    // tectonicShift: the spires sink back soon after they erupt (small ones first), so overlapping casts never pile up;
+    // an aftershock re-erupt resets t0 and they thrust up again
+    const early = !this.tect ? 0 : this.small ? smooth(0.4, 0.7, t) : smooth(0.7, 1.1, t);
+    const gone = Math.max(smooth(0, 1, endT), early);
     for (const w of this.wedges) {
-      const up = easeOut((t - w.delay) / 0.09), sink = 1 - smooth(0, 1, endT) * 0.85;
+      const up = easeOut((t - w.delay) / 0.09), sink = 1 - gone * (this.tect ? 0.95 : 0.85);
       const h = w.h * up * sink, x = s.x + w.ox, z = s.z + w.oz;
       const rm = w.rock.mesh, sm = w.seam.mesh;                    // (no per-frame array: up to ~29 spires × 3–8 wedges)
       rm.position.set(x, this.gy - 0.15, z); rm.rotation.set(Math.cos(w.yaw) * w.lean, w.yaw, -Math.sin(w.yaw) * w.lean); rm.scale.set(w.w, Math.max(0.001, h), w.w);
       sm.position.copy(rm.position); sm.rotation.copy(rm.rotation); sm.scale.copy(rm.scale);
       w.seam.mesh.scale.multiplyScalar(1.03);
-      w.seam.alpha = (1 - smooth(0.05, 0.5, t)) * (1 - endT); w.rock.alpha = 1 - smooth(0.6, 1, endT);
+      w.seam.alpha = (1 - smooth(0.05, 0.5, t)) * (1 - endT); w.rock.alpha = 1 - smooth(0.6, 1, gone);
     }
   }
   protected onUpdate(s: FxState): void {

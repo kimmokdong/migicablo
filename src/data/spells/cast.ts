@@ -87,6 +87,10 @@ export function legacyCastType(aim: AimType, shape: Shape): CastType {
 //   sanctumPrisms  channel × direction  20→22 /s   3→5 beams from a prism 2.5 m ahead, 5→6 per 0.1 s
 //   voidVeil       channel × point      15→17 /s   field r3.6→4.2, blind 1 s, shades 2→4
 //   singularity    sustained × point  cd 9→8.5 after 26→27  pull 4 s, implosion r3.5→4, 4→6 orbiting debris
+// M4 fusions (rows in fusions.ts, DESIGNED_ROWS):
+//   infernoTornado sustained × direction cd 10→9 after 32→36  launched 12 m along the aim, 6→8 s
+//   emSingularity  sustained × point   cd 9→8.5 after 22→24  core at the cursor, tethers 8, discharge after 3 s
+//   thermalShock   tap × point         cd 1.5→1.4    18→22    cold r4→4.5 + meteor heat after 0.8 s, fractures
 export const MANUAL_LEVELS: Record<string, Array<Partial<SpellLevel>>> = {
   frostLances: [
     { cd: 0.40, dmg: 9, count: 1, fan: 0, pierce: 2, speed: 28, reach: 16, width: 0.3, chill: 1 },
@@ -203,19 +207,22 @@ const BASE: Record<string, ProfileRow> = {
   sanctumPrisms: { input: 'channel', aim: 'direction', shape: 'beam', range: 14, aoe: 0, mana: [20, 21, 22] },         // per second
   voidVeil: { input: 'channel', aim: 'point', shape: 'circle', range: 12, aoe: 3.6, mana: [15, 16, 17] },               // per second
   singularity: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [26, 27, 27], anchor: 'gravityWell' },
+  // ---- milestone M4 (2026-12-11): the three classified-only fusions, re-authored (cell from SPELL_DATABASE §0.6 index)
+  infernoTornado: { input: 'sustained', aim: 'direction', shape: 'line', range: 14, aoe: 0, mana: [32, 34, 36], anchor: 'infernoTornado' }, // high: a lasting summon, 가끔
+  emSingularity: { input: 'sustained', aim: 'point', shape: 'circle', range: 14, aoe: 8, mana: [22, 23, 24], anchor: 'emSingularity' },   // mid: eats the lightning rapid
+  thermalShock: { input: 'tap', aim: 'point', shape: 'circle', range: 12, aoe: 4, mana: [18, 20, 22] },                                 // mid: 자주, eats the ice rapid
 };
 /** Spells whose authored level rows are already manual-casting numbers (no auto → manual cooldown conversion). */
 export const DESIGNED_ROWS: ReadonlySet<string> = new Set(['hellfire', 'glacierLances', 'arcLash', 'stormDeluge',
-  'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity']);
+  'greatTsunami', 'plagueSpores', 'eyeOfStorm', 'tectonicShift', 'sanctumPrisms', 'voidVeil', 'singularity',
+  'infernoTornado', 'emSingularity', 'thermalShock']);
 /** Spells whose level `radius` is the hit radius at the aim point (reticle). */
-const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil']);
+const RADIUS_RETICLE = new Set(['fireball', 'stoneSpires', 'umbralField', 'hellfire', 'voidVeil', 'thermalShock']);
 
 /** Fused spells not redesigned yet: classified into the cell their CURRENT behaviour already has.
  *  Mana / cooldown stay on the generic formula (genericProfile / genericCooldown). */
 export const GENERIC_CAST: Record<string, { input: InputModel; aim: AimType; shape: Shape; aoe: number; anchor?: string; manaMul?: number }> = {
-  infernoTornado: { input: 'tap', aim: 'direction', shape: 'line', aoe: 0 },                // tornado launched toward the aim
-  emSingularity: { input: 'sustained', aim: 'point', shape: 'circle', aoe: 6, anchor: 'emSingularity' }, // stationary core
-  thermalShock: { input: 'tap', aim: 'point', shape: 'circle', aoe: 5 },                    // cold → heat at a point
+  // M4 (2026-12-11): empty — infernoTornado, emSingularity and thermalShock were re-authored (BASE table, DESIGNED_ROWS).
 };
 
 export function genericProfile(id: string, autoCds: readonly number[], range: number): CastProfile {

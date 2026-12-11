@@ -18,7 +18,7 @@ import { clamp01 } from './common';
 const LICK: PSpec = {
   blend: 'alpha', life: [0.35, 0.65], size: [0.45, 0.85], sizeEnd: 0.25, speed: [0.3, 0.9], gravity: -2.2, drag: 1.5,
   sprite: SPRG.flame, orient: Orient.Upright, rot: [-0.25, 0.25], ramp: RAMP.hellfire, ramp0: [0.62, 0.78], ramp1: 0.3, rampTex: 0.85,
-  intensity: [1.4, 1.9], alpha: [0.6, 0.85], additive: 0.45, fadeIn: 0.12, fadeOut: 0.45, priority: 2,
+  intensity: [1.3, 1.7], alpha: [0.6, 0.85], additive: 0.25, fadeIn: 0.12, fadeOut: 0.45, priority: 2,
 };
 const EMBER: PSpec = {
   life: [0.8, 1.5], size: [0.05, 0.1], speed: [0.5, 1.5], gravity: -1.6, drag: 0.8, sprite: SPR.ember, ramp: RAMP.hellfire,
@@ -44,7 +44,8 @@ export class HellfirePitVisual extends EntityVisual {
     const g = this.glow = this.decal(DecalType.Glow); g.x = s.x; g.z = s.z; g.size(R * 1.3); g.color = [0.35, 0.05, 0.01]; g.fadeIn = 0.2;
     const r = this.ring = this.decal(DecalType.FireRing); r.x = s.x; r.z = s.z; r.size(R * 1.04); r.cell = RAMP.hellfire; r.color = [0.8, 0.5, 0.4];
     r.p2 = 0.11; r.p3 = 1; r.seed = seed + 0.7; r.fadeIn = 0.2;
-    this.lamp = this.light(s.x, s.y + 1, s.z, 1, 0.3, 0.06, 10, R * 2.2, 0.15, 3, 0.35);
+    // low and short: the ground fire carries the look; enemies standing in the pit keep their facets and colour
+    this.lamp = this.light(s.x, s.y + 0.35, s.z, 1, 0.3, 0.06, 3.5, R * 1.4, 0.15, 3, 0.35);
     this.heat = this.haze(s.x, s.y, s.z, R * 1.8, 1.6, 0, 3);
     this.pose(s, 0, 1);
   }
@@ -59,7 +60,7 @@ export class HellfirePitVisual extends EntityVisual {
     this.cracks.p0 = 0.35 + 0.65 * Math.min(1, this.age / 0.4); this.cracks.alpha = 0.75 * pw * flick; this.cracks.commit();
     this.glow.alpha = 0.6 * pw * flick; this.glow.commit();
     this.ring.alpha = 0.7 * pw; this.ring.commit();
-    this.lamp.intensity = 10 * pw * flick;
+    this.lamp.intensity = 3.5 * pw * flick;
     this.heat.u.uStrength.value = 0.01 * pw;
     if (dt <= 0 || pw < 0.05) return;
     const P = sys.particles, em = this.em, gy = sys.ground(s.x, s.z), area = R * R;

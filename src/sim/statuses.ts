@@ -341,6 +341,7 @@ export function updateStatuses(ctx: SimCtx): void {
   const tenDecay = COMBAT.tenacityImmuneAt / COMBAT.tenacityWindow * dt;
   const rIcd = e.rIcd;
   const grounded = (e as EnemyRt).grounded!, stagger = (e as EnemyRt).stagger!, shieldMax = (e as EnemyRt).shieldMax!;
+  const spore = (e as EnemyRt).spore, blind = (e as EnemyRt).blind;
   for (let i = 0; i < e.count; i++) {
     const st = e.state[i];
     if (st !== EnemyState.Alive) {
@@ -404,6 +405,10 @@ export function updateStatuses(ctx: SimCtx): void {
     e.airborne[i] = e.airT[i] > 0 ? Math.min(1, e.airT[i] / 0.3) : 0;
     grounded[i] = floating && (e.groundedT[i] > 0 || e.frozenT[i] > 0) ? 1 : 0;
     stagger[i] = e.staggerT[i] > 0 ? Math.min(1, e.staggerT[i] / 0.15) : 0;
+    // M4: spored / blinded (absolute expiry times) → public 0..1
+    const sl = e.sporeT[i] - ctx.time, bl = e.blindT[i] - ctx.time;
+    spore[i] = sl > 0 ? Math.min(1, sl / 0.4) : 0;
+    blind[i] = bl > 0 ? Math.min(1, bl / 0.4) : 0;
     if (e.shield[i] > shieldMax[i]) shieldMax[i] = e.shield[i];
     // movement multiplier: hard control → 0, otherwise the slow bucket (environment may multiply further)
     if (e.frozenT[i] > 0 || e.staggerT[i] > 0 || e.airT[i] > 0) e.slowMul[i] = 0;

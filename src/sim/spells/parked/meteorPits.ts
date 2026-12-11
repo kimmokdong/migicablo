@@ -1,4 +1,7 @@
-// PARKED (casting model v2, milestone M2, 2026-12-11) — NOT registered, NOT obtainable, never imported by the build.
+// PARKED (casting model v2, milestone M2, 2026-12-11) — the `meteorPits` behaviour is NOT registered or obtainable.
+// M4 (2026-12-11): this module IS imported by behaviours/thermalShock.ts for its fx updaters: thermalShock II-2 opens a
+// 'meteorPit' (burning ground, Heat → Combust). The 'hellfireMeteor' / 'fireWall' updaters stay unused (thermalShock
+// drives its own meteor with beh 'thermalMeteor').
 // This was the behaviour of `hellfire` 지옥불 (meteor pits at a point, tap × point). Evolutions must keep their base
 // spell's cell (fireball = tap × direction), so `hellfire` was re-authored (behaviours/hellfire.ts) and this code is
 // kept for a later fusion in the tap × point cell (SPELL_DATABASE §0.6 fusion index: 유성 낙하 meteorFall fire+gravity).

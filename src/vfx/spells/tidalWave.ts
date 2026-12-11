@@ -106,6 +106,7 @@ export class TidalWaveVisual extends EntityVisual {
     const sh = this.sheet = this.ribbon(2, 'alpha');
     sh.facing = Facing.Ground; sh.tex = RibbonTex.Flame; sh.noise = 0.3; sh.scroll = -1.5; sh.uvScale = 0.5; sh.seed = this.rng.next();
     sh.halo = [0.02, 0.09, 0.14]; sh.core = [0.03, 0.13, 0.2]; sh.coreWidth = 0.5; sh.taper0 = 1; sh.taper1 = 0.45;
+    if (bw) { sh.halo = [0.008, 0.035, 0.06]; sh.core = [0.012, 0.05, 0.085]; sh.taper1 = 0.7; }   // backwash: a darker wet band behind the foam
     this.glow = this.decal(DecalType.Glow); this.glow.color = [0.06, 0.32, 0.5]; this.glow.fadeIn = 0.1;
     this.lamp = this.light(s.x, s.y + this.H, s.z, 0.35, 0.75, 1.0, 16 + 10 * this.lv, s.radius * 2 + 4, 0.1, 2);
     // wet sheen: NOT tracked by the layer owner, so it outlives the wave and dries out on its own (onEnd → fadeAway)
@@ -161,7 +162,7 @@ export class TidalWaveVisual extends EntityVisual {
         const x = s.x + px * ax + dx * lz, z = s.z + pz * ax + dz * lz;
         L.setPoint(i, x, sys.ground(x, z) + 0.04, z); L.pw[i] = 0.3 + 0.7 * hk;
       }
-      L.n = FOAM_N; L.alpha = 0.8 * pw; L.width = 0.4 + 0.3 * col; L.commit();
+      L.n = FOAM_N; L.alpha = (bw ? 1 : 0.8) * pw; L.width = (bw ? 0.6 : 0.4) + 0.3 * col; L.commit();
       // thinning sheet of water dragged behind the wall
       const sh = this.sheet, back = -0.5 * depth, tail = Math.min((bw ? 6 : 3.5) + lv, Math.max(0.5, (s.dataLen > 0 ? s.data[0] : 1) - depth));
       for (let i = 0; i < SHEET_N; i++) {
@@ -169,7 +170,7 @@ export class TidalWaveVisual extends EntityVisual {
         const x = s.x + dx * d, z = s.z + dz * d;
         sh.setPoint(i, x, sys.ground(x, z) + 0.03, z);
       }
-      sh.n = SHEET_N; sh.width = R * 0.9; sh.alpha = (bw ? 0.75 : 0.6) * pw; sh.commit();
+      sh.n = SHEET_N; sh.width = R * 0.9; sh.alpha = (bw ? 0.95 : 0.6) * pw; sh.commit();
     }
     // wet trail: from the start to the back of the sheet
     const back = (s.dataLen > 0 ? s.data[0] : 1) - depth * 0.45;
@@ -185,7 +186,7 @@ export class TidalWaveVisual extends EntityVisual {
       }
     }
     const g = this.glow; g.x = s.x + dx * 0.2 * depth; g.z = s.z + dz * 0.2 * depth; g.hx = R * 1.05; g.hz = depth * 1.4; g.rot = Math.atan2(-dx, dz);
-    g.alpha = 0.5 * pw; g.commit();
+    g.alpha = (bw ? 0.25 : 0.5) * pw; g.commit();
     this.lamp.set(s.x + dx * 0.4 * depth, gy + h * 0.9, s.z + dz * 0.4 * depth); this.lamp.intensity = (16 + 10 * lv) * pw;
     // ---- particles (rates per second)
     if (dt <= 0 || pw < 0.05 || this.ending) return;
@@ -235,9 +236,13 @@ export class TidalWaveVisual extends EntityVisual {
       em.at(s.x - px * rr + dx * oz, gy + h * 0.8, s.z - pz * rr + dz * oz);
       P.line(FOAM_POP, 7 * R * dt * moveK, em, s.x + px * rr + dx * oz, gy + h * 0.8, s.z + pz * rr + dz * oz);
     }
+    // the leading foam line: a dense band of white (alpha) foam right at the front edge — reads on bright ground
+    const fz = 0.5 * depth;
+    em.vx = dx * sp; em.vy = 0.3; em.vz = dz * sp;
+    em.at(s.x - px * rr + dx * fz, gy + 0.15, s.z - pz * rr + dz * fz);
+    P.line(FOAM_POP, 16 * R * dt * moveK, em, s.x + px * rr + dx * fz, gy + 0.15, s.z + pz * rr + dz * fz);
     // water sliding over the ground at the front edge and dragging behind
     em.vx = dx * sp * 1.1; em.vy = 0; em.vz = dz * sp * 1.1;
-    const fz = 0.5 * depth;
     em.at(s.x - px * rr + dx * fz, gy + 0.1, s.z - pz * rr + dz * fz);
     P.line(STREAK, 12 * R * dt * moveK, em, s.x + px * rr + dx * fz, gy + 0.1, s.z + pz * rr + dz * fz);
     em.vx = dx * sp * 0.5; em.vz = dz * sp * 0.5;
