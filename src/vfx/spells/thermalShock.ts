@@ -106,13 +106,15 @@ export class ThermalShockVisual extends EntityVisual {
 }
 
 export class ThermalMeteorVisual extends EntityVisual {
-  private body!: MeshFx; private trail!: Ribbon; private lamp!: VLight;
+  private body!: MeshFx; private trail!: Ribbon; private lamp!: VLight; private k = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.05;
+    // meteorFall (M5b): the main meteor is much bigger, its F2 fragments a little bigger than thermalShock's
+    this.k = s.spellId === 'meteorFall' ? (s.radius >= 3 ? 2.3 : 1.15) : 1;
     this.body = this.mesh(Geo.sphere(16, 10), METEOR); this.body.seed = this.rng.next() * 10;
     const t = this.trail = this.ribbon(1);
     t.tex = RibbonTex.Flame; t.noise = 0.7; t.scroll = 4; t.uvScale = 0.6; t.seed = this.rng.next();
-    t.halo = [1.6, 0.3, 0.04]; t.core = [2.4, 1.1, 0.25]; t.coreWidth = 0.35; t.taper0 = 1; t.taper1 = 0; t.width = 0.32;
+    t.halo = [1.6, 0.3, 0.04]; t.core = [2.4, 1.1, 0.25]; t.coreWidth = 0.35; t.taper0 = 1; t.taper1 = 0; t.width = 0.32 * this.k;
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.45, 0.12, 0, 6, 0.05, 2);
     this.pose(s, 0);
   }
@@ -121,14 +123,14 @@ export class ThermalMeteorVisual extends EntityVisual {
     const sys = this.sys, gy = sys.ground(s.x, s.z), h = Math.max(0, s.y - gy);
     const l = Math.hypot(s.dx, s.dz) || 1, ox = (s.dx / l) * h * 0.4, oz = (s.dz / l) * h * 0.4;   // comes in along its tilt
     const x = s.x - ox, y = gy + h, z = s.z - oz;
-    const m = this.body.mesh; m.position.set(x, y, z); m.scale.setScalar(0.42); m.rotation.set(this.age * 3, this.age * 2, 0);
+    const m = this.body.mesh; m.position.set(x, y, z); m.scale.setScalar(0.42 * this.k); m.rotation.set(this.age * 3, this.age * 2, 0);
     this.body.alpha = this.ending ? 0 : 1;
     if (!this.ending) { const t = this.trail; t.trailPush(x, y, z, 0.16, 10); t.alpha = 1; t.commit(); }
     this.lamp.set(x, y, z); this.lamp.intensity = this.ending ? 0 : 12;
     if (dt <= 0 || this.ending) return;
     const P = sys.particles, em = this.em;
     em.at(x, y, z); em.groundY = gy; em.vx = em.vy = em.vz = 0;
-    P.point(M_GLOW, 1, em); P.sphere(M_SPARK, 40 * dt, em, 0.25, 0.3);
+    em.size = this.k; P.point(M_GLOW, 1, em); em.size = 1; P.sphere(M_SPARK, 40 * this.k * dt, em, 0.25 * this.k, 0.3);
   }
   protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.12); }
   protected override onEndUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
