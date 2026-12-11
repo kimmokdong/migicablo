@@ -107,40 +107,64 @@ function stasisNova(sys: VfxSystem, x: number, z: number, r: number): void {
 }
 
 // =================================================================================================== auroraVeil
-const AV_N = 14;
-const AUR_COL: ReadonlyArray<readonly [readonly [number, number, number], readonly [number, number, number]]> = [
-  [[0.12, 0.3, 0.6], [0.35, 0.65, 1.0]], [[0.1, 0.45, 0.35], [0.35, 0.95, 0.7]], [[0.45, 0.32, 0.1], [0.95, 0.8, 0.45]],
-];
 const AV_GLINT: PSpec = { life: [0.4, 0.7], size: [0.06, 0.1], gravity: -0.3, sprite: SPR.magic_sparkle_1, ramp: RAMP.light, ramp0: [0.75, 0.95], ramp1: 0.6, intensity: [1.3, 1.8], fadeOut: 0.5, priority: 3 };
 const AV_STAR: PSpec = { life: [0.14, 0.2], size: [1.2, 1.5], sizeEnd: 0.6, sprite: SPR.star_4pt, rot: [0, 6.28], ramp: RAMP.light, ramp0: 0.95, ramp1: 0.85, intensity: [1.6, 2], fadeIn: 0.01, priority: 1 };
 const AV_TRAIL: PSpec = { life: [0.12, 0.2], size: [0.25, 0.35], sizeEnd: 0.1, sprite: SPR.glow_soft, ramp: RAMP.ice, ramp0: 0.9, ramp1: 0.8, intensity: [1.2, 1.4], fadeOut: 0.6, priority: 2 };
 
+// the veil is a hanging curtain: a cylinder strip over the arc (u = along, v = up), cached per half angle; the bottom
+// edge lifts toward the ends so the curtain tapers instead of ending in a hard edge
+const CURTAINS = new Map<number, THREE.BufferGeometry>();
+function curtainGeo(ha: number): THREE.BufferGeometry {
+  const key = Math.round(ha * 50) / 50;
+  let g = CURTAINS.get(key);
+  if (g) return g;
+  const SU = 40, SV = 10, pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= SV; j++) for (let i = 0; i <= SU; i++) {
+    const u = i / SU, v = j / SV, a = (u * 2 - 1) * key, end = key > 3.1 ? 0 : Math.pow(Math.abs(u * 2 - 1), 6), b = end * 0.9;
+    pos.push(Math.sin(a), b + v * (1 - b), Math.cos(a)); nor.push(Math.sin(a), 0, Math.cos(a)); uv.push(u * key * 2, v);
+  }
+  for (let j = 0; j < SV; j++) for (let i = 0; i < SU; i++) {
+    const a = j * (SU + 1) + i, b = a + 1, c = a + SU + 1, d = c + 1; idx.push(a, c, b, b, c, d);
+  }
+  g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeBoundingSphere();
+  CURTAINS.set(key, g);
+  return g;
+}
+// vertical bands (streaks along v), drifting sideways, swaying; alpha so the veil tints what is behind it
+const AUR_BLUE: SurfacePreset = {
+  ramp: RAMP.ice, rampLo: 0.3, rampHi: 0.7, rampGain: 1.2, intensity: 1.0, alpha: 0.55, dark: 0.35,
+  noiseA: [3, 0.25, 0.25, 0], chanA: 'perlin', noiseB: [6, 0.4, -0.15, 0.1], chanB: 'ridged', mix: 0.5, erode: [0.1, 0.45, 0.03, 0.4],
+  maskV: [0.0, 0.12, 0.82, 1.0], side: 'double',
+};
+const AUR_MINT: SurfacePreset = { ...AUR_BLUE, tint: [0.3, 1.45, 0.65], noiseA: [4, 0.3, -0.35, 0], alpha: 0.55, maskV: [0.0, 0.2, 0.55, 0.85] };
+const AUR_GOLD: SurfacePreset = {
+  ramp: RAMP.light, rampLo: 0.55, rampHi: 0.9, rampGain: 1.3, intensity: 0.9, noiseA: [5, 0.3, 0.4, 0], chanA: 'perlin', mix: 0, erode: [0.3, 0.4, 0.02, 0.5],
+  maskV: [0.5, 0.75, 0.9, 1.0], side: 'double', tint: [1.2, 0.95, 0.5],
+};
+const AV_H = 3.0;
 class AuroraVeilVisual extends EntityVisual {
-  private bands: Ribbon[] = []; private fade = 1;
+  private layers: MeshFx[] = []; private fade = 1;
   protected onInit(s: FxState): void {
-    this.endDuration = 0.5; this.fade = 1; this.bands.length = 0;
-    for (let k = 0; k < 3; k++) {
-      const r = this.ribbon(1); r.tex = RibbonTex.Wind; r.noise = 0.8; r.scroll = 0.6 + 0.3 * k; r.uvScale = 0.18; r.seed = this.rng.next();
-      r.halo = AUR_COL[k][0] as [number, number, number]; r.core = AUR_COL[k][1] as [number, number, number]; r.coreWidth = 0.4; this.bands.push(r);
-    }
+    this.endDuration = 0.5; this.fade = 1; this.layers.length = 0;
+    const g = curtainGeo(Math.min(Math.PI, Math.max(0.2, s.length)));
+    this.layers.push(this.mesh(g, AUR_BLUE, 'alpha', 1), this.mesh(g, AUR_MINT, 'alpha', 1), this.mesh(g, AUR_GOLD, 'add', 2));
+    for (const m of this.layers) m.seed = this.rng.next() * 10;
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, R = Math.max(2, s.radius), ha = Math.min(Math.PI, Math.max(0.2, s.length)), base = Math.atan2(s.dz, s.dx);
-    const pw = this.fade * easeOut(this.age / 0.4), t = this.age, full = ha > 3.1;
+    const pw = this.fade * easeOut(this.age / 0.4), gy = sys.ground(s.x, s.z), ry = Math.PI / 2 - base;
     for (let k = 0; k < 3; k++) {
-      const r = this.bands[k], h = 1.0 + k * 0.85, rr = R - 0.15 * k;
-      for (let i = 0; i < AV_N; i++) {
-        const u = i / (AV_N - 1), a = base - ha + 2 * ha * u, x = s.x + Math.cos(a) * rr, z = s.z + Math.sin(a) * rr;
-        r.setPoint(i, x, sys.ground(x, z) + h + 0.3 * Math.sin(u * 7 + t * 1.3 + k), z);
-        r.pw[i] = (full ? 1 : Math.min(1, u * 5, (1 - u) * 5)) * (0.6 + 0.4 * Math.sin(u * 9 - t * 1.7 + k * 2));
-      }
-      r.n = AV_N; r.width = 0.85 + 0.15 * k; r.alpha = (0.5 - 0.06 * k) * pw; r.commit();
+      const m = this.layers[k], rr = R - 0.3 * k, h = AV_H * (1 - 0.08 * k) * (0.3 + 0.7 * pw);
+      m.mesh.position.set(s.x, gy + 0.05, s.z); m.mesh.rotation.set(0, ry, 0, 'XYZ'); m.mesh.scale.set(rr, h, rr);
+      m.alpha = pw * (k === 2 ? 0.8 : 1);
     }
     if (dt <= 0 || this.ending) return;
-    const a = base + this.rng.range(-ha, ha), x = s.x + Math.cos(a) * R, z = s.z + Math.sin(a) * R, gy = sys.ground(x, z);
-    em.reset(); em.groundY = gy; em.at(x, gy + this.rng.range(0.5, 2.5), z); sys.particles.point(AV_GLINT, 12 * dt, em);
+    const a = base + this.rng.range(-ha, ha), x = s.x + Math.cos(a) * R, z = s.z + Math.sin(a) * R;
+    em.reset(); em.groundY = gy; em.at(x, gy + this.rng.range(0.5, 2.6), z); sys.particles.point(AV_GLINT, 16 * dt, em);
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
 }
@@ -335,43 +359,57 @@ function ravenStormBurst(sys: VfxSystem, x: number, y: number, z: number, r: num
 }
 
 // =================================================================================================== fungalColony
+// cap: saturated poison violet, darker toward the rim (negative fresnel boost = shading), green-tinged gills below
 const CAP: SurfacePreset = {
-  ramp: RAMP.poison, rampLo: 0.25, rampHi: 0.6, rampGain: 1.2, intensity: 1.0, alpha: 1, dark: 1, tint: [1.15, 0.75, 1.2],
-  noiseA: [6, 4, 0, 0], chanA: 'worley', noiseB: [2, 2, 0, 0], chanB: 'perlin', mix: 0.4, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.8, -0.35, 0, 0], side: 'double',
+  ramp: RAMP.dark, rampLo: 0.28, rampHi: 0.62, rampGain: 1.1, intensity: 1.0, alpha: 1, dark: 1, tint: [1.1, 0.95, 0.85],
+  noiseA: [6, 4, 0, 0], chanA: 'worley', noiseB: [2, 2, 0, 0], chanB: 'perlin', mix: 0.4, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.2, -0.5, 0, 0], heatV: [0.5, 1.0], side: 'front',
 };
-const SPOTS: SurfacePreset = { ramp: RAMP.poison, rampLo: 0.78, rampHi: 0.95, rampGain: 1.2, intensity: 1.0, noiseA: [7, 5, 0, 0], chanA: 'worley', mix: 0, erode: [0.62, 0.08, 0.01, 0], side: 'front' };
+const GILLS: SurfacePreset = {
+  ramp: RAMP.poison, rampLo: 0.2, rampHi: 0.45, intensity: 0.9, alpha: 1, dark: 1, noiseA: [14, 1, 0, 0], chanA: 'streaks', mix: 0, erode: [-0.5, 0.1, 0.01, 0], side: 'double',
+};
+// pale spots (alpha: they must read on bright ground)
+const SPOTS: SurfacePreset = { ramp: RAMP.neutral, rampLo: 0.85, rampHi: 0.98, intensity: 1.0, alpha: 0.95, dark: 1, tint: [1.0, 1.0, 0.85], noiseA: [3, 2, 0, 0], chanA: 'worley', mix: 0, erode: [0.66, 0.05, 0.01, 0], side: 'front' };
+const MOLD_TINT: [number, number, number] = [0.12, 0.05, 0.14];
 const STEM: SurfacePreset = {
   ramp: RAMP.earth, rampLo: 0.6, rampHi: 0.85, rampGain: 1.0, intensity: 0.95, alpha: 1, dark: 1, tint: [1.0, 1.0, 0.92],
   noiseA: [2, 6, 0, 0], chanA: 'perlin', mix: 0, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, -0.3, 0, 0], side: 'double',
 };
 const SPORE: PSpec = {
-  blend: 'alpha', life: [0.9, 1.4], size: [0.7, 1.1], sizeEnd: 2.4, speed: [1.5, 3], drag: 1.6, gravity: -0.4, sprite: SPRG.smoke, spin: [0.3, 0.8], ramp: RAMP.poison, ramp0: [0.5, 0.68], ramp1: 0.4,
-  rampTex: 0.5, intensity: 1, alpha: [0.3, 0.42], fadeIn: 0.1, fadeOut: 0.6, priority: 1,
+  blend: 'alpha', life: [1.1, 1.7], size: [1.0, 1.5], sizeEnd: 3.2, speed: [1.5, 3], drag: 1.6, gravity: -0.4, sprite: SPRG.smoke, spin: [0.3, 0.8], ramp: RAMP.poison, ramp0: [0.42, 0.58], ramp1: 0.35,
+  rampTex: 0.5, intensity: 1, alpha: [0.5, 0.65], fadeIn: 0.1, fadeOut: 0.6, priority: 1,
 };
-const SPORE_V: PSpec = { ...SPORE, ramp: RAMP.dark, ramp0: [0.45, 0.6], ramp1: 0.3, alpha: [0.2, 0.3], priority: 2 };
+const SPORE_V: PSpec = { ...SPORE, ramp: RAMP.dark, ramp0: [0.4, 0.55], ramp1: 0.3, alpha: [0.4, 0.5], priority: 2 };
+const SPORE_HAZE: PSpec = { ...SPORE, life: [1.2, 1.8], size: [0.5, 0.8], sizeEnd: 1.6, speed: [0.2, 0.5], gravity: -0.3, alpha: [0.18, 0.26], priority: 3 };
 const SPORE_DOT: PSpec = { life: [1.0, 1.6], size: [0.04, 0.07], speed: [0.2, 0.6], gravity: -0.3, sprite: SPR.dust_mote, ramp: RAMP.poison, ramp0: [0.8, 0.95], ramp1: 0.6, intensity: [1.4, 1.8], turb: 0.5, fadeOut: 0.5, priority: 3 };
 const DIRT: PSpec = { blend: 'alpha', life: [0.4, 0.7], size: [0.08, 0.16], speed: [2, 4], gravity: 12, sprite: SPRG.rock, spin: [4, 10], ramp: RAMP.earth, ramp0: 0.3, ramp1: 0.2, rampTex: 0.6, intensity: 0.9, fadeOut: 0.6, ground: true, priority: 2 };
 const SHROOMS: FungalMushroomVisual[] = [];
 const THREAD_HALO: [number, number, number] = [0.25, 0.3, 0.2], THREAD_CORE: [number, number, number] = [0.55, 0.65, 0.45];
 class FungalMushroomVisual extends EntityVisual {
-  private caps: MeshFx[] = []; private spots: MeshFx[] = []; private stems: MeshFx[] = []; private shape: number[] = []; private thread!: Ribbon;
+  private caps: MeshFx[] = []; private spots: MeshFx[] = []; private stems: MeshFx[] = []; private gills: MeshFx[] = []; private mold!: Decal; private shape: number[] = []; private thread!: Ribbon;
   private gy = 0; private fade = 1; private nm = 1; cx = 0; cz = 0; colony = -1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.4; this.fade = 1; this.gy = this.sys.ground(s.x, s.z);
-    this.caps.length = this.spots.length = this.stems.length = this.shape.length = 0;
+    this.caps.length = this.spots.length = this.stems.length = this.gills.length = this.shape.length = 0;
+    this.mold = this.decal(DecalType.Shadow); this.mold.color = MOLD_TINT; this.mold.seed = this.rng.next();
     this.nm = 1 + Math.floor(this.rng.next() * 2.99);
     for (let i = 0; i < this.nm; i++) {
-      const c = this.mesh(Geo.dome(14, 5), CAP, 'alpha'), d = this.mesh(Geo.dome(14, 5), SPOTS, 'add', 2), t = this.mesh(Geo.beam(8, 2), STEM, 'alpha');
-      c.seed = d.seed = this.rng.next() * 10; this.caps.push(c); this.spots.push(d); this.stems.push(t);
+      const c = this.mesh(Geo.dome(14, 5), CAP, 'alpha'), d = this.mesh(Geo.dome(14, 5), SPOTS, 'alpha', 2), t = this.mesh(Geo.beam(8, 2), STEM, 'alpha'), gl = this.mesh(Geo.disc(14, 2), GILLS, 'alpha');
+      c.seed = d.seed = this.rng.next() * 10; this.caps.push(c); this.spots.push(d); this.stems.push(t); this.gills.push(gl);
       const big = i === 0, a = this.rng.next() * TAU, off = big ? 0 : 0.35 + this.rng.next() * 0.25;
-      this.shape.push(Math.cos(a) * off, Math.sin(a) * off, big ? 0.55 + this.rng.next() * 0.2 : 0.25 + this.rng.next() * 0.15, this.rng.next() * 0.25, this.rng.range(0, 0.25));
+      this.shape.push(Math.cos(a) * off * 1.3, Math.sin(a) * off * 1.3, big ? 0.8 + this.rng.next() * 0.25 : 0.38 + this.rng.next() * 0.2, this.rng.next() * 0.25, this.rng.range(0, 0.25));
     }
     const th = this.thread = this.ribbon(3); th.facing = Facing.Ground; th.tex = RibbonTex.Plain; th.halo = THREAD_HALO; th.core = THREAD_CORE; th.coreWidth = 0.3; th.width = 0.04;
     if (!SHROOMS.includes(this)) SHROOMS.push(this);
     em.reset(); em.groundY = this.gy; em.at(s.x, this.gy + 0.1, s.z); this.sys.particles.sphere(DIRT, 6, em, 0.3, 0.8);
     this.pose(s);
   }
-  protected onUpdate(s: FxState): void { this.pose(s); }
+  protected onUpdate(s: FxState, dt: number): void {
+    this.pose(s);
+    if (dt <= 0) return;
+    const cd = s.dataLen > 1 ? clamp01(s.data[1]) : 1, R = Math.max(0.4, s.radius);
+    em.reset(); em.groundY = this.gy; em.at(s.x, this.gy + 0.5 * R + 0.3, s.z);           // spore haze, thicker before a puff
+    this.sys.particles.disc(SPORE_HAZE, (1.5 + 6 * (1 - cd)) * dt, em, R * 0.8);
+  }
   private pose(s: FxState): void {
     this.cx = s.x; this.cz = s.z; this.colony = s.dataLen > 0 ? s.data[0] : -1;
     const grow = easeOut(this.age / 0.5) * this.fade, cd = s.dataLen > 1 ? clamp01(s.data[1]) : 1, swell = 1 + 0.18 * (1 - cd) * (1 - cd), R = Math.max(0.4, s.radius);
@@ -381,8 +419,10 @@ class FungalMushroomVisual extends EntityVisual {
       const st = this.stems[i].mesh; st.position.set(x, y0, z); st.scale.set(cr * 0.28 + 0.001, h + 0.001, cr * 0.28 + 0.001); st.rotation.set(lean * 0.3, 0, lean * 0.3);
       const cp = this.caps[i].mesh; cp.position.set(x + lean * h * 0.3, y0 + h, z + lean * h * 0.3); cp.scale.set(cr + 0.001, cr * 0.6 + 0.001, cr + 0.001); cp.rotation.set(lean * 0.4, this.shape[o + 3] * 6, 0);
       const sp = this.spots[i].mesh; sp.position.copy(cp.position); sp.scale.set(cr * 1.01 + 0.001, cr * 0.61 + 0.001, cr * 1.01 + 0.001); sp.rotation.copy(cp.rotation);
-      this.caps[i].alpha = this.stems[i].alpha = this.fade; this.spots[i].alpha = (0.5 + 0.5 * (1 - cd)) * this.fade;
+      const gl = this.gills[i].mesh; gl.position.set(cp.position.x, cp.position.y + 0.01, cp.position.z); gl.scale.set(cr * 0.98 + 0.001, 1, cr * 0.98 + 0.001); gl.rotation.copy(cp.rotation);
+      this.caps[i].alpha = this.stems[i].alpha = this.gills[i].alpha = this.fade; this.spots[i].alpha = 0.9 * this.fade;
     }
+    const mo = this.mold; mo.x = s.x; mo.z = s.z; mo.size(R * 2.2 * grow + 0.01); mo.alpha = 0.45 * this.fade; mo.commit();
     // mycelium (F2+): a thread to the nearest mushroom of the same colony within 5 m
     const th = this.thread; th.n = 0;
     if (s.level >= 2 && !this.ending) {
@@ -420,42 +460,73 @@ function fungalSprout(sys: VfxSystem, x: number, z: number): void {
 // =================================================================================================== sinkhole
 const SK_DUST: PSpec = {
   blend: 'alpha', life: [0.9, 1.4], size: [0.8, 1.3], sizeEnd: 2.4, speed: [1, 3], drag: 1.4, gravity: -0.3, sprite: SPRG.smoke, spin: [0.2, 0.6], ramp: RAMP.earth, ramp0: [0.35, 0.5], ramp1: 0.3,
-  rampTex: 0.5, intensity: 0.95, alpha: [0.3, 0.42], fadeIn: 0.1, fadeOut: 0.6, priority: 1,
+  rampTex: 0.5, intensity: 0.95, alpha: [0.42, 0.55], fadeIn: 0.1, fadeOut: 0.6, priority: 1,
 };
 const SK_ROCK: PSpec = { ...DIRT, size: [0.15, 0.32], speed: [3, 7], priority: 1 };
+const SK_SLAM: PSpec = { ...SK_DUST, life: [0.7, 1.1], size: [1.2, 1.8], sizeEnd: 3.4, speed: [6, 10], drag: 2.4, alpha: [0.55, 0.7], priority: 1 };
 const SK_FALL: PSpec = { ...DIRT, life: [0.5, 0.8], size: [0.08, 0.16], speed: [0, 0], gravity: 3, priority: 2, ground: false };
+// the pit: graded dark decals (brown lip -> umber wall -> black throat) plus a strata ring mesh (radial streaks of
+// dark earth) so the hole reads as a funnel with depth; broken slabs tilt into it around the rim
+const PIT_WALL: SurfacePreset = {
+  ramp: RAMP.earth, rampLo: 0.12, rampHi: 0.5, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1,
+  noiseA: [1, 6, 0, 0.15], chanA: 'streaks', noiseB: [10, 2, 0, 0], chanB: 'ridged', mix: 0.5, erode: [-0.3, 0.2, 0.02, 0],
+  maskV: [0.0, 0.35, 0.92, 1.0], heatV: [0.15, 1.0], side: 'double',
+};
+const SLAB: SurfacePreset = {
+  ramp: RAMP.earth, rampLo: 0.15, rampHi: 0.42, rampGain: 1.0, intensity: 0.95, alpha: 1, dark: 1, tint: [0.85, 0.82, 0.85],
+  noiseA: [3, 3, 0, 0], chanA: 'cracks', noiseB: [6, 6, 0, 0], chanB: 'worley', mix: 0.5, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, -0.3, 0, 0], side: 'front',
+};
+let BOX: THREE.BufferGeometry | null = null;
+function boxGeo(): THREE.BufferGeometry { if (!BOX) { BOX = new THREE.BoxGeometry(1, 1, 1); BOX.computeBoundingSphere(); } return BOX; }
+const NSLAB = 7;
 class SinkholeVisual extends EntityVisual {
-  private pit!: Decal; private inner!: Decal; private cracks!: Decal; private rim!: Decal; private lensFx!: DistortFx; private fade = 1;
+  private pit!: Decal; private mid!: Decal; private inner!: Decal; private cracks!: Decal; private rim!: Decal; private wall!: MeshFx; private slabs: MeshFx[] = []; private sl: number[] = [];
+  private lensFx!: DistortFx; private fade = 1;
   protected onInit(s: FxState): void {
-    this.endDuration = 0.3; this.fade = 1;
+    this.endDuration = 0.3; this.fade = 1; this.slabs.length = this.sl.length = 0;
     this.cracks = this.decal(DecalType.Cracks); this.cracks.cell = RAMP.earth; this.cracks.color = [0.5, 0.35, 0.22]; this.cracks.seed = this.rng.next();
-    this.pit = this.decal(DecalType.Shadow); this.pit.color = [0.01, 0.005, 0.0];
+    this.rim = this.decal(DecalType.Scorch); this.rim.color = [0.12, 0.07, 0.04]; this.rim.color2 = [0.25, 0.15, 0.1]; this.rim.seed = this.rng.next(); this.rim.rot = this.rng.next() * TAU;
+    this.pit = this.decal(DecalType.Shadow); this.pit.color = [0.05, 0.03, 0.015];
+    this.mid = this.decal(DecalType.Shadow); this.mid.color = [0.015, 0.008, 0.004];
     this.inner = this.decal(DecalType.Shadow); this.inner.color = [0.0, 0.0, 0.0];
-    this.rim = this.decal(DecalType.Scorch); this.rim.color = [0.06, 0.04, 0.025]; this.rim.color2 = [0.25, 0.15, 0.4]; this.rim.seed = this.rng.next(); this.rim.rot = this.rng.next() * TAU;
+    this.wall = this.mesh(Geo.ring(0.22, 48, 4), PIT_WALL, 'alpha', 1); this.wall.seed = this.rng.next() * 10;
+    for (let k = 0; k < NSLAB; k++) {
+      const m = this.mesh(boxGeo(), SLAB, 'alpha', 1); m.seed = this.rng.next() * 10; this.slabs.push(m);
+      // angle, tilt, width, depth, thickness
+      this.sl.push((k / NSLAB) * TAU + this.rng.sym(0.4), this.rng.range(0.4, 0.8), this.rng.range(0.8, 1.5), this.rng.range(0.7, 1.2), this.rng.range(0.25, 0.4));
+    }
     this.lensFx = this.lens(s.x, s.y, s.z, 1, 0, 0.4, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
-    const sys = this.sys, R = Math.max(1, s.radius), gy = sys.ground(s.x, s.z), open = s.phase >= 1 ? 1 : 0, tel = s.phase === 0 ? clamp01(this.age / 0.6) : 1;
-    const closing = s.phase >= 2 ? 0.5 : 1, pw = this.fade * closing;
-    const c = this.cracks; c.x = s.x; c.z = s.z; c.size(R * 1.25); c.p0 = 0.3 + 0.7 * tel; c.alpha = (0.5 + 0.3 * open) * this.fade; c.commit();
-    const p = this.pit; p.x = s.x; p.z = s.z; p.size(R * (0.3 + 0.7 * open)); p.alpha = (0.35 * tel + 0.6 * open) * pw; p.commit();
-    const q = this.inner; q.x = s.x; q.z = s.z; q.size(R * 0.6 * open); q.alpha = 0.95 * open * pw; q.commit();
-    const r = this.rim; r.x = s.x; r.z = s.z; r.size(R * 1.05); r.p0 = 0.6; r.alpha = 0.7 * open * pw; r.commit();
+    const sys = this.sys, R = Math.max(1, s.radius), gy = sys.ground(s.x, s.z), tel = s.phase === 0 ? clamp01(this.age / 0.6) : 1;
+    const open = s.phase >= 1 ? 1 : 0, closing = s.phase >= 2 ? 0.5 : 1, pw = this.fade * closing;
+    const c = this.cracks; c.x = s.x; c.z = s.z; c.size(R * 1.3); c.p0 = 0.3 + 0.7 * tel; c.alpha = (0.5 + 0.3 * open) * this.fade; c.commit();
+    const r = this.rim; r.x = s.x; r.z = s.z; r.size(R * 1.15); r.p0 = 0.7; r.alpha = 0.8 * open * pw; r.commit();
+    const p = this.pit; p.x = s.x; p.z = s.z; p.size(R * (0.3 + 0.75 * open)); p.alpha = (0.35 * tel + 0.6 * open) * pw; p.commit();
+    const m = this.mid; m.x = s.x; m.z = s.z; m.size(R * 0.75 * open + 0.01); m.alpha = 0.9 * open * pw; m.commit();
+    const q = this.inner; q.x = s.x; q.z = s.z; q.size(R * 0.45 * open + 0.01); q.alpha = open * pw; q.commit();
+    const w = this.wall; w.mesh.position.set(s.x, gy + 0.03, s.z); w.mesh.rotation.set(0, this.age * 0.05, 0, 'XYZ'); w.mesh.scale.set(R * 0.92 * open + 0.001, 1, R * 0.92 * open + 0.001); w.alpha = 0.95 * open * pw;
+    for (let k = 0; k < NSLAB; k++) {
+      const o = k * 5, a = this.sl[o], sm = this.slabs[k].mesh, d = R * (0.92 + 0.1 * Math.sin(a * 7)), rise = open * this.fade;
+      EUL.set(this.sl[o + 1] * rise, Math.atan2(-Math.cos(a), -Math.sin(a)) + 0.35 * Math.sin(a * 5), 0.25 * Math.sin(a * 3), 'YXZ');
+      sm.quaternion.setFromEuler(EUL); sm.position.set(s.x + Math.cos(a) * d, gy + 0.02, s.z + Math.sin(a) * d);
+      sm.scale.set(this.sl[o + 2] * rise + 0.001, this.sl[o + 4], this.sl[o + 3] * rise + 0.001); this.slabs[k].alpha = rise;
+    }
     this.lensFx.at(s.x, gy + 0.2, s.z); this.lensFx.u.uSize.value.set(R * 1.2, R * 1.2); this.lensFx.u.uStrength.value = 0.018 * open * pw;
     if (dt <= 0 || this.ending) return;
     em.reset(); em.groundY = gy - 3;
     if (open) {
       // pebbles tumbling over the broken rim and dust curling inward
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 3; i++) {
         const a = this.rng.next() * TAU, x = s.x + Math.cos(a) * R * 0.95, z = s.z + Math.sin(a) * R * 0.95;
         em.at(x, gy + 0.2, z); sys.particles.spawn(SK_FALL, em, x, gy + 0.2, z, -Math.cos(a) * 1.5, -0.5, -Math.sin(a) * 1.5);
       }
       em.groundY = gy; em.at(s.x, gy + 0.3, s.z);
-      sys.particles.orbit(SK_DUST, 3 * dt, em, R * 0.7, R * 1.1, [0.3, 0.6], [-1.5, -0.8], [0, 0.3], 0, 0.3);
+      sys.particles.orbit(SK_DUST, 6 * dt, em, R * 0.8, R * 1.2, [0.3, 0.6], [-1.5, -0.8], [0, 0.3], 0, 0.3);
     } else {
-      em.groundY = gy; em.at(s.x, gy + 0.1, s.z); sys.particles.ring(DIRT, 10 * dt, em, R, 0, 1, 0, 0.3);
+      em.groundY = gy; em.at(s.x, gy + 0.1, s.z); sys.particles.ring(DIRT, 14 * dt, em, R, 0, 1, 0, 0.3);
     }
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
@@ -475,12 +546,15 @@ function sinkholeEject(sys: VfxSystem, x: number, z: number, dx: number, dz: num
 function sinkholeClose(sys: VfxSystem, x: number, z: number, r: number): void {
   const gy = sys.ground(x, z), P = sys.particles;
   em.reset(); em.groundY = gy; em.at(x, gy + 0.3, z);
-  P.ring(SK_DUST, 22, em, r * 0.6, 1, 0.3, 0, 0.3); P.sphere(SK_ROCK, 24, em, r * 0.4, 0.8);
-  shock(sys, x, z, r * 1.4, [0.7, 0.5, 0.35], 0.45, 0.1); shock(sys, x, z, r, [0.5, 0.3, 0.9], 0.3, 0.05);
+  // the slam: the ground snaps shut — a wall of dust thrown out, rocks bursting up, a dark impact print
+  P.ring(SK_SLAM, 30, em, r * 0.5, 1, 0.25, 0, 0.3); P.ring(SK_DUST, 18, em, r * 0.9, 0.6, 0.4, 0, 0.3); P.sphere(SK_ROCK, 40, em, r * 0.4, 0.9);
+  shock(sys, x, z, r * 1.6, [0.7, 0.5, 0.35], 0.5, 0.12); shock(sys, x, z, r * 1.1, [0.5, 0.3, 0.9], 0.3, 0.06);
+  const sh = sys.decals.alloc(DecalType.Shadow); sh.x = x; sh.z = z; sh.size(r * 1.1); sh.color = [0.06, 0.04, 0.02]; sh.spawn = sys.time; sh.fadeIn = 0.02; sh.life = 2.5; sh.fadeOut = 1.5; sh.commit();
+  sys.lights.pulse(x, gy + 1, z, 0.9, 0.7, 0.5, 10, r * 3, 0.01, 0.05, 0.3, 1);
   const cr = sys.decals.alloc(DecalType.Cracks); cr.x = x; cr.z = z; cr.size(r * 1.2); cr.cell = RAMP.earth; cr.color = [0.5, 0.35, 0.22]; cr.seed = sys.rng.next(); cr.p0 = 1;
   cr.spawn = sys.time; cr.fadeIn = 0.05; cr.life = 2.5; cr.fadeOut = 1.2; cr.commit();
-  sys.screen.shock(x, gy, z, r * 2, 0.4, 0.4, 0.25);
-  sys.feedback.shake(0.25);
+  sys.screen.shock(x, gy, z, r * 2.2, 0.55, 0.45, 0.25);
+  sys.feedback.shake(0.38);
 }
 
 export function registerFusionsB2(sys: VfxSystem): void {

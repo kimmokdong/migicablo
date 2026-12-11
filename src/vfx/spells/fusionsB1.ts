@@ -49,12 +49,12 @@ function scorch(sys: VfxSystem, x: number, z: number, r: number, hot: [number, n
 
 // =================================================================================================== plasmaOrb
 const PL_CORE: SurfacePreset = {
-  ramp: RAMP.fire, rampLo: 0.6, rampHi: 0.95, rampGain: 1.4, intensity: 1.4,
+  ramp: RAMP.fire, rampLo: 0.55, rampHi: 0.8, rampGain: 1.3, intensity: 1.1,
   noiseA: [3, 3, 1.2, -0.8], chanA: 'perlin', noiseB: [5, 4, -0.6, 1], chanB: 'worley', mix: 0.5, erode: [-0.3, 0.2, 0.02, 0], side: 'front',
 };
 const PL_SHELL: SurfacePreset = {
-  ramp: RAMP.lightning, rampLo: 0.55, rampHi: 0.95, rampGain: 1.4, intensity: 1.2,
-  noiseA: [3, 2, 1.5, 0.8], chanA: 'swirl', mix: 0, erode: [0.05, 0.4, 0.02, 0], fresnel: [1.8, 0.6, 0, 1], side: 'front',
+  ramp: RAMP.dark, rampLo: 0.6, rampHi: 0.95, rampGain: 1.5, intensity: 1.7,
+  noiseA: [3, 2, 1.5, 0.8], chanA: 'swirl', mix: 0, erode: [0.05, 0.35, 0.02, 0], fresnel: [1.8, 0.8, 0, 1], side: 'front',
 };
 const PL_ARC: Partial<BoltStyle> = { width: 0.04, halo: [0.6, 0.35, 1.6], core: [1.6, 1.4, 2.2], outer: [0, 0, 0], outerWidth: 0, roughness: 0.3, forks: 0, segments: 3, arch: 0, rejitter: 0.04 };
 const PL_BIG_ARC: Partial<BoltStyle> = { width: 0.08, halo: [0.9, 0.4, 1.8], core: [2.2, 1.6, 2.6], outer: [0.25, 0.1, 0.5], outerWidth: 0.6, roughness: 0.22, forks: 1, forkLen: 0.3, segments: 4, arch: 0.3 };
@@ -71,34 +71,47 @@ const PL_FIRE: PSpec = {
 const PL_TRAIL: PSpec = { life: [0.15, 0.25], size: [0.25, 0.4], sizeEnd: 0.2, sprite: SPR.glow_soft, ramp: RAMP.fire, ramp0: 0.8, ramp1: 0.6, intensity: [1.2, 1.5], fadeOut: 0.6, priority: 2 };
 const PL_VTRAIL: PSpec = { ...PL_TRAIL, ramp: RAMP.lightning };
 
+// alpha-blended (reads on bright ground): a saturated orange core that turns violet-white with charge
+const PL_HOT: SurfacePreset = {
+  ramp: RAMP.fire, rampLo: 0.42, rampHi: 0.7, rampGain: 1.3, intensity: 1.15, alpha: 1, dark: 1,
+  noiseA: [3, 3, 1.2, -0.8], chanA: 'perlin', noiseB: [5, 4, -0.6, 1], chanB: 'worley', mix: 0.5, erode: [-0.3, 0.2, 0.02, 0], fresnel: [1.5, 0.4, 0, 0], side: 'front',
+};
+const PL_TR_HALO: [number, number, number] = [0.32, 0.1, 0.62], PL_TR_CORE: [number, number, number] = [1.2, 0.55, 0.2];
 class PlasmaOrbVisual extends EntityVisual {
-  private core!: MeshFx; private shell!: MeshFx; private lamp!: VLight; private arcT = 0;
+  private core!: MeshFx; private hot!: MeshFx; private shell!: MeshFx; private trail!: Ribbon; private lamp!: VLight; private arcT = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.08; this.arcT = 0;
+    this.hot = this.mesh(Geo.sphere(20, 14), PL_HOT, 'alpha');
     this.core = this.mesh(Geo.sphere(20, 14), PL_CORE, 'add'); this.shell = this.mesh(Geo.sphere(20, 14), PL_SHELL, 'add');
-    this.core.seed = this.rng.next() * 10; this.shell.seed = this.rng.next() * 10;
+    this.core.seed = this.rng.next() * 10; this.shell.seed = this.rng.next() * 10; this.hot.seed = this.rng.next() * 10;
+    // ricochet trail: many points so the last bounces stay visible as sharp corners
+    const t = this.trail = this.ribbon(1, 'alpha'); t.tex = RibbonTex.Plain; t.seed = this.rng.next();
+    t.halo = PL_TR_HALO; t.core = PL_TR_CORE; t.coreWidth = 0.35; t.taper0 = 1; t.taper1 = 0; t.width = 0.2;
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.5, 0.3, 6, 5, 0.05, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
-    const ch = s.dataLen > 1 ? clamp01(s.data[1]) : 0, R = Math.max(0.3, s.radius), live = this.ending ? 0 : 1;
-    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(R * (0.75 - 0.25 * ch)); this.core.mesh.rotation.set(this.age * 5, this.age * 3, 0);
-    this.shell.mesh.position.set(s.x, s.y, s.z); this.shell.mesh.scale.setScalar(R * (1 + 0.25 * ch)); this.shell.mesh.rotation.set(-this.age * 4, this.age * 6, 0);
-    this.core.alpha = live; this.shell.alpha = (0.35 + 0.65 * ch) * live;
-    this.lamp.set(s.x, s.y, s.z); this.lamp.r = 1; this.lamp.g = lerp(0.5, 0.45, ch); this.lamp.b = lerp(0.25, 1, ch); this.lamp.intensity = (5 + 6 * ch) * live;
+    const ch = s.dataLen > 1 ? clamp01(s.data[1]) : 0, R = Math.max(0.3, s.radius) * 1.5, live = this.ending ? 0 : 1;
+    this.hot.mesh.position.set(s.x, s.y, s.z); this.hot.mesh.scale.setScalar(R * (0.62 - 0.12 * ch)); this.hot.mesh.rotation.set(this.age * 5, this.age * 3, 0);
+    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(R * (0.7 - 0.1 * ch)); this.core.mesh.rotation.set(-this.age * 3, this.age * 5, 0);
+    this.shell.mesh.position.set(s.x, s.y, s.z); this.shell.mesh.scale.setScalar(R * (0.95 + 0.25 * ch)); this.shell.mesh.rotation.set(-this.age * 4, this.age * 6, 0);
+    this.hot.alpha = live; this.core.alpha = (0.35 + 0.4 * ch) * live; this.shell.alpha = (0.55 + 0.45 * ch) * live;
+    if (!this.ending) { const t = this.trail; t.trailPush(s.x, s.y, s.z, 0.25, 26); t.width = 0.22 + 0.16 * ch; t.alpha = 0.85; t.commit(); }
+    this.lamp.set(s.x, s.y, s.z); this.lamp.g = lerp(0.5, 0.45, ch); this.lamp.b = lerp(0.25, 1, ch); this.lamp.intensity = (5 + 6 * ch) * live;
     if (dt <= 0 || !live) return;
     const sys = this.sys, P = sys.particles;
     em.reset(); em.at(s.x, s.y, s.z); em.groundY = sys.ground(s.x, s.z);
-    em.size = R * 2.2; P.point(ch > 0.5 ? PL_VTRAIL : PL_TRAIL, 50 * dt, em); em.size = 1;
+    em.size = R * 1.6; P.point(ch > 0.5 ? PL_VTRAIL : PL_TRAIL, 40 * dt, em); em.size = 1;
     this.arcT -= dt;
     if (this.arcT <= 0) {                // crackle: micro arcs off the surface, more as it charges
-      this.arcT = lerp(0.14, 0.05, ch);
-      const a = this.rng.next() * TAU, b = this.rng.range(-1, 1), r1 = R * 0.9, r2 = R * (1.6 + ch);
+      this.arcT = lerp(0.12, 0.04, ch);
+      const a = this.rng.next() * TAU, b = this.rng.range(-1, 1), r1 = R * 0.8, r2 = R * (1.5 + ch);
       const cx = Math.cos(a) * Math.sqrt(1 - b * b), cz = Math.sin(a) * Math.sqrt(1 - b * b);
-      sys.boltFromPool().strike(s.x + cx * r1, s.y + b * r1, s.z + cz * r1, s.x + cx * r2, s.y + b * r2, s.z + cz * r2, sys.time, 0.07, this.rng.next() * 100, PL_ARC, 3);
+      sys.boltFromPool().strike(s.x + cx * r1, s.y + b * r1, s.z + cz * r1, s.x + cx * r2, s.y + b * r2, s.z + cz * r2, sys.time, 0.08, this.rng.next() * 100, PL_ARC, 3);
     }
   }
+  protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.3); }
   protected override onEndUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
 }
 class PlasmaPoolVisual extends EntityVisual {
@@ -276,19 +289,25 @@ function meteorImpact(sys: VfxSystem, x: number, z: number, r: number, k: number
 }
 
 // =================================================================================================== solarFocus
-const MIRROR: SurfacePreset = { ramp: RAMP.fire, rampLo: 0.55, rampHi: 0.8, rampGain: 1.2, intensity: 0.75, mix: 0, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, 0.6, 0, 0], side: 'double' };
+const MIRROR: SurfacePreset = { ramp: RAMP.fire, rampLo: 0.55, rampHi: 0.85, rampGain: 1.2, intensity: 1.0, alpha: 1, dark: 1, mix: 0, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, 0.6, 0, 0], side: 'double' };
+const SF_FLAME: PSpec = { life: [0.3, 0.5], size: [0.4, 0.7], sizeEnd: 0.3, speed: [0.5, 1.2], gravity: -3, sprite: SPRG.flame, spin: [1, 3], ramp: RAMP.fire, ramp0: [0.6, 0.85], ramp1: 0.3, intensity: [1.4, 1.8], fadeIn: 0.1, fadeOut: 0.5, priority: 1 };
+const SF_BURN: PSpec = { blend: 'alpha', life: [0.05, 0.06], size: [1, 1], sprite: SPR.glow_soft, ramp: RAMP.fire, ramp0: 0.5, ramp1: 0.5, intensity: [1.2, 1.2], alpha: [0.85, 0.85], fadeIn: 0.2, fadeOut: 0.6, priority: 2 };
+const SF_FLAME_A: PSpec = { ...SF_FLAME, blend: 'alpha', ramp0: [0.45, 0.65], ramp1: 0.15, rampTex: 0.4, intensity: [1.1, 1.3], alpha: [0.7, 0.9], priority: 2 };
+const SF_SHAFT_H: [number, number, number] = [0.85, 0.5, 0.08], SF_SHAFT_C: [number, number, number] = [1.0, 0.85, 0.45];
 const SF_HEAT: PSpec = { life: [0.5, 0.9], size: [0.05, 0.1], speed: [0.3, 0.8], gravity: -1.5, sprite: SPR.ember, ramp: RAMP.fire, ramp0: [0.75, 0.95], ramp1: 0.6, intensity: [1.6, 2.2], turb: 0.3, fadeOut: 0.5, priority: 2 };
 const SF_SMOKE: PSpec = { ...STEAM, ramp: RAMP.dark, ramp0: 0.2, ramp1: 0.1, alpha: [0.12, 0.18], priority: 3 };
 const SF_SPOT: PSpec = { life: [0.05, 0.06], size: [1, 1], sprite: SPR.glow_soft, ramp: RAMP.fire, ramp0: 0.88, ramp1: 0.85, intensity: [0.8, 0.8], fadeIn: 0.2, fadeOut: 0.6, priority: 1 };
 const MAXM = 7;
 const SF_HALO: [number, number, number] = [0.9, 0.55, 0.15], SF_CORE: [number, number, number] = [1.5, 1.2, 0.7];
 class SolarFocusVisual extends EntityVisual {
-  private mirrors: MeshFx[] = []; private rays: Ribbon[] = []; private glow!: Decal; private ring!: Decal; private burn!: Decal; private lamp!: VLight; private fade = 1;
+  private mirrors: MeshFx[] = []; private rays: Ribbon[] = []; private shafts: Ribbon[] = []; private glow!: Decal; private ring!: Decal; private burn!: Decal; private lamp!: VLight; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.15; this.fade = 1;
-    this.mirrors.length = this.rays.length = 0;
+    this.mirrors.length = this.rays.length = this.shafts.length = 0;
     for (let i = 0; i < MAXM; i++) {
-      const m = this.mesh(Geo.disc(6, 1), MIRROR, 'add', 1); this.mirrors.push(m);
+      const m = this.mesh(Geo.disc(6, 1), MIRROR, 'alpha', 1); this.mirrors.push(m);
+      // a warm alpha shaft (reads on bright ground) + a thin additive hot core
+      const a = this.ribbon(1, 'alpha'); a.tex = RibbonTex.Plain; a.halo = SF_SHAFT_H; a.core = SF_SHAFT_C; a.coreWidth = 0.5; a.taper0 = 0.6; a.taper1 = 1; this.shafts.push(a);
       const r = this.ribbon(1); r.tex = RibbonTex.Plain; r.halo = SF_HALO; r.core = SF_CORE; r.coreWidth = 0.3; r.taper0 = 0.5; r.taper1 = 1; r.width = 0.05; this.rays.push(r);
     }
     this.glow = this.decal(DecalType.Glow); this.glow.color = [0.9, 0.5, 0.12];
@@ -302,23 +321,25 @@ class SolarFocusVisual extends EntityVisual {
     const sys = this.sys, n = Math.min(MAXM, s.dataLen > 0 ? Math.round(s.data[0]) : 0), ramp = s.dataLen > 1 ? clamp01(s.data[1]) : 0;
     const pw = this.fade * (s.phase >= 2 ? 0.4 : 1) * easeOut(this.age / 0.25), gy = sys.ground(s.x, s.z), fy = gy + 0.15;
     for (let k = 0; k < MAXM; k++) {
-      const m = this.mirrors[k], r = this.rays[k];
-      if (k >= n || s.dataLen < 4 + 2 * k) { m.alpha = 0; r.alpha = 0; r.n = 0; r.commit(); continue; }
+      const m = this.mirrors[k], r = this.rays[k], a = this.shafts[k];
+      if (k >= n || s.dataLen < 4 + 2 * k) { m.alpha = 0; r.alpha = 0; r.n = 0; r.commit(); a.alpha = 0; a.n = 0; a.commit(); continue; }
       const mx = s.data[2 + 2 * k], mz = s.data[3 + 2 * k], my = sys.ground(mx, mz) + 6;
       // the pane faces the focus
       m.mesh.position.set(mx, my, mz); m.mesh.rotation.set(Math.atan2(Math.hypot(s.x - mx, s.z - mz), 6) * 0.6, Math.atan2(s.x - mx, s.z - mz), 0, 'XYZ');
-      m.mesh.scale.set(0.4, 1, 0.4); m.alpha = 0.7 * pw;
+      m.mesh.scale.set(0.5, 1, 0.5); m.alpha = pw;
       r.setPoint(0, mx, my, mz); r.setPoint(1, s.x, fy, s.z); r.n = 2; r.width = 0.05 + 0.06 * ramp; r.alpha = (0.6 + 0.4 * ramp) * pw; r.commit();
+      a.setPoint(0, mx, my, mz); a.setPoint(1, s.x, fy, s.z); a.n = 2; a.width = 0.26 + 0.18 * ramp; a.alpha = (0.5 + 0.3 * ramp) * pw; a.commit();
     }
     const R = Math.max(0.5, s.radius), L = Math.max(R, s.length);
     const g = this.glow; g.x = s.x; g.z = s.z; g.size(L); g.color[0] = 0.8 + 0.4 * ramp; g.color[1] = 0.45 + 0.4 * ramp; g.color[2] = 0.1 + 0.4 * ramp; g.alpha = (0.25 + 0.35 * ramp) * pw; g.commit();
     const c = this.ring; c.x = s.x; c.z = s.z; c.size(R); c.alpha = (0.35 + 0.35 * ramp) * pw; c.commit();
-    const b = this.burn; b.x = s.x; b.z = s.z; b.size(R * (0.5 + 0.6 * ramp)); b.p0 = 0.5 + 0.5 * ramp; b.alpha = 0.7 * pw; b.commit();
+    const b = this.burn; b.x = s.x; b.z = s.z; b.size(R * (0.6 + 0.7 * ramp)); b.p0 = 0.6 + 0.4 * ramp; b.alpha = 0.95 * pw; b.commit();
     this.lamp.set(s.x, gy + 1, s.z); this.lamp.intensity = (5 + 10 * ramp) * pw;
     if (dt <= 0 || this.ending) return;
-    em.reset(); em.groundY = gy; em.at(s.x, gy + 0.3, s.z); em.size = 1.2 + 1.6 * ramp; em.intensity = 0.6 + 0.8 * ramp;
-    sys.particles.point(SF_SPOT, 1, em); em.size = 1; em.intensity = 1; em.y = gy + 0.1;
-    sys.particles.disc(SF_HEAT, (6 + 20 * ramp) * dt, em, R * 0.8);
+    em.reset(); em.groundY = gy; em.at(s.x, gy + 0.3, s.z); em.size = 1.8 + 2.4 * ramp; em.intensity = 0.7 + 0.9 * ramp;
+    sys.particles.point(SF_SPOT, 1, em); em.size = 1.6 + 2.2 * ramp; em.intensity = 1; sys.particles.point(SF_BURN, 1, em); em.size = 1; em.y = gy + 0.1;
+    sys.particles.disc(SF_FLAME_A, (10 + 36 * ramp) * dt, em, R * (0.25 + 0.35 * ramp));
+    sys.particles.disc(SF_HEAT, (6 + 20 * ramp) * dt, em, R * 0.8); sys.particles.disc(SF_FLAME, (8 + 40 * ramp) * dt, em, R * (0.35 + 0.45 * ramp));
     if (ramp > 0.5) sys.particles.disc(SF_SMOKE, 3 * dt, em, R * 0.5);
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
@@ -333,16 +354,17 @@ function solarOverheat(sys: VfxSystem, x: number, z: number, r: number): void {
 }
 
 // =================================================================================================== blackFlame
-const BF_CORE: SurfacePreset = { ramp: RAMP.void, rampLo: 0, rampHi: 0.08, intensity: 0.3, dark: 1, alpha: 1, noiseA: [3, 3, 1, -1.5], chanA: 'perlin', mix: 0, erode: [-0.5, 0.1, 0.01, 0], side: 'front' };
+// black-violet body with flickering gaps through which the ember heart shows
+const BF_CORE: SurfacePreset = { ramp: RAMP.dark, rampLo: 0.02, rampHi: 0.2, intensity: 0.6, dark: 1, alpha: 1, noiseA: [3, 3, 1, -1.5], chanA: 'perlin', mix: 0, erode: [0.3, 0.25, 0.05, 1.5], side: 'front' };
 const BF_RIM: SurfacePreset = { ramp: RAMP.dark, rampLo: 0.72, rampHi: 0.98, rampGain: 1.4, intensity: 1.5, noiseA: [3, 2, 0, -2], chanA: 'perlin', mix: 0, erode: [0.02, 0.25, 0.02, 0], fresnel: [1.6, 0.8, 0, 1], side: 'front' };
 const BF_SMOKE: PSpec = {
-  blend: 'alpha', life: [0.35, 0.55], size: [0.4, 0.6], sizeEnd: 1.4, sprite: SPRG.flame, spin: [1, 3], ramp: RAMP.void, ramp0: [0.05, 0.15], ramp1: 0.02, rampTex: 0.5,
-  intensity: 0.6, alpha: [0.6, 0.8], fadeIn: 0.05, fadeOut: 0.5, priority: 1,
+  blend: 'alpha', life: [0.35, 0.55], size: [0.4, 0.6], sizeEnd: 1.4, sprite: SPRG.flame, spin: [1, 3], ramp: RAMP.dark, ramp0: [0.1, 0.22], ramp1: 0.03, rampTex: 0.5,
+  intensity: 0.7, alpha: [0.65, 0.85], fadeIn: 0.05, fadeOut: 0.5, priority: 1,
 };
 const BF_SPARK: PSpec = { life: [0.25, 0.4], size: [0.05, 0.1], speed: [1, 3], drag: 2, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.dark, ramp0: [0.85, 1], ramp1: 0.7, intensity: [2.2, 3], fadeOut: 0.6, priority: 2 };
 const BF_FLAME: PSpec = {
-  blend: 'alpha', life: [0.45, 0.7], size: [0.6, 1.0], sizeEnd: 1.6, speed: [1.5, 3.5], drag: 2, gravity: -2.5, sprite: SPRG.flame, spin: [1, 3], ramp: RAMP.void, ramp0: [0.05, 0.15], ramp1: 0.02,
-  rampTex: 0.5, intensity: 0.6, alpha: [0.7, 0.9], fadeIn: 0.05, fadeOut: 0.5, priority: 1,
+  blend: 'alpha', life: [0.45, 0.7], size: [0.6, 1.0], sizeEnd: 1.6, speed: [1.5, 3.5], drag: 2, gravity: -2.5, sprite: SPRG.flame, spin: [1, 3], ramp: RAMP.dark, ramp0: [0.1, 0.22], ramp1: 0.03,
+  rampTex: 0.5, intensity: 0.7, alpha: [0.7, 0.9], fadeIn: 0.05, fadeOut: 0.5, priority: 1,
 };
 const BF_EDGE: PSpec = {
   life: [0.35, 0.6], size: [0.5, 0.8], sizeEnd: 1.2, speed: [1.5, 3.5], drag: 2, gravity: -2.5, sprite: SPRG.flame, spin: [1, 3], ramp: RAMP.dark, ramp0: [0.8, 0.95], ramp1: 0.55,
@@ -350,51 +372,75 @@ const BF_EDGE: PSpec = {
 };
 const BF_RING: PSpec = { life: [0.25, 0.3], size: [1, 1], sizeEnd: 3, sprite: SPR.shockwave_thin, orient: Orient.Ground, ramp: RAMP.dark, ramp0: 0.95, ramp1: 0.8, intensity: 1.6, fadeIn: 0.02, fadeOut: 0.4, priority: 1 };
 
+const BF_HEART: PSpec = { life: [0.05, 0.06], size: [1, 1], sprite: SPR.glow_soft, ramp: RAMP.dark, ramp0: 0.92, ramp1: 0.9, intensity: [1.2, 1.2], fadeIn: 0.2, fadeOut: 0.6, priority: 1 };
+const BF_TR_H: [number, number, number] = [0.03, 0.0, 0.05], BF_TR_C: [number, number, number] = [0.08, 0.02, 0.12];
+const BF_VI_H: [number, number, number] = [0.5, 0.2, 0.9], BF_VI_C: [number, number, number] = [1.3, 1.0, 1.7];
 class BlackFireballVisual extends EntityVisual {
-  private core!: MeshFx; private rim!: MeshFx; private lamp!: VLight;
+  private core!: MeshFx; private rim!: MeshFx; private trail!: Ribbon; private edge!: Ribbon; private lamp!: VLight;
   protected onInit(s: FxState): void {
     this.endDuration = 0.05;
     this.core = this.mesh(Geo.sphere(16, 12), BF_CORE, 'alpha'); this.rim = this.mesh(Geo.sphere(16, 12), BF_RIM, 'add');
     this.rim.seed = this.rng.next() * 10;
+    const t = this.trail = this.ribbon(1, 'alpha'); t.tex = RibbonTex.Flame; t.noise = 0.9; t.scroll = 4; t.uvScale = 0.6; t.seed = this.rng.next();
+    t.halo = BF_TR_H; t.core = BF_TR_C; t.coreWidth = 0.5; t.taper0 = 1; t.taper1 = 0; t.width = 0.45;
+    const e = this.edge = this.ribbon(2); e.tex = RibbonTex.Flame; e.noise = 0.9; e.scroll = 4; e.uvScale = 0.6; e.seed = this.rng.next();
+    e.halo = BF_VI_H; e.core = BF_VI_C; e.coreWidth = 0.25; e.taper0 = 1; e.taper1 = 0; e.width = 0.14;
     this.lamp = this.light(s.x, s.y, s.z, 0.7, 0.4, 1, 5, 4, 0.05, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
-    const R = Math.max(0.25, s.radius), live = this.ending ? 0 : 1;
-    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(R * 1.2);
-    this.rim.mesh.position.set(s.x, s.y, s.z); this.rim.mesh.scale.setScalar(R * 1.45); this.rim.mesh.rotation.set(this.age * 6, this.age * 4, 0);
+    const R = Math.max(0.25, s.radius) * 2.1, live = this.ending ? 0 : 1;
+    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(R * 0.85);
+    this.rim.mesh.position.set(s.x, s.y, s.z); this.rim.mesh.scale.setScalar(R * 1.05); this.rim.mesh.rotation.set(this.age * 6, this.age * 4, 0);
     this.core.alpha = live; this.rim.alpha = live; this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = 5 * live;
+    if (!this.ending) {
+      this.trail.trailPush(s.x, s.y, s.z, 0.2, 12); this.trail.alpha = 0.9; this.trail.commit();
+      this.edge.trailPush(s.x, s.y, s.z, 0.2, 12); this.edge.alpha = 0.8; this.edge.commit();
+    }
     if (dt <= 0 || !live) return;
     em.reset(); em.at(s.x, s.y, s.z); em.groundY = this.sys.ground(s.x, s.z);
-    this.sys.particles.sphere(BF_SMOKE, 60 * dt, em, R * 0.6, 0.3); this.sys.particles.sphere(BF_EDGE, 30 * dt, em, R * 0.6, 0.3); this.sys.particles.sphere(BF_SPARK, 30 * dt, em, R * 0.8, 0.2);
+    em.size = R * 0.9; this.sys.particles.point(BF_HEART, 1, em); em.size = 1;   // violet-white ember heart
+    this.sys.particles.sphere(BF_SMOKE, 70 * dt, em, R * 0.5, 0.3); this.sys.particles.sphere(BF_EDGE, 30 * dt, em, R * 0.5, 0.3); this.sys.particles.sphere(BF_SPARK, 30 * dt, em, R * 0.7, 0.2);
   }
+  protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.25); this.edge.fadeAway(this.sys.time, 0.2); }
   protected override onEndUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
 }
+const BF_BIG: PSpec = { ...BF_FLAME, size: [1.0, 1.5], sizeEnd: 2.2, speed: [2, 4.5], life: [0.6, 0.9] };
 function blackImpact(sys: VfxSystem, x: number, y: number, z: number, r: number, soul: boolean): void {
-  const gy = sys.ground(x, z), P = sys.particles;
+  const gy = sys.ground(x, z), P = sys.particles, k = soul ? 1.6 : 1;
   em.reset(); em.groundY = gy; em.at(x, Math.max(y, gy + 0.6), z);
-  P.sphere(BF_FLAME, soul ? 22 : 16, em, r * 0.35, 0.5); P.sphere(BF_EDGE, soul ? 20 : 14, em, r * 0.35, 0.5); P.sphere(BF_SPARK, soul ? 30 : 18, em, 0.3, 0.3);
-  if (!soul) shock(sys, x, z, r * 1.2, [0.7, 0.35, 1.3], 0.3, 0.05);
-  em.at(x, gy + 0.08, z); em.size = r * 0.8; P.point(BF_RING, 1, em); em.size = 1;
-  const sc = sys.decals.alloc(DecalType.Scorch); sc.x = x; sc.z = z; sc.size(r * 0.8); sc.rot = sys.rng.next() * TAU; sc.color = [0.02, 0.0, 0.03]; sc.color2 = [0.6, 0.25, 1.0];
-  sc.p0 = 1; sc.seed = sys.rng.next(); sc.spawn = sys.time; sc.fadeIn = 0.05; sc.life = 2.5; sc.fadeOut = 1.2; sc.commit();
-  if (soul) { shock(sys, x, z, r, [0.9, 0.7, 1.5], 0.4, 0.06); sys.lights.pulse(x, gy + 1, z, 0.7, 0.5, 1, 22, r * 2.5, 0.01, 0.04, 0.3, 1); }
+  P.sphere(BF_BIG, Math.round(14 * k), em, r * 0.3, 0.5); P.sphere(BF_EDGE, Math.round(16 * k), em, r * 0.35, 0.5); P.sphere(BF_SPARK, Math.round(22 * k), em, 0.3, 0.3);
+  em.size = 1.6 * k; P.point(BF_HEART, 1, em); em.size = 1;
+  em.at(x, gy + 0.08, z); em.size = r * (soul ? 1.2 : 0.9); P.point(BF_RING, 1, em); em.size = 1;
+  shock(sys, x, z, r * (soul ? 1.2 : 1.1), soul ? [1.0, 0.8, 1.6] : [0.7, 0.35, 1.3], soul ? 0.45 : 0.3, soul ? 0.08 : 0.05);
+  const sc = sys.decals.alloc(DecalType.Scorch); sc.x = x; sc.z = z; sc.size(r * (soul ? 1 : 0.9)); sc.rot = sys.rng.next() * TAU; sc.color = [0.02, 0.0, 0.03]; sc.color2 = [0.6, 0.25, 1.0];
+  sc.p0 = 1; sc.seed = sys.rng.next(); sc.spawn = sys.time; sc.fadeIn = 0.05; sc.life = 3; sc.fadeOut = 1.5; sc.commit();
+  if (soul) { sys.lights.pulse(x, gy + 1, z, 0.7, 0.5, 1, 22, r * 2.5, 0.01, 0.04, 0.3, 1); sys.feedback.shake(0.08); }
 }
-const LEAP_HALO: [number, number, number] = [0.5, 0.2, 0.9], LEAP_CORE: [number, number, number] = [1.2, 1.0, 1.6];
+// the leap: a thick arc of black fire (alpha) with a violet-white core hopping from the dead host to the new one,
+// black flames dropped along it, and a violet flare on the new host
+const LEAP_N = 6;
 function blackLeap(sys: VfxSystem, p: number[], power: number): void {
   const n = Math.min(8, Math.floor(p.length / 6)), now = sys.time;
   for (let i = 0; i < n; i++) {
     const o = i * 6, ax = p[o], ay = p[o + 1], az = p[o + 2], bx = p[o + 3], by = p[o + 4], bz = p[o + 5];
-    const r = sys.ribbons.alloc(2, 'add');
-    if (r.slot >= 0) {
-      r.play(now, 0.35, 0.03, 0.25);
-      r.tex = RibbonTex.Flame; r.noise = 0.9; r.scroll = 6; r.uvScale = 0.7; r.seed = sys.rng.next();
-      r.halo = LEAP_HALO; r.core = LEAP_CORE; r.coreWidth = 0.3; r.width = 0.12 + 0.1 * power; r.taper0 = 0.4; r.taper1 = 1;
-      const mx = (ax + bx) * 0.5, mz = (az + bz) * 0.5, my = Math.max(ay, by) + 1.2;
-      r.setPoint(0, ax, ay, az); r.setPoint(1, mx, my, mz); r.setPoint(2, bx, by, bz); r.n = 3; r.commit(); r.pool.autoFree(r);
+    const h = 1.2 + 0.15 * Math.hypot(bx - ax, bz - az);
+    for (let k = 0; k < 2; k++) {
+      const r = sys.ribbons.alloc(1, k === 0 ? 'alpha' : 'add');
+      if (r.slot < 0) continue;
+      r.play(now, 0.55, 0.04, 0.35);
+      r.tex = RibbonTex.Flame; r.noise = 1; r.scroll = 7; r.uvScale = 0.6; r.seed = sys.rng.next();
+      if (k === 0) { r.halo = BF_TR_H; r.core = BF_TR_C; r.coreWidth = 0.5; r.width = 0.32 + 0.12 * power; }
+      else { r.halo = BF_VI_H; r.core = BF_VI_C; r.coreWidth = 0.3; r.width = 0.12 + 0.06 * power; }
+      r.taper0 = 0.5; r.taper1 = 1;
+      for (let j = 0; j < LEAP_N; j++) { const t = j / (LEAP_N - 1); r.setPoint(j, ax + (bx - ax) * t, ay + (by - ay) * t + Math.sin(t * Math.PI) * h, az + (bz - az) * t); }
+      r.n = LEAP_N; r.commit(); r.pool.autoFree(r);
     }
-    em.reset(); em.groundY = sys.ground(bx, bz); em.at(bx, by, bz); sys.particles.sphere(BF_FLAME, 5, em, 0.3, 0.4); sys.particles.sphere(BF_EDGE, 3, em, 0.3, 0.4);
+    em.reset(); em.groundY = sys.ground(bx, bz);
+    for (let j = 1; j < LEAP_N - 1; j++) { const t = j / (LEAP_N - 1); em.at(ax + (bx - ax) * t, ay + (by - ay) * t + Math.sin(t * Math.PI) * h, az + (bz - az) * t); sys.particles.point(BF_FLAME, 2, em); }
+    em.at(bx, by, bz); sys.particles.sphere(BF_BIG, 6, em, 0.3, 0.5); sys.particles.sphere(BF_EDGE, 6, em, 0.3, 0.5);
+    em.size = 1.3; sys.particles.point(BF_HEART, 1, em); em.size = 1;
   }
 }
 
@@ -415,23 +461,49 @@ const IGN_FIRE: PSpec = { ...MF_FIRE, size: [0.7, 1.1], sizeEnd: 1.8, speed: [3,
 const IGN_GREEN: PSpec = { ...MF_FIRE, size: [0.6, 1.0], sizeEnd: 1.6, speed: [2, 5], ramp: RAMP.venomTide, ramp0: [0.7, 0.9], ramp1: 0.4, priority: 2 };
 const BILE_TINT: [number, number, number] = [0.05, 0.07, 0.01], BILE_GLINT: [number, number, number] = [0.35, 0.45, 0.06];
 
+// the spray sheet: an alpha fan (matches the hit cone exactly: Geo.fan with the cone's half angle, scaled to reach)
+// carrying streaky liquid that scrolls outward; dark saturated bile-green so it reads on bright ground
+const BILE_SHEET: SurfacePreset = {
+  ramp: RAMP.poison, rampLo: 0.3, rampHi: 0.65, rampGain: 1.2, intensity: 1.0, alpha: 0.85, dark: 0.9,
+  noiseA: [3, 2.5, 0, -2.2], chanA: 'caustics', noiseB: [4, 3, 0.3, -1.8], chanB: 'perlin', mix: 0.5, erode: [0.12, 0.35, 0.04, 0.6],
+  maskV: [0.0, 0.12, 0.7, 1.0], side: 'double',
+};
+const BILE_GROUND: SurfacePreset = { ...BILE_SHEET, rampLo: 0.2, rampHi: 0.55, alpha: 0.6, noiseA: [4, 3, 0, -1.2], chanA: 'caustics', erode: [0.2, 0.35, 0.03, 0.4], maskV: [0.05, 0.25, 0.8, 1.0] };
+const BILE_BIG: PSpec = { ...BILE, size: [0.45, 0.75], sizeEnd: 0.9 };
+const BILE_MIST_D: PSpec = { ...BILE_MIST, ramp0: [0.4, 0.55], ramp1: 0.3, alpha: [0.45, 0.6] };
 class BileBreathVisual extends EntityVisual {
-  private fade = 1;
-  protected onInit(): void { this.endDuration = 0.15; this.fade = 1; }
+  private fade = 1; private sheets: MeshFx[] = []; private grounds: MeshFx[] = [];
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.15; this.fade = 1; this.sheets.length = this.grounds.length = 0;
+    const ha = Math.round(Math.max(0.1, s.length) * 100) / 100;
+    for (let c = 0; c < 2; c++) {
+      const m = this.mesh(Geo.fan(ha, 0.06, 24, 8), BILE_SHEET, 'alpha', 1); m.seed = this.rng.next() * 10; this.sheets.push(m);
+      const g = this.mesh(Geo.fan(ha, 0.1, 24, 6), BILE_GROUND, 'alpha', 2); g.seed = this.rng.next() * 10; this.grounds.push(g);
+    }
+    this.pose(s, 0);
+  }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
-    if (dt <= 0 || this.ending || s.phase >= 2) return;
     const sys = this.sys, R = Math.max(2, s.radius), ha = Math.max(0.1, s.length), base = Math.atan2(s.dz, s.dx), off = s.dataLen > 0 ? s.data[0] : 0;
-    const gy = sys.ground(s.x, s.z), cones = off !== 0 ? 2 : 1;
+    const gy = sys.ground(s.x, s.z), cones = off !== 0 ? 2 : 1, on = s.phase >= 2 ? 0 : this.fade, grow = easeOut(this.age / 0.2);
+    for (let c = 0; c < 2; c++) {
+      const m = this.sheets[c], g = this.grounds[c];
+      if (c >= cones) { m.alpha = 0; g.alpha = 0; continue; }
+      const a0 = base + (c === 0 ? off : -off) * (cones > 1 ? 1 : 0), ry = Math.PI / 2 - a0;   // fan +Z -> world angle a0
+      m.mesh.position.set(s.x, gy + 1.0, s.z); m.mesh.rotation.set(0, ry, 0, 'XYZ'); m.mesh.scale.set(R * grow, 1, R * grow);
+      g.mesh.position.set(s.x, gy + 0.05, s.z); g.mesh.rotation.set(0, ry, 0, 'XYZ'); g.mesh.scale.set(R * grow, 1, R * grow);
+      m.alpha = 0.9 * on; g.alpha = 0.7 * on;
+    }
+    if (dt <= 0 || this.ending || s.phase >= 2) return;
     for (let c = 0; c < cones; c++) {
       const a0 = base + (c === 0 ? off : -off) * (cones > 1 ? 1 : 0);
-      const n = Math.round(110 * dt * this.fade / cones * 1.4);
+      const n = Math.round(130 * dt * this.fade / cones * 1.4);
       for (let i = 0; i < n; i++) {
-        const a = a0 + this.rng.range(-ha, ha), sp = R * this.rng.range(1.2, 1.9), vx = Math.cos(a) * sp, vz = Math.sin(a) * sp;
+        const a = a0 + this.rng.range(-ha, ha) * 0.9, sp = R * this.rng.range(1.2, 1.9), vx = Math.cos(a) * sp, vz = Math.sin(a) * sp;
         em.reset(); em.groundY = gy;
         const x = s.x + Math.cos(a) * 0.6, z = s.z + Math.sin(a) * 0.6;
         em.at(x, gy + 1.1, z);
-        sys.particles.spawn(i & 1 ? BILE_MIST : BILE, em, x, gy + 1.1, z, vx, 1.2, vz);
+        sys.particles.spawn(i % 3 === 0 ? BILE_MIST_D : BILE_BIG, em, x, gy + 1.1, z, vx, 1.2, vz);
       }
     }
   }
@@ -592,7 +664,7 @@ const CC_CHIP: PSpec = {
 };
 const CC_SPARK: PSpec = { ...PL_VSPARK, priority: 2 };
 const PYLON: SurfacePreset = {
-  ramp: RAMP.ice, rampLo: 0.45, rampHi: 0.9, rampGain: 1.3, intensity: 1.0, alpha: 0.88, dark: 0.8,
+  ramp: RAMP.ice, rampLo: 0.22, rampHi: 0.8, rampGain: 1.3, intensity: 1.0, alpha: 0.95, dark: 1,
   noiseA: [2, 3, 0, 0.1], chanA: 'cracks', noiseB: [3, 2, 0, 0], chanB: 'worley', mix: 0.45, erode: [-0.3, 0.1, 0.02, 0], fresnel: [1.6, 0.5, 0, 0], side: 'front',
 };
 const PYLON_RIM: SurfacePreset = { ramp: RAMP.lightning, rampLo: 0.7, rampHi: 0.98, rampGain: 1.4, intensity: 1.0, noiseA: [2, 6, 0, 2], chanA: 'streaks', mix: 0, erode: [0.05, 0.4, 0.02, 0], fresnel: [2.5, 0.5, 0, 1], side: 'front' };
@@ -607,46 +679,80 @@ class CrystalShardVisual extends EntityVisual {
     this.sys.particles.point(CC_SHOT, 1, em);
   }
 }
+const CC_TIP: PSpec = { life: [0.05, 0.06], size: [0.9, 0.9], sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.9, ramp1: 0.88, intensity: [1.1, 1.1], fadeIn: 0.2, fadeOut: 0.6, priority: 2 };
+const PY_H = 3.0, FENCE_TOP = 2.7, FENCE_LOW = 1.3;
 class PylonVisual extends EntityVisual {
-  private body!: MeshFx; private rim!: MeshFx; private gy = 0; private fade = 1; private shatter = false;
+  private body!: MeshFx; private rim!: MeshFx; private base!: Decal; private gy = 0; private fade = 1; private shatter = false;
   protected onInit(s: FxState): void {
     this.endDuration = 0.3; this.fade = 1; this.shatter = false; this.gy = this.sys.ground(s.x, s.z);
     this.body = this.mesh(Geo.shard(0.5, 5, 0.12), PYLON, 'alpha'); this.rim = this.mesh(Geo.shard(0.5, 5, 0.12), PYLON_RIM, 'add', 2);
     this.body.seed = this.rim.seed = this.rng.next() * 10;
-    em.reset(); em.groundY = this.gy; em.at(s.x, this.gy + 0.4, s.z); this.sys.particles.sphere(CC_CHIP, 8, em, 0.3, 0.6);
-    this.pose(s);
+    this.base = this.decal(DecalType.Frost); this.base.seed = this.rng.next(); this.base.rot = this.rng.next() * TAU;
+    em.reset(); em.groundY = this.gy; em.at(s.x, this.gy + 0.4, s.z); this.sys.particles.sphere(CC_CHIP, 12, em, 0.3, 0.6);
+    this.pose(s, 0);
   }
-  protected onUpdate(s: FxState): void { if (s.dataLen > 0 && s.data[0] > 0.5) this.shatter = true; this.pose(s); }
-  private pose(s: FxState): void {
-    const up = easeOut(this.age / 0.2) * this.fade, H = 2.4, R = Math.max(0.4, s.radius);
+  protected onUpdate(s: FxState, dt: number): void { if (s.dataLen > 0 && s.data[0] > 0.5) this.shatter = true; this.pose(s, dt); }
+  private pose(s: FxState, dt: number): void {
+    const up = easeOut(this.age / 0.2) * this.fade, R = Math.max(0.4, s.radius);
+    // a tall, slim ice crystal: the tip carries the fence
     this.body.mesh.position.set(s.x, this.gy - 0.2, s.z); this.body.mesh.rotation.set(SHARD_EUL_X, 0, 0);
     this.rim.mesh.position.set(s.x, this.gy - 0.2, s.z); this.rim.mesh.rotation.set(SHARD_EUL_X, 0, 0);
-    this.body.mesh.scale.set(R * 2.2, R * 2.2, H * up + 0.001); this.rim.mesh.scale.set(R * 2.3, R * 2.3, H * 1.02 * up + 0.001);
-    this.body.alpha = this.fade; this.rim.alpha = (0.4 + 0.25 * Math.sin(this.age * 9)) * this.fade;
+    this.body.mesh.scale.set(R * 1.7, R * 1.7, PY_H * up + 0.001); this.rim.mesh.scale.set(R * 1.8, R * 1.8, PY_H * 1.02 * up + 0.001);
+    this.body.alpha = this.fade; this.rim.alpha = (0.5 + 0.3 * Math.sin(this.age * 9)) * this.fade;
+    const b = this.base; b.x = s.x; b.z = s.z; b.size(R * 2.2); b.p0 = 0.9; b.alpha = 0.8 * this.fade; b.commit();
+    if (dt <= 0 || this.ending) return;
+    em.reset(); em.groundY = this.gy; em.at(s.x, this.gy + FENCE_TOP, s.z); em.size = 0.8 + 0.3 * Math.sin(this.age * 13);
+    this.sys.particles.point(CC_TIP, 1, em); em.size = 1;
   }
   protected override onEnd(s: FxState): void {
     em.reset(); em.groundY = this.gy; em.at(s.x, this.gy + 1, s.z);
     this.sys.particles.sphere(CC_CHIP, this.shatter ? 18 : 8, em, 0.4, 0.3);
   }
-  protected override onEndUpdate(s: FxState, _dt: number, t: number): void { this.fade = 1 - t; this.pose(s); }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
 }
+// the fence: each link is two strands (tip + waist) drawn as an alpha navy band with a white-blue core (reads on
+// bright ground) plus crackling bolts; every 2 s a bright pulse runs the whole web
+const FENCE_H: [number, number, number] = [0.05, 0.12, 0.45], FENCE_C: [number, number, number] = [0.8, 1.1, 1.6];
+const FENCE_PULSE: Partial<BoltStyle> = { ...FENCE, width: 0.11, outerWidth: 0.6, halo: [0.6, 0.85, 2.0], core: [2, 2, 2.4], forks: 2, forkLen: 0.6 };
+const MAXL = 5;
 class ConductorWebVisual extends EntityVisual {
-  private t = 0;
-  protected onInit(): void { this.endDuration = 0.1; this.t = 0; }
-  protected onUpdate(s: FxState, dt: number): void {
+  private t = 0; private bands: Ribbon[] = [];
+  protected onInit(): void {
+    this.endDuration = 0.15; this.t = 0; this.bands.length = 0;
+    for (let i = 0; i < MAXL * 2; i++) {
+      const r = this.ribbon(1, 'alpha'); r.tex = RibbonTex.Electric; r.noise = 0.8; r.scroll = 6; r.uvScale = 0.35; r.seed = this.rng.next();
+      r.halo = FENCE_H; r.core = FENCE_C; r.coreWidth = 0.3; r.taper0 = 0.7; r.taper1 = 0.7; this.bands.push(r);
+    }
+  }
+  protected onUpdate(s: FxState, dt: number): void { this.draw(s, dt, 1); }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.draw(s, dt, 1 - t); }
+  private draw(s: FxState, dt: number, f: number): void {
+    const sys = this.sys, n = Math.min(MAXL, s.dataLen > 0 ? Math.round(s.data[0]) : 0);
+    const pulse = Math.max(0, 1 - ((this.age % 2) / 0.35));            // 2 s pylon pulse rhythm
+    for (let k = 0; k < MAXL; k++) {
+      for (let h = 0; h < 2; h++) {
+        const r = this.bands[k * 2 + h];
+        if (k >= n || 4 + 4 * k >= s.dataLen + 1) { r.n = 0; r.alpha = 0; r.commit(); continue; }
+        const x0 = s.data[1 + 4 * k], z0 = s.data[2 + 4 * k], x1 = s.data[3 + 4 * k], z1 = s.data[4 + 4 * k], y = h === 0 ? FENCE_TOP : FENCE_LOW;
+        r.setPoint(0, x0, sys.ground(x0, z0) + y, z0); r.setPoint(1, x1, sys.ground(x1, z1) + y, z1); r.n = 2;
+        r.width = (h === 0 ? 0.14 : 0.09) * (1 + 0.8 * pulse); r.alpha = (h === 0 ? 0.75 : 0.5) * f * (0.8 + 0.2 * Math.sin(this.age * 23 + k)); r.commit();
+      }
+    }
     this.t -= dt;
-    if (this.t > 0 || this.ending) return;
-    this.t = 0.11;
-    const sys = this.sys, n = Math.min(5, s.dataLen > 0 ? Math.round(s.data[0]) : 0);
+    if (this.t > 0 || this.ending || dt <= 0) return;
+    this.t = 0.1;
+    const big = pulse > 0.7;
     for (let k = 0; k < n && 4 + 4 * k < s.dataLen + 1; k++) {
-      const x0 = s.data[1 + 4 * k], z0 = s.data[2 + 4 * k], x1 = s.data[3 + 4 * k], z1 = s.data[4 + 4 * k];
-      sys.boltFromPool().strike(x0, sys.ground(x0, z0) + 1.5, z0, x1, sys.ground(x1, z1) + 1.5, z1, sys.time, 0.13, this.rng.next() * 100, FENCE, 2);
+      const x0 = s.data[1 + 4 * k], z0 = s.data[2 + 4 * k], x1 = s.data[3 + 4 * k], z1 = s.data[4 + 4 * k], g0 = sys.ground(x0, z0), g1 = sys.ground(x1, z1);
+      sys.boltFromPool().strike(x0, g0 + FENCE_TOP, z0, x1, g1 + FENCE_TOP, z1, sys.time, 0.13, this.rng.next() * 100, big ? FENCE_PULSE : FENCE, 2);
+      if (this.rng.next() < 0.5 || big) sys.boltFromPool().strike(x0, g0 + FENCE_LOW, z0, x1, g1 + FENCE_LOW, z1, sys.time, 0.12, this.rng.next() * 100, FENCE, 3);
     }
   }
 }
 function pylonPulse(sys: VfxSystem, x: number, z: number, r: number): void {
   const gy = sys.ground(x, z);
-  em.reset(); em.groundY = gy; em.at(x, gy + 1.2, z);
+  em.reset(); em.groundY = gy; em.at(x, gy + FENCE_TOP, z);
+  sys.particles.sphere(CC_SPARK, 16, em, 0.3, 0.1); em.size = 2; sys.particles.point(CC_TIP, 1, em); em.size = 1; em.at(x, gy + 0.3, z);
   sys.particles.ring(CC_SPARK, 14, em, 0.4, 1, 0.1, 0.2);
   shock(sys, x, z, r, [0.45, 0.7, 1.5], 0.35, 0.05);
 }
