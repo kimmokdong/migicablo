@@ -2,7 +2,7 @@
 // and runs the budget manager. Usage per rendered frame (after the sim stepped):
 //   vfx.setFocus(player.x, player.y, player.z);  vfx.sync(sim.fx, sim.drainEvents());  vfx.update(dt);
 import * as THREE from 'three';
-import type { FxEntity, SimEvent } from '../sim/api';
+import type { FxEntity, SimEvent, EnemyStore } from '../sim/api';
 import type { Engine } from '../render/engine';
 import { initVfxTextures, VU } from './core/textures';
 import { Particles } from './core/particles';
@@ -14,6 +14,7 @@ import { Screen, Feedback, DistortFx, type ShakeTarget } from './core/screen';
 import { Budget } from './core/budget';
 import { LightningBolt } from './core/lightning';
 import { VRng } from './core/rng';
+import { StatusMarks } from './core/marks';
 import type { EntityVisual, OneShotVisual } from './core/visual';
 
 export type EventType = SimEvent['t'];
@@ -42,6 +43,10 @@ export class VfxSystem {
   readonly rng = new VRng(99);
   /** player / camera focus position (XP sparkle, level-up pillar, light scoring) */
   readonly focus = new THREE.Vector3();
+  /** hovering hex / root / dazzle / irradiate marks (one instanced draw) */
+  readonly marks = new StatusMarks();
+  private enemyStore: EnemyStore | null = null;
+  private enemyAge = 99;
 
   private factories = new Map<string, () => EntityVisual>();
   private entityPools = new Map<string, EntityVisual[]>();
@@ -83,7 +88,7 @@ export class VfxSystem {
     this.feedback.rig = opts.rig ?? null;
     if (opts.heightAt) this.setHeightSource(opts.heightAt);
     this.root.add(this.decals.alpha.mesh, this.decals.add.mesh, this.meshes.group, this.particles.alpha.mesh, this.particles.add.mesh,
-      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group);
+      this.ribbons.alpha.mesh, this.ribbons.add.mesh, this.lights.group, this.marks.mesh);
     this.root.add(this.makeWarmGroup());
     engine.scene.add(this.root);
   }
@@ -144,8 +149,9 @@ export class VfxSystem {
 
   // ---- per frame --------------------------------------------------------------------------------------------------
   /** Create visuals for new entity ids, mark live ones, start the end phase for vanished ones, dispatch events. */
-  sync(fx: readonly FxEntity[], events: readonly SimEvent[] = []): void {
+  sync(fx: readonly FxEntity[], events: readonly SimEvent[] = [], enemies: EnemyStore | null = null): void {
     const f = ++this.frame;
+    this.enemyStore = enemies; this.enemyAge = 0;
     for (let i = 0; i < fx.length; i++) {
       const e = fx[i];
       let entry = this.live.get(e.id);
@@ -201,6 +207,8 @@ export class VfxSystem {
     }
     for (const b of this.bolts) if (b.alive) { b.update(dt); if (!b.alive) b.reserved = false; }
     this.lights.update(dt, this.focus.x, this.focus.z);
+    // status marks follow the store handed to the last sync (cleared when sync stops being called, e.g. on the title)
+    this.marks.update(this.enemyAge++ <= 2 ? this.enemyStore : null);
     this.feedback.update(dt);
     this.budget.update(dt, this.particles.pressure(), this.ribbons.pressure(), this.meshes.used / this.meshes.budget);
     this.particles.flush(); this.ribbons.flush(); this.decals.flush();
@@ -217,6 +225,7 @@ export class VfxSystem {
     for (const b of this.bolts) { b.release(); b.reserved = false; }
     this.particles.clear(); this.ribbons.clear(); this.lights.clear(); this.decals.clear(); this.lights.dropFakes(); this.screen.clear();
     this.budget.reset();
+    this.enemyStore = null; this.marks.update(null);
     this.time = time; VU.uVfxTime.value = time;
     this.particles.update(time); this.ribbons.update(time); this.decals.update(time);
     this.particles.flush(); this.ribbons.flush(); this.decals.flush();

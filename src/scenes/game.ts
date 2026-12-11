@@ -260,7 +260,7 @@ class Run {
     st.enemies.sync(sim.enemies); st.pickups.sync(sim.pickups); st.fxDebug?.sync(sim.fx);
     this.updateReticle(dtReal);
     tp = mark('sync', tp);
-    st.vfx.setFocus(p.x, p.y, p.z); st.vfx.sync(sim.fx, events); st.vfx.update(dt); st.vfx.budget.reportFrame(dtReal);
+    st.vfx.setFocus(p.x, p.y, p.z); st.vfx.sync(sim.fx, events, sim.enemies); st.vfx.update(dt); st.vfx.budget.reportFrame(dtReal);
     tp = mark('vfx', tp);
     st.rig.zoomBoost = sim.bossActive ? 6 : Math.min(5, sim.enemies.count / 90);
     st.rig.update(dtReal, p.x, p.y, p.z, p.vx, p.vz);

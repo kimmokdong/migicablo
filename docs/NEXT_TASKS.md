@@ -94,13 +94,16 @@ Testing: `npx tsx tools/sim/fusions.ts` (forced fuse → 2 min per fusion at F1 
 (toxicCurrent, toxicCondensate F1 need another poison source), and three `no-evolve` objective runs died at 11–12 min
 after picking weak fusions.
 Presentation status (2026-12-11 night): every one of the 65 spells has bespoke VFX and a painted icon.
-- VFX: Tier S (12) and Tier A (15) polished; Tier B (18) is a first pass (`src/vfx/spells/fusionsC1–C3.ts`). Weak on
-  bright ground: vacuumCorridor (nearly invisible), graveGrasp (hands read as slabs), mirage (small), toxicRadiance
-  (faint until the last ring), cometOrbit (flat disc), mudGolem (orange blob), sanctuaryMonolith dome — polish pass sent.
+- VFX: Tier S (12), Tier A (15) and Tier B (18, `src/vfx/spells/fusionsC1–C3.ts`) all had a polish pass. Still modest:
+  cometOrbit (head reads as a bright ball), mirage (decoys small next to a swarm), mudGolem (lumpy), vacuumCorridor
+  inflow on bright ground, solarFocus (long beam lines), magmaEruption lava rivers (straight stalks).
 - Allies (golem, thralls, decoys) are drawn by the VFX layer from primitives with an HP bar.
 - Enemy renderer draws black flame / stasis / fear / root / corrode / irradiate / dazzle / hex on the body and hides
-  sunk enemies; root / irradiate / dazzle / hex are subtle at play distance. Hovering marks need the enemy store passed
-  to the VFX layer (a `src/scenes` hook).
+  sunk enemies. Hovering marks (`src/vfx/core/marks.ts`, one draw call; `game.ts` passes `sim.enemies` to `vfx.sync`):
+  hex sigil, dazzle glint, irradiate trefoil above the head, root ring at the feet. Only irradiate was seen from a real
+  cast; the others were forced in the capture harness.
+- A few spells show one-off 57–75 ms hitches on first use (tidalLock, rimeSkimmer, cometOrbit, toxicCondensate,
+  graveGrasp, mirage, sinkhole) — probably shader / geometry first-use; not investigated.
 - Icons: rule from the user — the icon must show what the spell does (`docs/game/art-spec.md`; briefs
   `codex-brief-ui-art-fusions-*.md`). Dim at real size: frozenTide, thunderRavens, flashRail, duneWake, wailingGale.
 - Never captured: several end-of-life moments (monolith topple, golem collapse, thrall expiry burst, tidalLock crest).

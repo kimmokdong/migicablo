@@ -243,9 +243,13 @@ function spoutSlam(sys: VfxSystem, x: number, z: number, r: number, big: boolean
 
 // =================================================================================================== mudGolem (ally)
 const MUD: SurfacePreset = {
-  ramp: RAMP.earth, rampLo: 0.22, rampHi: 0.5, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1, tint: [0.88, 0.8, 0.7],
+  ramp: RAMP.neutral, rampLo: 0.2, rampHi: 0.5, rampGain: 1.1, intensity: 1.0, alpha: 1, dark: 1, tint: [0.95, 0.66, 0.42],
   noiseA: [3, 3, 0.05, -0.1], chanA: 'worley', noiseB: [6, 6, 0, -0.2], chanB: 'perlin', mix: 0.5, erode: [-0.5, 0.1, 0.01, 0],
-  fresnel: [1.5, 0.35, 0, 0], displace: [0.07, 2.5, 0.4], side: 'front',
+  fresnel: [2.2, 0.7, 0, 0], displace: [0.07, 2.5, 0.4], side: 'front',
+};
+const MUD_STONE: SurfacePreset = {
+  ramp: RAMP.neutral, rampLo: 0.42, rampHi: 0.68, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1, tint: [0.92, 0.92, 0.9],
+  noiseA: [4, 4, 0, 0], chanA: 'cracks', mix: 0, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, 0.3, 0, 0], side: 'front',
 };
 const MUD_FAN: SurfacePreset = {
   ramp: RAMP.earth, rampLo: 0.15, rampHi: 0.35, intensity: 1.0, alpha: 0.5, dark: 0.8, noiseA: [3, 2, 0, -1.5], chanA: 'perlin', mix: 0,
@@ -260,13 +264,16 @@ const MUD_DRIP: PSpec = { ...MUD_BLOB, size: [0.08, 0.15], speed: [0, 0.4], grav
 const TAUNT: PSpec = { life: [0.9, 1.0], size: [1, 1], sizeEnd: 12, sprite: SPR.shockwave_thin, orient: Orient.Ground, ramp: RAMP.water, ramp0: 0.85, ramp1: 0.7, intensity: 0.6, fadeIn: 0.05, fadeOut: 0.8, priority: 3 };
 const BUBBLE: PSpec = { blend: 'alpha', life: [0.5, 0.9], size: [0.12, 0.25], sizeEnd: 0.35, speed: [0, 0.2], gravity: -0.3, sprite: SPR.bubble, ramp: RAMP.earth, ramp0: [0.35, 0.5], ramp1: 0.3, rampTex: 0.6, intensity: 1, alpha: [0.8, 0.9], fadeOut: 0.3, priority: 3 };
 const MUD_TINT: C3 = [0.09, 0.06, 0.035], MUD_GLINT: C3 = [0.32, 0.24, 0.16];
-// parts: [lx, ly, lz, sx, sy, sz] in units of R (legs ×2, torso, head, arms ×2)
+// parts: [lx, ly, lz, sx, sy, sz] in units of R — legs ×2, torso (hunched chest), belly, head (low, forward), upper arms ×2,
+// fists ×2, embedded stones ×3
 const PARTS = [
-  -0.36, 0.32, 0, 0.3, 0.42, 0.32,   0.36, 0.32, 0, 0.3, 0.42, 0.32,
-  0, 1.02, 0, 0.78, 0.78, 0.62,      0, 1.78, 0.12, 0.36, 0.33, 0.34,
-  -0.86, 0.98, 0.05, 0.27, 0.62, 0.3, 0.86, 0.98, 0.05, 0.27, 0.62, 0.3,
+  -0.32, 0.28, 0, 0.26, 0.34, 0.28,   0.32, 0.28, 0, 0.26, 0.34, 0.28,
+  0, 1.0, 0, 0.74, 0.6, 0.56,         0, 0.62, 0.03, 0.52, 0.38, 0.46,      0, 1.5, 0.24, 0.27, 0.25, 0.26,
+  -0.8, 1.02, 0.06, 0.24, 0.44, 0.26, 0.8, 1.02, 0.06, 0.24, 0.44, 0.26,
+  -0.94, 0.46, 0.16, 0.31, 0.3, 0.31, 0.94, 0.46, 0.16, 0.31, 0.3, 0.31,
+  0.34, 1.18, 0.44, 0.13, 0.11, 0.1,  -0.26, 0.82, 0.42, 0.11, 0.1, 0.09,  -0.5, 1.28, 0.3, 0.1, 0.09, 0.09,
 ];
-const NP = 6;
+const NP = 12, NP_MINI = 9, HEAD = 4;
 class MudGolemVisual extends EntityVisual {
   private parts: MeshFx[] = []; private rims: MeshFx[] = []; private fan!: MeshFx; private back!: Ribbon; private fill!: Ribbon;
   private fade = 1; private lastFlash = 0; private sinceSlam = 0; private tauntT = 0; private small = false;
@@ -274,8 +281,9 @@ class MudGolemVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.35; this.fade = 1; this.lastFlash = 0; this.sinceSlam = 0; this.tauntT = 0.3; this.small = this.mini;
     this.parts.length = this.rims.length = 0;
-    for (let i = 0; i < NP; i++) {
-      const m = this.mesh(Geo.sphere(16, 12), MUD, 'alpha', 1); m.seed = this.rng.next() * 10; this.parts.push(m);
+    const np = this.mini ? NP_MINI : NP;
+    for (let i = 0; i < np; i++) {
+      const m = this.mesh(i >= 9 ? Geo.sphere(8, 6) : Geo.sphere(16, 12), i >= 9 ? MUD_STONE : MUD, 'alpha', 1); m.seed = this.rng.next() * 10; this.parts.push(m);
       if (i === 2) { const r = this.mesh(Geo.sphere(16, 12), ALLY_RIM, 'add', 2); r.seed = m.seed; this.rims.push(r); }
     }
     this.fan = this.mesh(Geo.fan(Math.PI / 4, 0.15, 16, 4), MUD_FAN, 'alpha', 2);
@@ -292,13 +300,14 @@ class MudGolemVisual extends EntityVisual {
     const wind = smooth(0.95, 1.45, this.sinceSlam);                 // arms rise in the last half second before the next slam
     const strike = flash;                                             // arms down and forward during the slam flash
     const walk = Math.sin(this.age * 7), bob = Math.abs(walk) * 0.04 * R;
-    for (let i = 0; i < NP; i++) {
+    for (let i = 0; i < this.parts.length; i++) {
       const o = i * 6; let lx = PARTS[o] * R, ly = PARTS[o + 1] * R, lz = PARTS[o + 2] * R;
       const sx = PARTS[o + 3] * R, sy = PARTS[o + 4] * R, sz = PARTS[o + 5] * R;
       let rx = 0;
       if (i < 2) { lz += (i === 0 ? walk : -walk) * 0.12 * R; }
       else { ly += bob; }
-      if (i >= 4) { ly += wind * 0.75 * R - strike * 0.2 * R; lz += wind * 0.1 * R + strike * 0.45 * R; rx = -wind * 2.4 + strike * 1.2; }
+      if (i === 5 || i === 6) { ly += wind * 0.45 * R - strike * 0.1 * R; lz += strike * 0.25 * R; rx = -wind * 2.2 + strike * 1.0; }
+      if (i === 7 || i === 8) { ly += wind * 1.25 * R - strike * 0.25 * R; lz += wind * 0.05 * R + strike * 0.7 * R; lx *= 1 - 0.25 * wind; }
       const wx = s.x + lx * c + lz * sn, wz = s.z - lx * sn + lz * c, wy = gy + ly * rise - (1 - rise) * R * 0.6;
       const m = this.parts[i].mesh; m.position.set(wx, wy, wz); m.rotation.set(rx, yaw, 0, 'YXZ'); m.scale.set(sx * rise + 0.001, sy * rise + 0.001, sz * rise + 0.001);
       this.parts[i].alpha = this.fade;
@@ -307,16 +316,16 @@ class MudGolemVisual extends EntityVisual {
     // slam telegraph: a mud fan toward the facing during the wind-up
     const f = this.fan.mesh; f.position.set(s.x, gy + 0.05, s.z); f.rotation.set(0, yaw, 0, 'XYZ'); const fr = 4 * (this.small ? 0.6 : 1); f.scale.set(fr, 1, fr);
     this.fan.alpha = Math.max(wind * 0.8, strike) * this.fade;
-    const hp = s.dataLen > 0 ? s.data[0] : 1, head = gy + (PARTS[19] + 0.75) * R * rise;
+    const hp = s.dataLen > 0 ? s.data[0] : 1, head = gy + (PARTS[HEAD * 6 + 1] + 0.75) * R * rise;
     allyBarPose(this.back, this.fill, s.x, head, s.z, this.small ? 0.7 : 1.1, hp, rise * (this.ending ? 0 : 1));
     if (dt <= 0 || this.ending) return;
     // eyes: two warm-blue points on the head front
     em.reset(); em.groundY = gy;
     for (let k = -1; k <= 1; k += 2) {
-      const lx = k * 0.13 * R, ly = (PARTS[19] + 0.05) * R + bob, lz = (PARTS[20] + 0.3) * R;
+      const lx = k * 0.11 * R, ly = (PARTS[HEAD * 6 + 1] + 0.04) * R + bob, lz = (PARTS[HEAD * 6 + 2] + 0.24) * R;
       em.at(s.x + lx * c + lz * sn, gy + ly * rise, s.z - lx * sn + lz * c); em.size = this.small ? 0.7 : 1; sys.particles.point(EYE, 1, em);
     }
-    em.size = 1; em.at(s.x, gy + R * 0.9, s.z); sys.particles.sphere(MUD_DRIP, 4 * dt, em, R * 0.6, 0);
+    em.size = 1; em.at(s.x, gy + R * 0.9, s.z); sys.particles.sphere(MUD_DRIP, 9 * dt, em, R * 0.6, 0);
     this.tauntT -= dt;
     if (this.tauntT <= 0 && !this.small) { this.tauntT = 2; em.at(s.x, gy + 0.06, s.z); sys.particles.point(TAUNT, 1, em); }
   }
