@@ -926,7 +926,7 @@ Queued POI offers open before pending level-ups.
 |---|---|---|---|
 | `levelUp` | each level gained | 3 (+offerCards stat) spell/passive cards + mastery cards (evolve/fuse); filler specials only when exhausted | yes |
 | `chest` | chest / guardedChest POI | 75 %: 3 relics (guarded +1 rarity tier); 25 % (unguarded): 1 passive-upgrade card | yes |
-| `seal` | after a seal completes | 3 relics (seals 4/5: +1/+2 rarity tiers) | yes |
+| `seal` | after a seal completes | 3 world-law cards (`kind: 'worldLaw'`, §9.12); `canSkip` false | no |
 | `altar` | altar POI (element) | ≤ 3 cards of that element (new spell / +1 level incl. evolved/fused containing it), else its evolve/fuse, else 1 passive | yes |
 | `crucible` | crucible POI or `useCatalyst()` | ALL eligible evolve/fuse/legendary cards | no |
 | `cursedAltar` | cursed altar POI | 3 legendary-tier relics; every card shows the same `card.curse.*` cost line | yes |
@@ -1872,6 +1872,27 @@ release bundle). Every hook is inert in a normal run: the flags / tables below a
   `dismissBoss()` (boss.ts `devDismissBoss`: the boss leaves without a kill / victory / runEnd, hostile fx are cleared,
   it can be summoned again). `spawnEnemy` opts gain `ward` (REACTIONS index + 1, 0 = none) and `innate` (0–3); absent
   = the normal rolls. `triggerBoss(x, z)` centres the fight at (x, z) instead of the core (`startBoss(ctx, at)`).
+
+### 9.12 World laws (2026-12-12)
+
+A completed seal opens an offer of three `worldLaw` cards (`OfferCard.kind === 'worldLaw'`, `id` = a key of
+`WORLD_LAWS` in `src/data/worldLaws.ts`, `elements` = the law's element, `lines` = `law.<id>.d` and
+`law.interval|n=<seconds>`). The offer cannot be skipped, rerolled or banished; an owned law never returns. Picking
+one pushes it to `SimApi.worldLaws` (read-only, in pick order) and emits `announce` with key `announce.worldLaw`
+and `params.law = <id>` (the i18n layer resolves `law` to `law.<id>`).
+
+Events a law emits (presentation may give them their own look; today they fall through to the generic handlers):
+
+| law | event | notes |
+|---|---|---|
+| `collapse`, `eclipse`, `feather` | `burst` with `kind` = the law id | at the dead / landing enemy, radius 4 / 4 / 2.5 m, `power` 0.7 |
+| `updraft` | `burst` `kind: 'updraft'` | radius 3 m around the nearest enemy within 20 m |
+| `echo` | `chain` `kind: 'echo'` | two points: the reaction position → the newly shocked enemy |
+| `tempest` | the weather mana-bolt events | same strike as the mana-storm weather |
+| `conductive`, `permafrost`, `wildfire`, `spores` | `env` events of the object they spawn | puddle / frozen puddle / burning ground / poison cloud |
+
+Statuses a law applies have no owning spell (shared), so any spell may detonate them. Each law has one battlefield-wide
+timer (`interval`), so a crowd dying in one frame triggers it once.
 
 ## 10. Discrepancies found (fragment vs code — the code is documented above)
 

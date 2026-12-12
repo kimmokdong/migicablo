@@ -3,6 +3,7 @@
 import type { SimApi, SimEvent, PlayerState, EnemyStore, PickupStore, FxEntity, Offer, OfferCard, RunStats, RunConfig, InputState, SpellSlotView } from '../sim/api';
 import type { WorldData, Poi, PoiKind } from '../world/types';
 import type { ElementId } from '../data/elements';
+import { lawCard } from '../data/worldLaws';
 import { ENEMY_TYPES } from '../data/enemies';
 import { SPELLS, CAST_PROFILES, EVOLUTIONS, FUSIONS } from '../data/spells/index';
 import type { EndInfo } from './screens/types';
@@ -136,7 +137,7 @@ export function sampleOffer(kind: MockOfferKind): Offer {
     case 'evolve': return O('levelUp', pick('evolve2', 'newTidal', 'expansion'));
     case 'legendary': return O('levelUp', pick('fuse2', 'legendary', 'expansion'));
     case 'chest': return O('chest', pick('relicA', 'relicB', 'relicC'));
-    case 'seal': return O('seal', pick('relicB', 'relicD', 'relicA'));
+    case 'seal': return { ...O('seal', [lawCard('conductive', 0), lawCard('updraft', 0), lawCard('feather', 0)], false), canSkip: false };
     case 'altar': return O('altar', pick('altar1', 'newGravity', 'newTidal'));
     case 'replace': return O('altar', pick('replace', 'altar1', 'newTidal'));
     case 'crucible': return O('crucible', pick('fuse', 'evolve', 'fuse2'), false);

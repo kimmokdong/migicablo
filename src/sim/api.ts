@@ -4,6 +4,7 @@
 // The same sim runs headless in Node for balance tests.
 
 import type { ElementId } from '../data/elements';
+import type { WorldLawId } from '../data/worldLaws';
 import type { WorldData } from '../world/types';
 
 export const SIM_DT = 1 / 60;
@@ -202,7 +203,7 @@ export interface PlayerState {
   autoSlots?: number;
 }
 
-export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special'
+export type CardKind = 'newSpell' | 'spellLevel' | 'newPassive' | 'passiveLevel' | 'evolve' | 'fuse' | 'legendary' | 'relic' | 'special' | 'worldLaw'
   | 'replaceSpell';                     // M2: altar replace — `id` = new base spell, `consumes` = [replaced id], `toLevel` = starting level
 export interface OfferCard {
   key: string;                         // unique within the offer
@@ -343,6 +344,7 @@ export interface SimApi {
   readonly fx: readonly FxEntity[];
   readonly instability: number;
   readonly sealsActivated: number; readonly sealsRequired: number;
+  readonly worldLaws?: readonly WorldLawId[];
   readonly coreOpen: boolean; readonly bossActive: boolean;
   readonly pendingOffer: Offer | null;
   readonly stats: RunStats;

@@ -12,6 +12,7 @@ import { ENEMY_INDEX, INNATE } from '../data/enemies';
 import { REACTION_COUNT } from '../data/reactions';
 import { OBJECTIVES, DIRECTOR } from '../data/director';
 import type { ElementId } from '../data/elements';
+import type { WorldLawId } from '../data/worldLaws';
 import { Walk } from '../world/types';
 import { EventQueue } from './events';
 import { createEnemyStore, reapEnemies } from './enemyStore';
@@ -195,6 +196,7 @@ export class Sim implements SimApi {
   get fx(): readonly FxEntity[] { return this.ctx.fx.active; }
   get instability(): number { return this.ctx.progress.instability; }
   get sealsActivated(): number { return this.ctx.progress.sealsActivated; }
+  get worldLaws(): readonly WorldLawId[] { return this.ctx.offers.laws; }
   get sealsRequired(): number { return this.ctx.progress.sealsRequired; }
   get coreOpen(): boolean { return this.ctx.progress.coreOpen; }
   get bossActive(): boolean { return this.ctx.progress.bossActive; }

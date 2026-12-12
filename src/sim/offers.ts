@@ -9,6 +9,7 @@
 //   levelUpCandidates(ctx) / masteryCandidates(ctx)  ctx → weighted cards (weights per §5.3)
 // Card `lines` format: see tools/sim/fx_fragments/W4.md ("key" or "key|k=v;k2=v2", values are numbers or ids).
 import { Rng } from '../core/rng';
+import { LAW_IDS, WORLD_LAWS, lawCard, type WorldLawId } from '../data/worldLaws';
 import type { ModPatch, PassiveDef, RelicDef, SpellDef } from '../data/defs';
 import { ELEMENT_IDS, ELEMENTS, pairKey, type ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
@@ -74,6 +75,8 @@ export interface MasteryTracker {
 }
 
 export interface OfferRt {
+  laws: WorldLawId[];
+  lawReady: Partial<Record<WorldLawId, number>>;
   pending: Offer | null;
   pool: ElementId[];            // per-run element pool (세계의 마력), element-index order
   passives: PassiveView[];      // owned passives (authoritative; mods.ts mirrors into player.passiveViews)
@@ -121,7 +124,7 @@ export function createOffers(ctx: SimCtx): OfferRt {
     ctx.player.banishes = OFFER_TUNING.startBanishes;
   }
   return {
-    pending: null, pool, passives: [], relics: [], maxHpMultiplier: 1, banished: new Set(), queue: [], active: null,
+    pending: null, pool, passives: [], relics: [], laws: [], lawReady: {}, maxHpMultiplier: 1, banished: new Set(), queue: [], active: null,
     nextId: 1, mastery: createMasteryTracker(), levelUps: 0, autoCastShown: false,
   };
 }
@@ -165,7 +168,7 @@ export interface OfferGenInput {
   guaranteed?: WeightedCard[];  // one of these is drawn first (mastery guarantee / pity)
   filler?: WeightedCard[];      // special cards, only when candidates run out
   keep?: readonly OfferCard[];  // cards already in the offer (banish redraw)
-  rarityBoost?: number;         // relic draws: + rarity tiers (guarded chest, seals 4/5)
+  rarityBoost?: number;         // relic draws: + rarity tiers (guarded chest)
   luck?: number;                // relic draws: shifts rarity weights toward rare (×(1+luck)^tier)
 }
 
@@ -499,12 +502,12 @@ export function levelUpCandidates(ctx: SimCtx): WeightedCard[] {
 
 function relicCandidates(ctx: SimCtx, request: OfferRequest): WeightedCard[] {
   const source = request.reason;
-  if (source !== 'seal' && source !== 'chest' && source !== 'cursedAltar') return [];
+  if (source !== 'chest' && source !== 'cursedAltar') return [];
   const owned = (id: string) => ctx.offers.relics.some(r => r.id === id);
   const out: WeightedCard[] = [];
   for (const id in RELICS) {
     const def = RELICS[id];
-    if (owned(id) || !(def.source ?? ['chest', 'seal']).includes(source)) continue;
+    if (owned(id) || !(def.source ?? ['chest']).includes(source)) continue;
     out.push(weighted(relicCard(def, request.curseCost)));
   }
   // Cursed altar fallback once every cursed relic is owned: any remaining legendary relic.
@@ -551,13 +554,21 @@ function cardsFor(ctx: SimCtx, request: OfferRequest, guaranteedKeys: readonly s
     }
     case 'cursedAltar':
       return draw({ count: OFFER_TUNING.relicChoices, candidates: relicCandidates(ctx, request), filler });
-    case 'chest':
     case 'seal': {
+      const owned = ctx.offers.laws;
+      const pool = rng.shuffle(LAW_IDS.filter(id => !owned.includes(id)));
+      const picks = pool.slice(0, 3);
+      if (!picks.some(id => WORLD_LAWS[id].free)) {
+        const free = pool.find(id => WORLD_LAWS[id].free);
+        if (free) picks[2] = free;
+      }
+      return picks.map(id => lawCard(id, owned.length));
+    }
+    case 'chest': {
       const upgrades = allowed(ctx, passiveCandidates(ctx)).filter(({ card }) => card.kind === 'passiveLevel');
       if (request.passiveChest && upgrades.length > 0) return draw({ count: 1, candidates: upgrades });
       const relics = relicCandidates(ctx, request);
-      const rarityBoost = request.reason === 'chest' ? (isGuarded(ctx, request) ? 1 : 0)
-        : Math.max(0, ctx.progress.sealsActivated - 3);              // seals 4/5 → +1/+2 rarity
+      const rarityBoost = isGuarded(ctx, request) ? 1 : 0;
       if (relics.length > 0) return draw({ count: OFFER_TUNING.relicChoices, candidates: relics, rarityBoost, luck: ctx.mods.luck });
       return draw({ count: keep.length + 1, candidates: upgrades, filler });
     }
@@ -596,11 +607,11 @@ function openOffer(ctx: SimCtx, request: OfferRequest): boolean {
     if (request.reason === 'crucible') ctx.events.push({ t: 'announce', key: 'announce.crucibleEmpty' });
     return false;
   }
-  const redraw = request.reason !== 'crucible';
+  const redraw = request.reason !== 'crucible' && request.reason !== 'seal';
   offers.active = request;
   offers.pending = {
     id: offers.nextId++, reason: request.reason, cards,
-    canReroll: redraw && player.rerolls > 0, canBanish: redraw && player.banishes > 0, canSkip: true,
+    canReroll: redraw && player.rerolls > 0, canBanish: redraw && player.banishes > 0, canSkip: request.reason !== 'seal',
   };
   if (request.reason === 'levelUp') { noteMasteryShown(offers.mastery, cards); noteAutoCast(ctx, cards); }
   return true;
@@ -635,6 +646,14 @@ export function chooseOffer(ctx: SimCtx, cardKey: string): void {
   if (!card || !active) return;
   let applied = false;
   switch (card.kind) {
+    case 'worldLaw': {
+      const id = LAW_IDS.find(key => key === card.id);
+      if (!id || active.reason !== 'seal' || ctx.offers.laws.includes(id)) return;
+      ctx.offers.laws.push(id);
+      ctx.events.push({ t: 'announce', key: 'announce.worldLaw', params: { law: id } });
+      applied = true;
+      break;
+    }
     case 'newSpell': applied = grantSpell(ctx, card.id, 1); break;
     case 'spellLevel': applied = levelUpSpell(ctx, card.id); break;
     case 'newPassive':

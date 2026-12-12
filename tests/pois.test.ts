@@ -18,7 +18,10 @@ function step(sim: Sim, inp: InputState, n: number, each?: () => void): SimEvent
   const ev: SimEvent[] = [];
   for (let k = 0; k < n; k++) {
     sim.step(inp);
-    while (sim.pendingOffer) sim.skipOffer();
+    while (sim.pendingOffer) {
+      if (sim.pendingOffer.canSkip) sim.skipOffer();
+      else sim.chooseOffer(sim.pendingOffer.cards[0].key);
+    }
     ev.push(...sim.drainEvents());
     each?.();
   }
@@ -117,6 +120,8 @@ test('seal: interact inside the start radius starts it; pause / resume keep prog
   const done = checkView(sim, k);
   assert.equal(done.state, 'done'); assert.equal(done.progress, 1); assert.equal(done.usable, false); assert.equal(done.reason, 'poi.sealDone');
   assert.equal(sim.sealsActivated, 1);
+  assert.equal(sim.worldLaws.length, 1);
+  assert.equal(sim.player.relics.length, 0);
   // the done state is held: walking away / interacting again keeps phase 3, no more events
   place(sim, k, 20); ev = step(sim, input(true), 60, () => checkView(sim, k));
   place(sim, k, 2); ev.push(...step(sim, input(true), 60, () => checkView(sim, k)));

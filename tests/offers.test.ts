@@ -10,7 +10,7 @@ import type { SimCtx, SpellSlotRt } from '../src/sim/ctx';
 import { EventQueue } from '../src/sim/events';
 import { createMods, grantPassive, grantRelic, recomputeMods } from '../src/sim/mods';
 import {
-  banishOffer, beginMasteryLevel, buildElementPool, createMasteryTracker, createOffers, endMasteryLevel, generateCards,
+  banishOffer, beginMasteryLevel, buildElementPool, chooseOffer, createMasteryTracker, createOffers, endMasteryLevel, generateCards,
   levelUpCandidates, noteMasteryShown, OFFER_TUNING, queueOffer, rerollOffer, skipOffer, updateOffers, type WeightedCard,
 } from '../src/sim/offers';
 
@@ -274,8 +274,12 @@ test('chest / seal / cursed altar / altar offers', () => {
   let offer = ctx.offers.pending!;
   assert.equal(offer.reason, 'seal');
   assert.equal(offer.cards.length, 3);
-  assert.ok(offer.cards.every(c => c.kind === 'relic'));
+  assert.ok(offer.cards.every(c => c.kind === 'worldLaw'));
+  assert.equal(offer.canSkip || offer.canReroll || offer.canBanish, false);
   skipOffer(ctx);
+  assert.equal(ctx.offers.pending, offer);
+  chooseOffer(ctx, offer.cards[0].key);
+  assert.deepEqual(ctx.offers.laws, [offer.cards[0].id]);
 
   queueOffer(ctx, 'cursedAltar');
   updateOffers(ctx);

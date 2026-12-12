@@ -2,7 +2,9 @@
 import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, passiveName, relicName } from '../../i18n/index';
 import { saveStore } from '../saveStore';
-import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon } from '../icons';
+import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon, elementIcon } from '../icons';
+import { setTip } from '../tooltip';
+import { WORLD_LAWS } from '../../data/worldLaws';
 import { navBtn, backBtn, escBack, pips } from './common';
 import type { ScreenFactory, ScreenCtx } from './types';
 import { StatusPanel } from '../statusPanel';
@@ -133,6 +135,18 @@ export const pauseScreen: ScreenFactory = (ctx) => {
       h('div', 'caption build-swap-hint', { text: t('pause.swapHint') }),
       h('div', 'section-title', { text: t('pause.passives') }), passives,
       h('div', 'section-title', { text: t('pause.relics') }), relics);
+    if (run.sim.worldLaws?.length) {
+      const laws = h('div', 'build-relics');
+      for (const id of run.sim.worldLaws) {
+        const { element, interval } = WORLD_LAWS[id];
+        const title = t(`law.${id}`), icon = elementIcon(element), accent = elUi(element);
+        const chip = h('span', 'build-relic build-law', { 'data-nav': '', tabindex: '0', style: `--rc:${accent}` },
+          h('span', 'build-relic-ico', { html: icon }), title);
+        laws.append(setTip(chip, () => ({ title, icon, accent, kicker: t('term.worldLaw'),
+          body: [t(`law.${id}.d`)], foot: t('law.interval', { n: interval }) })));
+      }
+      build.append(h('div', 'section-title', { text: t('term.worldLaw') }), laws);
+    }
   }
   const el = h('div', 'screen pause-screen', null, h('div', 'backdrop'),
     h('div', 'pause-left', null, h('div', 'pause-title display gold-text', { text: t('pause.title') }), h('div', 'rule'), menu),

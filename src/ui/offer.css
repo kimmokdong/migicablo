@@ -302,6 +302,11 @@ html.ui-art .c-medal .m-inner { inset: 1rem; }
 .card .c-lv.up .arrow { font-size: var(--fs-s); }
 .card .c-lv.up .to { color: #fff4d0; font-size: 1.35rem; text-shadow: 0 0 0.7rem color-mix(in srgb, var(--c) 60%, transparent); }
 .card .c-lines li.lead { color: #fff6e0; font-size: var(--fs-s); }
+.card.k-worldLaw { min-height: 25rem; }
+.card.k-worldLaw .c-lines { gap: 0.7rem; text-align: center; }
+.card.k-worldLaw .c-lines li { padding: 0; color: var(--text-2); word-break: keep-all; }
+.card.k-worldLaw .c-lines li.lead { color: #fff6e0; line-height: 1.65; font-size: 1rem; }
+.card.k-worldLaw .c-lines li::before { display: none; }
 .card .c-lines li.stat { display: grid; grid-template-columns: 1fr auto 0.9rem auto; align-items: baseline; gap: 0 0.3rem; }
 .card .c-lines li.stat .sl { min-width: 0; }
 .card .c-lines li.stat .sv-from { color: var(--text-3); text-align: right; white-space: nowrap; }

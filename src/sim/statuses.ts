@@ -15,7 +15,8 @@ import { RESONANCE } from '../data/environment';
 import { SIM_DT, EnemyState } from './api';
 import { EF, type EnemyRt } from './enemyStore';
 import { hitEnemy, KILL, type HitSpec } from './combat';
-import { weatherMul, weatherAdd, resonanceFactor } from './environment';
+import { weatherMul, weatherAdd, resonanceFactor, lawGround } from './environment';
+import { hasLaw, triggerLaw } from './worldLaws';
 import { queryCircle } from './spatial';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -323,7 +324,7 @@ function applyStatusRaw(ctx: SimCtx, i: number, status: ExtStatusId, power: numb
       if (boss) break;
       if (elite) { applyStatus(ctx, i, 'stagger', 1, STATUS.stagger.duration, depth); break; }
       if (e.airIcd[i] > 0) break;
-      const d = Math.min(STATUS.airborne.max, Math.max(STATUS.airborne.min, dur)) * weatherMul(ctx, 'airborneDuration');
+      const d = Math.min(STATUS.airborne.max, Math.max(STATUS.airborne.min, dur)) * weatherMul(ctx, 'airborneDuration') * (hasLaw(ctx, 'feather') ? 1.5 : 1);
       isNew = e.airT[i] <= 0;
       if (d > e.airT[i]) e.airT[i] = d;
       e.airIcd[i] = STATUS.airborne.icd;
@@ -461,7 +462,13 @@ export function updateStatuses(ctx: SimCtx): void {
     if (e.ravenT[i] > 0) { e.ravenT[i] -= dt; if (e.ravenT[i] <= 0) { e.ravenT[i] = 0; e.ravenN[i] = 0; } }
     if (e.staggerT[i] > 0) { e.staggerT[i] -= dt; if (e.staggerT[i] < 0) e.staggerT[i] = 0; }
     if (e.staggerIcd[i] > 0) e.staggerIcd[i] -= dt;
-    if (e.airT[i] > 0) { e.airT[i] -= dt; if (e.airT[i] < 0) e.airT[i] = 0; }
+    if (e.airT[i] > 0) {
+      e.airT[i] -= dt;
+      if (e.airT[i] <= 0) {
+        e.airT[i] = 0;
+        if (triggerLaw(ctx, 'feather')) lawPulse(ctx, i, 'feather');
+      }
+    }
     if (e.airIcd[i] > 0) e.airIcd[i] -= dt;
     if (e.pullT[i] > 0) { e.pullT[i] -= dt; if (e.pullT[i] <= 0) { e.pullT[i] = 0; e.pullStr[i] = 0; } }
     if (e.groundedT[i] > 0) e.groundedT[i] -= dt;
@@ -581,8 +588,30 @@ function nearestN(ctx: SimCtx, i: number, r: number, n: number, filter?: (k: num
   return take;
 }
 
+function lawPulse(ctx: SimCtx, i: number, id: 'collapse' | 'eclipse' | 'feather'): void {
+  const e = ctx.enemies, x = e.x[i], z = e.z[i];
+  const radius = id === 'feather' ? 2.5 : 4;
+  const n = queryCircle(ctx, x, z, radius, QD);
+  const prev = setStatusSource(0);
+  for (let j = 0; j < n; j++) {
+    const k = QD[j];
+    if (k === i) continue;
+    if (id === 'collapse') applyPull(ctx, k, x, z, 7, 0.35);
+    else if (id === 'eclipse') applyStatus(ctx, k, 'curse', STATUS.curse.power, 3, 1);
+    else applyStatus(ctx, k, 'stagger', 1, 0.35, 1);
+  }
+  setStatusSource(prev);
+  const element = id === 'collapse' ? 'gravity' : id === 'eclipse' ? 'dark' : 'wind';
+  ctx.events.push({ t: 'burst', kind: id, x, y: e.y[i], z, radius, elements: [element], power: 0.7 });
+}
+
 export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null): void {
   const e = statusColumns(ctx.enemies);
+  if (ctx.offers?.laws?.length) {
+    lawGround(ctx, i);
+    if (triggerLaw(ctx, 'collapse')) lawPulse(ctx, i, 'collapse');
+    if (triggerLaw(ctx, 'eclipse')) lawPulse(ctx, i, 'eclipse');
+  }
   const prevSrc = OWNER.cur;
   const depth = Math.min(COMBAT.maxDepth, KILL.depth + 1);
   // ---- Burn: fire resonance (1 neighbour, 2 boosted) / relic burnSpreadsOnDeath (3 within 3 m)

@@ -8,13 +8,14 @@
 import { gainMana, healPlayer } from './player';
 import { MANA } from '../data/spells/cast';
 import type { SimCtx } from './ctx';
+import { triggerLaw } from './worldLaws';
 import type { ElementId } from '../data/elements';
 import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, REACTION_PRIMERS, REACTION_SCALE, STATUS, type ReactionRule } from '../data/reactions';
 import { EnemyState } from './api';
 import type { EnemyRt } from './enemyStore';
 import { hitEnemy, type HitSpec } from './combat';
-import { applyStatus, statusColumns, statusOwner, statusSourceIndex, burnDps, isBoss, type StatusColumns } from './statuses';
-import { queryCircle } from './spatial';
+import { applyStatus, setStatusSource, statusColumns, statusOwner, statusSourceIndex, burnDps, isBoss, type StatusColumns } from './statuses';
+import { nearestEnemy, queryCircle } from './spatial';
 import { weatherMul, weatherAdd } from './environment';
 
 type ERt = EnemyRt & StatusColumns;
@@ -572,6 +573,16 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const myEv = EVS[lvl] as { count: number } | null;     // (set by emit during the switch)
   if (myEv) myEv.count = aff;                           // one event per reaction, carrying the crowd it affected
   reactionMana(ctx, src, aff);
+  // 전장 효과로 감전만 전파한다. 추가 타격이나 반응 보상은 발생하지 않는다.
+  if (triggerLaw(ctx, 'echo')) {
+    const target = nearestEnemy(ctx, x, z, 6, e.id[i]);
+    if (target >= 0) {
+      const prev = setStatusSource(0);
+      applyStatus(ctx, target, 'shock', 1, 3, depth);
+      setStatusSource(prev);
+      ctx.events.push({ t: 'chain', kind: 'echo', points: [x, y, z, e.x[target], e.y[target] + 1, e.z[target]], elements: EL.lightning, power: 0.8 });
+    }
+  }
 }
 
 /** Combat v3 (2026-12-12): a reaction caused by a player spell refunds MANA.reactionPerEnemy × the enemies it affected,

@@ -172,7 +172,7 @@ export class OfferView {
       b.disabled = !enabled;
       b.addEventListener('click', () => { if (!this.locked) on(); });
       b.addEventListener('mouseenter', () => this.sound('hover'));
-      this.actions.append(b);
+      if (offer.reason !== 'seal') this.actions.append(b);
       return b;
     };
     this.btnReroll = mkBtn('Z', t('offer.reroll'), p?.rerolls ?? 0, null, () => this.reroll(), offer.canReroll && (p?.rerolls ?? 0) > 0);
@@ -303,7 +303,7 @@ export class OfferView {
       const fresh = newReactions(c.id, c.toLevel || 1, ownedSpells(this.player), c.consumes ?? []);
       if (fresh.length) lvRow.append(newReactionBadge(fresh));
     }
-    card.append(lvRow);
+    if (c.kind !== 'worldLaw') card.append(lvRow);
     card.append(h('div', 'divider'));
 
     // change lines
@@ -653,6 +653,7 @@ export class OfferView {
     switch (c.kind) {
       case 'newPassive': case 'passiveLevel': return passiveIcon(c.id);
       case 'relic': return relicIcon(c.id);
+      case 'worldLaw': return elementIcon(c.elements[0]);
       case 'special': return c.id === 'heal' ? uiIcon('heart') : c.id === 'catalyst' ? uiIcon('catalyst') : uiIcon('shard');
       default: return spellIcon(c.id);
     }
@@ -661,13 +662,14 @@ export class OfferView {
     switch (c.kind) {
       case 'newPassive': case 'passiveLevel': return passiveName(c.id);
       case 'relic': return relicName(c.id);
+      case 'worldLaw': return t(`law.${c.id}`);
       case 'special': return has(`special.${c.id}.name`) ? t(`special.${c.id}.name`) : c.id;
       default: return spellName(c.id);
     }
   }
   private maxLevelFor(c: OfferCard): number {
     if (c.kind === 'newPassive' || c.kind === 'passiveLevel') return PASSIVES[c.id]?.maxLevel ?? 3;
-    if (c.kind === 'relic' || c.kind === 'special') return 0;
+    if (c.kind === 'relic' || c.kind === 'special' || c.kind === 'worldLaw') return 0;
     return SPELLS[c.id]?.maxLevel ?? (c.kind === 'newSpell' || c.kind === 'spellLevel' ? 5 : 3);
   }
 

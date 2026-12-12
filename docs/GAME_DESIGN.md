@@ -169,8 +169,11 @@ All spell/passive balance assumes this budget; the XP curve is tuned to it (firs
 - Reward: **Relic choice (1 of 3)** + one **Insight** about the Calamity (element, a weakness, one attack pattern) +
   full XP vacuum.
 - Cost: **Instability +1** (global enemy HP/damage +10%, spawn budget +8%, unlocks the next mutation tier).
-- Optional Seals 4 and 5: each strips one **Ward** from the Calamity (removes a boss modifier) and offers a
-  higher-rarity relic — but adds Instability. Rushing 3 seals is fast but leaves a harder boss; clearing 5 costs time
+- Every seal offers a **World Law** (3 of the 10 in `src/data/worldLaws.ts`, pick one, no skip / reroll / banish; at least
+  one of the three works without any particular spell or status). A law changes the whole battlefield for the rest of
+  the run. Relics now come only from chests and cursed altars (2026-12-12).
+- Optional Seals 4 and 5: each strips one **Ward** from the Calamity (removes a boss modifier) and adds one more
+  World Law — but adds Instability. Rushing 3 seals is fast but leaves a harder boss; clearing 5 costs time
   against the Collapse clock. Neither is always right.
 
 ### Exploration objects (all placed by seeded worldgen, all optional)

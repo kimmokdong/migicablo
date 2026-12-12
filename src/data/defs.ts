@@ -141,7 +141,7 @@ export interface RelicDef {
   rarity: 0 | 1 | 2 | 3;
   patch: ModPatch;                     // rules[] = rule-changer flags consumed by sim systems (documented in relics.ts)
   lines: string[];
-  source?: Array<'chest' | 'seal' | 'cursedAltar'>;
+  source?: Array<'chest' | 'cursedAltar'>;
 }
 export interface CharacterDef {
   id: string; nameKo: string; i18n: string;

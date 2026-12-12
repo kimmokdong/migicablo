@@ -4,6 +4,7 @@
 // charge/beam) are mirrored by world-zone FxEntities (owner −1, beh 'envState', kind = state key) so the renderer can
 // show their duration; every world reaction emits an `env` event whose kind is the §6 key.
 import type { SimCtx } from './ctx';
+import { hasLaw, triggerLaw } from './worldLaws';
 import type { ElementId } from '../data/elements';
 import type { Weather } from '../world/types';
 import { EnvTag } from '../world/types';
@@ -268,7 +269,7 @@ function triggerObj(ctx: SimCtx, o: EnvObjRt, element: ElementId, depth: number,
         for (let k = 0; k < env.objs.length; k++) {
           const p = env.objs[k];
           if (p === o || !p.alive || p.kind !== 'puddle' || p.stateKind || p.consumed > 0) continue;
-          const dx = p.x - o.x, dz = p.z - o.z, rr = ENV.electrifyArcRange + p.r + o.r;
+          const dx = p.x - o.x, dz = p.z - o.z, rr = ENV.electrifyArcRange * (hasLaw(ctx, 'conductive') ? 2 : 1) + p.r + o.r;
           if (dx * dx + dz * dz > rr * rr) continue;
           p.cd = r.cooldown;
           startState(ctx, p, r.env, r.duration, d1);
@@ -441,6 +442,31 @@ function consume(ctx: SimCtx, o: EnvObjRt, respawn: number): void {
 const TS: HitSpec = mk();
 const BS: HitSpec = mk();
 
+/** 사망 지점에 생긴 장판도 기존 날씨와 지형 반응을 그대로 사용한다. */
+export function lawGround(ctx: SimCtx, i: number): void {
+  const e = ctx.enemies;
+  const x = e.x[i], z = e.z[i];
+  const ice = e.wetT[i] > 0 && triggerLaw(ctx, 'permafrost');
+  const water = triggerLaw(ctx, 'conductive');
+  if (ice || water) {
+    const o = spawnPuddle(ctx, x, z, ice ? 2.4 : 1.6, 5);
+    if (o && ice) {
+      startState(ctx, o, 'puddleFreeze', 4, 1);
+      o.cd = 4;
+      emitEnv(ctx, 'puddleFreeze', x, z, o.r);
+    }
+  }
+  if (e.burnT[i] > 0 && triggerLaw(ctx, 'wildfire')) {
+    const o = addDynamicEnv(ctx, 'dryBrush', x, z, ENV.igniteRadius, 3, null);
+    if (o) {
+      o.cd = o.life;
+      startState(ctx, o, 'flammableIgnite', o.life, 1);
+      emitEnv(ctx, 'flammableIgnite', x, z, o.r);
+    }
+  }
+  if (e.poisonN[i] > 0 && triggerLaw(ctx, 'spores')) spawnCloud(ctx, x, z, 2.5, 4);
+}
+
 export function updateEnv(ctx: SimCtx): void {
   const env = ctx.env;
   if (!env) return;
@@ -463,6 +489,16 @@ export function updateEnv(ctx: SimCtx): void {
   }
   const w = rule(ctx);
   // ---- weather pulses
+  if (triggerLaw(ctx, 'tempest')) manaStrike(ctx);
+  if (triggerLaw(ctx, 'updraft')) {
+    const i = nearestTo(ctx, ctx.player.x, ctx.player.z, 20);
+    if (i >= 0) {
+      const e = ctx.enemies, x = e.x[i], z = e.z[i];
+      const q = QE[0], n = queryCircle(ctx, x, z, 3, q);
+      for (let j = 0; j < n; j++) applyStatus(ctx, q[j], 'airborne', 1, 0.8, 1);
+      ctx.events.push({ t: 'burst', kind: 'updraft', x, y: e.y[i], z, radius: 3, elements: EL1.wind, power: 1 });
+    }
+  }
   if (w.manaBolt) { env.manaT += dt; if (env.manaT >= w.manaBolt) { env.manaT -= w.manaBolt; manaStrike(ctx); } }
   if (w.rainWetInterval) { env.rainT += dt; if (env.rainT >= w.rainWetInterval) { env.rainT -= w.rainWetInterval; rainWet(ctx); } }
   if (w.galeBurnSpread) { env.galeT += dt; if (env.galeT >= w.galeBurnSpread) { env.galeT -= w.galeBurnSpread; galeSpread(ctx); } }

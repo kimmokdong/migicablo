@@ -35,6 +35,7 @@ function fmtParam(k: string, v: string | number): string {
   if (typeof v === 'number') return fmtNumber(v);
   if (k === 'element' || k === 'resonance') return elementName(v as ElementId);
   if (k === 'weather') return t(`weather.${v}`);
+  if (k === 'law') return t(`law.${v}`);
   if (k === 'timeOfDay') return t(`tod.${v}`);
   if (k === 'id' || k === 'a' || k === 'b' || k === 'old') return anyName(v);
   return v;

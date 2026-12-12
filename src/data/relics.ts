@@ -29,7 +29,7 @@
 import type { ModPatch, RelicDef } from './defs';
 
 type Source = NonNullable<RelicDef['source']>;
-const STANDARD: Source = ['chest', 'seal'];
+const STANDARD: Source = ['chest'];
 const CURSED: Source = ['cursedAltar'];
 
 function relic(id: string, nameKo: string, rarity: RelicDef['rarity'], patch: ModPatch, source: Source = STANDARD): RelicDef {
