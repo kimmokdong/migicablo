@@ -15,7 +15,21 @@ import { BALANCE, xpNext } from '../../src/data/balance';
 import { STATUS, COMBAT } from '../../src/data/reactions';
 import { OFFER_TUNING } from '../../src/sim/offers';
 import { DEFAULT_KEYS, keyLabel } from '../../src/core/bindings';
-import { t, has, formatLine } from '../../src/i18n/index';
+import { t, has, formatLine, spellName } from '../../src/i18n/index';
+import { WEATHER, MANA_PHASE } from '../../src/data/environment';
+
+/** Weather sentence with its numbers filled from data — the same parameters as `weatherText` in src/ui/glossary.ts
+ *  (that module pulls in DOM code, so the manual builder repeats the small parameter table here). */
+function weatherDesc(w: string): string {
+  const rule = (WEATHER as Record<string, Record<string, number>>)[w] ?? {};
+  const p: Record<string, string | number> = {
+    prism: spellName('prismRay'), tidal: spellName('tidalWave'), miasma: spellName('miasma'), umbral: spellName('umbralField'),
+    well: spellName('gravityWell'), spires: spellName('stoneSpires'),
+    phaseCdPct: Math.round((1 - MANA_PHASE.cooldown) * 100), phaseDmgPct: Math.round((MANA_PHASE.damage - 1) * 100),
+  };
+  for (const [k, v] of Object.entries(rule)) { p[k] = v; p[`${k}Pct`] = Math.round(Math.abs(v - 1) * 100); p[`${k}Abs`] = Math.abs(v); }
+  return has(`weather.${w}.desc`) ? t(`weather.${w}.desc`, p) : '';
+}
 import type { ModPatch, SpellDef } from '../../src/data/defs';
 
 const esc = (s: unknown): string => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -514,7 +528,7 @@ sec('world', '12. 세계와 환경', `
 <h3>시간대</h3>
 <p>${TODS.map((x) => esc(t(`tod.${x}`))).join(' · ')}. 조명과 분위기만 바꾸고 전투 규칙에는 영향이 없습니다.</p>
 <h3>날씨</h3>
-${table(['날씨', '효과'], WEATHERS.map((w) => [`<b>${esc(t(`weather.${w}`))}</b>`, esc(t(`weather.${w}.desc`))]))}
+${table(['날씨', '효과'], WEATHERS.map((w) => [`<b>${esc(t(`weather.${w}`))}</b>`, esc(weatherDesc(w))]))}
 <h3>세계 반응 — 마법이 세계의 사물과 반응한다</h3>
 <p>마법은 적뿐 아니라 <b>세계에 놓인 것</b>과도 반응합니다. 웅덩이·독구름·잔해처럼 마법이 만들어 내는 것도 있고, 수정·마른 덤불·열기 분출구·마력 도관처럼 지형에 처음부터 놓인 것도 있습니다. 웅덩이는 지형에도 있고, 폭우 날씨에서는 더 커집니다.</p>
 ${table(['세계의 사물', '닿는 원소', '일어나는 일'], [
