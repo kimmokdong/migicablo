@@ -100,7 +100,7 @@ interface Row {
   policy: string; seed: string; survived: number; died: boolean; kills: number; manaSpent: number; kpm: number;
   lowMana: number; rapidFire: number; rapidHeldSteps: number; rapidCadence: number;
   dmgTotal: number; shareReaction: number; shareDot: number; topSpell: string; shareTop: number;
-  manaIn: Record<string, number>; bossHurt: Record<string, number>; bossDmg: Record<string, number>; bossPhaseEnd: number; bossDeath: Record<string, number> | null; bossFight: number; ttkT: Array<[number, string, number]>; bossTtk: number; bossStart: number; offerLog: Array<{ t: number; lv: number; reason: string; kinds: string[] }>; picks: Array<{ t: number; reason: string; kind: string }>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
+  manaIn: Record<string, number>; bossHurt: Record<string, number>; bossDmg: Record<string, number>; bossCast: string; bossPhaseEnd: number; bossDeath: Record<string, number> | null; bossFight: number; ttkT: Array<[number, string, number]>; bossTtk: number; bossStart: number; offerLog: Array<{ t: number; lv: number; reason: string; kinds: string[] }>; picks: Array<{ t: number; reason: string; kind: string }>; ttk: { trash: number[]; mid: number[]; elite: number[] }; elems: number[];
   spells: string[]; reactions: number; crowd: number; wardBreaks: number;
 }
 
@@ -200,6 +200,8 @@ function run(policy0: string, seed: string): Row {
   const bossDmg: Record<string, number> = {};
   const hitsBy: Record<string, { n: number; d: number; casts: number }> = {};
   const bossRecent: Array<[number, string, number]> = [];
+  // fifth pass: what the bot does in the fight — casts per spell, held-button steps per slot, low-mana share, distance
+  const bossCasts: Record<string, number> = {}, bossHeld: Record<string, number> = {}; let bossSteps = 0, bossLow = 0, bossDist = 0;
   const ctx = sim.ctx;
   (ctx.hooks.onHit ??= []).push((c, i, spec, amount) => {
     if (spec.world || !(amount > 0)) return;
@@ -253,7 +255,18 @@ function run(policy0: string, seed: string): Row {
     // held rapid slots: seconds held and casts made (cadence share = casts / (held seconds / cooldown))
     const slots = ctx.spells.slots, views = sim.player.spells;
     const c0 = slots.map(s => s.castCount), ready = slots.map(s => s.cooldown - ctx.dt <= 0);
+    const cb0 = bossT0 >= 0 && sim.ctx.boss.active ? slots.map(s => s.castCount) : null;
     sim.step(input);
+    if (cb0) {
+      bossSteps++;
+      if (ctx.player.mana < ctx.player.maxMana * 0.2) bossLow++;
+      const e = ctx.enemies; for (let i = 0; i < e.count; i++) if (e.elite[i] === 3) { bossDist += Math.hypot(e.x[i] - ctx.player.x, e.z[i] - ctx.player.z); break; }
+      for (let s = 0; s < slots.length && s < cb0.length; s++) {
+        const id = slots[s].id;
+        bossCasts[id] = (bossCasts[id] ?? 0) + slots[s].castCount - cb0[s];
+        if (((input.cast ?? 0) & (1 << s)) !== 0) bossHeld[id] = (bossHeld[id] ?? 0) + 1;
+      }
+    }
     for (let s = 0; s < slots.length && s < c0.length; s++) {
       if (views[s]?.input !== 'rapid' || !slots[s]) continue;
       const held = ((input.cast ?? 0) & (1 << s)) !== 0 || (ctx.spells.autoOn[s] && views[s].auto);
@@ -304,6 +317,7 @@ function run(policy0: string, seed: string): Row {
     lowMana: low / Math.max(1, n), rapidFire: heldReady ? heldFired / heldReady : NaN, rapidHeldSteps: heldReady, rapidCadence: heldSec ? heldCasts / heldSec : NaN,
     dmgTotal: total, shareReaction: (st.damageReaction ?? 0) / Math.max(1, total), shareDot: (st.damageDot ?? 0) / Math.max(1, total), topSpell: top, shareTop: topD / Math.max(1, total),
     manaIn: { ...(st.manaIn ?? {}) }, offerLog, picks, ttkT, bossTtk, bossStart: bossT0, bossHurt, bossDmg, bossPhaseEnd: bossPhase,
+    bossCast: bossSteps ? `${Object.keys(bossCasts).map(k => `${k} ${bossCasts[k]}c/${Math.round(100 * (bossHeld[k] ?? 0) / bossSteps)}%held`).join(' · ')} | mana<20% ${Math.round(100 * bossLow / bossSteps)}% | dist ${(bossDist / bossSteps).toFixed(1)} m` : '',
     bossDeath: !sim.player.alive && bossT0 >= 0 ? (() => { const o: Record<string, number> = {}; for (const [t, k, a] of bossRecent) if (t >= sim.time - 6) o[k] = (o[k] ?? 0) + a; return o; })() : null,
     bossFight: bossT0 >= 0 ? (Number.isFinite(bossTtk) ? bossTtk : sim.time - bossT0) : NaN, ttk, elems, spells: sim.player.spells.map(v => `${v.id}${v.level}`), reactions, crowd: crowdN ? crowdSum / crowdN : NaN, wardBreaks: st.reactionCounts.wardBreak ?? 0,
   };
@@ -368,6 +382,7 @@ if (BOSS_AT > 0) {
     const tot = Object.values(r.bossDmg).reduce((a, b) => a + b, 0) || 1;
     const dealt = Object.entries(r.bossDmg).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} ${Math.round(v / tot * 100)}%`).join(' · ');
     console.log(`  ${r.policy} ${r.seed}: boss damage by source: ${dealt}`);
+    if (r.bossCast) console.log(`  ${r.policy} ${r.seed}: in the fight: ${r.bossCast}`);
     console.log(`  ${r.policy} ${r.seed}: ${Number.isFinite(r.bossTtk) ? `killed in ${f1(r.bossTtk)} s` : `not killed (${f1(r.bossFight)} s, phase ${r.bossPhaseEnd})`} | hurt: ${top}${death}`);
   }
 }

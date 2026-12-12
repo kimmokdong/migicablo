@@ -17,7 +17,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { densestPoint, queryCircle, randomEnemy } from '../../spatial';
 import { worldReaction } from '../../environment';
@@ -170,7 +170,7 @@ registerSpellFx('basaltMound', (ctx, f) => {
   const n = queryCircle(ctx, f.x, f.z, f.radius + 0.3, Q);
   for (let j = 0; j < n; j++) {
     const i = Q[j];
-    if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Floating) !== 0) continue;
+    if (e.state[i] !== EnemyState.Alive || hovers(e, i)) continue;
     if (e.elite[i] > 0) { ctx.events.push({ t: 'burst', kind: 'moundSmash', x: f.x, y: gy(ctx, f.x, f.z) + 0.5, z: f.z, radius: 1.2, elements: f.elements, power: 0.6 }); ctx.fx.kill(f); return; }
     let dx = e.x[i] - f.x, dz = e.z[i] - f.z; const l = Math.hypot(dx, dz);
     if (l < 1e-3) { dx = 1; dz = 0; } else { dx /= l; dz /= l; }

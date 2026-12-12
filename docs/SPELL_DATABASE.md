@@ -131,6 +131,17 @@ spell needs extra values.
 > minute** (was +50 % / +60 %) — the fight is a damage check: a build that cannot kill it in about two minutes loses to
 > the clock. Measured with `tools/sim/combatV3.ts --cal key=value;…` (any CALAMITY / DIRECTOR field).
 
+> **Fifth pass (2026-12-12) — every spell reaches the boss.** The Calamity hovers (family `calamity` is floating), so
+> every ground trigger / pool / trail that skipped floating enemies skipped the one boss of the game. `hovers(e, i)`
+> (`src/sim/enemyStore.ts`) = floating and not the boss; ground-only damage no longer takes the floating penalty on the
+> boss either. Fixed with it: 증기 간헐천 (a rune is also planted under an aimed elite / boss), 얼음 혜성 (the far point of
+> the orbit sits on the aimed pack instead of always 14 m), 맹독 응축핵 (the boss was skipped by the whole condenser, not
+> only its pull; the core now slams a boss inside it), 무덤의 손아귀 (only the hand that rose at the boss holds it).
+> Single-target floors for forms that did next to nothing to one large target (boss / elite only, values in the data):
+> 대해일 `crash` 4, 유성 낙하 `crush` 5, 물기둥 회오리 `grind` 6, 맹화 독액 `bigIgn` 9, 역병 노예 `rot` 12, 심연의 문
+> `bigCurrent` 0.3. `tests/bossDummy.test.ts`: every spell must damage the real boss (pinned, patterns off) within 10 s;
+> `npx tsx tools/sim/spellTable.ts --single` prints the single-target column (dps, per mana, with / without adds).
+
 **Axes.** Every spell sits in exactly one cell.
 
 > **Combat v3 Stages B + C (2026-12-12).** `arcLash` 뇌격 사슬 dmg 36/38/40 → **30/31/32** (it dealt 90 % of mono

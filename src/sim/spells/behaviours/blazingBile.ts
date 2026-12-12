@@ -19,6 +19,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
+import { EF } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { statusColumns } from '../../statuses';
 import { queryCircle, queryCone } from '../../spatial';
@@ -102,6 +103,10 @@ function ignite(ctx: SimCtx, fuse: FxRt, i: number, smoke: { n: number }): void 
   Object.assign(S, fxSpec(fuse, (p?.ign ?? 20) + 4 * stacks));
   S.status = 'burn'; S.statusPower = p?.burn ?? 6; S.statusDur = 3; S.originX = x; S.originZ = z; S.knock = 1.5;
   hitCircle(ctx, x, z, IGN_R, S, null);
+  // fifth pass (`bigIgn`): the coating of a giant (boss / elite) goes up at once — +(bigIgn − 1) × the ignition on it
+  if (p?.bigIgn && p.bigIgn > 1 && ((e.flags[i] & EF.Boss) || e.elite[i] > 0) && e.state[i] === EnemyState.Alive) {
+    S.amount *= p.bigIgn - 1; S.status = undefined; S.knock = 0; S.noCrit = true; hitEnemy(ctx, i, S); S.noCrit = false;
+  }
   worldReaction(ctx, x, z, IGN_R, 'fire', fuse.depth);
   if (p?.smoke && smoke.n < 4) { smoke.n++; spawnCloud(ctx, x, z, 3, 4, 'toxicSmoke'); }
 }

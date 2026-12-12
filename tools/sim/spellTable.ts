@@ -3,6 +3,8 @@
 //   npx tsx tools/sim/spellTable.ts --merge a.json,b.json [--out tools/sim/out/spellTable.md]
 //   npx tsx tools/sim/spellTable.ts --only fireball,miasma                  (quick look, prints the report)
 //   npx tsx tools/sim/spellTable.ts --sanity id,id,… [--minutes 6]          (harness vs full bot runs)
+//   npx tsx tools/sim/spellTable.ts --single [--out …] [--seconds 20]          (fifth pass: one large target — the real boss
+//       pinned, patterns off; alone and with a small add trickle; dps, damage per mana, % of the tier median)
 //
 // Why this replaced the pinned table (now tools/sim/out/spellTable_pinned.md): dummies that never move or die made
 // pulls / fear / knockback / traps / trails worthless, let a spell loop reactions on its own statuses forever, and
@@ -30,6 +32,7 @@ import { SPELLS, SPELL_IDS, CAST_PROFILES, EVOLUTIONS, FUSIONS, BASE_SPELL_BY_EL
 import { REACTIONS, REACTION_PRIMERS } from '../../src/data/reactions';
 import type { ElementId } from '../../src/data/elements';
 import { createBot, botInput } from './bots';
+import { bossDummy } from './bossDummy';
 
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const DT = 1 / 60;
@@ -526,7 +529,12 @@ function levelsOf(id: string): number[] {
 const MERGE = arg('--merge', '');
 const SANITY = arg('--sanity', '');
 const MAIN = !!process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
-if (!MAIN) { /* imported (tests / scratch): no run */ } else if (SANITY) {
+if (!MAIN) { /* imported (tests / scratch): no run */ } else if (process.argv.includes('--single')) {
+  const txt = singleTarget(Number(arg('--seconds', '20')), arg('--only', ''));
+  mkdirSync('tools/sim/out', { recursive: true });
+  writeFileSync(arg('--out', 'tools/sim/out/spellTable_single.md'), txt);
+  console.log(txt);
+} else if (SANITY) {
   const txt = sanity(SANITY.split(','), Number(arg('--minutes', '6')));
   mkdirSync('tools/sim/out', { recursive: true });
   writeFileSync(arg('--out', 'tools/sim/out/spellTable_sanity.md'), txt);
@@ -562,4 +570,32 @@ if (!MAIN) { /* imported (tests / scratch): no run */ } else if (SANITY) {
   const json = arg('--json', '');
   if (json) writeFileSync(json, JSON.stringify(rows));
   else console.log(report(rows));
+}
+
+// ---- fifth pass (2026-12-12): single-target / boss column ----------------------------------------------------------
+// Every spell at its last level, held at the real Calamity (pinned at its core, patterns and summons off, 7 m away, mana
+// refilled), alone and with a small add trickle (a shardling next to it every 2 s: kill refunds and reaction partners).
+// dps = damage to the boss per second; dmg/mana = per mana spent. ratio = dps ÷ the median of its tier (base / evolved /
+// fused) — < 0.5 is flagged: that form does next to nothing to the one boss of the game.
+function singleTarget(seconds: number, only: string): string {
+  const ids = only ? only.split(',') : SPELL_IDS.filter(id => CAST_PROFILES[id]);
+  type R = { id: string; tier: number; dps: number; dpm: number; dpsA: number; dpmA: number };
+  const rows: R[] = [];
+  for (const id of ids) {
+    const a = bossDummy(id, { seconds }), b = bossDummy(id, { seconds, adds: true });
+    rows.push({ id, tier: SPELLS[id].tier, dps: a.dps, dpm: a.mana > 0 ? a.dmg / a.mana : 0, dpsA: b.dps, dpmA: b.mana > 0 ? b.dmg / b.mana : 0 });
+  }
+  const group = (t: number) => t === 0 ? 'base' : t === 1 ? 'evolved' : 'fused';
+  const med = (xs: number[]) => { const v = xs.slice().sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+  const meds: Record<string, number> = {};
+  for (const g of ['base', 'evolved', 'fused']) meds[g] = med(rows.filter(r => group(r.tier) === g).map(r => Math.max(r.dps, r.dpsA)));
+  const out: string[] = ['## Single target (the boss, pinned) — fifth pass', '',
+    `${seconds} s per case, last level, 7 m, mana refilled. ratio = best of the two dps ÷ tier median ` +
+    `(base ${meds.base.toFixed(0)} · evolved ${meds.evolved.toFixed(0)} · fused ${meds.fused.toFixed(0)} dps). ▼ = below 0.5.`, '',
+    '| spell | tier | dps | dmg / mana | dps + adds | dmg / mana + adds | ratio |', '|---|---|---|---|---|---|---|'];
+  for (const r of rows.sort((x, y) => x.tier - y.tier || Math.max(y.dps, y.dpsA) - Math.max(x.dps, x.dpsA))) {
+    const ratio = Math.max(r.dps, r.dpsA) / Math.max(1, meds[group(r.tier)]);
+    out.push(`| ${r.id} | ${group(r.tier)} | ${r.dps.toFixed(0)} | ${r.dpm.toFixed(1)} | ${r.dpsA.toFixed(0)} | ${r.dpmA.toFixed(1)} | ${ratio.toFixed(2)}${ratio < 0.5 ? ' ▼' : ''} |`);
+  }
+  return out.join('\n') + '\n';
 }

@@ -153,6 +153,12 @@ export function reapEnemies(s: EnemyRt): void {
 }
 
 /** Find the current index of a stable id, using a hint index first. -1 if gone or dying. */
+/** Fifth pass (2026-12-12): out of reach of ground-anchored effects (runes, pools, ground waves, trails). Floating enemies
+ *  are, unless grounded — but never the Calamity: it hovers 1.7 m on a body three times human size, so ground effects
+ *  under it reach it (before, every ground trigger / pool skipped the one boss of the game). */
+export function hovers(e: { flags: ArrayLike<number> }, i: number): boolean {
+  return (e.flags[i] & EF.Floating) !== 0 && (e.flags[i] & EF.Boss) === 0;
+}
 export function resolveEnemy(s: EnemyRt, id: number, hint: number): number {
   if (hint >= 0 && hint < s.count && s.id[hint] === id) return s.state[hint] === EnemyState.Dying ? -1 : hint;
   for (let i = 0; i < s.count; i++) if (s.id[i] === id) return s.state[i] === EnemyState.Dying ? -1 : i;

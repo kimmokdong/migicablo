@@ -18,7 +18,7 @@
 // Bursts 'steamEruption' (r2.5), 'scaldSplash' (r2).
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF, resolveEnemy, type EnemyRt } from '../../enemyStore';
+import { EF, resolveEnemy, type EnemyRt, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
@@ -51,6 +51,9 @@ export const steamGeyser: SpellBehaviour = {
     }
     const pl = ctx.player;
     for (const d of [2, 4]) pts.push([pl.x - pl.aimX * d, pl.z - pl.aimZ * d]);
+    // fifth pass: aimed at an elite / the boss, one rune goes right under it (the ring alone circles a big target)
+    const big = bigAt(ctx, t.x, t.z);
+    if (big >= 0) pts.push([ctx.enemies.x[big], ctx.enemies.z[big]]);
     for (const [x, z] of pts) {
       if (walkAt(ctx.world, x, z) !== Walk.Open) continue;
       capFx(ctx, 'geyserRune', slot.id, MAX_RUNES);
@@ -64,6 +67,13 @@ export const steamGeyser: SpellBehaviour = {
     }
   },
 };
+
+function bigAt(ctx: SimCtx, x: number, z: number): number {
+  const e = ctx.enemies;
+  const n = queryCircle(ctx, x, z, 2, QL);
+  for (let j = 0; j < n; j++) { const i = QL[j]; if (e.state[i] === EnemyState.Alive && (e.elite[i] > 0 || (e.flags[i] & EF.Boss))) return i; }
+  return -1;
+}
 
 function erupt(ctx: SimCtx, f: FxRt): void {
   const p = f.params;
@@ -117,7 +127,7 @@ registerSpellFx('geyserRune', (ctx, f) => {
   const n = queryCircle(ctx, f.x, f.z, f.radius, Q);
   for (let j = 0; j < n; j++) {
     const i = Q[j];
-    if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Floating)) continue;
+    if (e.state[i] !== EnemyState.Alive || hovers(e, i)) continue;
     erupt(ctx, f);
     return;
   }

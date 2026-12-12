@@ -16,7 +16,7 @@
 // Bursts 'tideCollision' (r0.8 at a collision), 'sheetCrack' (x,z origin, dx,dz, radius = reach).
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus, statusColumns } from '../../statuses';
 import { queryCircle, queryCone } from '../../spatial';
@@ -72,7 +72,7 @@ registerSpellFx('iceSheet', (ctx, f) => {
   const n = queryCircle(ctx, f.x, f.z, f.radius + 1.2, QS);
   for (let j = 0; j < n; j++) {
     const i = QS[j];
-    if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Floating && e.groundedT[i] <= 0)) continue;
+    if (e.state[i] !== EnemyState.Alive || (hovers(e, i) && e.groundedT[i] <= 0)) continue;
     const on = inSector(f, e.x[i], e.z[i], f.radius);
     if (on) { e.slickT[i] = 0.15; continue; }
     // F2: sliding off the outer edge

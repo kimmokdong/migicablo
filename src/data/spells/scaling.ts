@@ -8,6 +8,7 @@ export type ScaleMod = 'area' | 'areaSqrt' | 'dur' | 'speed' | 'extra' | 'pierce
 export interface ParamScale { mod?: ScaleMod; cap?: number; def?: number; damage?: boolean; from?: string }
 export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, ParamScale>>>> = {
   abyssGate: {
+    bigCurrent: {},
     cap: { def: 12 },
     collide: { def: 20, damage: true },
     current: { mod: 'area', def: 4 },
@@ -64,6 +65,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
   },
   blazingBile: {
     angle: { def: 50 },
+    bigIgn: {},
     burn: { def: 6 },
     dmg: { damage: true },
     ign: { def: 20, damage: true },
@@ -305,6 +307,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     backPuddles: { from: 'tidalWave' },
     backwash: { def: 8, from: 'tidalWave' },
     carry: { def: 4, from: 'tidalWave' },
+    crash: { from: 'tidalWave' },
     dmg: { damage: true, from: 'tidalWave' },
     puddleEvery: { def: 6, from: 'tidalWave' },
     puddleLife: { mod: 'dur', def: 7, from: 'tidalWave' },
@@ -386,6 +389,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     combustAt: { def: 5, from: 'meteorPits' },
     combustHp: { def: 0.04, from: 'meteorPits' },
     count: { mod: 'extra', def: 1, from: 'meteorPits' },
+    crush: {},
     dmg: { damage: true },
     frag: { def: 60, damage: true },
     frags: { def: 0 },
@@ -472,7 +476,8 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     burst: { def: 0, damage: true },
     hexHit: {},
     hexN: { def: 5 },
-    thrallDps: { def: 15, damage: true },
+    rot: {},
+    thrallDps: { def: 40, damage: true },
     thrallLife: { def: 8 },
     thralls: { def: 8 },
   },
@@ -714,6 +719,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     backPuddles: {},
     backwash: { def: 8 },
     carry: { def: 4 },
+    crash: {},
     dmg: { damage: true },
     puddleEvery: { def: 6 },
     puddleLife: { mod: 'dur', def: 7 },
@@ -809,6 +815,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     bounce: {},
     columns: { def: 1 },
     dmg: { damage: true },
+    grind: {},
     life: { mod: 'dur', def: 3 },
     perHeld: { def: 10 },
     pull: {},

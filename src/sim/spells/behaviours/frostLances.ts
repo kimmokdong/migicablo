@@ -10,7 +10,7 @@
 import type { SimCtx } from '../../ctx';
 import { fxCanHit, type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
 import { applyStatus } from '../../statuses';
 import { queryCapsule } from '../../spatial';
@@ -157,7 +157,7 @@ registerSpellFx('frostLine', (ctx, f) => {
   const n = queryCapsule(ctx, f.x, f.z, f.x + f.dx * f.length, f.z + f.dz * f.length, f.radius, Q);
   for (let j = 0; j < n; j++) {
     const i = Q[j];
-    const floating = (e.flags[i] & EF.Floating) !== 0 || e.airT[i] > 0;
+    const floating = hovers(e, i) || e.airT[i] > 0;
     const grounded = e.frozenT[i] > 0 || (e.grounded ? e.grounded[i] > 0 : false);
     if (floating && !grounded) continue;
     applyStatus(ctx, i, 'chill', 1, 3, f.depth);

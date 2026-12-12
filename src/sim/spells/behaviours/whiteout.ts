@@ -18,7 +18,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus, statusColumns } from '../../statuses';
 import { queryCircle } from '../../spatial';
@@ -183,7 +183,7 @@ registerSpellFx('snowdrift', (ctx, f) => {
   const n = queryCircle(ctx, f.x, f.z, Math.hypot(f.radius, f.length * 0.5) + 0.5, QW);
   for (let j = 0; j < n; j++) {
     const i = QW[j];
-    if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Floating) !== 0) continue;
+    if (e.state[i] !== EnemyState.Alive || hovers(e, i)) continue;
     const rx = e.x[i] - f.x, rz = e.z[i] - f.z;
     if (Math.abs(rx * f.dx + rz * f.dz) > f.length * 0.5 + e.radius[i] || Math.abs(rx * f.dz - rz * f.dx) > f.radius) continue;
     applyStatus(ctx, i, 'slow', f.params?.driftSlow ?? 0.4, 0.6, f.depth);

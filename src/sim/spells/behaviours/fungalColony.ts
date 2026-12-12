@@ -18,7 +18,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus, statusColumns, registerDeathWatch } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
@@ -73,7 +73,7 @@ function puff(ctx: SimCtx, m: FxRt, cascade: number): void {
   for (let j = 0; j < n; j++) {
     const i = Q2[j];
     if (e.state[i] !== EnemyState.Alive) continue;
-    if ((e.flags[i] & EF.Floating) && e.groundedT[i] <= 0) continue;
+    if (hovers(e, i) && e.groundedT[i] <= 0) continue;
     hitEnemy(ctx, i, S);
   }
   // sprout chance
@@ -127,7 +127,7 @@ registerSpellFx('fungalMushroom', (ctx, m) => {
     if (e.state[i] !== EnemyState.Alive) continue;
     const d = Math.hypot(e.x[i] - m.x, e.z[i] - m.z);
     if (d < m.radius + e.radius[i] && (ctx.tick + i) % 10 === 0) applyStatus(ctx, i, 'slow', 0.5, 0.25, m.depth);
-    if ((e.flags[i] & EF.Floating) && e.groundedT[i] <= 0) continue;
+    if (hovers(e, i) && e.groundedT[i] <= 0) continue;
     trig = true;
   }
   if (trig && m.n[0] <= 0) puff(ctx, m, 0);

@@ -16,7 +16,7 @@ import type { SimCtx, SpellSlotRt } from '../../ctx';
 import type { FxRt } from '../../fx';
 import type { SpellLevel } from '../../../data/defs';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
 import { nearestEnemy, queryCircle } from '../../spatial';
 import { statusColumns } from '../../statuses';
@@ -189,7 +189,7 @@ registerSpellFx('hellfirePit', (ctx, f) => {
   for (let j = 0; j < n; j++) {
     const i = QH[j];
     if (e.state[i] !== EnemyState.Alive) continue;
-    if ((e.flags[i] & EF.Floating) !== 0 && !(grounded && grounded[i] > 0)) continue;
+    if (hovers(e, i) && !(grounded && grounded[i] > 0)) continue;
     e.pitHeat[i] += p.heat ?? 1;
     if (e.pitHeat[i] >= at) combust(ctx, f, i);
   }

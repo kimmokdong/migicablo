@@ -45,7 +45,8 @@ export const EVOLVED_SPELLS = [
   // (backwash m back toward the caster, backDmg × dmg, backCarry m drag) · II-2 backPuddles · II-3 second + tall.
   spell('greatTsunami', '대해일', ['water'], 1, 'aim', 24, ['wet'], [
     { cd: 6.5, dmg: 134, width: 4.5, reach: 24, speed: 13, thick: 1.8, carry: 10, wet: 5, puddleEvery: 4, puddleR: 2, puddleLife: 8,
-      backwash: 10, backDmg: 1.3, backCarry: 5, backPuddles: 1, second: 0.6, tall: 1 },
+      backwash: 10, backDmg: 1.3, backCarry: 5, backPuddles: 1, second: 0.6, tall: 1,
+      crash: 4 },   // fifth pass: the wall breaks on a boss / elite it cannot carry (×crash on that hit; was none)
   ], { groundOnly: true, fxKind: 'tidalWave', tags: ['wave', 'aoe'] }),
 
   // plagueSpores 역병 포자 — sustained × none movement trail (miasma's cell), mid mana. Clouds SPORE enemies (sporeDur s);

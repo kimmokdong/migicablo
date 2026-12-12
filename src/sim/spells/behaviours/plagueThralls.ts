@@ -20,7 +20,7 @@ import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus, statusColumns, registerDeathWatch, setStatusSource, statusSourceIndex } from '../../statuses';
 import { nearestEnemy, queryCircle } from '../../spatial';
 import { makeAlly, allyTick, allyRoom, releaseAggro, A_HP } from '../../allies';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, countFx, ownedParams, ownedSlot, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, fxSpec, slotSpec, hitCircle, spawnSpellFx, countFx, ownedParams, ownedSlot, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
 import { SPELLS } from '../../../data/spells';
 
 const ID = 'plagueThralls';
@@ -35,7 +35,15 @@ export const plagueThralls: SpellBehaviour = {
     const list: number[] = [];
     for (let j = 0; j < n; j++) if (e.state[QT[j]] === EnemyState.Alive) list.push(QT[j]);
     list.sort((a, b) => (e.poisonN[b] - e.poisonN[a]) || (e.id[a] - e.id[b]));
-    for (const i of list.slice(0, p.hexN ?? 5)) hex(ctx, i, slot.def.elements, 0);
+    for (const i of list.slice(0, p.hexN ?? 5)) {
+      hex(ctx, i, slot.def.elements, 0);
+      // fifth pass (`rot`): a body that will never rise as a thrall (boss / elite) rots under the hex instead —
+      // rot × thrallDps at once (the build's only damage against the lone boss was its poison ticks)
+      if (p.rot && e.state[i] === EnemyState.Alive && ((e.flags[i] & EF.Boss) || e.elite[i] > 0)) {
+        const s = slotSpec(slot, (p.thrallDps ?? 40) * p.rot); s.noCrit = true; s.originX = e.x[i]; s.originZ = e.z[i];
+        hitEnemy(ctx, i, s);
+      }
+    }
   },
 };
 

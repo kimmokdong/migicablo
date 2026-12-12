@@ -86,7 +86,9 @@ registerSpellFx('tidalWave', (ctx, f) => {
     if (e.state[i] !== EnemyState.Alive) continue;
     // first contact: damage + Wet (once per wave)
     const first = fxCanHit(f, e.id[i], ctx.time);
-    if (first) hitEnemy(ctx, i, s);
+    // fifth pass (greatTsunami `crash`): the wall BREAKS on a body it cannot carry (boss / elite) — ×crash on that hit
+    if (first && p.crash && ((e.flags[i] & EF.Boss) !== 0 || e.elite[i] > 0)) { const a = s.amount; s.amount = a * p.crash; hitEnemy(ctx, i, s); s.amount = a; }
+    else if (first) hitEnemy(ctx, i, s);
     if (!moving || e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss) !== 0) continue;
     // sweep: carried with the wall for `carry` m after the first contact
     const since = contactAge(f, e.id[i], ctx.time);

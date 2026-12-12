@@ -15,7 +15,7 @@ import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { EF, resolveEnemy, type EnemyRt } from '../../enemyStore';
-import type { HitSpec } from '../../combat';
+import { hitEnemy, type HitSpec } from '../../combat';
 import { applyPull, markStatusOwner, statusColumns } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
 import { worldReaction, windDrift } from '../../environment';
@@ -105,4 +105,11 @@ registerSpellFx('waterspout', (ctx, f) => {
   S.noCrit = true;
   if (f.data[1]) { S.status = 'poison'; S.statusPower = 2; S.statusDur = 4; }
   hitCircle(ctx, f.x, f.z, f.radius, S, null);
+  // fifth pass (`grind`): a body too big to lift (boss / elite) is ground by the column instead — +(grind − 1) × the tick
+  if (p?.grind && p.grind > 1) {
+    const amt = S.amount; S.amount = amt * (p.grind - 1); S.status = undefined;
+    const m = queryCircle(ctx, f.x, f.z, f.radius, QW);
+    for (let j = 0; j < m; j++) { const i = QW[j]; if (e.state[i] === EnemyState.Alive && ((e.flags[i] & EF.Boss) || e.elite[i] > 0)) hitEnemy(ctx, i, S); }
+    S.amount = amt;
+  }
 });

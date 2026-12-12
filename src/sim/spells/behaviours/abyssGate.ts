@@ -134,6 +134,12 @@ registerSpellFx('abyssGateA', (ctx, a) => {
     const special = e.elite[i] > 0 || (e.flags[i] & EF.Boss) !== 0;
     if (special) {
       if (tick) { applyStatus(ctx, i, 'slow', 0.3, 0.4, a.depth); applyStatus(ctx, i, 'curse', 0.15, 2, a.depth); }
+      // fifth pass (`bigCurrent`): what the gate cannot swallow (boss / elite) is crushed by the current inside the
+      // intake — bigCurrent × dmg per second (before: 0 damage to them, the spell's whole payoff was the teleport)
+      if (p?.bigCurrent && (ctx.tick + i) % 30 === 0 && Math.hypot(e.x[i] - a.x, e.z[i] - a.z) <= a.radius + e.radius[i]) {
+        Object.assign(S, fxSpec(a, a.dmg * p.bigCurrent * 0.5)); S.noCrit = true; S.originX = a.x; S.originZ = a.z;
+        hitEnemy(ctx, i, S);
+      }
       continue;
     }
     const d = Math.hypot(e.x[i] - a.x, e.z[i] - a.z);

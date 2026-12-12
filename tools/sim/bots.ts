@@ -186,7 +186,9 @@ export function botCast(sim: SimApi, out: InputState): void {
   }
   out.cast = 0;
   if (best < 0) { out.targetX = p.x + p.aimX * 6; out.targetZ = p.z + p.aimZ * 6; return; }
-  const nd = Math.hypot(e.x[best] - p.x, e.z[best] - p.z);
+  // fifth pass: range is measured to the target's body, not its centre (the boss is 2.8 m wide)
+  const nd = Math.max(0, Math.hypot(e.x[best] - p.x, e.z[best] - p.z) - (e.radius ? e.radius[best] : 0));
+  const bossFocus = e.elite[best] === 3;
   let ax = e.x[best], az = e.z[best];
   let mask = 0;
   const mana = p.mana ?? 0;
@@ -243,7 +245,10 @@ export function botCast(sim: SimApi, out: InputState): void {
     LAST_PRESS.set(views[pick].id, sim.time);
     if (mana >= (views[pick].manaCost ?? 0) + reserve) mask |= rapidMask;   // surplus: the rapid spell fires too
   } else if (pick < 0 && mana >= reserve) mask |= rapidMask;                 // nothing to cast: spend the surplus
-  // (a picked but unaffordable mana spell: save up — the rapid spell waits)
+  // fifth pass: against the boss the held rapid spell is the steady damage — a player does not stop firing it to save up
+  // for a tap; it only keeps half the reserve so the taps still come round
+  else if (pick >= 0 && bossFocus && mana >= reserve * 0.5) mask |= rapidMask;
+  // (otherwise a picked but unaffordable mana spell: save up — the rapid spell waits)
   out.cast = mask; out.targetX = ax; out.targetZ = az;
 }
 
@@ -341,13 +346,17 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
   } else {
     bot.anchorA += KITE.orbitSpeed * (1 / 60);
     // during the Calamity: circle the boss at spell range instead of the island centre
-    let ocx = bot.cx, ocz = bot.cz, orad = KITE.orbitRadius;
+    let ocx = bot.cx, ocz = bot.cz, orad = KITE.orbitRadius, boss = false;
     if (sim.bossActive) {
-      for (let i = 0; i < e.count; i++) if (e.elite[i] === 3 && e.state[i] !== EnemyState.Dying) { ocx = e.x[i]; ocz = e.z[i]; orad = 11; break; }
+      for (let i = 0; i < e.count; i++) if (e.elite[i] === 3 && e.state[i] !== EnemyState.Dying) { ocx = e.x[i]; ocz = e.z[i]; orad = 11; boss = true; break; }
     }
     const ax = ocx + Math.sin(bot.anchorA) * orad, az = ocz + Math.cos(bot.anchorA) * orad;
     const dx = ax - px, dz = az - pz, d = Math.hypot(dx, dz) + 1e-3;
-    const k = KITE.anchorWeight * Math.min(1, d / 8);
+    // fifth pass: in the boss fight a player stays in spell range of the boss (the weak orbit pull let the adds push the
+    // bot 20–45 m away, out of range of most spells); the pull grows past 14 m from the boss
+    const bd = boss ? Math.hypot(ocx - px, ocz - pz) : 0;
+    const k = boss ? KITE.anchorWeight * Math.min(1, d / 8) + (bd > 14 ? Math.min(1.5, (bd - 14) * 0.25) : 0)
+      : KITE.anchorWeight * Math.min(1, d / 8);
     vx += (dx / d) * k; vz += (dz / d) * k;
   }
 

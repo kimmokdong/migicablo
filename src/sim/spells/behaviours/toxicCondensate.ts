@@ -64,6 +64,8 @@ function launch(ctx: SimCtx, f: FxRt): void {
     if (densestPoint(ctx, ox, oz, 5, 3, DP) <= 0) continue;
     if (Math.hypot(DP.x - f.x, DP.z - f.z) >= 8 && Math.hypot(DP.x - pl.x, DP.z - pl.z) <= 16) { tx = DP.x; tz = DP.z; break; }
   }
+  // fifth pass: a boss inside the condenser takes the core itself (a lone big target is the pack)
+  for (const i of ids) if (e.flags[i] & EF.Boss) { tx = e.x[i]; tz = e.z[i]; break; }
   if (walkAt(ctx.world, tx, tz) !== Walk.Open) { tx = f.x; tz = f.z; }
   const parts = p?.splitCore ? 3 : 1;
   for (let k = 0; k < parts; k++) {
@@ -81,9 +83,12 @@ registerSpellFx('condenser', (ctx, f) => {
   const n = queryCircle(ctx, f.x, f.z, f.radius, Q);
   for (let j = 0; j < n; j++) {
     const i = Q[j];
-    if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss)) continue;
-    applyPull(ctx, i, f.x, f.z, 2, 0.15);
-    if ((ctx.tick + i) % 15 === 0) applyStatus(ctx, i, 'grounded', 1, 0.5, f.depth);
+    if (e.state[i] !== EnemyState.Alive) continue;
+    // fifth pass: the boss is immune to the pull / grounding only — before, the whole condenser skipped it (0 damage)
+    if (!(e.flags[i] & EF.Boss)) {
+      applyPull(ctx, i, f.x, f.z, 2, 0.15);
+      if ((ctx.tick + i) % 15 === 0) applyStatus(ctx, i, 'grounded', 1, 0.5, f.depth);
+    }
     // combat v3 standalone floor (2026-12-12): the condenser's own toxic pressure — `dmg` + 1 Poison stack every 0.5 s
     // to every enemy inside — so it has stacks to extract even with no other poison on the field
     if ((ctx.tick + i) % 30 === 0 && (f.dmg ?? 0) > 0) {

@@ -207,7 +207,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   // ---- reaction check against PRE-hit statuses (modifier reactions scale this hit)
   const rk = pickReaction(ctx, i, spec, spec.amount);
   spellMul *= reactionHitMul(ctx, rk);
-  const floating = (flagsE & EF.Floating) !== 0 || e.airT[i] > 0;
+  const floating = ((flagsE & EF.Floating) !== 0 && (flagsE & EF.Boss) === 0) || e.airT[i] > 0;   // fifth pass: the Calamity is not 'floating' for ground-only damage (hovers())
   const eligibleCrit = !spec.dot && !spec.noCrit;
   ARGS.amount = spec.amount;
   ARGS.partMul = PART_VIEW[np - 1]; ARGS.partBonus = BONUS_VIEW[np - 1]; ARGS.partSplit = SPLIT_VIEW[np - 1];

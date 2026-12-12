@@ -142,9 +142,10 @@ export const FUSED_SPELLS = [
     ['dmg', 'colDps', 'splash'],
   ), { fxKind: 'geyserRune', tags: ['trap', 'zone'] }),
   // 15 meteorFall (Fire 60 / Gravity 40) — tap × point: lens pull, meteor, burning crater (parked meteor reused).
+  // fifth pass: `crush` 5 — a meteor landing on a boss / elite deals ×5 of the impact to it (was none)
   spell('meteorFall', '유성 낙하', ['fire', 'gravity'], 3, 'aim', 16, ['burn', 'stagger', 'pull'], form(
     { cd: 4.5, dmg: 119, split: 0.6, radius: 5.5, tele: 1.2, pull: 3, burn: 10, pitLife: 5, pitDps: 14.2, frags: 3,
-      frag: 44.7, yank: 1 },
+      frag: 44.7, yank: 1, crush: 5 },
     ['dmg', 'pitDps', 'frag'],
   ), { fxKind: 'meteorLens', tags: ['aoe', 'pull'] }),
   // 16 solarFocus (Fire 50 / Light 50) — channel × point: mirrors converge on a wandering focal point.
@@ -158,14 +159,16 @@ export const FUSED_SPELLS = [
     ['dmg', 'bf', 'soul'],
   ), { fxKind: 'blackFireball', tags: ['projectile', 'dot'] }),
   // 18 blazingBile (Poison 50 / Fire 50) — channel × direction: bile cone breath, chain ignition.
+  // fifth pass: `bigIgn` 9 — an ignition on a boss / elite deals ×9 to it (was none)
   spell('blazingBile', '맹화 독액', ['poison', 'fire'], 3, 'aim', 8, ['poison', 'burn'], form(
     { cd: 0.2, dmg: 0.7, split: 0.5, angle: 70, reach: 10, wave: 1.2, ign: 3.3, burn: 6, poolDps: 2, twin: 1,
-      smoke: 1 },
+      smoke: 1, bigIgn: 9 },
     ['dmg', 'ign', 'poolDps'],
   ), { fxKind: 'bileBreath', tags: ['cone', 'dot'] }),
   // 19 abyssGate (Water 50 / Dark 50) — sustained × point: intake gate → outfall in the player's zones.
+  // fifth pass: `bigCurrent` 0.3 — a boss / elite in the intake takes 0.3 × dmg per second (was 0: it cannot be teleported)
   spell('abyssGate', '심연의 문', ['water', 'dark'], 3, 'aim', 12, ['wet', 'curse', 'pull'], form(
-    { cd: 2, dmg: 1217, split: 0.5, life: 5, current: 4, pull: 3, cap: 12, throw: 1, collide: 607, geyser: 912 },
+    { cd: 2, dmg: 1217, split: 0.5, life: 5, current: 4, pull: 3, cap: 12, throw: 1, collide: 607, geyser: 912, bigCurrent: 0.3 },
     ['dmg', 'collide', 'geyser'],
   ), { fxKind: 'abyssGateA', tags: ['zone', 'control'] }),
   // 20 crystalConductor (Ice 45 / Lightning 55) — rapid × direction: crystal shots plant pylons, arc fence.
@@ -218,8 +221,9 @@ export const FUSED_SPELLS = [
     ['dmg', 'coll', 'crack'],
   ), { fxKind: 'iceSheet', tags: ['zone', 'control'] }),
   // 29 waterspout — sustained × point: lift-and-juggle column, slam scaled by the held count.
+  // fifth pass: `grind` 6 — a boss / elite in the column takes ×6 of the column tick (was none: it cannot be lifted)
   spell('waterspout', '물기둥 회오리', ['water', 'wind'], 3, 'aim', 12, ['airborne', 'wet'], form(
-    { cd: 3, dmg: 45.1, split: 0.5, radius: 3, life: 3, slam: 152, perHeld: 38.4, columns: 2, pull: 1, bounce: 1 },
+    { cd: 3, dmg: 45.1, split: 0.5, radius: 3, life: 3, slam: 152, perHeld: 38.4, columns: 2, pull: 1, bounce: 1, grind: 6 },
     ['dmg', 'slam', 'perHeld'],
   ), { fxKind: 'waterspout', tags: ['zone', 'control'] }),
   // 30 mudGolem — sustained × point: a taunting tank ally (sim/allies.ts).
@@ -263,8 +267,9 @@ export const FUSED_SPELLS = [
     ['dmg', 'mini', 'melt'],
   ), { fxKind: 'toxicRadiance', tags: ['nova', 'dot'] }),
   // 38 plagueThralls — tap × point: Hex; hexed deaths rise as allied thralls.
+  // fifth pass: `rot` 12 — the hex deals 12 × thrallDps at once to a boss / elite, which never rises as a thrall (was none)
   spell('plagueThralls', '역병 노예', ['poison', 'dark'], 3, 'aim', 12, ['poison', 'curse'], form(
-    { cd: 4, dmg: 81.3, split: 0.6, hexN: 5, thrallLife: 8, thrallDps: 81.3, thralls: 12, burst: 327, hexHit: 1 },
+    { cd: 4, dmg: 81.3, split: 0.6, hexN: 5, thrallLife: 8, thrallDps: 81.3, thralls: 12, burst: 327, hexHit: 1, rot: 12 },
     ['dmg', 'thrallDps', 'burst'],
   ), { fxKind: 'plagueThrall', tags: ['summon', 'ally', 'dot'] }),
   // 39 toxicCondensate — sustained × point: inhale stacks and clouds, fire them at another pack.

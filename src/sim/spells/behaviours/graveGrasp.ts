@@ -14,7 +14,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus, statusColumns } from '../../statuses';
 import { queryCircle } from '../../spatial';
@@ -45,20 +45,21 @@ export const graveGrasp: SpellBehaviour = {
       if (pts.some(([x, z]) => Math.hypot(x - e.x[i], z - e.z[i]) < 1.2)) continue;
       pts.push([e.x[i], e.z[i]]);
     }
+    const aimed = pts.length;                 // hands 0..aimed-1 rose at an enemy; the rest at random points
     for (let tries = 0; pts.length < want && tries < want * 3; tries++) {
       const a = ctx.rng.combat.next() * Math.PI * 2, d = Math.sqrt(ctx.rng.combat.next()) * 8;
       const x = t.x + Math.sin(a) * d, z = t.z + Math.cos(a) * d;
       if (walkAt(ctx.world, x, z) === Walk.Open) pts.push([x, z]);
     }
-    for (const [x, z] of pts) hand(ctx, field, x, z, 0);
+    pts.forEach(([x, z], k) => hand(ctx, field, x, z, 0, k < aimed ? 1 : 0));
     worldReaction(ctx, t.x, t.z, 4, 'earth', 0);
   },
 };
 
-function hand(ctx: SimCtx, parent: FxRt, x: number, z: number, grave: number): void {
+function hand(ctx: SimCtx, parent: FxRt, x: number, z: number, grave: number, aimed = 1): void {
   if (countFx(ctx, 'graveHand', parent.spellId) >= MAX_HANDS) return;
   const h = spawnChildFx(ctx, parent, { kind: 'graveHand', x, y: 0, z, radius: 1.2, life: RISE + HOLD + DRAG, dmg: parent.dmg, phase: 0 });
-  if (h) { h.data[0] = grave; h.hitN = 0; }
+  if (h) { h.data[0] = grave; h.data[1] = aimed; h.hitN = 0; }
 }
 
 function held(ctx: SimCtx, h: FxRt): number[] {
@@ -68,7 +69,10 @@ function held(ctx: SimCtx, h: FxRt): number[] {
   for (let j = 0; j < n; j++) {
     const i = Q[j];
     if (e.state[i] !== EnemyState.Alive || Math.hypot(e.x[i] - h.x, e.z[i] - h.z) > h.radius + e.radius[i] * 0.5) continue;
-    if ((e.flags[i] & EF.Floating) && e.groundedT[i] <= 0) continue;
+    if (hovers(e, i) && e.groundedT[i] <= 0) continue;
+    // fifth pass: the Calamity is reachable (hovers()), but only the hand that rose AT it holds it — the leftover hands
+    // landing at random under its 2.8 m body would otherwise stack every hand of the cast on the one boss
+    if ((e.flags[i] & EF.Boss) && !h.data[1]) continue;
     out.push(i);
   }
   return out;

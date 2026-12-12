@@ -33,14 +33,19 @@ export const cometOrbit: SpellBehaviour = {
       const f = spawnSpellFx(ctx, slot, { kind: 'iceComet', x: ctx.player.x, y: 1.5, z: ctx.player.z, radius: 1.4 * CAST.area, life: (p.life ?? 10) * CAST.dur, dmg: p.dmg, phase: 1 });
       if (!f) continue;
       f.data[2] = Math.atan2(t.dx, t.dz) + k * Math.PI;
-      f.n[0] = 0; f.n[1] = -1; f.n[2] = 0; f.n[3] = 0; f.n[4] = k;
+      f.n[0] = 0; f.n[1] = -1; f.n[2] = 0; f.n[3] = 0; f.n[4] = k; f.n[5] = 0;
     }
   },
 };
 
 function aim(ctx: SimCtx, f: FxRt): void {
   const pl = ctx.player;
-  if (densestPoint(ctx, pl.x, pl.z, 16, 6, DP) > 0) f.data[2] = Math.atan2(DP.x - pl.x, DP.z - pl.z) + f.n[4] * Math.PI;
+  if (densestPoint(ctx, pl.x, pl.z, 16, 6, DP) > 0) {
+    f.data[2] = Math.atan2(DP.x - pl.x, DP.z - pl.z) + f.n[4] * Math.PI;
+    // fifth pass: the far point of the orbit sits ON the aimed pack (was always `aph` m: a target nearer than that —
+    // a boss at 7 m — was never touched)
+    f.n[5] = f.n[4] === 0 ? Math.hypot(DP.x - pl.x, DP.z - pl.z) : 0;
+  }
 }
 
 registerSpellFx('iceComet', (ctx, f) => {
@@ -49,7 +54,8 @@ registerSpellFx('iceComet', (ctx, f) => {
   f.n[Y_OFF] = 1.5;
   const pl = ctx.player;
   const period = p?.period ?? 4;
-  const aph = ctx.env?.weather === 'lowGravity' ? 16 : (p?.aph ?? 14);
+  const aphMax = ctx.env?.weather === 'lowGravity' ? 16 : (p?.aph ?? 14);
+  const aph = f.n[5] > 0 ? Math.min(aphMax, Math.max(6, f.n[5])) : aphMax;
   const a = (PERI + aph) / 2, ecc = (aph - PERI) / (aph + PERI);
   const ph = (f.age / period) % 1;
   const rev = Math.floor(f.age / period);

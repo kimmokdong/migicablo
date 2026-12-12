@@ -15,7 +15,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { EF } from '../../enemyStore';
+import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { applyStatus, registerDeathWatch, statusColumns, STATUS_OVR } from '../../statuses';
 import { queryCircle } from '../../spatial';
@@ -110,7 +110,7 @@ function wading(ctx: SimCtx, list: FxRt[]): number {
     const n = queryCircle(ctx, c.x, c.z, c.radius, QC);
     for (let j = 0; j < n; j++) {
       const i = QC[j];
-      if (e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Floating) !== 0 || SEEN.has(i)) continue;
+      if (e.state[i] !== EnemyState.Alive || hovers(e, i) || SEEN.has(i)) continue;
       SEEN.add(i); QF[w++] = i;
     }
   }

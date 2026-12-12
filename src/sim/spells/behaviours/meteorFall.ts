@@ -18,7 +18,7 @@
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { EF } from '../../enemyStore';
-import type { HitSpec } from '../../combat';
+import { hitEnemy, type HitSpec } from '../../combat';
 import { applyPull, applyStatus } from '../../statuses';
 import { densestPoint, queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
@@ -81,6 +81,14 @@ function impact(ctx: SimCtx, f: FxRt): void {
     applyStatus(ctx, i, 'crush', 1, 3, f.depth);
   }
   hitCircle(ctx, f.x, f.z, f.radius, S, null);
+  // fifth pass (`crush`): a meteor landing ON a boss / elite crushes it — the body takes ×crush of the impact in total
+  if (p?.crush && p.crush > 1) {
+    const amt = S.amount;
+    S.amount = amt * (p.crush - 1); S.status = undefined; S.status2 = undefined; S.knock = 0; S.noCrit = true;
+    const m = queryCircle(ctx, f.x, f.z, f.radius, Q);
+    for (let j = 0; j < m; j++) { const i = Q[j]; if (e.state[i] === EnemyState.Alive && ((e.flags[i] & EF.Boss) || e.elite[i] > 0)) hitEnemy(ctx, i, S); }
+    S.amount = amt; S.noCrit = false;
+  }
   worldReaction(ctx, f.x, f.z, f.radius, 'fire', f.depth, true);
   worldReaction(ctx, f.x, f.z, f.radius, 'gravity', f.depth, true);
   // crater (parked meteorPit updater + rim slow)
