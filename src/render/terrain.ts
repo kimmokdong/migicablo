@@ -33,14 +33,16 @@ const TERRAIN_FRAG_MAP = /* glsl */ `
 vec2 wuv = vAAWorldPos.xz;
 vec3 geoN = normalize(vAAWorldNrm);
 float slope = 1.0 - geoN.y;
-float macro = aaNoise(wuv * 0.045) * 0.55 + aaNoise(wuv * 0.21 + 9.0) * 0.45;
+// 같은 얼룩을 돌의 색, 빗물의 광택, 서리 분포에 공유한다.
+float patchNoise = aaNoise(wuv * 0.21 + 9.0);
+float macro = aaNoise(wuv * 0.055) * 0.55 + patchNoise * 0.45;
 float micro = aaNoise(wuv * 2.7);
 vec2 fuv = wuv * 0.14; vec2 fuv2 = mat2(0.7986, -0.6018, 0.6018, 0.7986) * wuv * 0.14 + vec2(0.37, 0.61);
 float fH1 = texture2D(tFlagH, fuv).r, fH2 = texture2D(tFlagH, fuv2).r;
 float fMix = smoothstep(-0.04, 0.04, (fH2 - fH1) + (aaNoise(wuv * 0.035 + 3.0) - 0.5) * 2.6);
 vec4 fA = mix(texture2D(tFlagA, fuv), texture2D(tFlagA, fuv2), fMix); float fH = mix(fH1, fH2, fMix);
 vec4 cA = texture2D(tCobA, wuv * 0.19); float cH = texture2D(tCobH, wuv * 0.19).r;
-vec3 gA = mix(texture2D(tGrassA, wuv * 0.3333).rgb, texture2D(tGrassA, wuv * 0.097 + 0.37).rgb, 0.35) * vec3(1.35, 1.5, 1.05);
+vec3 gA = mix(texture2D(tGrassA, wuv * 0.3333).rgb, texture2D(tGrassA, wuv * 0.097 + 0.37).rgb, 0.4);
 vec3 dA = texture2D(tDirtA, wuv * 0.3333).rgb;
 vec3 rA = texture2D(tRockA, wuv * 0.2).rgb;
 float rockW = clamp(1.0 - (vSplat.x + vSplat.y + vSplat.z + vSplat.w), 0.0, 1.0) + smoothstep(0.2, 0.45, slope) * 1.5;
@@ -49,26 +51,27 @@ float mx = max(max(wF, wC), max(max(wG, wD), wR)) - 0.16;
 wF = max(wF - mx, 0.0); wC = max(wC - mx, 0.0); wG = max(wG - mx, 0.0); wD = max(wD - mx, 0.0); wR = max(wR - mx, 0.0);
 float wsum = wF + wC + wG + wD + wR + 1e-5; wF /= wsum; wC /= wsum; wG /= wsum; wD /= wsum; wR /= wsum;
 // grass / moss invading the gaps between stones (stronger where vExtra.y says "overgrown")
-float gap = smoothstep(0.42, 0.12, fH) * wF + smoothstep(0.4, 0.12, cH) * wC;
+float gap = (1.0 - smoothstep(0.12, 0.42, fH)) * wF + (1.0 - smoothstep(0.12, 0.4, cH)) * wC;
 float og = clamp(gap * (0.35 + vExtra.y * 1.9) + (wF + wC) * smoothstep(0.62, 0.95, vExtra.y + micro * 0.3) * 0.55, 0.0, 1.0);
-vec3 stoneTint = mix(vec3(0.86, 0.82, 0.76), vec3(1.08, 1.02, 0.92), macro);
-vec3 alb = fA.rgb * stoneTint * wF + cA.rgb * stoneTint * 0.93 * wC + gA * wG + dA * wD + rA * vec3(0.84, 0.79, 0.76) * wR;
-vec3 grassCol = gA * mix(vec3(0.72, 0.82, 0.6), vec3(1.05, 1.0, 0.8), macro);
-alb = mix(alb, grassCol * 0.85, og);
-alb = mix(alb, alb * grassCol / max(dot(grassCol, vec3(0.333)), 0.05), wG * 0.5);
-// soft darkening near coasts + large-scale stains
-alb *= mix(0.72, 1.0, smoothstep(0.0, 0.5, vExtra.x)) * mix(0.9, 1.08, aaNoise(wuv * 0.09 + 31.0));
-float wet = uWetness * (0.6 + 0.4 * vExtra.z) + vExtra.z * 0.55;
-alb *= mix(1.0, 0.78, clamp(wet, 0.0, 1.0));   // wet reads through gloss; darkening more than this turns dusk / night rain to mud
-alb = mix(alb, vec3(0.80, 0.88, 0.97), uFrost * 0.55 * smoothstep(0.2, 0.8, aaNoise(wuv * 1.3) * 0.6 + aaNoise(wuv * 0.21 + 9.0) * 0.6));
-diffuseColor.rgb *= alb;
+// 푸른 회색에서 따뜻한 석회색으로, 풀밭은 짙은 녹색에서 옅은 올리브색으로 이어진다.
+float patina = smoothstep(0.21, 0.8, macro);
+vec3 stoneTint = mix(vec3(0.53, 0.62, 0.76), vec3(1.10, 0.98, 0.82), patina);
+vec3 grassCol = gA * mix(vec3(0.74, 1.12, 1.3), vec3(1.80, 1.63, 0.93), patina);
+vec3 alb = (fA.rgb * wF + cA.rgb * 0.87 * wC) * stoneTint + grassCol * wG + dA * wD + rA * vec3(0.84, 0.79, 0.76) * wR;
+alb = mix(alb, grassCol * 0.72, og);
+alb *= mix(0.72, 1.0, smoothstep(0.0, 0.5, vExtra.x));
+// 이끼보다 맨돌에 물이 맺히고 물 타일은 비가 오지 않아도 젖어 있다.
 float stoneW = (wF + wC) * (1.0 - og);
+float wet = min(1.0, uWetness * (0.32 + stoneW * (0.12 + 0.55 * patchNoise)) + vExtra.z * 0.55);
+alb *= mix(1.0, 0.78, wet);
+alb = mix(alb, vec3(0.80, 0.88, 0.97), uFrost * 0.55 * smoothstep(0.2, 0.8, (micro + patchNoise) * 0.6));
+diffuseColor.rgb *= alb;
 `;
 const TERRAIN_FRAG_ROUGH = /* glsl */ `
 vec3 fO = mix(texture2D(tFlagO, fuv).rgb, texture2D(tFlagO, fuv2).rgb, fMix); vec3 cO = vec3(mix(0.55, 1.0, smoothstep(0.1, 0.45, cH)), 0.82, 0.0);
 float roughnessFactor = fO.g * wF + cO.g * wC + 0.96 * (wG + wD) + 0.9 * wR;
 roughnessFactor = mix(roughnessFactor, 0.96, og);
-roughnessFactor = clamp(mix(roughnessFactor, 0.12, clamp(wet, 0.0, 1.0) * 0.9), 0.04, 1.0);
+roughnessFactor = clamp(mix(roughnessFactor, 0.18, wet * 0.9), 0.04, 1.0);
 `;
 const TERRAIN_FRAG_NORMAL = /* glsl */ `
 {
@@ -76,7 +79,7 @@ const TERRAIN_FRAG_NORMAL = /* glsl */ `
   vec3 tn = mix(texture2D(tFlagN, fuv).xyz * 2.0 - 1.0, fN2, fMix) * wF + (texture2D(tCobN, wuv * 0.19).xyz * 2.0 - 1.0) * wC
           + (texture2D(tGrassN, wuv * 0.3333).xyz * 2.0 - 1.0) * (wG + og * 0.6) + (texture2D(tGrassN, wuv * 0.41 + 0.5).xyz * 2.0 - 1.0) * wD * 0.6
           + (texture2D(tRockN, wuv * 0.2).xyz * 2.0 - 1.0) * wR;
-  tn.xy *= 1.15 * (1.0 - clamp(wet, 0.0, 1.0) * 0.5);
+  tn.xy *= 1.15 * (1.0 - wet * 0.5);
   vec3 wn = normalize(vec3(tn.x, 0.0, tn.y) + geoN * max(tn.z, 0.2));
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
 }
@@ -246,6 +249,8 @@ export class Terrain {
         g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
         g.setIndex(idx); g.computeBoundingSphere(); g.computeBoundingBox();
         const mesh = new THREE.Mesh(g, this.material); mesh.receiveShadow = true; mesh.castShadow = false; mesh.name = 'terrain';
+        // 불투명 소품과 캐릭터가 깊이를 먼저 기록하도록 해 가려진 바닥의 재질 연산을 줄인다.
+        mesh.renderOrder = 10; mesh.matrixAutoUpdate = false;
         this.group.add(mesh); this.geos.push(g);
       }
       if (sIdx.length) {
@@ -254,6 +259,7 @@ export class Terrain {
         g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((sPos.length / 3) * 2), 2));
         g.setIndex(sIdx); g.computeVertexNormals(); g.computeBoundingSphere();
         const mesh = new THREE.Mesh(g, rock); mesh.receiveShadow = true; mesh.castShadow = true; mesh.name = 'cliff';
+        mesh.matrixAutoUpdate = false;
         this.group.add(mesh); this.geos.push(g);
       }
     }

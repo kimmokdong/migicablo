@@ -25,6 +25,7 @@ export class WorldView {
   }
 
   update(dt: number): void {
+    this.props.updateShadows(this.engine.camera, this.engine.sky.sunDir);
     this.cloudSea.update(this.engine.camera);
     this.grass.update(this.engine.focus.x, this.engine.focus.z);
     for (const o of this.props.objects) {

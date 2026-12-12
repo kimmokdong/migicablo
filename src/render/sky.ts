@@ -21,8 +21,8 @@ export const TOD: Record<TimeOfDay, TodPreset> = {
     sunElevation: 27, sunAzimuth: 222, sunColor: 0xffcf96, sunIntensity: 4.0,
     skyZenith: 0x3d3a78, skyMid: 0x8a5f9e, skyHorizon: 0xffb07a, skyBelow: 0x6b5a8c,
     sunGlow: 0xff9a5a, sunDisk: 14, cloudLit: 0xffc9a0, cloudShade: 0x6a4f86, cloudCover: 0.5,
-    stars: 0.15, moon: 0.5, hemiSky: 0x8aa2ee, hemiGround: 0x7c6e66, hemiIntensity: 1.05, envIntensity: 0.38,
-    fogColor: 0x9c8aa6, fogSun: 0xffb489, fogDensity: 0.0017, exposure: 1.0, saturation: 1.06, contrast: 1.06, tint: 0xfff2e8, emissiveBoost: 1.0,
+    stars: 0.15, moon: 0.5, hemiSky: 0x91adff, hemiGround: 0x887994, hemiIntensity: 1.18, envIntensity: 0.38,
+    fogColor: 0x958cac, fogSun: 0xffb489, fogDensity: 0.0017, exposure: 1.0, saturation: 1.04, contrast: 1.06, tint: 0xfff7f6, emissiveBoost: 1.0,
   },
   dawn: {
     sunElevation: 9, sunAzimuth: 70, sunColor: 0xffc7a3, sunIntensity: 3.0,
@@ -36,7 +36,7 @@ export const TOD: Record<TimeOfDay, TodPreset> = {
     skyZenith: 0x2f6fd0, skyMid: 0x74a8ea, skyHorizon: 0xcfe4f7, skyBelow: 0xa9c4e4,
     sunGlow: 0xfff6e0, sunDisk: 16, cloudLit: 0xffffff, cloudShade: 0x9ab0cf, cloudCover: 0.38,
     stars: 0, moon: 0, hemiSky: 0xa9c8ff, hemiGround: 0x5a544c, hemiIntensity: 0.95, envIntensity: 0.7,
-    fogColor: 0xb9d0ea, fogSun: 0xfff2dc, fogDensity: 0.0012, exposure: 0.92, saturation: 1.04, contrast: 1.04, tint: 0xffffff, emissiveBoost: 0.8,
+    fogColor: 0xb9d0ea, fogSun: 0xfff2dc, fogDensity: 0.0012, exposure: 0.86, saturation: 1.04, contrast: 1.06, tint: 0xfffdf9, emissiveBoost: 0.8,
   },
   blueNight: {
     sunElevation: 38, sunAzimuth: 300, sunColor: 0xc0d2ff, sunIntensity: 2.3,
@@ -173,7 +173,9 @@ export class Sky {
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), this.material);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1000;
+    // 원경 깊이(p.xyww)에 그리는 하늘은 불투명 지형 뒤, 투명 구름 앞에 둔다.
+    // 지형에 가려진 픽셀은 깊이 검사에서 제외되어 구름 노이즈 계산을 건너뛴다.
+    this.mesh.renderOrder = 1000;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     const envSky = new THREE.Mesh(this.mesh.geometry, this.material);
     envSky.scale.setScalar(100);

@@ -25,9 +25,11 @@ class GradeEffect extends Effect {
         vec3 c = i.rgb * uTint;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         c = mix(vec3(l), c, uSaturation * (1.0 - uDesat));
-        c = (c - 0.5) * uContrast + 0.5;
+        // 선형 색공간에서 0.5를 기준으로 대비를 올리면 밤의 돌과 옷 주름이 검게 잘린다.
+        // 검정과 흰색을 고정한 곡선으로 중간톤을 눌러 발광부와 구분한다.
+        c *= 1.0 + (c - 1.0) * (4.5 * (uContrast - 1.0));
         vec2 q = uv - 0.5; float v = dot(q, q);
-        c *= 1.0 - uVignette * smoothstep(0.12, 0.75, v);
+        c *= 1.0 - uVignette * smoothstep(0.055, 0.58, v);
         c = mix(c, vec3(0.75, 0.04, 0.06), uHurt * smoothstep(0.1, 0.6, v));
         c += uFlashColor * uFlash;
         o = vec4(max(c, 0.0), i.a);
@@ -180,8 +182,9 @@ export class Engine {
   private updateSun(): void {
     // keep the shadow frustum centred on the focus point, snapped to shadow texels to avoid shimmering
     const dir = this.sky.sunDir, range = this.q.shadowRange, texel = (range * 2) / this.q.shadowSize;
-    this._m.lookAt(dir, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
-    this._mi.copy(this._m).invert();
+    this._m.lookAt(dir, this._l.set(0, 0, 0), this.sun.up);
+    // lookAt은 회전만 포함하므로 전치가 역행렬이다.
+    this._mi.copy(this._m).transpose();
     this._l.copy(this.focus).applyMatrix4(this._mi);
     this._l.x = Math.round(this._l.x / texel) * texel; this._l.y = Math.round(this._l.y / texel) * texel;
     this._l.applyMatrix4(this._m);

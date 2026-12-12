@@ -10,6 +10,9 @@ const FAR = /^(DistantIsle|IslandUnder)/;
 export class PropRenderer {
   readonly group = new THREE.Group();
   readonly missing = new Set<string>();
+  private readonly casters: THREE.InstancedMesh[] = [];
+  private readonly frustum = new THREE.Frustum();
+  private readonly viewProjection = new THREE.Matrix4();
   /** modules that must exist as real objects (animated children) */
   readonly objects: Array<{ prop: PropInstance; object: THREE.Object3D }> = [];
 
@@ -29,12 +32,15 @@ export class PropRenderer {
       arr.push(p);
     }
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), t = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+    const boxSphere = new THREE.Sphere();
     for (const [key, list] of byModule) {
       const name = key.split('|')[0];
       const def = assets.modules.get(name)!;
       const far = FAR.test(name);
       for (const part of def.parts) {
         const mesh = new THREE.InstancedMesh(part.geometry, namedMaterial(part.materialName), list.length);
+        // 정적 소품의 변환은 모두 instanceMatrix에 있다. 회전하는 장치 등은 위에서 따로 처리한다.
+        mesh.matrixAutoUpdate = false;
         mesh.name = `${name}/${part.name}`;
         for (let i = 0; i < list.length; i++) {
           const p = list[i];
@@ -47,11 +53,32 @@ export class PropRenderer {
         }
         mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.castShadow = !far; mesh.receiveShadow = !far;
+        if (!far) this.casters.push(mesh);
         mesh.computeBoundingSphere(); mesh.computeBoundingBox();
+        // 순차적으로 합친 구가 지나치게 커진 묶음은 같은 소품을 감싸는 더 작은 구로 판정한다.
+        mesh.boundingBox!.getBoundingSphere(boxSphere);
+        if (boxSphere.radius < mesh.boundingSphere!.radius) mesh.boundingSphere!.copy(boxSphere);
         this.group.add(mesh);
       }
     }
     if (this.missing.size) console.warn('[props] missing modules:', [...this.missing].join(', '));
+  }
+
+  /** 소품과 그 그림자가 모두 카메라 밖에 머무는 경우에만 그림자 패스에서 제외한다. */
+  updateShadows(camera: THREE.Camera, toSun: THREE.Vector3): void {
+    camera.updateMatrixWorld();
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const planes = this.frustum.setFromProjectionMatrix(this.viewProjection).planes;
+    // 그림자는 -toSun 방향으로 뻗는다. 이 방향으로 더 멀어지는 평면만 제외 판정에 쓴다.
+    // 정적 인스턴스의 경계는 월드 좌표이며 천의 흔들림과 그림자 필터에 1m 여유를 둔다.
+    for (const mesh of this.casters) mesh.castShadow = true;
+    for (const plane of planes) {
+      if (plane.normal.dot(toSun) < 0) continue;
+      for (const mesh of this.casters) {
+        const sphere = mesh.boundingSphere!;
+        if (plane.distanceToPoint(sphere.center) < -sphere.radius - 1) mesh.castShadow = false;
+      }
+    }
   }
 
   dispose(): void { this.group.removeFromParent(); }

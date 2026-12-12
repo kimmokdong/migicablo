@@ -119,7 +119,7 @@ vec3 aaWN = normalize(vAAWorldNrm);
 #endif
 if (!gl_FrontFacing) { aaWN = -aaWN; aaGeoN = -aaGeoN; }
 vec3 aaP = aaPos * uTexScale;
-vec3 aaW = pow(abs(aaGeoN), vec3(4.0)); aaW /= (aaW.x + aaW.y + aaW.z);
+vec3 aaW = aaGeoN * aaGeoN; aaW *= aaW; aaW /= (aaW.x + aaW.y + aaW.z);
 #ifdef AA_UV
   vec4 aaAlb = texture2D(tAlbedo, vAAUv * uUvScale); vec4 aaOrm = texture2D(tOrm, vAAUv * uUvScale);
 #else
@@ -200,7 +200,7 @@ const FRAG_EMISSIVE = /* glsl */ `
     float sw = aaNoise3(vAAObjPos * 3.0 + vec3(0.0, uTime * 0.35, 0.0));
     aaE = aaFr * 2.2 + smoothstep(0.62, 0.8, sw) * 1.4;
   #endif
-  totalEmissiveRadiance = uEmissiveC * uEmissiveI * aaE * aaPul * uEmissiveBoost + vec3(0.42, 0.46, 0.95) * uRim * aaFr * (0.6 + 0.4 * aaWN.y);
+  totalEmissiveRadiance = uEmissiveC * uEmissiveI * aaE * aaPul * uEmissiveBoost + vec3(0.32, 0.75, 1.0) * uRim * aaFr * (0.68 + 0.32 * aaWN.y);
 }
 `;
 const FRAG_FOG = /* glsl */ `gl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);`;
@@ -267,7 +267,7 @@ const DEFS: Record<string, WorldMatOpts> = {
   M_CrystalCore: { set: 'crystal', scale: 1 / 1.5, tint: 0xfff0ff, roughness: 0.3, emissive: 0xe0b0ff, emissiveIntensity: 6.0, emissiveMode: 'full', pulse: 0.35, mapping: 'object', macro: 0 },
   M_Rune:        { set: 'stone', scale: 1 / 3, tint: 0x3a2c22, emissive: 0xffb45a, emissiveIntensity: 3.2, emissiveMode: 'full', pulse: 0.3, macro: 0 },
   M_ClothRed:    { set: 'cloth', mapping: 'uv', uvScale: 5, tint: 0xc0383c, roughness: 1.0, wear: 0.1, side: THREE.DoubleSide, wind: 0.28, macro: 0.1 },
-  M_ClothBlue:   { set: 'cloth', mapping: 'uv', uvScale: 6, tint: 0x6c84ea, roughness: 1.0, wear: 0.15, side: THREE.DoubleSide, macro: 0.1 },
+  M_ClothBlue:   { set: 'cloth', mapping: 'uv', uvScale: 6, tint: 0x509cff, roughness: 0.9, wear: 0.15, side: THREE.DoubleSide, macro: 0.1 },
   M_ClothDark:   { set: 'cloth', mapping: 'uv', uvScale: 6, tint: 0x3b3852, roughness: 1.0, wear: 0.1, side: THREE.DoubleSide, macro: 0.1 },
   M_Leather:     { set: 'dirt', scale: 1.5, mapping: 'object', tint: 0xa07a5c, roughness: 0.8, wear: 0.3, macro: 0.05 },
   M_Wood:        { set: 'dirt', scale: 1.2, mapping: 'object', tint: 0xa88262, roughness: 0.9, wear: 0.35, macro: 0.1 },
