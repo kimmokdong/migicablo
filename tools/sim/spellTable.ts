@@ -36,6 +36,14 @@ import { bossDummy } from './bossDummy';
 
 const arg = (k: string, d: string) => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
 const DT = 1 / 60;
+/** Dismiss every pending offer. A seal's world-law offer cannot be skipped (2026-12-12), so its first card is taken —
+ *  `skipOffer` alone would loop forever on it. */
+function clearOffers(sim: Sim): void {
+  for (let guard = 0; sim.pendingOffer && guard < 64; guard++) {
+    const o = sim.pendingOffer;
+    if (o.canSkip) sim.skipOffer(); else if (o.cards.length) sim.chooseOffer(o.cards[0].key); else break;
+  }
+}
 const SECONDS = 30;
 const PACK = { S: 4, M: 10, L: 20, E: 1 } as const;
 type Pack = keyof typeof PACK;
@@ -137,7 +145,7 @@ export function arena(o: ArenaOpts): ArenaOut {
     p.hp = p.maxHp;
     const hp0 = p.hp;
     sim.step(inp);
-    while (sim.pendingOffer) sim.skipOffer();
+    clearOffers(sim);
     if (p.hp < hp0) out.taken += hp0 - p.hp;
     for (let s = 0; s < snapId.length; s++) {
       const i = e.id.indexOf(snapId[s]);
@@ -165,7 +173,7 @@ export function arena(o: ArenaOpts): ArenaOut {
 // ---------------------------------------------------------------------------------------------------------------
 // Per spell-level measurement
 
-type Cell = { med: number; lo: number; hi: number; n: number };
+export type Cell = { med: number; lo: number; hi: number; n: number };
 function cell(v: number[]): Cell {
   const s = v.filter(Number.isFinite).sort((a, b) => a - b);
   if (!s.length) return { med: NaN, lo: NaN, hi: NaN, n: 0 };
@@ -348,9 +356,9 @@ const f0 = (v: number) => (Number.isFinite(v) ? v.toFixed(0) : '—');
 const f1 = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '—');
 const f2 = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '—');
 const pc = (v: number) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '—');
-const medOf = (a: number[]) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+export const medOf = (a: number[]) => { const s = a.filter(Number.isFinite).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
 const TIER: Record<number, string> = { 0: 'base', 1: 'evolved', 2: 'tier 2', 3: 'fused' };
-const unreliable = (c: Cell) => c.n >= 2 && Number.isFinite(c.med) && c.med > 0 && (c.hi - c.lo) / c.med > 0.35;
+export const unreliable = (c: Cell) => c.n >= 2 && Number.isFinite(c.med) && c.med > 0 && (c.hi - c.lo) / c.med > 0.35;
 const show = (c: Cell, d = f1) => `${d(c.med)}${unreliable(c) ? ' ≈' : ''}`;
 
 export const VERDICT = {
@@ -500,7 +508,7 @@ function sanity(ids: string[], minutes: number): string {
       const fbs = sim.ctx.spells.slots.find(s => s.id === 'fireball'); if (fbs) fbs.level = SPELLS.fireball.maxLevel;
       const bot = createBot(sim, 'kite', seed);
       const steps = Math.round(minutes * 60 / DT);
-      for (let k = 0; k < steps; k++) { sim.step(botInput(bot, sim)); while (sim.pendingOffer) sim.skipOffer(); sim.drainEvents(); }
+      for (let k = 0; k < steps; k++) { sim.step(botInput(bot, sim)); clearOffers(sim); sim.drainEvents(); }
       kills += sim.stats.kills; spent += sim.stats.manaSpent ?? 0;
       const tot = sim.player.spells.reduce((x, v) => x + v.damageDealt, 0);
       share += (sim.player.spells.find(v => v.id === id)?.damageDealt ?? 0) / Math.max(1, tot) / 2;
