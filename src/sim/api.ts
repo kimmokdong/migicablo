@@ -385,8 +385,31 @@ export interface SimApi {
   /** Dev/test hooks (used by the Spell Lab and automated tests). */
   dev: {
     grantSpell(id: string, level?: number): void; removeSpell(id: string): void; setLevel(level: number): void;
-    spawnEnemy(type: string, x: number, z: number, opts?: { mutation?: number; elite?: number }): void;
-    killAll(): void; setTime(seconds: number): void; triggerBoss(): void; setInvincible(v: boolean): void;
+    /** opts.ward / opts.innate (playtest panel): ward = REACTIONS index + 1 that breaks it, 0 = none, absent = the
+     *  normal roll (elites only) · innate = 0 none · 1 wet · 2 burn · 3 frost (INNATE_STATUS), absent = the normal roll. */
+    spawnEnemy(type: string, x: number, z: number, opts?: { mutation?: number; elite?: number; ward?: number; innate?: number }): void;
+    // triggerBoss(x, z) (playtest panel): centre the fight there instead of the core
+    killAll(): void; setTime(seconds: number): void; triggerBoss(x?: number, z?: number): void; setInvincible(v: boolean): void;
     grantRelic(id: string): void; forceOffer(reason: Offer['reason']): void;
+    // ---- playtest panel (src/ui/playtest, dev / QA builds only; FX_CONTRACT § playtest dev hooks). Optional so mocks stay valid.
+    /** Put spell `id` at slot position `slot` (swap if owned elsewhere; past the end appends). Returns the position or -1. */
+    setSlot?(slot: number, id: string, level?: number): number;
+    /** Remove the spell at slot position `slot` (later slots shift down — slots are dense). */
+    clearSlot?(slot: number): void;
+    /** Natural spawning (director waves / packs, POI guards) on / off — the runtime form of &nospawn=1. */
+    setNoSpawn?(v: boolean): void;
+    setInfiniteMana?(v: boolean): void;
+    setNoCooldown?(v: boolean): void;
+    /** Live multipliers for spell `id` (1 / 1 removes the entry): dmg on its own hits, mana per cast / per second. */
+    setSpellMul?(id: string, dmg: number, mana: number): void;
+    clearSpellMuls?(): void;
+    /** End a running boss fight WITHOUT a victory (the boss leaves, no kill / runEnd); it can be summoned again. */
+    dismissBoss?(): void;
+    /** HP and mana to max. */
+    refill?(): void;
+    /** Add a passive or raise it one level (same function the offer uses). false at max level / slots full. */
+    grantPassive?(id: string): boolean;
+    /** Apply the evolve / fuse / legendary result `resultId` through a one-card offer and chooseOffer. false if not eligible. */
+    offerGrowth?(resultId: string): boolean;
   };
 }

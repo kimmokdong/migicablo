@@ -8,7 +8,8 @@ import type { CharacterDef } from '../data/defs';
 import { RngStreams } from '../core/rng';
 import { BALANCE, xpNext } from '../data/balance';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
-import { ENEMY_INDEX } from '../data/enemies';
+import { ENEMY_INDEX, INNATE } from '../data/enemies';
+import { REACTION_COUNT } from '../data/reactions';
 import { OBJECTIVES, DIRECTOR } from '../data/director';
 import type { ElementId } from '../data/elements';
 import { Walk } from '../world/types';
@@ -141,17 +142,47 @@ export class Sim implements SimApi {
       spawnEnemy(type, x, z, opts) {
         const idx = ENEMY_INDEX[type];
         if (idx === undefined) return;
-        director.spawnEnemyOfType(ctx, idx, x, z, opts);
+        const i = director.spawnEnemyOfType(ctx, idx, x, z, opts);
+        if (i < 0) return;
+        const e = ctx.enemies;
+        if (opts?.ward !== undefined) { e.ward[i] = Math.max(0, Math.min(REACTION_COUNT, opts.ward | 0)); e.wardDmg[i] = 0; }
+        if (opts?.innate !== undefined) { e.innate[i] = Math.max(0, Math.min(3, opts.innate | 0)); e.innateT[i] = INNATE.reprime; }
       },
       killAll() {
         const e = ctx.enemies;
         for (let i = 0; i < e.count; i++) if (e.state[i] !== EnemyState.Dying) deaths.killEnemy(ctx, i, null, { noDrop: true });
       },
       setTime(seconds) { self.timeOffset = seconds - ctx.tick * SIM_DT; ctx.time = seconds; ctx.stats.time = seconds; },
-      triggerBoss() { ctx.progress.coreOpen = true; boss.startBoss(ctx); },
+      triggerBoss(x, z) {
+        ctx.progress.coreOpen = true;
+        boss.startBoss(ctx, Number.isFinite(x) && Number.isFinite(z) ? { x: x as number, z: z as number } : undefined);
+      },
       setInvincible(v) { ctx.dev.invincible = v; },
       grantRelic(id) { mods.grantRelic(ctx, id); self.refreshViews(); },
       forceOffer(reason) { offers.queueOffer(ctx, reason); offers.updateOffers(ctx); },
+      // ---- playtest panel (src/ui/playtest; FX_CONTRACT § playtest dev hooks)
+      setSlot(slot, id, level) { const k = spells.devSetSlot(ctx, slot, id, level ?? 1); self.refreshViews(); return k; },
+      clearSlot(slot) { const s = ctx.spells.slots[slot]; if (s) spells.removeSpell(ctx, s.id); self.refreshViews(); },
+      setNoSpawn(v) { ctx.dev.noSpawn = v; if (!v && ctx.cfg.dev) ctx.cfg.dev.noSpawn = false; },
+      setInfiniteMana(v) { ctx.dev.infiniteMana = v; },
+      setNoCooldown(v) { ctx.dev.noCooldown = v; },
+      setSpellMul(id, dmg, mana) {
+        const d = (ctx.dev.dmgMul ??= {}), m = (ctx.dev.manaMul ??= {});
+        if (dmg === 1) delete d[id]; else d[id] = dmg;
+        if (mana === 1) delete m[id]; else m[id] = mana;
+        self.refreshViews();
+      },
+      clearSpellMuls() { ctx.dev.dmgMul = undefined; ctx.dev.manaMul = undefined; self.refreshViews(); },
+      dismissBoss() { boss.devDismissBoss(ctx); },
+      refill() { const p = ctx.player; if (!p.alive) return; p.hp = p.maxHp; p.mana = p.maxMana; },
+      grantPassive(id) { const ok = mods.grantPassive(ctx, id); self.refreshViews(); return ok; },
+      offerGrowth(resultId) {
+        const key = offers.devOpenGrowthOffer(ctx, resultId);
+        if (!key) return false;
+        self.chooseOffer(key);
+        if (ctx.offers.pending?.cards[0]?.key === key) { ctx.offers.pending = null; ctx.offers.active = null; return false; }   // did not apply: never leave it open
+        return true;
+      },
     };
   }
 

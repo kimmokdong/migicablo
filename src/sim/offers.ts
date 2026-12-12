@@ -718,6 +718,20 @@ export function fuseLosesRapid(consumes: readonly string[], resultId: string, ow
   return !owned || !owned.some(id => !consumes.includes(id) && rapid(id));
 }
 
+/** Playtest panel only (sim.dev.offerGrowth): open a crucible-style offer holding the ONE evolve / fuse / legendary card
+ *  whose result is `resultId`, exactly as masteryCandidates builds it (same eligibility and filters). The caller then
+ *  picks it with chooseOffer, so the growth goes through the real card path. Returns the card key, or null when no such
+ *  card is eligible, an offer is already open or the run is over. */
+export function devOpenGrowthOffer(ctx: SimCtx, resultId: string): string | null {
+  const { offers } = ctx;
+  if (offers.pending || ctx.progress.runOver) return null;
+  const card = masteryCandidates(ctx).map(({ card }) => card).find(c => c.id === resultId);
+  if (!card) return null;
+  offers.active = { reason: 'crucible' };
+  offers.pending = { id: offers.nextId++, reason: 'crucible', cards: [card], canReroll: false, canBanish: false, canSkip: true };
+  return card.key;
+}
+
 /** Spend one Catalyst: opens a crucible-style offer with every valid evolution/fusion. False if nothing eligible,
  *  no catalyst, an offer is already open, or the run is over. (API REQUEST: SimApi.useCatalyst(): boolean) */
 export function useCatalyst(ctx: SimCtx): boolean {

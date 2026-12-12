@@ -137,7 +137,14 @@ export interface SimCtx {
   cast: CastInput;
   stats: RunStats;
   hooks: Hooks;
-  dev: { invincible: boolean; noSpawn: boolean };
+  dev: {
+    invincible: boolean; noSpawn: boolean;
+    // ---- playtest panel (dev / QA builds only; FX_CONTRACT § playtest dev hooks). Absent in a normal run = inert.
+    infiniteMana?: boolean;            // spells/index.ts: mana refilled to max before each casting step
+    noCooldown?: boolean;              // spells/index.ts: a cast's cooldown is cut to DEV_MIN_COOLDOWN
+    dmgMul?: Record<string, number>;   // combat.ts hitEnemy: × on a spell's own hits (same gate as `pw`), by spell id
+    manaMul?: Record<string, number>;  // spells/index.ts manaCostOf / channelDrain: × mana per cast / per second, by spell id
+  };
   /** Shared scratch buffers for spatial queries (never hold across calls; nested users take scratch2). */
   scratch: Int32Array; scratch2: Int32Array; scratch3: Int32Array;
   tmp: Vec2; tmp2: Vec2;

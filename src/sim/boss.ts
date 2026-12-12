@@ -17,7 +17,7 @@ import type { SimCtx } from './ctx';
 import { groundY } from './worldQuery';
 import { EnemyState } from './api';
 import { enemyColumns, pickEnemyType, spawnEnemyNear, spawnEnemyOfType } from './director';
-import { EF, resolveEnemy } from './enemyStore';
+import { DYING_TIME, EF, resolveEnemy } from './enemyStore';
 import { clearHostileFx, DK_BOSS, FU_FRAGMENT, FU_RING, FU_SWEEP, spawnTelegraph } from './hostile';
 
 export interface BossRt {
@@ -54,12 +54,13 @@ export function createBoss(ctx: SimCtx): BossRt {
   };
 }
 
-export function startBoss(ctx: SimCtx): void {
+/** `at` (playtest panel only, sim.dev.triggerBoss(x, z)): fight centre instead of the core. */
+export function startBoss(ctx: SimCtx, at?: { x: number; z: number }): void {
   const b = ctx.boss;
   if (b.active || b.defeated || ctx.progress.bossDefeated) return;
   const core = ctx.pois.coreIdx >= 0 ? ctx.world.pois[ctx.pois.coreIdx] : undefined;
-  b.coreX = core ? core.x : ctx.player.x + Math.sin(ctx.player.yaw) * 10;
-  b.coreZ = core ? core.z : ctx.player.z + Math.cos(ctx.player.yaw) * 10;
+  b.coreX = at ? at.x : core ? core.x : ctx.player.x + Math.sin(ctx.player.yaw) * 10;
+  b.coreZ = at ? at.z : core ? core.z : ctx.player.z + Math.cos(ctx.player.yaw) * 10;
   const i = spawnEnemyOfType(ctx, ENEMY_INDEX.shatteredGuardian, b.coreX, b.coreZ, { elite: 3, flags: EF.Boss });
   if (i < 0) { b.pending = true; return; }
   b.pending = false;
@@ -204,6 +205,18 @@ function summonPack(ctx: SimCtx): void {
     e.dmgMul[j] *= CALAMITY.summonDamage; e.baseDamage[j] = e.dmgMul[j];
   }
   ctx.events.push({ t: 'burst', kind: 'riftSummon', x: b.summonX, y: groundY(ctx, b.summonX, b.summonZ), z: b.summonZ, radius: CALAMITY.summonRadius, elements: [], power: 1, hostile: true });
+}
+
+/** Playtest panel only (sim.dev.dismissBoss): end the fight WITHOUT a victory — the boss leaves (no kill event, no
+ *  drops, no runEnd), its hostile effects are cleared and it can be summoned again. */
+export function devDismissBoss(ctx: SimCtx): void {
+  const b = ctx.boss;
+  if (!b.active && !b.pending) return;
+  const e = enemyColumns(ctx.enemies), i = resolveEnemy(e, b.enemyId, b.hint);
+  if (i >= 0) { e.state[i] = EnemyState.Dying; e.stateTime[i] = DYING_TIME; e.deathElement[i] = 255; }
+  b.active = false; b.pending = false; b.fightT = 0; b.enraged = false;
+  ctx.progress.bossActive = false;
+  clearHostileFx(ctx);
 }
 
 function defeat(ctx: SimCtx): void {

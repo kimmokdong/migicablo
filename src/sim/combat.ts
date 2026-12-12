@@ -199,6 +199,8 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   if (spec.spellId && !spec.reaction && !spec.world) {
     const k = slotFor(ctx, spec.slot, spec.spellId);
     if (k >= 0) { const sl = ctx.spells.slots[k]; const pw = sl.def.levels[sl.level - 1].pw; if (pw) spellMul *= pw; }
+    const devMul = ctx.dev?.dmgMul?.[spec.spellId];              // playtest panel only (undefined in a normal run)
+    if (devMul !== undefined) spellMul *= devMul;
   }
   if (spec.spellId && mods && mods.rules.size > 0) {
     const sd = SPELLS[spec.spellId];

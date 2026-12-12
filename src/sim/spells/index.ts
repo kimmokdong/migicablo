@@ -116,6 +116,7 @@ export function updateSpells(ctx: SimCtx): void {
   syncAutoSlots(ctx);
   const pl = ctx.player;
   if (!pl.alive) { for (const s of sp.slots) stopChannel(s); refreshSpellViews(ctx); return; }
+  if (ctx.dev?.infiniteMana) pl.mana = pl.maxMana;                  // playtest panel only
   const rangeCap = weatherAdd(ctx, 'targetRangeCap') || Infinity;      // dense fog: reach ≤ 12 m
   const ci = ctx.cast;
   const legacy = !ci || ci.legacy;
@@ -137,6 +138,7 @@ export function updateSpells(ctx: SimCtx): void {
       if (slot.activeT > 0) continue;
     }
     if (slot.cooldown > 0) slot.cooldown -= dt;
+    if (ctx.dev?.noCooldown && slot.cooldown > DEV_MIN_COOLDOWN) slot.cooldown = DEV_MIN_COOLDOWN;   // playtest panel only
     const beh = BEHAVIOURS[def.kind];
     if (!beh) { slot.cooldown = 1; continue; }
     if (prof.input === 'channel') {
@@ -195,8 +197,12 @@ export function stopChannel(slot: SpellSlotRt): void {
 }
 /** Mana per second drained by a channel slot (after the manaCost mod). */
 export function channelDrain(ctx: SimCtx, slot: SpellSlotRt): number {
-  return manaValue(profileOf(slot), slot.level, ctx.mods);
+  return manaValue(profileOf(slot), slot.level, ctx.mods) * devManaMul(ctx, slot.id);
 }
+/** Playtest panel mana multiplier of spell `id` (1 when unset — always in a normal run). */
+function devManaMul(ctx: SimCtx, id: string): number { return ctx.dev?.manaMul?.[id] ?? 1; }
+/** Playtest `noCooldown`: the shortest cooldown a cast keeps (s), so a held tap spell does not fire every step. */
+export const DEV_MIN_COOLDOWN = 0.12;
 /** Profile mana at `level` (per cast; per second for channels) after the manaCost modifier of `mods`. The ONE formula
  *  for manaCostOf / channelDrain and the stat preview. */
 export function manaValue(prof: CastProfile, level: number, mods: Mods | null | undefined): number {
@@ -316,7 +322,7 @@ function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number): voi
 export function manaCostOf(ctx: SimCtx, slot: SpellSlotRt): number {
   const prof = profileOf(slot);
   if (prof.input === 'channel') return MANA.channelMin;
-  return manaValue(prof, slot.level, ctx.mods);
+  return manaValue(prof, slot.level, ctx.mods) * devManaMul(ctx, slot.id);
 }
 
 /** Write one slot's public view (cooldowns + casting fields). Reticle `aoe` = the real hit radius at the aim point
@@ -523,6 +529,45 @@ export function fuseSpells(ctx: SimCtx, aId: string, bId: string, resultId: stri
   timeline(ctx, 'fuse', resultId);
   refreshSpellViews(ctx);
   return true;
+}
+
+/** Playtest panel only (sim.dev.setSlot): put spell `id` at slot POSITION `k` at `level` (clamped 1..maxLevel; evolved /
+ *  fused forms are always 1). Owned elsewhere → the two slots swap first. An occupied position is replaced (its channel
+ *  ends, its effects are removed). A position past the last owned slot appends (slots are dense: no holes). Bypasses
+ *  every offer rule (mastery, element pool, recipes). Returns the position used, or -1. */
+export function devSetSlot(ctx: SimCtx, k: number, id: string, level: number): number {
+  if (!Object.hasOwn(SPELLS, id)) return -1;
+  const sl = ctx.spells.slots;
+  k = Math.max(0, Math.min(MAX_SPELL_SLOTS - 1, Math.floor(k)));
+  const other = findSlot(ctx, id);
+  if (other >= 0 && other !== k) {
+    if (k < sl.length) swapSlots(ctx, other, k);
+    else k = other;                                       // already owned and the target is past the end: stays put
+  }
+  if (findSlot(ctx, id) === k) {                          // owned here: set the level (up or down)
+    const s = sl[k], lv = Math.max(1, Math.min(s.def.maxLevel, Math.floor(level)));
+    if (lv !== s.level) {
+      s.level = lv; s.mastered = isMastered(s);
+      ctx.events.push({ t: 'spellChange', spellId: id, change: s.mastered ? 'master' : 'level' });
+    }
+    refreshSpellViews(ctx);
+    return k;
+  }
+  if (k < sl.length) {
+    const old = sl[k];
+    retire(old);
+    const a = ctx.fx.active;
+    for (let j = 0; j < a.length; j++) if (a[j].alive && a[j].spellId === old.id && !a[j].hostile) ctx.fx.kill(a[j]);
+    sl[k] = makeSlot(ctx, id, level);
+  } else {
+    if (sl.length >= MAX_SPELL_SLOTS) return -1;
+    k = sl.length;
+    sl.push(makeSlot(ctx, id, level));
+  }
+  ctx.events.push({ t: 'spellChange', spellId: id, change: 'new' });
+  timeline(ctx, 'spellNew', id);
+  refreshSpellViews(ctx);
+  return k;
 }
 
 export function eligibleEvolutions(ctx: SimCtx): Array<{ from: string; to: string }> {

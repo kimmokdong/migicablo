@@ -431,6 +431,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   };
   (window as any).__perfExtra = () => (run ? { t: Math.floor(run.sim.time), enemies: run.sim.enemies.count, fx: run.sim.fx.length, level: run.sim.player.level, vfx: stage.vfx.stats(), drawn: [stage.vfx.particles.add.drawn, stage.vfx.particles.alpha.drawn], prof: Object.fromEntries(Object.entries(PROF).map(([k, v]) => [k, +v.toFixed(2)])) } : {});
   if (DEV_TOOLS) (window as any).__dev = { engine, assets, stage, ui, audio, prof: PROF, rig: stage.rig, start: (o?: Partial<StartRunOptions>) => startRun({ ...last, ...o }), title: toTitle };
+  // 테스트 설정 (F2 playtest panel): dev server + QA build only — the literal keeps the chunk out of the release build
+  if (__DEV_TOOLS__) void import('../ui/playtest/panel').then((m) => m.installPlaytest({ ui, getRun: () => run }));
   if (params.get('run') === '1') await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
   else toTitle();
 

@@ -1853,6 +1853,26 @@ mana list (the complete form's cost); `CAST_PROFILES[id].mana` for tier ≥ 1 is
   visible blades): the row now uses `/ 3`. That is why 백색 폭풍's card showed ▼ against 바람 칼날's "283": the parent row
   was 3× too high. Per-cast damage still mixes per-hit (blades, beams) with per-cast (bursts); prefer `dpsSustained`.
 
+### 9.11 § playtest dev hooks (2026-12-12)
+
+Used only by the F2 playtest panel (`src/ui/playtest/`, loaded behind the literal `__DEV_TOOLS__`, so absent from the
+release bundle). Every hook is inert in a normal run: the flags / tables below are absent unless the panel sets them.
+- `SimCtx.dev` gains `infiniteMana` (mana set to max at the start of each `updateSpells`; `stats.manaSpent` still
+  counts what casts pay), `noCooldown` (a slot's cooldown is clamped to `DEV_MIN_COOLDOWN` 0.12 s while it ticks;
+  sustained effects still wait for their effect to end), `dmgMul[id]` (× in `hitEnemy` next to `pw`, same gate: the
+  spell's own hits and DoTs, not reaction / world hits) and `manaMul[id]` (× in `manaCostOf` / `channelDrain`, so the
+  HUD's slot cost follows; the stat preview's `manaValue` does not).
+- `SimApi.dev` (all new members optional): `setSlot(slot, id, level)` (spells/index.ts `devSetSlot`: put a spell at a
+  slot position, swapping if it is owned elsewhere; past the end appends — slots stay dense; bypasses every offer
+  rule; emits `spellChange 'new'` / `'level'` / `'master'`), `clearSlot(slot)` (= removeSpell; later slots shift down),
+  `setNoSpawn(v)` (runtime `&nospawn=1`), `setInfiniteMana`, `setNoCooldown`, `setSpellMul(id, dmg, mana)` /
+  `clearSpellMuls()`, `refill()`, `grantPassive(id)` (mods.grantPassive), `offerGrowth(resultId)` (offers.ts
+  `devOpenGrowthOffer` opens a crucible-style offer holding the one evolve / fuse / legendary card masteryCandidates
+  builds, then `chooseOffer` applies it — the normal `spellChange 'evolve' | 'fuse'` events and moment follow) and
+  `dismissBoss()` (boss.ts `devDismissBoss`: the boss leaves without a kill / victory / runEnd, hostile fx are cleared,
+  it can be summoned again). `spawnEnemy` opts gain `ward` (REACTIONS index + 1, 0 = none) and `innate` (0–3); absent
+  = the normal rolls. `triggerBoss(x, z)` centres the fight at (x, z) instead of the core (`startBoss(ctx, at)`).
+
 ## 10. Discrepancies found (fragment vs code — the code is documented above)
 
 1. **W3 §3 status events**: `slow` is listed but `applyStatus('slow')` never emits a status event (also `stun` never emits).
