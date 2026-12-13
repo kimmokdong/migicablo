@@ -8,9 +8,8 @@
 // the Source. Every 0.5 s each enemy wading in the union (ground only) takes dmg + Wet + 1 Poison (cap `stackCap`) and
 // −30 % speed; every step it drifts with the CURRENT (`drift` m/s, downhill, or with the wind in a gale, else outward).
 // Each cell is a `puddle` world object (wet + toxic): lightning electrifies it, fire steams it, ice freezes it.
-// F1: 12 cells, 7 s. F2: 16 cells; an enemy dying in the flood adds `deathStacks` Poison to all within 3 m.
-// F3: at `riseAt` s the flood RISES (cells +1 m) and everything inside takes 2 × its Poison stacks (not consumed).
-// fx 'plagueFlood' (Source, anchor): x,z, radius = cell r; data[0] = cells, data[1] = 1 after the rise; dx,dz = current.
+// 수역 안에서 처치하면 가장 가까운 가장자리에서 최대 4칸이 더 번진다.
+// 수위 상승 시 중독을 비례 피해로 환산한 뒤, 물이 빠지면 짧게 독성 진흙이 남는다.
 // fx 'floodCell' [G]: x,z, radius (grows +1 m on the rise), life = the Source's; data[0] = spawn order. Burst 'floodRise'.
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
@@ -21,7 +20,7 @@ import { applyStatus, registerDeathWatch, statusColumns, STATUS_OVR } from '../.
 import { queryCircle } from '../../spatial';
 import { addDynamicEnv, windDrift, worldReaction } from '../../environment';
 import { Walk, walkAt } from '../../../world/types';
-import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, fxById, V, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
 const ID = 'plagueFlood';
 const GROW_EVERY = 0.3;
@@ -44,7 +43,8 @@ export const plagueFlood: SpellBehaviour = {
     const life = (p.life ?? 7) * CAST.dur * (ctx.env?.weather === 'heatWave' ? 0.7 : ctx.env?.weather === 'rain' ? 1 + 2 / (p.life ?? 7) : 1);
     const src = spawnSpellFx(ctx, slot, { kind: 'plagueFlood', x: bx, y: 0, z: bz, radius: (p.cellR ?? 2.5) * CAST.area, life, dmg: p.dmg, phase: 1 });
     if (!src) return;
-    src.n[0] = 0; src.n[1] = (p.cells ?? 12) + (ctx.env?.weather === 'rain' ? 4 : 0); src.tickT = 0.5;
+    src.n[0] = 0; src.n[1] = (p.cells ?? 12) + (ctx.env?.weather === 'rain' ? 4 : 0);
+    src.n[3] = 0.18; src.tickT = 0.32;
     cell(ctx, src, bx, bz);
   },
 };
@@ -57,28 +57,31 @@ function cells(ctx: SimCtx, src: FxRt): FxRt[] {
 }
 
 function cell(ctx: SimCtx, src: FxRt, x: number, z: number): void {
-  const c = spawnChildFx(ctx, src, { kind: 'floodCell', x, y: 0.03, z, radius: src.radius, life: Math.max(0.1, src.life - src.age), dmg: 0, phase: 1 });
+  const remaining = Math.max(0.1, src.life - src.age);
+  const c = spawnChildFx(ctx, src, { kind: 'floodCell', x, y: 0.03, z, radius: src.radius + src.data[1],
+    life: remaining + (src.params?.residue ?? 0), dmg: src.dmg, phase: 1 });
   if (!c) return;
-  c.targetId = src.id; c.data[0] = src.data[0];
+  c.targetId = src.id; c.data[0] = src.data[0]; c.n[0] = remaining;
+  c.data[1] = src.data[1]; c.data[2] = src.x; c.data[3] = src.z;
   src.data[0]++;
   // each cell is a wet + toxic puddle world object (lightning / fire / ice act on it)
-  addDynamicEnv(ctx, 'puddle', x, z, c.radius, c.life, c);
+  addDynamicEnv(ctx, 'puddle', x, z, c.radius, remaining, c);
   worldReaction(ctx, x, z, c.radius, 'poison', src.depth);
   // natural puddles under the new cell are absorbed: +1 cell each (max +4)
   for (const o of ctx.env.objs) {
     if (!o.alive || o.kind !== 'puddle' || o.dynamic || src.n[2] >= 4) continue;
-    if (Math.hypot(o.x - x, o.z - z) <= c.radius + o.r && o.consumed <= 0) { o.consumed = c.life; src.n[1]++; src.n[2]++; }
+    if (Math.hypot(o.x - x, o.z - z) <= c.radius + o.r && o.consumed <= 0) { o.consumed = remaining; src.n[1]++; src.n[2]++; }
   }
 }
 
-function grow(ctx: SimCtx, src: FxRt): void {
+function grow(ctx: SimCtx, src: FxRt, origin?: FxRt): void {
   const list = cells(ctx, src);
   if (list.length === 0) return;
   const rng = ctx.rng.combat;
   let bx = 0, bz = 0, best = -Infinity;
   for (let c = 0; c < 4; c++) {
-    const base = list[rng.int(0, list.length - 1)];
-    const a = rng.next() * Math.PI * 2, d = 2.5 + rng.next();
+    const base = origin ?? list[rng.int(0, list.length - 1)];
+    const a = rng.next() * Math.PI * 2, d = src.radius * (1 + 0.36 * rng.next());
     const x = base.x + Math.sin(a) * d, z = base.z + Math.cos(a) * d;
     if (walkAt(ctx.world, x, z) !== Walk.Open) continue;
     let overlap = false;
@@ -122,7 +125,7 @@ registerSpellFx('plagueFlood', (ctx, src) => {
   const p = src.params;
   const dt = ctx.dt;
   src.power = envelope(src.age, src.life, 0.2, 0.5);
-  if (src.data[0] < src.n[1]) {
+  if (src.data[0] - src.n[4] < src.n[1]) {
     src.n[3] -= dt;
     if (src.n[3] <= 0) { src.n[3] += GROW_EVERY; grow(ctx, src); }
   }
@@ -138,15 +141,15 @@ registerSpellFx('plagueFlood', (ctx, src) => {
   }
   current(ctx, src, src.x + 1, src.z, CUR); src.dx = CUR.x; src.dz = CUR.z;
   // F3 rise
-  if (p?.riseAt && src.data[1] === 0 && src.age >= p.riseAt) {
+  if (p?.riseAt && src.data[1] === 0 && src.age >= Math.min(p.riseAt, src.life * 0.76)) {
     src.data[1] = 1;
-    for (const c of list) c.radius += 1;
+    for (const c of list) { c.radius += 1; c.data[1] = 1; }
     ctx.events.push({ t: 'burst', kind: 'floodRise', x: src.x, y: gy(ctx, src.x, src.z) + 0.3, z: src.z, radius: src.radius + 3, elements: src.elements, power: 1 });
     const m = wading(ctx, list);
     for (let j = 0; j < m; j++) {
       const i = QF[j];
       if (e.state[i] !== EnemyState.Alive || e.poisonN[i] <= 0) continue;
-      Object.assign(S, fxSpec(src, 2 * e.poisonN[i]));
+      Object.assign(S, fxSpec(src, src.dmg * (p.risePerStack ?? 0.18) * Math.min(e.poisonN[i], p.stackCap ?? 12)));
       S.noCrit = true;
       hitEnemy(ctx, i, S);
     }
@@ -170,9 +173,17 @@ registerSpellFx('plagueFlood', (ctx, src) => {
 });
 
 registerSpellFx('floodCell', (ctx, f) => {
-  f.power = envelope(f.age, f.life, 0.2, 0.4);
-  const src = ctx.fx.active.find(o => o.id === f.targetId);
-  if (!src || !src.alive) f.life = Math.min(f.life, f.age + 0.3);
+  if (f.age < f.n[0] && fxById(ctx, f.targetId)) return;
+  f.phase = 3;
+  // 첫 칸이 잔류 수역 전체를 한 번씩 처리한다. 겹친 셀 수에 따라 중독이 중복되지 않는다.
+  if (f.data[0] !== 0 || (f.tickT -= ctx.dt) > 0) return;
+  f.tickT += 0.8;
+  const mud = ctx.fx.active.filter(o => o.alive && o.kind === 'floodCell' && o.targetId === f.targetId);
+  const n = wading(ctx, mud);
+  for (let j = 0; j < n; j++) {
+    applyStatus(ctx, QF[j], 'slow', 0.25, 0.85, f.depth);
+    applyStatus(ctx, QF[j], 'poison', 1, 2, f.depth);
+  }
 });
 
 // F2: an enemy dying in the flood adds `deathStacks` Poison to all within 3 m
@@ -184,10 +195,18 @@ registerDeathWatch((ctx, i, depth) => {
     const c = a[k];
     if (!c.alive || c.kind !== 'floodCell' || !c.params?.deathStacks) continue;
     if (Math.hypot(c.x - x, c.z - z) > c.radius) continue;
+    const src = fxById(ctx, c.targetId);
+    if (!src || src.age >= src.life) continue;
+    if (src.n[4] < (c.params.deathCells ?? 0)) {
+      const before = src.data[0];
+      grow(ctx, src, c);
+      if (src.data[0] > before) src.n[4]++;
+    }
     const n = queryCircle(ctx, x, z, 3, QC);
+    const previous = STATUS_OVR.poisonCap;
     STATUS_OVR.poisonCap = c.params.stackCap ?? 12;
     for (let j = 0; j < n; j++) if (QC[j] !== i) applyStatus(ctx, QC[j], 'poison', c.params.deathStacks, 5, Math.min(2, depth));
-    STATUS_OVR.poisonCap = 0;
+    STATUS_OVR.poisonCap = previous;
     return;
   }
 });

@@ -12,7 +12,7 @@
 //   zone     (devourer): cooldown, radius, life, warning, damage (per second).
 //   teleporter (blinker): cooldown, warning, distance (blink m), range (start when closer), radius (arrival burst), damage.
 //   turret   (ringOrb): cooldown, warning, life (beam s), length (m), radius (beam half-width), damage, range.
-//   warden   (mini-boss): cooldown, warning, radius (ring max radius), width (ring band), life (expansion s), damage, range.
+//   warden   (mini-boss): ring → charge → ring → rupture. Longer recovery / combo gaps for seal waves.
 import type { Rng } from '../core/rng';
 import type { ElementId } from './elements';
 import { MutationFlag, type EnemyDef, type EnemyFamily, type MutationDef, type MutationId } from './defs';
@@ -86,9 +86,14 @@ enemy('ringOrb', '고리 구체', 'construct', 'turret', 69, 1.35, 0.62, 6, 7, 3
 enemy('prismCore', '프리즘 핵', 'construct', 'support', 93, 1.9, 0.65, 6, 9, 480, {
   params: { radius: 8, shield: 0.25, interval: 8, range: 8 },
 });
-enemy('warden', '감시자', 'guardian', 'defender', 304, 2.2, 1.22, 18, 30, 0, {
+enemy('warden', '감시자', 'guardian', 'defender', 720, 2.5, 1.22, 18, 30, 0, {
   armor: 0.21, mass: 7, scale: 1.7, noSpawn: true,
-  params: { cooldown: 5, warning: 1.1, radius: 8, width: 1.5, life: 0.75, damage: 20, range: 10 },
+  params: {
+    cooldown: 3.2, sealCooldown: 5.5, comboHp: 0.5, comboDelay: 0.9, sealComboDelay: 2.2, range: 10,
+    warning: 1.1, radius: 8, width: 1.5, life: 0.75, damage: 20,
+    chargeWarning: 0.9, distance: 10, dashSpeed: 16,
+    ruptureWarning: 0.95, ruptureInterval: 0.35, ruptureRadius: 2, ruptureSpacing: 3.8,
+  },
 });
 enemy('shatteredGuardian', '부서진 세계의 수호자', 'calamity', 'boss', 15000, 0.9, 2.8, 14, 0, 0, {
   scale: 3, mass: 50, hoverHeight: 1.7, noSpawn: true,
@@ -99,8 +104,9 @@ enemy('collapseWraith', '붕괴의 망령', 'collapse', 'chaser', 29, 5.8, 0.41,
 // reaction does); a real mid tier unlocks from about 1:00; elites from about 2:00 (DIRECTOR.eliteFirst). The authored
 // rows above stay the reference; TIERS scales them here (base hp × hp, unlock overrides in seconds before difficulty).
 export const TIERS = {
-  trash: { hp: 2.0, ids: ['shardling', 'dartling', 'wisp', 'hexwisp', 'blinker', 'splitterling', 'collapseWraith'] },
-  mid: { hp: 1.3, ids: ['geode', 'splitter', 'bloomwisp', 'bulwark', 'sentinel', 'devourer', 'broodrift', 'ringOrb', 'prismCore'],
+  // 정예도 이 기본 체력에 정예 배율이 적용된다. 감시자와 재앙은 별도 수치를 유지한다.
+  trash: { hp: 2.5, ids: ['shardling', 'dartling', 'wisp', 'hexwisp', 'blinker', 'splitterling', 'collapseWraith'] },
+  mid: { hp: 1.69, ids: ['geode', 'splitter', 'bloomwisp', 'bulwark', 'sentinel', 'devourer', 'broodrift', 'ringOrb', 'prismCore'],
     unlock: { geode: 60, splitter: 75, bloomwisp: 90, bulwark: 150 } as Record<string, number> },
 } as const;
 for (const def of ENEMY_TYPES) {

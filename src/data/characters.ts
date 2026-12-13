@@ -1,6 +1,5 @@
 // [W4] Characters. `patch.rules` holds the one-rule trait of each character (consumers listed in relics.ts header).
-// Casting model v2 (2026-12-11): no separate starter spell — every character starts with its element's base spell in
-// slot 0 (whatever its input model); that spell levels, evolves and fuses like any other.
+// 일반 플레이는 세계 관측 후 3개 중 하나를 고른다. startSpell은 빠른 실행 및 시뮬레이션용 기본값이다.
 // `ultimate` is deprecated (the ultimate was removed); it stays only so the character screen compiles.
 import type { CharacterDef } from './defs';
 

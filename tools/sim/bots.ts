@@ -35,6 +35,7 @@ export interface BotState {
   coreOpen: boolean; bossStarted: boolean;
   lastX: number; lastZ: number; stuckT: number; detourT: number; detourSign: number;
   lastInteract: number;
+  crucibleLevel?: number;
   rng: Rng;
 }
 
@@ -66,7 +67,6 @@ export function botObserve(bot: BotState, events: readonly SimEvent[]): void {
 function walkable(w: WorldData, x: number, z: number): boolean { return walkAt(w, x, z) === Walk.Open; }
 
 const DETOUR_KINDS = new Set(['chest', 'guardedChest', 'altar', 'spring', 'crucible', 'tablet', 'resCrystal']);
-const INTERACT_KINDS = new Set(['altar', 'crucible', 'core']);
 
 /** Pick the current objective POI for competent bots (or null). */
 function objective(bot: BotState, sim: SimApi): Poi | null {
@@ -82,8 +82,9 @@ function objective(bot: BotState, sim: SimApi): Poi | null {
   for (let k = 0; k < pois.length; k++) {
     const poi = pois[k];
     if (!DETOUR_KINDS.has(poi.kind) || bot.poiDone.get(poi.id)) continue;
-    if (poi.kind === 'crucible' && views && !views[k].usable) continue;   // empty crucibles are no longer consumed
-    if (poi.kind === 'spring' && p.hp > p.maxHp * 0.7) continue;
+    // 취소한 도가니를 다음 레벨까지 반복해서 열지 않는다.
+    if (poi.kind === 'crucible' && (bot.crucibleLevel === p.level || views?.[k].reason === 'poi.crucibleEmpty')) continue;
+    if (poi.kind === 'spring' && p.hp > p.maxHp * 0.7 && (p.mana ?? 1) > (p.maxMana ?? 1) * 0.65) continue;
     const d = Math.hypot(poi.x - p.x, poi.z - p.z);
     if (d < bestD) { bestD = d; best = poi; }
   }
@@ -341,7 +342,11 @@ export function botInput(bot: BotState, sim: SimApi, out: InputState = zeroInput
     } else {
       const k = threat > 2 ? 0.6 : 1.2;
       vx += ux * k; vz += uz * k;
-      if (d < (obj.kind === 'core' ? 9.5 : obj.kind === 'crucible' ? 6.5 : KITE.interactRange) && INTERACT_KINDS.has(obj.kind) && sim.time - bot.lastInteract > 0.5) { out.interact = true; bot.lastInteract = sim.time; }
+      const view = sim.poiViews?.().find(v => v.id === obj.id);
+      if (d < (view?.interactRadius ?? KITE.interactRange) && (view?.usable ?? true) && sim.time - bot.lastInteract > 0.5) {
+        out.interact = true; bot.lastInteract = sim.time;
+        if (obj.kind === 'crucible') bot.crucibleLevel = sim.player.level;
+      }
     }
   } else {
     bot.anchorA += KITE.orbitSpeed * (1 / 60);
@@ -571,22 +576,6 @@ export function fusePartner(sim: SimApi, id: string): { id: string; level: numbe
   return best;
 }
 
-/** M4: spend a Catalyst only when the crucible would hold something the policy wants now: a fusion of two mastered base
- *  spells, or an evolution of a mastered spell with no fusion plan (otherwise the crucible would force the held evolution). */
-export function wantsCatalyst(cb: CardBot, sim: SimApi): boolean {
-  const m = sim.player.spells.filter(v => v.mastered && v.tier === 0);
-  if (m.length === 0) return false;
-  if (cb.policy === 'no-evolve') {        // M5: catalysts only for a fusion
-    for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) if (recipeOf(m[i].elements[0], m[j].elements[0])) return true;
-    return false;
-  }
-  if (cb.policy === 'evolve-greedy' || sim.time >= FUSE_PLAN.until) return true;
-  for (let i = 0; i < m.length; i++) for (let j = i + 1; j < m.length; j++) {
-    if (m[i].elements[0] !== m[j].elements[0] && FUSIONS[pairKey(m[i].elements[0], m[j].elements[0])]) return true;
-  }
-  return m.some(v => !fusePartner(sim, v.id));
-}
-
 /** A registered fusion result for two base elements (null: no recipe or not implemented). */
 function recipeOf(a: ElementId, b: ElementId): string | null {
   if (a === b) return null;
@@ -646,7 +635,7 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
     case 'replaceSpell': s = 22 + c.toLevel * 3 + (pref && c.consumes?.[0] && !pref.includes(p.spells.find(v => v.id === c.consumes![0])?.elements[0] ?? 'fire') ? 8 : 0); break;
     case 'newSpell': {
       const owned = p.spells.length;
-      s = owned < 3 ? 46 : owned < 5 ? 43 : 0;
+      s = owned < 3 ? 46 : owned < 4 ? 43 : 0;
       if (pol === 'fusion-greedy' && c.synergy?.partners?.length) s += 10;
       // M4: a new base spell that completes an authored fusion recipe with an owned, un-evolved base spell
       else if (pol !== 'evolve-greedy' && completesRecipe(sim, c)) s += 6;
@@ -655,7 +644,7 @@ export function scoreCard(cb: CardBot, sim: SimApi, c: OfferCard): number {
     case 'passiveLevel': s = 24 + (GOOD_PASSIVES[c.id] ?? 1) * 3 + (POLICY_PASSIVES[pol]?.[c.id] ?? 0) * 3; break;
     case 'newPassive': s = 18 + (GOOD_PASSIVES[c.id] ?? 1) * 3 + (POLICY_PASSIVES[pol]?.[c.id] ?? 0) * 3; break;
     case 'relic': s = 35 + c.rarity * 8; break;
-    case 'special': s = c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'catalyst' ? 30 : 12; break;
+    case 'special': s = c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'reroll' ? 30 : 12; break;
   }
   if (c.kind === 'newSpell' || c.kind === 'spellLevel' || c.kind === 'replaceSpell') s += prefHit * 6;
   if (c.synergy?.favoured?.length) s += 2;
@@ -675,13 +664,13 @@ function scoreNoEvolve(sim: SimApi, c: OfferCard, s: number): number {
     case 'replaceSpell': return 22 + c.toLevel * 3;
     case 'newSpell': {
       const owned = p.spells.length;
-      s = owned < 3 ? 46 : owned < 5 ? 43 : 0;
+      s = owned < 3 ? 46 : owned < 4 ? 43 : 0;
       return s + (completesRecipe(sim, c) ? 14 : 0);
     }
     case 'passiveLevel': return 24 + (GOOD_PASSIVES[c.id] ?? 1) * 3;
     case 'newPassive': return 18 + (GOOD_PASSIVES[c.id] ?? 1) * 3;
     case 'relic': return 35 + c.rarity * 8;
-    case 'special': return c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'catalyst' ? 30 : 12;
+    case 'special': return c.id === 'heal' ? (p.hp < p.maxHp * 0.5 ? 60 : 10) : c.id === 'reroll' ? 30 : 12;
   }
   return s;
 }

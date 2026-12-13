@@ -4,10 +4,11 @@
 import './hud.css';
 import './poi.css';
 import type { SimApi, SimEvent, SpellSlotView, PoiView, GrowthOption } from '../sim/api';
+import { nearestPoiIndex } from '../sim/api';
 import type { WorldData } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { SPELLS } from '../data/spells/index';
-import { PASSIVES, MAX_PASSIVE_SLOTS } from '../data/passives';
+import { PASSIVES, MAX_PASSIVE_SLOTS, passiveCap } from '../data/passives';
 import { h, frag, fmtTime, LiveText, LiveBar, LiveClass, elUi, pulseClass, clear } from './dom';
 import { t, characterName, has, spellName } from '../i18n/index';
 import { portraitSvg, spellIcon, passiveIcon, uiIcon, timeIcon, weatherIcon, elementIcon, poiIcon } from './icons';
@@ -17,12 +18,14 @@ import { setTip } from './tooltip';
 import { SealObjective } from './objective';
 import { Nameplates } from './nameplates';
 import { legendTip } from './poiLegend';
+import { arenaHint, arenaName } from './sealGuide';
 import { ReactionHud } from './reactionHud';
 import { SlotMorph, growthReady, type Growth } from './slotMorph';
 import { GrowthMoment } from './growthMoment';
-import { poiViewsOf, poiVerb, poiGives, poiReason, isAuto, interactLabel, preloadPoiEmblems, poiEmblem } from './poiInfo';
+import { poiViewsOf, poiVerb, poiGives, poiReason, interactLabel, preloadPoiEmblems, poiEmblem } from './poiInfo';
 
-const SLOTS = 5;
+import { MAX_SPELL_SLOTS as SLOTS } from '../data/balance';
+import { sealHpMultiplier } from '../data/director';
 const SEALS_TOTAL = 5;
 const COLLAPSE_WARN = 18 * 60, COLLAPSE = 20 * 60;
 const TOAST_FIRST_N = 3;
@@ -45,8 +48,8 @@ export class Hud {
   private manaBar!: HTMLElement; private manaFill!: LiveBar; private manaNum!: LiveText;
   private morph!: SlotMorph; private growthCard!: GrowthMoment; private growthT = 0; private growthOpts: readonly GrowthOption[] | null = null; private growth: Growth[] = [];
   private manaGain!: HTMLElement; private manaReactLast = -1; private manaGainAcc = 0; private manaGainT = 0;
-  /** key labels shown on the five spell slots (set by the game scene from its bindings) */
-  slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E', 'R'];
+  /** key labels shown on the four spell slots (set by the game scene from its bindings) */
+  slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E'];
   /** key label shown in the interact prompt */
   interactKey = 'G'; dashKey = 'Space';
   private promptKey!: HTMLElement; private hint!: HTMLElement; private hintT = 0;
@@ -55,10 +58,11 @@ export class Hud {
   private env!: HTMLElement;
   private boss!: HTMLElement; private bossFill!: LiveBar; private bossLag!: LiveBar; private bossName!: LiveText; private bossPhases!: HTMLElement;
   private bossLagV = 1; private bossPhase = 0; private bossIdx = -1;
-  private curCat!: LiveText; private curShard!: LiveText; private curRe!: LiveText; private curBan!: LiveText;
-  private curCatEl!: HTMLElement; private curShardEl!: HTMLElement;
-  private lastCat = -1; private lastShard = -1;
+  private curShard!: LiveText; private curRe!: LiveText; private curBan!: LiveText;
+  private curShardEl!: HTMLElement;
+  private lastShard = -1;
   private map!: HTMLElement;
+  private arenaHelp!: HTMLElement;
   private sealDias: Array<LiveClass> = []; private sealNum!: LiveText; private core!: HTMLElement; private coreCls!: LiveClass;
   private sealDiaEls: HTMLElement[] = []; private lastSeals = -1;
   readonly objective = new SealObjective();
@@ -169,7 +173,6 @@ export class Hud {
     const mk = (icon: string, small = false) => { const c = h('span', small ? 'c small' : 'c', null, frag(icon)); const v = h('span', 'num'); c.append(v); cur.append(c); return { c, v: new LiveText(v) }; };
     const re = mk(uiIcon('reroll', { color: '#cbbfa8' }), true); this.curRe = re.v;
     const ban = mk(uiIcon('banish', { color: '#cbbfa8' }), true); this.curBan = ban.v;
-    const cat = mk(uiIcon('catalyst', { accent: '#ffb070' })); this.curCat = cat.v; this.curCatEl = cat.c;
     const sha = mk(uiIcon('shard', { accent: '#b9a0ff' })); this.curShard = sha.v; this.curShardEl = sha.c;
     this.map = h('div', 'hud-map');
     this.map.append(this.minimap.canvas, frag(`<svg class="mapring" viewBox="0 0 200 200">
@@ -188,10 +191,12 @@ export class Hud {
     // minimap legend: hovering the map (outside a mark) explains every mark; marks open their own object tip
     this.map.append(this.minimap.hitLayer);
     setTip(this.map, () => legendTip(this.world));
-    tr.append(cur, this.map, seals);
+    this.arenaHelp = h('div', 'arena-help shadowed', null, t('arena.compare'), h('kbd', null, { text: 'Esc' }));
+    tr.append(cur, this.map, seals, this.arenaHelp);
 
     // ── bottom-left
     const bl = h('div', 'hud-bl');
+    this.plates.spellBar = bl;
     const slots = h('div', 'hud-slots');
     for (let i = 0; i < SLOTS; i++) {
       const root = h('div', 'slot empty');
@@ -248,7 +253,7 @@ export class Hud {
     this.hint.innerHTML = '';
     const k = this.slotKeys;
     const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
-    row([k[0], k[1], k[2], k[3], k[4]], t('hint.cast')); row([this.dashKey], t('hint.dash')); row(['1–5'], t('hint.auto'));
+    row(k.slice(), t('hint.cast')); row([this.dashKey], t('hint.dash')); row(['1–4'], t('hint.auto'));
   }
 
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
@@ -257,6 +262,7 @@ export class Hud {
     this.hintT = 28; this.buildHint();
     this.hint.classList.add('on');
     this.minimap.bind(world);
+    this.arenaHelp.hidden = !world.pois.some(p => p.arena);
     const face = this.portrait.querySelector('.face')!;
     face.innerHTML = portraitSvg(this.opts.characterId);
     (this.el.querySelector('.hud-name') as HTMLElement).textContent = characterName(this.opts.characterId);
@@ -337,15 +343,14 @@ export class Hud {
     }
     // currencies
     this.curRe.set(p.rerolls); this.curBan.set(p.banishes);
-    this.curCat.set(p.catalysts); this.curShard.set(p.shards);
-    if (this.lastCat >= 0 && p.catalysts > this.lastCat) pulseClass(this.curCatEl, 'bump');
+    this.curShard.set(p.shards);
     if (this.lastShard >= 0 && p.shards > this.lastShard) pulseClass(this.curShardEl, 'bump');
-    this.lastCat = p.catalysts; this.lastShard = p.shards;
+    this.lastShard = p.shards;
     // objects (sim.poiViews(), §9.4): seals row, seal objective, interact prompt, nameplates — all from the same views
     const views = poiViewsOf(sim, this.world);
     let chan = false, paused = false;
     for (const v of views) if (v.kind === 'seal') { if (v.state === 'channel') chan = true; else if (v.state === 'paused') paused = true; }
-    this.sealNum.set(`${sim.sealsActivated}/${sim.sealsRequired}`);
+    this.sealNum.set(`${sim.sealsActivated}/${sim.sealsActivated > sim.sealsRequired ? SEALS_TOTAL : sim.sealsRequired}`);
     for (let i = 0; i < SEALS_TOTAL; i++) {
       this.sealDias[i].set('on', i < sim.sealsActivated);
       this.sealDias[i].set('chan', (chan || paused) && i === sim.sealsActivated);
@@ -355,7 +360,7 @@ export class Hud {
     this.lastSeals = sim.sealsActivated;
     this.coreCls.set('open', sim.coreOpen && !sim.bossActive);
     this.coreCls.set('boss', sim.bossActive);
-    this.objective.update(dt, views, sim, this.w2s);
+    this.objective.update(dt, views, sim, this.w2s, this.world);
     // minimap
     this.minimap.update(dt, sim, this.map.clientWidth ? this.map.clientWidth * 0.904 : 160);
     // spell slots
@@ -410,6 +415,12 @@ export class Hud {
         if (sp && (wasSpell !== sp.id || sp.level > prevLv) && wasSpell !== '#') pulseClass(s.root, 'flash');
       }
       const capable = sp ? !!sp.autoCapable : i >= autoFrom && i < unlocked;
+      const charge = sp?.crystalCharge;
+      s.cls.set('crystal-ready', charge === 3);
+      if (charge !== undefined && s.pips.dataset.charge !== String(charge)) {
+        s.pips.dataset.charge = String(charge);
+        for (let j = 0; j < s.pips.children.length; j++) s.pips.children[j].classList.toggle('on', j < charge);
+      }
       s.cls.set('autocap', capable);
       if (sp) {
         const f = sp.cooldownMax > 0 ? Math.min(1, Math.max(0, sp.cooldown / sp.cooldownMax)) : 0;
@@ -445,6 +456,7 @@ export class Hud {
   private renderSlot(s: SlotRefs, sp: SpellSlotView | undefined, locked: boolean, growth: Growth = ''): void {
     for (const c of ['empty', 'locked', 'mastered', 'evolved', 'fused', 'legendary', 'form', 'grow-evolve', 'grow-fuse']) s.cls.set(c, false);
     clear(s.pips);
+    delete s.pips.dataset.charge;
     if (!sp) {
       s.cls.set(locked ? 'locked' : 'empty', true);
       s.icon.innerHTML = locked ? uiIcon('lock') : '';
@@ -465,11 +477,14 @@ export class Hud {
     if (tier >= 1) {
       // evolved / fused spells are ONE complete form (§9.8): no level, no pips — a form mark instead
       s.cls.set('form', true);
+      if (sp.crystalCharge !== undefined) {
+        for (let j = 0; j < 3; j++) s.pips.append(h('i', 'pip'));
+      }
       s.lv.set(t(tier === 3 ? 'hud.formFused' : tier === 4 ? 'hud.formLegend' : 'hud.formEvolved'));
       return;
     }
     if (sp.mastered || sp.level >= sp.maxLevel) s.cls.set('mastered', true);
-    // a mastered base spell that could evolve / fuse now says so (the catalyst / offer does the rest)
+    // a mastered base spell that could evolve / fuse now says so (the offer does the rest)
     if (growth) s.cls.set(growth === 'evolve' ? 'grow-evolve' : 'grow-fuse', true);
     s.lv.set(growth ? t(growth === 'evolve' ? 'hud.canEvolve' : 'hud.canFuse') : sp.level >= sp.maxLevel ? 'MAX' : `Lv.${sp.level}`);
     for (let i = 0; i < sp.maxLevel; i++) s.pips.append(h('i', i < sp.level ? 'pip on' : 'pip'));
@@ -483,7 +498,7 @@ export class Hud {
     clear(this.passives);
     for (let i = 0; i < MAX_PASSIVE_SLOTS; i++) {
       const p = ps[i];
-      const max = p ? (PASSIVES[p.id]?.maxLevel ?? 3) : 3;
+      const max = p ? passiveCap(p.id, this.sim?.config.difficulty ?? 1) : 3;
       const el = h('div', p ? (p.level >= max ? 'ps max' : 'ps') : 'ps empty');
       el.append(h('i', 'pe'), h('i', 'pf'));
       if (p) { el.append(h('i', 'pi', { html: passiveIcon(p.id) }), h('span', 'pl', { text: String(p.level) })); el.title = PASSIVES[p.id]?.nameKo ?? p.id; }
@@ -529,26 +544,20 @@ export class Hud {
       this.promptId = -1;
     } else if (this.sim) {
       const p = this.sim.player;
-      let best: PoiView | null = null, bd = Infinity;
-      for (const v of views) {
-        if (v.interactRadius <= 0) continue;
-        if (v.reason === 'poi.sealActive' || v.reason === 'poi.coreBoss') continue;   // the objective / boss bar speak for these
-        const d = Math.hypot(v.x - p.x, v.z - p.z);
-        if (d > v.interactRadius) continue;
-        // a usable object wins over a spent one at the same spot
-        const score = d - (v.usable ? 100 : 0);
-        if (score < bd) { bd = score; best = v; }
-      }
+      const best = views[nearestPoiIndex(views, p.x, p.z)];
       this.promptId = best ? best.id : -1;
       if (best) {
         const ctx = { sim: this.sim, world: this.world };
         if (best.usable) {
-          const sub = poiGives(best, ctx) + (isAuto(best) ? t('poi.autoTag') : '');
-          this.setPrompt(`u|${best.kind}|${sub}|${key}`, best.kind, poiVerb(best.kind), sub, true, key, false);
+          const arena = this.world?.pois.find(p => p.id === best.id)?.arena?.kind;
+          const main = arena ? t('arena.start', { name: arenaName(arena) }) : poiVerb(best.kind);
+          const sub = arena ? arenaHint(arena) + '  ·  ' + poiGives(best, ctx) : poiGives(best, ctx);
+          this.setPrompt(`u|${best.kind}|${sub}|${key}`, best.kind, main, sub, true, key, false);
           on = true;
         } else {
           const why = poiReason(best, ctx);
-          if (why) { this.setPrompt(`r|${best.kind}|${why}`, best.kind, why, best.reason === 'poi.crucibleEmpty' ? t('poi.crucibleEmptySub') : '', false, key, true); on = true; }
+          const sub = best.reason === 'poi.guarded' ? poiGives(best, ctx) : best.reason === 'poi.crucibleEmpty' ? t('poi.crucibleEmptySub') : '';
+          if (why) { this.setPrompt(`r|${best.kind}|${why}|${sub}`, best.kind, why, sub, false, key, true); on = true; }
         }
       }
     }
@@ -594,8 +603,14 @@ export class Hud {
           const v = poiViewsOf(this.sim, this.world).find((x) => x.id === e.poi);
           this.banner_(t('objective.start'), t('objective.startSub', { n: Math.round(v?.secondsTotal || 25) }), '');
         } else if (e.stage === 'done') {
-          this.banner_(t('announce.sealDone', { n: e.count, req: this.sim?.sealsRequired ?? 3 }), t('announce.sealDone.sub'), '');
-          if (this.sim && e.count >= this.sim.sealsRequired && e.count === this.sim.sealsRequired) this.banner_(t('announce.coreOpen'), t('announce.coreOpen.sub'), 'danger');
+          const req = this.sim?.sealsRequired ?? 3;
+          const optional = e.count > req;
+          this.banner_(t('announce.sealDone', { n: e.count, req: optional ? SEALS_TOTAL : req }),
+            t(optional ? 'announce.sealDone.ward' : 'announce.sealDone.sub', {
+              elite: sealHpMultiplier('elite', e.count),
+              warden: sealHpMultiplier('warden', e.count),
+            }), '');
+          if (e.count === req) this.banner_(t('announce.coreOpen'), t('announce.coreOpen.sub'), 'danger');
         }
         break;
       case 'poi':

@@ -14,6 +14,9 @@ export interface RunConfig {
   characterId: string;
   difficulty: 0 | 1 | 2;              // 순례 / 시련 / 붕괴
   world: WorldData;
+  /** 일반 플레이는 세계 관측 후 시작 마법을 선택한다. 시뮬레이터와 빠른 실행은 기존 기본값을 쓴다. */
+  chooseStarter?: boolean;
+  research?: import('../data/research').Research;
   dev?: { invincible?: boolean; noSpawn?: boolean; startSpells?: Array<{ id: string; level: number }>; timeScale?: number };
 }
 
@@ -53,6 +56,7 @@ export interface EnemyStore {
   burn: Float32Array; wet: Float32Array; chill: Float32Array; frozen: Float32Array; shock: Float32Array;
   poison: Float32Array; curse: Float32Array; airborne: Float32Array;
   elite: Uint8Array;                   // 0 normal, 1 elite, 2 mini-boss, 3 boss part
+  guardPoi?: Uint16Array;              // 수호 대상의 world.pois 인덱스 + 1, 일반 적은 0
   deathElement: Uint8Array;            // element index of the killing blow (valid in Dying) → per-element death VFX; 255 = none (fell / despawn)
   // ---- additive (sim v1; optional in the type so mock stores stay valid — the sim ALWAYS provides them) ----
   ally?: Uint8Array;                    // 1 = fights for the player (summons/thralls): enemies and spells target accordingly
@@ -64,6 +68,7 @@ export interface EnemyStore {
   blackFlame?: Float32Array;            // M5b: 흑염 Black Flame: (tier + 1) / 7 while burning (fades over the last 0.4 s), 0 = none
   stasis?: Float32Array;                // M5b: 0..1 held in 정지의 저주 Stasis (time frozen; same fade convention)
   sunk?: Float32Array;                  // M5b: 0..1 fallen into a 지반 함몰 pit (hidden below the ground, untargetable)
+  graveDepth?: Float32Array;            // 무덤의 손아귀에 끌려간 깊이 0..1. 피격 판정은 유지한다.
   // M5c (all 0..1, fading over the last 0.4 s): fear = Terrified (통곡의 바람, flees the player) · root = Rooted (no
   // movement) · corrode = Corroded (독전류, resistances neutral) · irradiate = Irradiated (독광 맥동) · dazzle = Dazzled
   // (무지개 렌즈, half attack speed) · hex = Hexed (역병 노예, rises as a thrall when it dies)
@@ -77,7 +82,7 @@ export interface EnemyStore {
   innate?: Uint8Array;
 }
 
-export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4, Catalyst = 5 }
+export const enum PickupKind { Xp = 0, XpBig = 1, Heal = 2, Shard = 3, Magnet = 4 }
 export interface PickupStore {
   count: number; capacity: number;
   kind: Uint8Array; x: Float32Array; y: Float32Array; z: Float32Array; value: Float32Array; age: Float32Array;
@@ -154,6 +159,7 @@ export type InputModel = 'rapid' | 'tap' | 'channel' | 'sustained';
 export type AimType = 'direction' | 'point' | 'none';
 
 export interface SpellSlotView {
+  crystalCharge?: number;              // 결정 전도체 0~3칸. 가득 차면 다음 기본 시전이 전도 결정
   id: string; elements: ElementId[]; level: number; maxLevel: number; tier: number; mastered: boolean;
   cooldown: number; cooldownMax: number; damageDealt: number;
   // ---- manual casting (control redesign 2026-12-11) ----
@@ -191,14 +197,14 @@ export interface PlayerState {
   castPulse: number;                                                    // 1→0 after any spell cast (drives cast animation)
   aimX: number; aimZ: number;                                           // current auto-aim direction (unit)
   spells: SpellSlotView[]; passives: PassiveView[]; relics: RelicView[];
-  rerolls: number; banishes: number; catalysts: number;
+  rerolls: number; banishes: number;
   shards: number;
   // ---- additive (sim v1) ----
   chilled: number;                                                      // 0..1 player slowed by frost (frostCore contact)
   // ---- manual casting (control redesign 2026-12-11) ----
   mana?: number; maxMana?: number; manaRegen?: number;                  // manaRegen = per second
   // ---- casting model v2 (2026-12-11) ----
-  /** number of unlocked auto slots (0..3); they are the LAST slot positions (index 4, then 3, then 2). Optional in the
+  /** number of unlocked auto slots (0..2); they are the LAST slot positions (index 3, then 2). Optional in the
    *  type only so UI mocks stay valid — the sim always provides it. */
   autoSlots?: number;
 }
@@ -250,7 +256,7 @@ export type ManaSource = 'regen' | 'passive' | 'hit' | 'kill' | 'reaction' | 'ot
  *  world = mana phase / charged device / weather that the shared formula applies · spell = the spell's own level
  *  factor (`pw`) · curse = the cursed-altar max-HP multiplier · difficulty = the difficulty's base value · grant = a
  *  one-shot relic / card grant. */
-export type StatSource = 'character' | 'passive' | 'relic' | 'world' | 'spell' | 'curse' | 'difficulty' | 'grant';
+export type StatSource = 'character' | 'research' | 'passive' | 'relic' | 'world' | 'spell' | 'curse' | 'difficulty' | 'grant';
 /** One contribution to a row. op: add = +amount to the value (flat: +1 projectile, +12 max HP) · pct = +amount to an
  *  ADDITIVE percentage pool (the row multiplies by 1 + Σ; amount 0.12 = +12 %; a reduction is negative) · mul = × amount. */
 export interface StatMod { source: StatSource; id: string; level?: number; op: 'add' | 'pct' | 'mul'; amount: number }
@@ -310,7 +316,7 @@ export interface RunRecord {
 
 // ---- interactable objects (2026-12-11, §9.4) ----
 /** idle: waiting (seal not started / one-use object unused) · channel / paused / done: seal · used: one-use object consumed ·
- *  locked / open / boss: core (locked until the required seals are done; boss = the Calamity fight was started). */
+ *  locked: guards remain or core sealed · open / boss: core ready / fight started. */
 export type PoiViewState = 'idle' | 'channel' | 'paused' | 'done' | 'used' | 'open' | 'boss' | 'locked';
 export interface PoiView {
   id: number; kind: string; x: number; y: number; z: number;
@@ -319,9 +325,9 @@ export interface PoiView {
   /** Centre distance (m) within which pressing interact uses this object (seal: starts the channel). 0 = no interaction.
    *  The single source of truth for the HUD prompt. Device footprints are already added (large devices reach farther). */
   interactRadius: number;
-  /** Centre distance (m) at which the object fires by itself when walked onto (chest, spring, tablet, crystal; core when
-   *  open). 0 = never (seal, altar, crucible, cursed altar). */
+  /** 호환용. 모든 탐험 지점은 상호작용 입력이 필요하므로 항상 0. */
   autoRadius: number;
+  guardsLeft?: number;                 // 아직 등장하지 못한 수호자까지 포함
   ringRadius: number;                  // seal channel ring (9 m), else 0
   progress: number;                    // 0..1 (seal channel; done = 1), else 0 (1 once used)
   secondsLeft: number;                 // seal: channel seconds still needed; else 0
@@ -329,18 +335,37 @@ export interface PoiView {
   /** Interacting now would do something. false once consumed, while locked, or when a precondition is unmet. */
   usable: boolean;
   /** i18n key suffix when !usable: 'poi.used' | 'poi.sealDone' | 'poi.sealActive' | 'poi.coreLocked' | 'poi.coreBoss' |
-   *  'poi.crucibleEmpty' | 'poi.noInteract'. '' when usable. */
+   *  'poi.guarded' | 'poi.springFull' | 'poi.crucibleEmpty' | 'poi.noInteract'. '' when usable. */
   reason: string;
+}
+
+/** HUD와 실제 동작이 같은 대상을 고른다. 사용 가능한 지점이 우선이며 그 안에서는 가까운 순이다. */
+export function nearestPoiIndex(views: readonly PoiView[], x: number, z: number): number {
+  let best = -1, distance = Infinity;
+  for (let k = 0; k < views.length; k++) {
+    const v = views[k];
+    if (v.interactRadius <= 0 || v.reason === 'poi.sealActive' || v.reason === 'poi.coreBoss') continue;
+    const d = (v.x - x) ** 2 + (v.z - z) ** 2;
+    if (d > v.interactRadius ** 2) continue;
+    if (best < 0 || (v.usable !== views[best].usable ? v.usable : d < distance)) {
+      best = k; distance = d;
+    }
+  }
+  return best;
 }
 
 /** What the presentation layer may call. Implemented by src/sim/sim.ts */
 export interface SimApi {
   readonly config: RunConfig;
   readonly time: number;                               // seconds of simulated run time
-  readonly paused: boolean;                            // true while an Offer is pending
+  readonly paused: boolean;                            // awaiting a starter or an offer
+  readonly starterChoices: readonly string[];
+  chooseStarter(id: string): boolean;
   readonly player: PlayerState;
   readonly enemies: EnemyStore;
   readonly pickups: PickupStore;
+  /** 맵에 배치된 반응 지점의 사용 가능 여부. 인덱스는 world.envObjects 순서다. */
+  environmentActive?(index: number): boolean;
   readonly fx: readonly FxEntity[];
   readonly instability: number;
   readonly sealsActivated: number; readonly sealsRequired: number;
@@ -356,8 +381,6 @@ export interface SimApi {
   drainEvents(): SimEvent[];                           // returns and clears the accumulated event list
   chooseOffer(cardKey: string): void;
   rerollOffer(): void; banishOffer(cardKey: string): void; skipOffer(): void;
-  /** additive (sim v1): spend one Catalyst to open the evolve/fuse choice (crucible-style offer). false if nothing eligible/no catalyst. */
-  useCatalyst(): boolean;
   // ---- manual casting (control redesign 2026-12-11) ----
   /** switch an unlocked auto slot POSITION on/off (0-based); no effect on positions that are not unlocked auto slots */
   setAutoCast?(slot: number, on: boolean): void;
@@ -371,7 +394,7 @@ export interface SimApi {
    *  different spells"), spell exclusions and the per-target ICD. False for an empty slot / dead enemy. */
   reactionReady?(slot: number, reaction: number, enemy: number): boolean;
   /** Combat v3 (FX_CONTRACT §9.9, 2026-12-12): per owned slot, the evolve / fuse options the OFFER code considers
-   *  eligible right now (same path as level-up / crucible / catalyst cards: mastery, ownership, banish, element pool). */
+   *  eligible right now (same path as level-up / crucible cards: mastery, ownership, banish, element pool). */
   growthOptions?(): GrowthOption[];
   /** Rows for every level 1..max of spell `id` (base and effective) with each level's i18n lines. */
   spellLevelTable?(id: string): SpellLevelTable | null;
@@ -389,7 +412,7 @@ export interface SimApi {
     grantSpell(id: string, level?: number): void; removeSpell(id: string): void; setLevel(level: number): void;
     /** opts.ward / opts.innate (playtest panel): ward = REACTIONS index + 1 that breaks it, 0 = none, absent = the
      *  normal roll (elites only) · innate = 0 none · 1 wet · 2 burn · 3 frost (INNATE_STATUS), absent = the normal roll. */
-    spawnEnemy(type: string, x: number, z: number, opts?: { mutation?: number; elite?: number; ward?: number; innate?: number }): void;
+    spawnEnemy(type: string, x: number, z: number, opts?: { mutation?: number; elite?: number; flags?: number; ward?: number; innate?: number; galleryHp?: number }): void;
     // triggerBoss(x, z) (playtest panel): centre the fight there instead of the core
     killAll(): void; setTime(seconds: number): void; triggerBoss(x?: number, z?: number): void; setInvincible(v: boolean): void;
     grantRelic(id: string): void; forceOffer(reason: Offer['reason']): void;
@@ -413,5 +436,13 @@ export interface SimApi {
     grantPassive?(id: string): boolean;
     /** Apply the evolve / fuse / legendary result `resultId` through a one-card offer and chooseOffer. false if not eligible. */
     offerGrowth?(resultId: string): boolean;
+    // ---- spell gallery (?scene=gallery, src/ui/gallery; dev / QA builds only). Optional so mocks stay valid.
+    /** 허수아비: non-boss, non-allied enemies stand still and never attack (knockback / pull / airborne still move them). */
+    setDummies?(v: boolean): void;
+    /** 불사: a killing blow restores the enemy's max HP instead of killing it (dev killAll and falling still kill). */
+    setUndying?(v: boolean): void;
+    /** Remove what earlier casts left on the field: every spell-owned effect and every dynamic world object (puddles, ice
+     *  sheets, clouds, burning ground). Static world objects and POI effects stay. */
+    clearField?(): void;
   };
 }

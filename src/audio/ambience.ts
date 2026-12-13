@@ -30,7 +30,7 @@ export class Ambience {
   private windGain: GainNode | null = null; private windLp: BiquadFilterNode[] = []; private whistle: GainNode | null = null;
   private windTarget = 0; private windBright = 1;
   private spots: Spot[] = [];
-  private pois: AmbiencePoi[] = []; private poiTimer = 4;
+  private pois: readonly AmbiencePoi[] = []; private poiTimer = 4;
   private started = false;
 
   constructor(engine: AudioEngine) { this.engine = engine; }
@@ -92,7 +92,7 @@ export class Ambience {
     if (tod === 'starNight' || tod === 'blueNight') this.spots.push(S('amb.twinkle', 3, 8));
   }
 
-  setPois(pois: AmbiencePoi[]): void { this.pois = pois; }
+  setPois(pois: readonly AmbiencePoi[]): void { this.pois = pois; this.poiTimer = 4; }
 
   private setBed(n: BedName, target: number, fade: number): void {
     const c = this.engine.ctx; if (!c) return;

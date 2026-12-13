@@ -9,6 +9,8 @@
 // GROUND rain-wet darkening with drifting glints (Wet decal) + a faint cold ring at the edge · LIGHT a sky light that
 // flickers with each bolt (data[0]). Torrent (Lv3 last second): rain ×3, heavier splashes; burst 'stormTorrent' = a
 // flash + splash sheet + shock ring over the disc.
+import { place, strands, polar } from '../core/sculpt';
+import type { MeshFx } from '../core/meshfx';
 import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
 import { RAMP, SPR, SPRG } from '../core/textures';
 import { Orient, type PSpec } from '../core/particles';
@@ -19,8 +21,8 @@ import { clamp01 } from './common';
 
 const RAIN_H = 8, RAIN_V = 24;
 const RAIN: PSpec = {   // alpha-blended cool-white streaks: read on bright stone as well as at night
-  blend: 'alpha', life: [RAIN_H / RAIN_V * 0.95, RAIN_H / RAIN_V * 1.05], size: [0.4, 0.46], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.06,
-  ramp: RAMP.water, ramp0: [0.55, 0.65], ramp1: 0.65, intensity: [0.9, 1.05], alpha: [0.65, 0.8], additive: 0.3, fadeIn: 0.08, fadeOut: 0.9, ground: true, priority: 1,
+  blend: 'alpha', life: [RAIN_H / RAIN_V * 0.95, RAIN_H / RAIN_V * 1.05], size: [0.46, 0.6], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.081,
+  ramp: RAMP.water, ramp0: [0.55, 0.65], ramp1: 0.65, intensity: [1.03, 1.21], alpha: [0.65, 0.8], additive: 0.3, fadeIn: 0.08, fadeOut: 0.48, ground: true, priority: 1,
 };
 const SPLASH: PSpec = {
   life: [0.2, 0.3], size: [0.3, 0.4], sizeEnd: 2.2, sprite: SPR.ring, orient: Orient.Ground,
@@ -35,7 +37,15 @@ const CLOUD: PSpec = {
   ramp: RAMP.lightning, ramp0: [0.14, 0.2], ramp1: 0.12, rampTex: 0.5, intensity: 1, alpha: [0.22, 0.32], fadeIn: 0.35, fadeOut: 0.4, priority: 2,
 };
 
+// 빗줄기의 하단이 옆으로 꺾이면서 수면에서 전기 방전으로 바뀐다.
+const DOWNPOUR = strands(27, 15, 1.93, [0.045,0.13,0.28], [0.29,0.84,1.85], (i,u,w,p)=>{
+  const a = 2.39996*i, r = Math.sqrt((i+0.5)/27), fork = Math.max(0,u-0.71);
+  polar(p,a+0.15*(1-u)+fork*Math.sin(41*u+i)*0.4,r+w*0.011,Math.max(0.01,1-u*1.3));
+  p.x += 0.15*(1-u); p.z -= 0.33*fork;
+});
+
 export class StormDelugeVisual extends EntityVisual {
+  private downpour!: MeshFx;
   private wet!: Decal; private edge!: Decal; private sky!: VLight;
   private torrent = 0;
 
@@ -44,6 +54,7 @@ export class StormDelugeVisual extends EntityVisual {
     const w = this.wet = this.decal(DecalType.Wet); w.seed = this.rng.next() * 10; w.color = [0.02, 0.03, 0.05]; w.color2 = [0.05, 0.08, 0.14]; w.fadeIn = 0.6;
     const e = this.edge = this.decal(DecalType.GlowRing); e.color = [0.16, 0.22, 0.42]; e.p2 = 0.035; e.fadeIn = 0.4;
     this.sky = this.light(s.x, s.y + 9, s.z, 0.55, 0.55, 1, 0, s.radius * 2.2, 0.02, 2);
+    this.downpour = this.threadMesh(DOWNPOUR, 1);
     this.pose(s, 0, 1);
   }
   protected onUpdate(s: FxState, dt: number): void {
@@ -56,11 +67,12 @@ export class StormDelugeVisual extends EntityVisual {
     const flash = s.dataLen > 0 ? clamp01(s.data[0]) : 0;
     const w = this.wet; w.x = s.x; w.z = s.z; w.size(R * 1.12); w.alpha = 0.85 * pw; w.commit();
     const e = this.edge; e.x = s.x; e.z = s.z; e.size(R); e.alpha = (0.55 + 0.35 * flash) * pw; e.commit();
+    place(this.downpour, s.x,gy+0.11,s.z,R,5.2+this.torrent,-this.age*0.19,pw*(0.66+flash+0.31*this.torrent));
     this.sky.set(s.x, gy + 9, s.z); this.sky.intensity = 18 * flash * flash * pw;
     if (dt <= 0 || pw < 0.03) return;
     const P = sys.particles, em = this.em, area = Math.PI * R * R, heavy = 1 + 2 * this.torrent;
     // rain: spawned at the top, falling straight down; soft-clipped at the ground
-    em.groundY = gy; em.vx = s.vx * 0.3; em.vy = -RAIN_V; em.vz = s.vz * 0.3;
+    em.groundY = gy; em.vx = s.vx * 0.3 - 1.6; em.vy = -RAIN_V; em.vz = s.vz * 0.3;
     em.at(s.x, gy + RAIN_H, s.z);
     P.disc(RAIN, 2.6 * area * dt * pw * heavy, em, R * 0.9);
     // a denser curtain along the rim so the storm's extent reads (≈ 3× the inner density in a 1.6 m band)

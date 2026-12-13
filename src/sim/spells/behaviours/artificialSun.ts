@@ -38,7 +38,7 @@ export const artificialSun: SpellBehaviour = {
     const pl = ctx.player;
     const sun = spawnSpellFx(ctx, slot, { kind: 'artificialSun', x: pl.x, y: SUN_Y, z: pl.z, radius: 8, life: (p.life ?? 12) * CAST.dur, dmg: p.rayDmg ?? 45, phase: 1 });
     if (!sun) return;
-    sun.tickT = 0.5; sun.n[0] = p.flareEvery ?? 6;
+    sun.tickT = 0.5; sun.n[0] = p.flareEvery ?? 6; sun.n[1] = CAST.area;
     const n = p.planets ?? 3;
     for (let k = 0; k < n; k++) {
       const ring = k % 3 === 2 ? 1 : 0;   // 2 inner, 1 outer, (4th: inner)
@@ -63,7 +63,7 @@ function strongest(ctx: SimCtx, x: number, z: number, r: number): number {
 function flare(ctx: SimCtx, sun: FxRt): void {
   const p = sun.params;
   sun.data[0] = 1; sun.data[1]++;
-  const r = 8 * CAST.area;
+  const r = 8 * sun.n[1];
   const mul = p?.orbitPull ? 1.5 : 1;
   ctx.events.push({ t: 'burst', kind: 'solarFlare', x: sun.x, y: sun.y, z: sun.z, radius: r, elements: sun.elements, power: 1 });
   Object.assign(S, fxSpec(sun, (p?.flare ?? 60) * mul));
@@ -71,10 +71,6 @@ function flare(ctx: SimCtx, sun: FxRt): void {
   const n = queryCircle(ctx, sun.x, sun.z, r, QS);
   for (let j = 0; j < n; j++) if (ctx.enemies.state[QS[j]] === EnemyState.Alive) hitEnemy(ctx, QS[j], S);
   worldReaction(ctx, sun.x, sun.z, r, 'light', sun.depth);
-  if (p?.corona && sun.data[1] % 3 === 0) {
-    const c = spawnChildFx(ctx, sun, { kind: 'sunCorona', x: sun.x, y: 0.05, z: sun.z, radius: 8, length: 6, life: 3, dmg: (p.coronaDps ?? 20) * 0.5, phase: 1 });
-    if (c) c.tickT = 0.25;
-  }
 }
 
 registerSpellFx('artificialSun', (ctx, sun) => {
@@ -95,6 +91,13 @@ registerSpellFx('artificialSun', (ctx, sun) => {
   }
   sun.n[0] -= ctx.dt;
   if (sun.n[0] <= 0) { sun.n[0] += p?.flareEvery ?? 6; flare(ctx, sun); }
+  // 완성형의 기본 수명(14초)에도 마지막 코로나가 반드시 한 번 발생한다.
+  if (p?.corona && sun.phase === 1 && sun.age + ctx.dt >= sun.life) {
+    sun.phase = 2;
+    const c = spawnChildFx(ctx, sun, { kind: 'sunCorona', x: sun.x, y: 0.05, z: sun.z,
+      radius: 8 * sun.n[1], length: 6 * sun.n[1], life: 3, dmg: (p.coronaDps ?? 20) * 0.5, phase: 1 });
+    if (c) c.tickT = 0.25;
+  }
   sun.tickT -= ctx.dt;
   if (sun.tickT > 0) return;
   sun.tickT += 0.5;

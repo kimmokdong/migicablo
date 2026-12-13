@@ -10,6 +10,8 @@ import type { SceneController } from '../main';
 import { GameUI } from '../ui/index';
 import { MockSim, makeMockWorld, sampleOffer, mockEndInfo, type MockOfferKind } from '../ui/mock';
 import { saveStore } from '../ui/saveStore';
+import { BASE_SPELLS, SPELL_IDS } from '../data/spells';
+import { REACTION_INFO } from '../ui/reactionInfo';
 import { buildIconSheet } from '../ui/iconSheet';
 import type { ScreenId } from '../ui/types';
 
@@ -47,16 +49,25 @@ export async function createUiSandbox(engine: Engine, params: URLSearchParams): 
     },
   });
 
+  // ?scene=ui&show=codex&full=1 또는 show=reactions. 전체 발견 상태는 이 탭에서만 유지한다.
+  if (params.get('full') === '1') {
+    saveStore.readOnly = true;
+    saveStore.inject({ codex: {
+      ...saveStore.codex, mastered: BASE_SPELLS.map(({ id }) => id),
+      spells: Object.fromEntries(SPELL_IDS.map(id => [id, 2 as const])),
+      reactions: Object.fromEntries(REACTION_INFO.map(({ id }) => [id, 1])),
+    } });
+  }
+
   const ui: GameUI = new GameUI(document.getElementById('ui')!, {
     onOfferChoice: (k) => sim.chooseOffer(k),
     onReroll: () => sim.rerollOffer(),
     onBanish: (k) => sim.banishOffer(k),
     onSkip: () => sim.skipOffer(),
     onStartRun: () => { sim = new MockSim(world); ui.bindRun(sim, world); ui.setScreen('briefing'); },
-    onBriefingDone: () => ui.setScreen('hud'),
+    onBriefingDone: (id) => { if (sim?.chooseStarter(id)) ui.setScreen('hud'); },
     onPause: () => { /* mock pauses implicitly while a menu is open */ },
     onAbandon: () => { ui.unbindRun(); ui.setScreen('title'); },
-    onSpendCatalyst: () => { const ok = sim.useCatalyst(); if (ok) ui.setScreen('hud'); return ok; },
     onRetrySameSeed: () => { sim = new MockSim(world); ui.bindRun(sim, world); ui.setScreen('briefing'); },
     onNewWorld: () => ui.setScreen('character'),
     onQuitToTitle: () => { ui.unbindRun(); ui.setScreen('title'); },
@@ -91,6 +102,7 @@ export async function createUiSandbox(engine: Engine, params: URLSearchParams): 
         ui.handleEvents([{ t: 'announce', key: 'announce.collapseWarning' }]);
         return 'ok';
       case 'codex': ui.setScreen('spellCodex'); return 'ok';
+      case 'reactions': ui.setScreen('spellCodex', { tab: 'reactions' }); return 'ok';
       case 'results': case 'gameover': case 'victory':
         ensureRun(); ui.setEndInfo(mockEndInfo(sim, name !== 'gameover')); ui.setScreen(name); return 'ok';
       case 'briefing': case 'pause': ensureRun(); ui.setScreen(name); return 'ok';

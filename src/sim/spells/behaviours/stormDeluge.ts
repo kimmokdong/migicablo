@@ -32,6 +32,9 @@ export const stormDeluge: SpellBehaviour = {
     const f = spawnSpellFx(ctx, slot, { kind: 'stormDeluge', x: pl.x, y: 0, z: pl.z, radius: r, life, dmg: p.dmg, phase: 1, hitEvery: 0.01 });
     if (!f) return;
     f.n[2] = (p.puddleEvery ?? 1.5) * 0.5; f.n[3] = 0;
+    // 범위 증가에 맞춰 낙뢰를 분산 추가한다. 연쇄 거리는 고정해 주변 적의 습윤을 과소비하지 않는다.
+    f.n[5] = Math.max(0, CAST.area - 1) * (p.bolts ?? 1);
+    f.n[6] = (p.arcMax ?? 6) + CAST.chains;
     f.tickT = 0.3;
   },
 };
@@ -85,7 +88,7 @@ function strike(ctx: SimCtx, f: FxRt, i: number): void {
   s.status2 = 'shock'; s.status2Power = 1; s.status2Dur = 3;
   hitEnemy(ctx, i, s);
   // arcs across the conductive sheet (keeps the parent's depth)
-  const arcR = p?.arcR ?? 3, max = p?.arcMax ?? 6;
+  const arcR = p?.arcR ?? 3, max = f.n[6];
   const m = queryCircle(ctx, x, z, arcR, Q2);
   const pts: number[] = [];
   const s2 = Object.assign(ARC, fxSpec(f, f.dmg * (p?.arc ?? 0.5)));
@@ -156,6 +159,8 @@ registerSpellFx('stormDeluge', (ctx, f) => {
   f.tickT -= dt;
   if (f.tickT > 0) return;
   f.tickT += (p?.interval ?? 0.4) * (ctx.env?.weather === 'rain' ? 0.75 : 1);
-  const nb = p?.bolts ?? 1;
+  f.n[7] += f.n[5];
+  const nb = (p?.bolts ?? 1) + Math.floor(f.n[7]);
+  f.n[7] %= 1;
   for (let b = 0; b < nb; b++) bolt(ctx, f);
 });

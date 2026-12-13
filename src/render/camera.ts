@@ -11,6 +11,8 @@ export class CameraRig {
   private shake = 0; private shakeT = 0;
   private kick = new THREE.Vector3();
   zoomBoost = 0;           // extra distance (large fights / ultimates)
+  /** 전시장 자동 시연의 추가 구도. 기본 추적과 사용자의 휠 배율은 보존한다. */
+  readonly showcase = { x: 0, z: 0, distance: 0 };
   private zoomSm = 0;
 
   constructor(readonly camera: THREE.PerspectiveCamera) {}
@@ -28,12 +30,12 @@ export class CameraRig {
   }
 
   update(dt: number, tx: number, ty: number, tz: number, vx = 0, vz = 0): void {
-    this.target.set(tx, ty, tz);
+    this.target.set(tx + this.showcase.x, ty, tz + this.showcase.z);
     const k = 1 - Math.exp(-dt * 9);
     this.smoothed.lerp(this.target, k);
     this.lead.x += (vx * 0.32 - this.lead.x) * (1 - Math.exp(-dt * 2.2));
     this.lead.z += (vz * 0.32 - this.lead.z) * (1 - Math.exp(-dt * 2.2));
-    this.zoomSm += (this.zoomBoost - this.zoomSm) * (1 - Math.exp(-dt * 2.5));
+    this.zoomSm += (this.zoomBoost + this.showcase.distance - this.zoomSm) * (1 - Math.exp(-dt * 2.5));
     const d = this.distance + this.zoomSm;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const fx = this.smoothed.x + this.lead.x, fy = this.smoothed.y + 1.2, fz = this.smoothed.z + this.lead.z - 2.0 * Math.cos(this.yaw);

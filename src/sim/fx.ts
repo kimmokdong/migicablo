@@ -18,6 +18,7 @@ export interface FxRt extends FxEntity {
   ownerId: string;                     // spell id or enemy type id for stats
   vx: number; vy: number; vz: number;
   dmg: number;                         // damage per hit (pre-mods snapshot at cast time)
+  splitPower?: number;                 // 분열 추가탄과 그 파생 효과의 피해 배율
   hitEvery: number;                    // seconds between re-hits of the same target (0 = once per entity)
   tickT: number;                       // generic accumulator
   targetId: number; targetIdx: number; // homing / tethered target (validate with resolveEnemy)
@@ -38,6 +39,8 @@ export function registerFx(beh: string, fn: FxUpdater): void {
 export function getFxUpdater(beh: string): FxUpdater | undefined { return updaters.get(beh); }
 
 export interface FxSpawn {
+  splitPower?: number;
+  dataLen?: number;                    // 전도망처럼 기본 크기를 넘는 효과만 별도 크기 지정
   kind: string; beh?: string; spellId?: string; elements?: ElementId[]; level?: number; tier?: FxEntity['tier'];
   x: number; y?: number; z: number; dx?: number; dz?: number; radius?: number; length?: number; life: number;
   power?: number; phase?: number; hostile?: boolean; owner?: number; ownerId?: string; dmg?: number; hitEvery?: number;
@@ -62,9 +65,12 @@ export class FxPool {
     f.x = s.x; f.y = s.y ?? 0; f.z = s.z; f.dx = s.dx ?? 0; f.dz = s.dz ?? 1;
     f.radius = s.radius ?? 1; f.length = s.length ?? 0; f.age = 0; f.life = s.life;
     f.power = s.power ?? 1; f.phase = s.phase ?? 0; f.seed = rngNext; f.hostile = s.hostile ?? false;
-    f.data.fill(0);
+    const dataLen = s.dataLen ?? FX_DATA_LEN;
+    if (f.data.length !== dataLen) f.data = new Float32Array(dataLen);
+    else f.data.fill(0);
     f.owner = s.owner ?? -1; f.ownerId = s.ownerId ?? s.spellId ?? '';
     f.vx = s.vx ?? 0; f.vy = s.vy ?? 0; f.vz = s.vz ?? 0; f.dmg = s.dmg ?? 0; f.hitEvery = s.hitEvery ?? 0; f.tickT = 0;
+    f.splitPower = s.splitPower;
     f.targetId = -1; f.targetIdx = -1; f.pierce = s.pierce ?? 0; f.depth = s.depth ?? 0;
     f.n.fill(0); f.hitN = 0; f.params = s.params ?? null;
     this.active.push(f);

@@ -56,18 +56,18 @@ test('every evolution stays in its base spell\'s cell (input × aim) and mana cl
 });
 
 test('evolving keeps the slot position and its auto flag', () => {
-  const sim = mk('m2-evo-slot', 'emberPilgrim', [{ id: 'frostLances', level: 2 }, { id: 'tidalWave', level: 1 }, { id: 'stoneSpires', level: 1 }, { id: 'chainLightning', level: 5 }]);
+  const sim = mk('m2-evo-slot', 'emberPilgrim', [{ id: 'frostLances', level: 2 }, { id: 'tidalWave', level: 1 }, { id: 'chainLightning', level: 5 }]);
   run(sim, inp(0), 1);
-  assert.equal(sim.player.spells[4].id, 'chainLightning');
-  assert.equal(sim.player.spells[4].auto, true, 'difficulty 0: slot 5 is an auto slot, ON');
+  assert.equal(sim.player.spells[3].id, 'chainLightning');
+  assert.equal(sim.player.spells[3].auto, true, 'difficulty 0: slot 4 is an auto slot, ON');
   assert.ok(evolveSpell(sim.ctx, 'chainLightning', 'arcLash'));
   run(sim, inp(0), 1);
-  assert.equal(sim.player.spells.length, 5);
-  assert.equal(sim.player.spells[4].id, 'arcLash');
-  assert.equal(sim.player.spells[4].level, 1);
-  assert.equal(sim.player.spells[4].auto, true, 'the auto flag stayed with the position');
-  assert.equal(sim.player.spells[4].input, 'tap', 'combat v3: arcLash is a tap like chainLightning');
-  assert.equal(sim.player.spells[4].aim, 'direction');
+  assert.equal(sim.player.spells.length, 4);
+  assert.equal(sim.player.spells[3].id, 'arcLash');
+  assert.equal(sim.player.spells[3].level, 1);
+  assert.equal(sim.player.spells[3].auto, true, 'the auto flag stayed with the position');
+  assert.equal(sim.player.spells[3].input, 'tap', 'combat v3: arcLash is a tap like chainLightning');
+  assert.equal(sim.player.spells[3].aim, 'direction');
 });
 
 for (const id of ['glacierLances', 'arcLash']) {
@@ -185,24 +185,24 @@ test('parked spells (thunderstorm, absoluteZero) are not obtainable anywhere', (
 // ---------------------------------------------------------------------------------------------------------------
 // Altar replace
 
-test('altar replace: only with five full slots; lowest level (ties → later slot), never the sole rapid spell', () => {
-  // 4 slots: no replace card
-  const four = mk('m2-alt4', 'emberPilgrim', [{ id: 'frostLances', level: 3 }, { id: 'tidalWave', level: 2 }, { id: 'stoneSpires', level: 2 }], 'wind');
-  run(four, inp(0), 1);
-  assert.equal(replacePlan(four.ctx, 'wind'), null);
-  four.dev.forceOffer('altar'); four.step(inp(0));
-  const o4 = pendingOf(four);
+test('altar replace: only with four full slots; lowest level (ties → later slot), never the sole rapid spell', () => {
+  // 3 slots: no replace card
+  const three = mk('m2-alt4', 'emberPilgrim', [{ id: 'frostLances', level: 3 }, { id: 'tidalWave', level: 2 }], 'wind');
+  run(three, inp(0), 1);
+  assert.equal(replacePlan(three.ctx, 'wind'), null);
+  three.dev.forceOffer('altar'); three.step(inp(0));
+  const o4 = pendingOf(three);
   assert.ok(o4 && o4.reason === 'altar');
   assert.ok(!o4.cards.some(c => c.kind === 'replaceSpell'));
   assert.ok(o4.cards.some(c => c.kind === 'newSpell' && c.id === 'galeBlades'));
-  four.skipOffer();
+  three.skipOffer();
 
-  // 5 slots: chainLightning 5 (a tap since combat v3), frostLances 1 (the only rapid → protected), tidalWave 2,
-  // stoneSpires 3, prismRay 2
-  const sim = mk('m2-alt5', 'stormWanderer', [{ id: 'frostLances', level: 1 }, { id: 'tidalWave', level: 2 }, { id: 'stoneSpires', level: 3 }, { id: 'prismRay', level: 2 }], 'wind');
+  // 4 slots: chainLightning 5 (a tap since combat v3), frostLances 1 (the only rapid → protected), tidalWave 2,
+  // prismRay 2
+  const sim = mk('m2-alt5', 'stormWanderer', [{ id: 'frostLances', level: 1 }, { id: 'tidalWave', level: 2 }, { id: 'prismRay', level: 2 }], 'wind');
   sim.dev.grantSpell('chainLightning', 5);
   run(sim, inp(0), 1);
-  assert.deepEqual(sim.player.spells.map(s => s.id), ['chainLightning', 'frostLances', 'tidalWave', 'stoneSpires', 'prismRay']);
+  assert.deepEqual(sim.player.spells.map(s => s.id), ['chainLightning', 'frostLances', 'tidalWave', 'prismRay']);
   sim.dev.forceOffer('altar'); sim.step(inp(0));
   const o = pendingOf(sim);
   assert.ok(o && o.reason === 'altar');
@@ -215,12 +215,12 @@ test('altar replace: only with five full slots; lowest level (ties → later slo
   sim.chooseOffer(card.key);
   assert.equal(sim.pendingOffer, null);
   run(sim, inp(0), 1);
-  assert.deepEqual(sim.player.spells.map(s => s.id), ['chainLightning', 'frostLances', 'tidalWave', 'stoneSpires', 'galeBlades']);
-  assert.equal(sim.player.spells[4].level, 1);
-  assert.equal(sim.player.spells[4].auto, true, 'slot 5 keeps its auto flag');
+  assert.deepEqual(sim.player.spells.map(s => s.id), ['chainLightning', 'frostLances', 'tidalWave', 'galeBlades']);
+  assert.equal(sim.player.spells[3].level, 1);
+  assert.equal(sim.player.spells[3].auto, true, 'slot 4 keeps its auto flag');
 
   // new level = ceil(old / 2): replacing a Lv5 spell gives Lv3; a second rapid makes the lowest rapid replaceable
-  const s2 = mk('m2-alt-lv', 'emberPilgrim', [{ id: 'frostLances', level: 4 }, { id: 'chainLightning', level: 3 }, { id: 'tidalWave', level: 5 }, { id: 'stoneSpires', level: 5 }], 'wind');
+  const s2 = mk('m2-alt-lv', 'emberPilgrim', [{ id: 'frostLances', level: 4 }, { id: 'chainLightning', level: 3 }, { id: 'stoneSpires', level: 5 }], 'wind');
   s2.dev.grantSpell('fireball', 5);
   run(s2, inp(0), 1);
   const plan = replacePlan(s2.ctx, 'wind');

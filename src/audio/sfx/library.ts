@@ -11,6 +11,7 @@ import { pairRecipe, signatureRecipes } from './signatures';
 import { feedbackRecipes } from './feedback';
 import { ambientRecipes } from './ambient';
 import { instrumentRecipes } from './instruments';
+import { loadMagicBank, usesMagic, withMagic } from './magic';
 
 export interface SoundDef {
   idx: number; id: string; recipe: Recipe;
@@ -65,6 +66,8 @@ export class SoundLibrary {
   rendered = 0; renderMs = 0; bytes = 0;
   private queue: SoundDef[] = [];
   private pumping = false;
+  private bank: AudioBuffer | null = null;
+  private bankLoading: Promise<void> | null = null;
   onReady: ((d: SoundDef) => void) | null = null;
 
   constructor() {
@@ -114,16 +117,30 @@ export class SoundLibrary {
     this.pumpPromise = (async () => {
       const total = () => this.defs.length;
       const CONC = 4;
-      while (this.queue.length) {
+      // 느린 회선에서도 기본 합성음을 먼저 쓴다. 도착 전에 렌더한 마법만 나중에 교체한다.
+      this.bankLoading ??= loadMagicBank().then(bank => { this.bank = bank; });
+      const dry: SoundDef[] = [];
+      while (this.queue.length || dry.length) {
+        if (dry.length && (this.bank || !this.queue.length)) {
+          await this.bankLoading;
+          if (this.bank) this.queue.push(...dry);
+          dry.length = 0;
+          if (!this.queue.length) break;
+        }
         const batch = this.queue.splice(0, CONC);
         const t0 = performance.now();
         await Promise.all(batch.map(async (d) => {
           try {
-            d.buffers = await renderRecipe(d.recipe);
-            for (const b of d.buffers) this.bytes += b.length * b.numberOfChannels * 4;
-          } catch (e) { console.warn('[audio] render failed', d.id, e); d.buffers = []; }
-          d.pending = false; this.rendered++;
-          this.onReady?.(d);
+            if (!this.bank && usesMagic(d.recipe)) dry.push(d);
+            const next = await renderRecipe(withMagic(d.recipe, this.bank));
+            for (const b of d.buffers ?? []) this.bytes -= b.length * b.numberOfChannels * 4;
+            d.buffers = next;
+            for (const b of next) this.bytes += b.length * b.numberOfChannels * 4;
+          } catch (e) { console.warn('[audio] render failed', d.id, e); d.buffers ??= []; }
+          if (d.pending) {
+            d.pending = false; this.rendered++;
+            this.onReady?.(d);
+          }
         }));
         this.renderMs += performance.now() - t0;
         onProgress?.(this.rendered, total());

@@ -5,10 +5,12 @@
 //   the object the interact prompt is about: name only (the prompt already says the rest)
 // At most MAX plates, nearest first. Decorative props never get one (only world.pois of a functional kind).
 import type { PoiView, SimApi } from '../sim/api';
+import { EnemyState } from '../sim/api';
 import type { WorldData } from '../world/types';
 import type { WorldToScreen } from './damageNumbers';
 import { h } from './dom';
 import { t } from '../i18n/index';
+import { ARENA_COLORS, arenaName } from './sealGuide';
 import { isFunctional, poiEmblem, poiName, poiGives, poiReason, kindColor } from './poiInfo';
 
 const NEAR = 13, DETAIL = 6.5, USED_NEAR = 7, MAX = 3, FIRST_HOLD = 7;
@@ -24,6 +26,9 @@ interface Plate { el: HTMLElement; ico: HTMLElement; name: HTMLElement; sub: HTM
 export class Nameplates {
   readonly el: HTMLElement;
   private plates: Plate[] = [];
+  private guardMarks = new Map<number, HTMLElement>();
+  private visibleGuards = new Set<number>();
+  spellBar: HTMLElement | null = null;
   private firstSeen = new Map<string, number>();   // kind → seconds of forced detail left (first contact this run)
   private pick: Array<{ v: PoiView; d: number }> = [];
   private tmp = { x: 0, y: 0, visible: false };
@@ -39,12 +44,18 @@ export class Nameplates {
       this.plates.push({ el, ico, name, sub, kind: '', sig: '', on: false });
     }
   }
-  reset(): void { this.firstSeen.clear(); for (const p of this.plates) { p.sig = ''; p.kind = ''; this.show(p, false); } }
+  reset(): void {
+    this.firstSeen.clear();
+    for (const p of this.plates) { p.sig = ''; p.kind = ''; this.show(p, false); }
+    for (const el of this.guardMarks.values()) el.remove();
+    this.guardMarks.clear();
+  }
   /** Force the emblems to be rebuilt (painted art arrived). */
   refreshIcons(): void { for (const p of this.plates) p.kind = ''; }
 
   update(dt: number, views: readonly PoiView[], sim: SimApi, world: WorldData | null, w2s: WorldToScreen | null, promptId: number, hidden: boolean): void {
     const p = sim.player;
+    this.updateGuards(views, sim, hidden ? null : w2s);
     for (const [k, v] of this.firstSeen) if (v > 0) this.firstSeen.set(k, v - dt);
     const pick = this.pick; pick.length = 0;
     if (w2s && !hidden) {
@@ -61,6 +72,10 @@ export class Nameplates {
       pick.sort((a, b) => (+isSpent(a.v) - +isSpent(b.v)) || a.d - b.d);
     }
     const ctx = { sim, world };
+    const vw = this.el.clientWidth || innerWidth;
+    const bar = this.spellBar;
+    const barRight = bar ? bar.offsetLeft + bar.offsetWidth : 0;
+    const barTop = bar?.offsetTop ?? Infinity;
     for (let i = 0; i < MAX; i++) {
       const pl = this.plates[i], it = pick[i];
       if (!it) { this.show(pl, false); continue; }
@@ -73,13 +88,18 @@ export class Nameplates {
       const first = (this.firstSeen.get(v.kind) ?? 0) > 0;
       let sub = '';
       if (spent) sub = t(v.kind === 'seal' ? 'poi.state.done' : 'poi.usedTag');
-      else if (!prompt && (d <= DETAIL || first)) {
+      else if (!prompt && (d <= DETAIL || first || v.reason === 'poi.guarded')) {
         if (v.kind === 'seal' && v.state === 'idle' && d > v.interactRadius) sub = t('poi.sealApproach', { key: this.key });
         else sub = v.usable || v.kind === 'core' ? poiGives(v, ctx) : poiReason(v, ctx) || poiGives(v, ctx);
       }
       const mode = spent ? 'spent' : !v.usable ? 'blocked' : '';
       const sig = `${v.kind}|${sub}|${mode}|${first ? 1 : 0}|${prompt ? 1 : 0}`;
-      if (pl.kind !== v.kind) { pl.kind = v.kind; pl.ico.innerHTML = poiEmblem(v.kind); pl.name.textContent = poiName(v.kind); pl.el.style.setProperty('--pc', kindColor(v.kind)); }
+      const arena = v.kind === 'seal' ? world?.pois.find(p => p.id === v.id)?.arena?.kind : undefined;
+      if (pl.kind !== (arena ?? v.kind)) {
+        pl.kind = arena ?? v.kind; pl.ico.innerHTML = poiEmblem(v.kind);
+        pl.name.textContent = arena ? arenaName(arena) : poiName(v.kind);
+        pl.el.style.setProperty('--pc', arena ? ARENA_COLORS[arena] : kindColor(v.kind));
+      }
       if (sig !== pl.sig) {
         pl.sig = sig;
         pl.sub.textContent = sub;
@@ -90,10 +110,35 @@ export class Nameplates {
       // fade with distance (full inside DETAIL)
       const a = spent ? 0.75 : d <= DETAIL ? 1 : Math.max(0.55, 1 - (d - DETAIL) / (NEAR - DETAIL) * 0.45);
       pl.el.style.opacity = a.toFixed(2);
-      const vw = this.el.clientWidth || innerWidth;
-      const x = Math.min(vw - EDGE_PX, Math.max(EDGE_PX, this.tmp.x)), y = Math.max(TOP_PX, this.tmp.y);
+      const x = Math.min(vw - EDGE_PX, Math.max(EDGE_PX, this.tmp.x));
+      // 왼쪽 아래 마법 슬롯과 겹칠 때는 안내판을 슬롯 위에 둔다.
+      const bottom = x < barRight + EDGE_PX ? barTop - 48 : Infinity;
+      const y = Math.max(TOP_PX, Math.min(bottom, this.tmp.y));
       pl.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       this.show(pl, true);
+    }
+  }
+  /** 같은 종류의 일반 적과 섞여도 처치 대상이 보이도록 수호하는 지점의 문양을 띄운다. */
+  private updateGuards(views: readonly PoiView[], sim: SimApi, w2s: WorldToScreen | null): void {
+    const e = sim.enemies;
+    this.visibleGuards.clear();
+    if (w2s && e.guardPoi) for (let i = 0; i < e.count; i++) {
+      if (!e.guardPoi[i] || e.state[i] === EnemyState.Dying) continue;
+      const v = views[e.guardPoi[i] - 1];
+      if (!v) continue;
+      w2s(e.x[i], e.y[i] + e.radius[i] * 2 + 0.8, e.z[i], this.tmp);
+      if (!this.tmp.visible) continue;
+      let el = this.guardMarks.get(e.id[i]);
+      if (!el) {
+        el = h('span', 'poi-guard', { html: poiEmblem(v.kind) });
+        el.style.setProperty('--pc', kindColor(v.kind));
+        this.el.append(el); this.guardMarks.set(e.id[i], el);
+      }
+      this.visibleGuards.add(e.id[i]);
+      el.style.transform = `translate(${this.tmp.x}px, ${this.tmp.y}px)`;
+    }
+    for (const [id, el] of this.guardMarks) {
+      if (!this.visibleGuards.has(id)) { el.remove(); this.guardMarks.delete(id); }
     }
   }
   private show(p: Plate, on: boolean): void { if (p.on !== on) { p.on = on; p.el.classList.toggle('on', on); } }

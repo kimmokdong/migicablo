@@ -72,7 +72,9 @@ export function createEnv(ctx: SimCtx): EnvRt {
 // ---------------------------------------------------------------------------------------------------------------
 // Modifier queries (used by combat/statuses/spells)
 
+const NEUTRAL_WEATHER: WeatherRule = {};
 function rule(ctx: SimCtx): WeatherRule {
+  if (ctx.dev?.neutralTrial) return NEUTRAL_WEATHER;
   const env = ctx.env as EnvRt | undefined;
   return WEATHER[env?.weather ?? 'clear'] ?? WEATHER.clear;
 }
@@ -83,6 +85,7 @@ export function weatherAdd(ctx: SimCtx, key: keyof WeatherRule): number { return
 
 /** Resonance factor for element `el`: 0 if the run's resonance is another element, 1, or 2 while boosted. */
 export function resonanceFactor(ctx: SimCtx, el: ElementId): number {
+  if (ctx.dev?.neutralTrial) return 0;
   const env = ctx.env as EnvRt | undefined;
   const res = env?.resonance ?? ctx.world?.environment?.resonance;
   if (res !== el) return 0;

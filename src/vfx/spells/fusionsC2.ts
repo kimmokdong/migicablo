@@ -22,6 +22,7 @@
 //   condensateWell: a green pool with bubbles and inward motes. condenseExtract: inward ring + flash. condensateBurst:
 //   big green cloud blast.
 
+import { sculpt, place as placeFlow, strands, polar } from '../core/sculpt';
 import * as THREE from 'three';
 import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
@@ -71,7 +72,13 @@ const ICE_DUST: PSpec = {
 const FLASH: PSpec = { life: [0.16, 0.2], size: [2.2, 2.6], sizeEnd: 1, sprite: SPR.flare_cross, rot: [0, 6.28], ramp: RAMP.ice, ramp0: 0.97, ramp1: 0.9, intensity: [1.6, 1.8], fadeIn: 0.02, priority: 1 };
 const PULL_MOTE: PSpec = { life: [0.4, 0.6], size: [0.1, 0.16], sprite: SPR.glow_tight, ramp: RAMP.gravity, ramp0: [0.75, 0.9], ramp1: 0.7, intensity: [1.4, 1.8], fadeIn: 0.2, fadeOut: 0.4, priority: 2 };
 const ORB_N = 49;
+const IONTAIL = strands(4, 28, 1.8, [0.25,0.6,1.1], [1.3,2.6,3.1], (i,u,w,p) => {
+  const a = i*TAU/4+u*4, r = 0.77+0.43*u+0.13*w;
+  p.set(r*Math.cos(a), r*Math.sin(a)*0.74, -u*(4.4+i*0.37));
+});
+
 class IceCometVisual extends EntityVisual {
+  private ionTail!: MeshFx;
   private head!: MeshFx; private rim!: MeshFx; private core!: MeshFx; private tail!: Ribbon; private tailG!: Ribbon; private orbit!: Ribbon; private lamp!: VLight; private ra = 10; private lastPh = 0; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.4; this.ra = 10; this.lastPh = 0; this.fade = 1;
@@ -82,6 +89,7 @@ class IceCometVisual extends EntityVisual {
     tg.halo = TAILG_H; tg.core = TAILG_C; tg.coreWidth = 0.35; tg.taper0 = 1; tg.taper1 = 0;
     const o = this.orbit = this.ribbon(3, 'alpha'); o.facing = Facing.Ground; o.tex = RibbonTex.Plain; o.halo = ORB_H; o.core = ORB_C; o.coreWidth = 0.4; o.taper0 = 1; o.taper1 = 1;
     this.lamp = this.light(s.x, s.y, s.z, 0.6, 0.8, 1, 4, 6, 0.1, 2);
+    this.ionTail = this.threadMesh(IONTAIL, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -94,6 +102,7 @@ class IceCometVisual extends EntityVisual {
     this.rim.mesh.position.set(s.x, y, s.z); this.rim.mesh.scale.setScalar(R * 1.04); this.rim.mesh.rotation.copy(this.head.mesh.rotation);
     this.core.mesh.position.set(s.x, y, s.z); this.core.mesh.scale.setScalar(R * 0.95);
     this.head.alpha = live * pw; this.rim.alpha = 0.7 * live * pw; this.core.alpha = live * pw * (0.85 + 0.15 * Math.sin(this.age * 11));
+    placeFlow(this.ionTail, s.x, y, s.z, R, R, hy, live*pw);
     if (!this.ending) {
       this.tail.trailPush(s.x, y, s.z, 0.3, 40); this.tail.width = R * 1.3; this.tail.alpha = 0.85 * pw; this.tail.commit();
       this.tailG.trailPush(s.x, y, s.z, 0.3, 30); this.tailG.width = R * 0.7; this.tailG.alpha = 0.9 * pw; this.tailG.commit();
@@ -119,14 +128,14 @@ class IceCometVisual extends EntityVisual {
 }
 class CometTailVisual extends EntityVisual {
   private d!: Decal; private fade = 1;
-  protected onInit(s: FxState): void { this.endDuration = 0.4; this.fade = 1; this.d = this.decal(DecalType.Frost); this.d.seed = this.rng.next(); this.d.rot = this.rng.next() * TAU; this.d.fadeIn = 0.1; this.pose(s, 0); }
+  protected onInit(s: FxState): void { this.endDuration = 0.68; this.fade = 1; this.d = this.decal(DecalType.Frost); this.d.seed = this.rng.next(); this.d.rot = this.rng.next() * TAU; this.d.fadeIn = 0.1; this.pose(s, 0); }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const d = this.d; d.x = s.x; d.z = s.z; d.size(Math.max(0.5, s.radius) * 0.9); d.p0 = 1; d.alpha = 0.75 * this.fade; d.commit();
     if (dt <= 0 || this.ending) return;
     const gy = this.sys.ground(s.x, s.z); em.reset(); em.groundY = gy; em.at(s.x, gy + 0.4, s.z); this.sys.particles.disc(SNOW, 3 * dt, em, s.radius * 0.6);
   }
-  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
+  protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t * t * (3 - 2 * t); this.pose(s, dt); }
 }
 function cometPulse(sys: VfxSystem, x: number, y: number, z: number, r: number): void {
   const gy = sys.ground(x, z); em.reset(); em.groundY = gy; em.at(x, Math.max(y, gy + 1), z);
@@ -135,7 +144,38 @@ function cometPulse(sys: VfxSystem, x: number, y: number, z: number, r: number):
   sys.lights.pulse(x, gy + 1.5, z, 0.6, 0.5, 1, 10, r * 2, 0.01, 0.05, 0.3, 1);
 }
 
-// =================================================================================================== toxicCurrent
+// 독낭은 적을 따라다니며 충전되고, 잇는 실선은 실제 중독 범위 안에서만 보인다.
+const SAC: SurfacePreset = { ramp: RAMP.poison, rampLo: 0.32, rampHi: 0.94, noiseA: [3, 3, 0.1, -0.5],
+  chanA: 'worley', fresnel: [1.5, 1.4, 0, 0.18], intensity: 1.6, displace: [0.09, 2, 1.1], side: 'front' };
+class ToxicNodeVisual extends EntityVisual {
+  private sac!: MeshFx;
+  private wire!: Ribbon;
+  protected onInit(s: FxState): void {
+    this.endDuration = 0.12;
+    this.sac = this.mesh(sculpt(Geo.sphere(18, 12), 'molten'), SAC, 'alpha', 2);
+    this.sac.seed = s.seed * 9;
+    const w = this.wire = this.ribbon(2);
+    w.tex = RibbonTex.Electric; w.halo = TOX_H; w.core = TOX_C;
+    w.coreWidth = 0.34; w.scroll = 4; w.noise = 0.7; w.seed = s.seed;
+    this.onUpdate(s);
+  }
+  protected onUpdate(s: FxState): void {
+    const q = s.data[0], r = (0.18 + 0.29 * q) * (1 + 0.12 * Math.sin(s.age * (7 + 5 * q)));
+    this.sac.mesh.position.set(s.x, s.y, s.z);
+    this.sac.mesh.scale.set(r, r * 1.25, r);
+    this.sac.alpha = 0.92;
+    const w = this.wire;
+    w.n = s.data[1] ? 18 : 0; w.width = 0.095 + 0.115 * q; w.alpha = 0.86;
+    for (let j = 0; j < w.n; j++) {
+      const u = j / (w.n - 1);
+      w.setPoint(j, s.x + (s.data[2] - s.x) * u, s.y + (s.data[3] - s.y) * u +
+        Math.sin(u * Math.PI) * (0.25 + 0.18 * Math.sin(22 * u + s.age * 21)), s.z + (s.data[4] - s.z) * u);
+      w.pw[j] = 0.76 + (1.1+q)*Math.pow(Math.max(0, Math.cos(TAU*(u-s.age*2.2))), 6);
+    }
+    w.commit();
+  }
+  protected override onEnd(): void { this.releaseLayers(0.1); }
+}
 const TOX_BOLT: Partial<BoltStyle> = { width: 0.07, halo: [0.35, 1.2, 0.25], core: [1.3, 1.8, 1.0], outer: [0.05, 0.25, 0.02], outerWidth: 0.4, roughness: 0.25, forks: 2, forkLen: 0.5, segments: 6, arch: 0.15, rejitter: 0.05 };
 const TOX_H: C3 = [0.1, 0.42, 0.04], TOX_C: C3 = [0.55, 1.05, 0.35];
 const TOX_SPARK: PSpec = { life: [0.25, 0.4], size: [0.06, 0.1], speed: [2, 5], drag: 2, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.poison, ramp0: [0.85, 1], ramp1: 0.7, intensity: [2, 2.6], fadeOut: 0.6, priority: 2 };
@@ -153,6 +193,7 @@ function toxicChain(sys: VfxSystem, p: number[], power: number): void {
     for (let i = 0; i < Math.min(n, 24); i++) r.setPoint(i, p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
     r.n = Math.min(n, 24); r.commit(); r.pool.autoFree(r);
   }
+  if (power < 0.8) return; // 감염 때는 녹색 실만, 방전할 때는 전광까지.
   for (let i = 0; i + 1 < n; i++) {
     const o = i * 3;
     sys.boltFromPool().strike(p[o], p[o + 1], p[o + 2], p[o + 3], p[o + 4], p[o + 5], sys.time, 0.35, sys.rng.next() * 100, TOX_BOLT, 2);
@@ -178,19 +219,19 @@ const DUST: PSpec = {
   blend: 'alpha', life: [0.5, 0.9], size: [0.5, 0.8], sizeEnd: 1.4, speed: [0.5, 1.5], drag: 1.2, gravity: -0.3, sprite: SPRG.smoke, spin: [0.3, 0.8],
   ramp: RAMP.earth, ramp0: [0.35, 0.5], ramp1: 0.3, rampTex: 0.5, intensity: 0.95, alpha: [0.4, 0.55], fadeIn: 0.05, fadeOut: 0.6, priority: 2,
 };
-const PEBBLE: PSpec = { blend: 'alpha', life: [0.4, 0.7], size: [0.08, 0.16], speed: [2, 4], gravity: 12, sprite: SPRG.rock, spin: [4, 10], ramp: RAMP.earth, ramp0: 0.3, ramp1: 0.2, rampTex: 0.6, intensity: 0.9, fadeOut: 0.6, ground: true, priority: 2 };
+const PEBBLE: PSpec = { blend: 'alpha', life: [0.28, 0.49], size: [0.08, 0.16], speed: [2, 4], gravity: 16, sprite: SPRG.rock, spin: [4, 10], ramp: RAMP.earth, ramp0: 0.3, ramp1: 0.2, rampTex: 0.6, intensity: 0.9, fadeOut: 0.6, ground: true, priority: 2 };
 const EL_SPARK: PSpec = { ...TOX_SPARK, ramp: RAMP.lightning };
 class TelluricHeadVisual extends EntityVisual {
   private trail!: Ribbon; private lamp!: VLight; private t = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.05; this.t = 0;
     const r = this.trail = this.ribbon(1, 'alpha'); r.facing = Facing.Ground; r.tex = RibbonTex.Electric; r.noise = 1; r.scroll = 7; r.uvScale = 0.5; r.seed = this.rng.next();
-    r.halo = EL_H; r.core = EL_C; r.coreWidth = 0.3; r.taper0 = 1; r.taper1 = 0; r.width = 0.35;
+    r.halo = EL_H; r.core = EL_C; r.coreWidth = 0.3; r.taper0 = 1; r.taper1 = 0; r.width = 0.43;
     this.lamp = this.light(s.x, s.y + 0.5, s.z, 0.6, 0.7, 1, 5, 5, 0.05, 2, 0.4);
   }
   protected onUpdate(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z);
-    this.trail.trailPush(s.x, gy + 0.05, s.z, 0.3, 20); this.trail.alpha = 0.9; this.trail.commit();
+    this.trail.trailPush(s.x, gy + 0.05, s.z, 0.15, 28); this.trail.alpha = 0.9; this.trail.commit();
     this.lamp.set(s.x, gy + 0.5, s.z);
     this.t -= dt;
     if (this.t <= 0) {
@@ -206,12 +247,19 @@ class TelluricHeadVisual extends EntityVisual {
   }
   protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.3); }
 }
+const GROUNDARC = strands(4, 26, 1.4, [0.24,0.28,0.89], [1.85,1.82,2.8], (i,u,w,p) => {
+  const side = i%2 ? -1 : 1, zig = Math.sin(48*u+i)*Math.cos(21*u+i);
+  p.set(side*(0.14+0.12*i+0.19*zig)+w*0.067, 0.18+Math.abs(zig)*0.58+w*0.11, u-0.5);
+});
+
 class TelluricCrackVisual extends EntityVisual {
+  private groundArc!: MeshFx;
   private burn!: Decal; private cr!: Decal; private fade = 1; private t = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.5; this.fade = 1; this.t = this.rng.next() * 0.3;
     this.burn = this.decal(DecalType.Scorch); this.burn.color = [0.03, 0.03, 0.05]; this.burn.color2 = [0.3, 0.4, 0.9]; this.burn.seed = this.rng.next(); this.burn.fadeIn = 0.05;
     this.cr = this.decal(DecalType.Cracks); this.cr.cell = RAMP.lightning; this.cr.color = [0.6, 0.75, 1.6]; this.cr.seed = this.rng.next(); this.cr.fadeIn = 0.05;
+    this.groundArc = this.threadMesh(GROUNDARC, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -219,6 +267,7 @@ class TelluricCrackVisual extends EntityVisual {
     const L = Math.max(0.5, s.length), cx = s.x + s.dx * L * 0.5, cz = s.z + s.dz * L * 0.5, rot = Math.atan2(-s.dx, s.dz), r = Math.max(0.3, s.radius);
     const b = this.burn; b.x = cx; b.z = cz; b.hx = r * 0.9; b.hz = L * 0.5 + r; b.rot = rot; b.p0 = 0.8; b.alpha = 0.85 * this.fade; b.commit();
     const c = this.cr; c.x = cx; c.z = cz; c.hx = r * 1.4; c.hz = L * 0.5 + r * 1.2; c.rot = rot; c.p0 = 1; c.alpha = (0.6 + 0.3 * Math.sin(this.age * 20)) * this.fade; c.commit();
+    placeFlow(this.groundArc, cx, this.sys.ground(cx,cz)+0.11, cz, r, 0.76, -rot, this.fade, L);
     if (dt <= 0 || this.ending) return;
     this.t -= dt;
     if (this.t > 0) return;
@@ -260,7 +309,15 @@ const NP_H: C3 = [0.15, 0.55, 0.04], NP_C: C3 = [0.75, 1.45, 0.3];
 const NOVA_N = 33;
 function novaSetup(r: Ribbon, seed: number): void { r.facing = Facing.Ground; r.tex = RibbonTex.Wind; r.noise = 0.5; r.scroll = 3; r.uvScale = 0.4; r.seed = seed; r.taper0 = r.taper1 = 1; }
 /** an expanding ring band on the ground (alpha band + additive core), 0.6 s */
+const PETALS = strands(12, 18, 1.6, [0.13,0.53,0.07], [1.2,2,0.23], (i,u,w,p) => {
+  polar(p, i*TAU/12+0.19*Math.sin(u*TAU)+0.044*w, 0.55+0.46*u, Math.sin(u*Math.PI)*0.82+w*0.12);
+});
+const RAYS = strands(24, 8, 2, [1.2,0.59,0.13], [2.6,2.1,0.98], (i,u,w,p) => {
+  polar(p, i*TAU/24+0.025*w, (i%2 ? 0.61 : 0.4)*(1-u)+u*1.04, u*u*0.29+0.17*w);
+});
+
 class NovaRing extends OneShotVisual {
+  private rays!: MeshFx;
   green = false;
   private band!: Ribbon; private core!: Ribbon;
   protected onStart(): void {
@@ -269,17 +326,19 @@ class NovaRing extends OneShotVisual {
     novaSetup(b, this.rng.next()); novaSetup(c, this.rng.next());
     b.halo = this.green ? NP_H : NG_H; b.core = this.green ? NP_C : NG_C; b.coreWidth = 0.5;
     c.halo = this.green ? NP_H : NG_H; c.core = this.green ? NP_C : NG_C; c.coreWidth = 0.3;
+    this.rays = this.threadMesh(this.green ? PETALS : RAYS, 2);
     this.onTick(0, 0);
   }
   protected override onTick(_dt: number, t: number): void {
     const sys = this.sys, rr = Math.max(0.3, this.radius * easeOut(Math.min(1, t / 0.75))), fadeA = 1 - smooth(0.55, 1, t);
     for (let i = 0; i < NOVA_N; i++) {
       const a = (i / (NOVA_N - 1)) * TAU, x = this.x + Math.cos(a) * rr, z = this.z + Math.sin(a) * rr, g = sys.ground(x, z) + 0.07;
-      this.band.setPoint(i, x, g, z); this.core.setPoint(i, x, g + 0.01, z); this.band.pw[i] = this.core.pw[i] = 1;
+      this.band.setPoint(i, x, g, z); this.core.setPoint(i, x, g + 0.01, z); this.band.pw[i] = this.core.pw[i] = 0.92+0.27*Math.sin(a*12-9*t);
     }
     this.band.n = this.core.n = NOVA_N;
     this.band.width = 0.9 * (1 - 0.4 * t) * this.power; this.band.alpha = 0.95 * fadeA; this.band.commit();
     this.core.width = 0.4 * (1 - 0.4 * t) * this.power; this.core.alpha = fadeA; this.core.commit();
+    placeFlow(this.rays, this.x, sys.ground(this.x,this.z)+0.16, this.z, rr, 1-t*0.66, t*0.18, fadeA*this.power);
   }
 }
 function novaRing(sys: VfxSystem, x: number, z: number, r: number, green: boolean, w: number): void {
@@ -290,7 +349,11 @@ function radianceNova(sys: VfxSystem, x: number, z: number, r: number, kind: 0 |
   const gy = sys.ground(x, z), P = sys.particles, big = kind === 2, k = kind === 3 ? 0.4 : big ? 1.4 : 1;
   em.reset(); em.groundY = gy; em.at(x, gy + 0.1, z); em.size = r * 1.0;
   if (kind !== 1) { P.point(NOVA_GOLD, 1, em); novaRing(sys, x, z, r, false, kind === 3 ? 0.6 : 1); }
-  if (kind !== 0) { em.size = r * (kind === 2 ? 0.85 : 1); P.point(NOVA_GREEN, 1, em); novaRing(sys, x, z, r * (kind === 2 ? 0.85 : 1), true, kind === 3 ? 0.6 : 1); }
+  if (kind !== 0) {
+    em.size = 1.45; em.y = gy + 0.34;
+    P.disc(BUBBLE, Math.round(22 * k), em, r * 0.81);
+    P.ring(VEN_CLOUD, Math.round(8 * k), em, r * 0.68, 0.3, 0.3);
+  }
   em.size = 1; em.at(x, gy + 1, z);
   if (kind !== 1) { P.point(GOLD_GLOW, 1, em); P.ring(GOLD_RAY, Math.round(24 * k), em, 0.5, 1, 0, 0, 0.2); shockC(sys, x, z, r, [1.4, 1.1, 0.4], 0.45, 0.08); }
   if (kind !== 0) { em.y = gy + 0.6; P.ring(VEN_CLOUD, Math.round(18 * k), em, r * 0.35, 1, 0.1, 0, 0.3); shockC(sys, x, z, r * 0.95, [0.45, 1.25, 0.3], 0.5, 0.08); }
@@ -316,8 +379,8 @@ class PlagueThrallVisual extends EntityVisual {
   private parts: MeshFx[] = []; private glow!: MeshFx; private rim!: MeshFx; private ring!: Decal; private back!: Ribbon; private fill!: Ribbon; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.5; this.fade = 1; this.parts.length = 0;
-    for (let i = 0; i < NT; i++) { const m = this.mesh(Geo.sphere(12, 8), THRALL, 'alpha', 1); m.seed = this.rng.next() * 10; this.parts.push(m); }
-    this.glow = this.mesh(Geo.sphere(12, 8), THRALL_GLOW, 'add', 2); this.rim = this.mesh(Geo.sphere(12, 8), ALLY_RIM, 'add', 2);
+    for (let i = 0; i < NT; i++) { const m = this.mesh(sculpt(Geo.sphere(18, 12), i === 2 ? 'spectral' : 'basalt'), THRALL, 'alpha', 1); m.seed = this.rng.next() * 10; this.parts.push(m); }
+    this.glow = this.mesh(sculpt(Geo.sphere(18, 12), 'spectral'), THRALL_GLOW, 'add', 2); this.rim = this.mesh(sculpt(Geo.sphere(18, 12), 'spectral'), ALLY_RIM, 'add', 2);
     this.ring = this.decal(DecalType.GlowRing); this.ring.p2 = 0.1; this.ring.color = [0.3, 0.8, 1.2]; this.ring.fadeIn = 0.2;
     this.back = this.ribbon(1, 'alpha'); this.fill = this.ribbon(1, 'alpha'); allyBarInit(this.back, this.fill);
     this.pose(s, 0);
@@ -325,15 +388,20 @@ class PlagueThrallVisual extends EntityVisual {
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z), R = Math.max(0.4, s.radius) * 1.6, rise = easeOut(this.age / 0.5) * this.fade;
-    const yaw = Math.atan2(s.dx || 0, s.dz || 1), c = Math.cos(yaw), sn = Math.sin(yaw), walk = Math.sin(this.age * 9);
+    const yaw = Math.atan2(s.dx, s.dz), c = Math.cos(yaw), sn = Math.sin(yaw), walk = Math.sin(this.age*9)*clamp01(Math.hypot(s.vx,s.vz)/2);
     for (let i = 0; i < NT; i++) {
       const o = i * 6; let lz = TP[o + 2] * R, ly = TP[o + 1] * R; const lx = TP[o] * R;
       if (i < 2) lz += (i === 0 ? walk : -walk) * 0.12 * R; else if (i >= 4) { lz += (i === 4 ? -walk : walk) * 0.15 * R; ly += Math.abs(walk) * 0.05 * R; }
       const m = this.parts[i].mesh; m.position.set(s.x + lx * c + lz * sn, gy + ly * rise - (1 - rise) * R, s.z - lx * sn + lz * c);
-      m.rotation.set(i === 2 ? 0.5 : 0, yaw, 0, 'YXZ'); m.scale.set(TP[o + 3] * R + 0.001, TP[o + 4] * R + 0.001, TP[o + 5] * R + 0.001); this.parts[i].alpha = this.fade;
+      m.rotation.set(i === 2 ? 0.46+walk*0.11 : i >= 4 ? -0.78+(i === 4 ? walk : -walk)*0.43 : 0, yaw, i >= 4 ? (i === 4 ? -0.24 : 0.24) : -0.09*walk, 'YXZ'); m.scale.set(TP[o + 3] * R + 0.001, TP[o + 4] * R + 0.001, TP[o + 5] * R + 0.001); this.parts[i].alpha = this.fade;
     }
     const torso = this.parts[2].mesh;
     this.glow.mesh.position.copy(torso.position); this.glow.mesh.rotation.copy(torso.rotation); this.glow.mesh.scale.copy(torso.scale).multiplyScalar(1.02); this.glow.alpha = 0.8 * this.fade;
+    const life = clamp01((s.life - s.age) / Math.max(0.1, s.life));
+    this.glow.mesh.position.y += 0.25 * R;
+    this.glow.mesh.position.x -= sn * 0.28 * R; this.glow.mesh.position.z -= c * 0.28 * R;
+    this.glow.mesh.scale.multiplyScalar(1.15 + 0.22 * Math.sin(s.age * (5 + (1 - life) * 6)));
+    this.glow.intensity = 1.1 + 1.7 * (1 - life);
     this.rim.mesh.position.copy(torso.position); this.rim.mesh.rotation.copy(torso.rotation); this.rim.mesh.scale.copy(torso.scale).multiplyScalar(1.1); this.rim.alpha = 0.8 * this.fade;
     const r = this.ring; r.x = s.x; r.z = s.z; r.size(R * 0.75); r.alpha = 0.5 * this.fade; r.commit();
     const hp = s.dataLen > 1 ? s.data[1] : 1;
@@ -376,13 +444,19 @@ const IN_CLOUD: PSpec = { ...VEN_CLOUD, life: [0.9, 1.3], size: [1.2, 1.8], size
 const GV_MOTE: PSpec = { ...PULL_MOTE };
 const BUBBLE: PSpec = { blend: 'alpha', life: [0.5, 0.9], size: [0.14, 0.26], sizeEnd: 0.35, speed: [0, 0.2], gravity: -0.3, sprite: SPR.bubble, ramp: RAMP.poison, ramp0: [0.5, 0.65], ramp1: 0.4, rampTex: 0.6, intensity: 1, alpha: [0.8, 0.9], fadeOut: 0.3, priority: 3 };
 const BOLUS_H: C3 = [0.06, 0.3, 0.04], BOLUS_C: C3 = [0.45, 0.95, 0.3];
+const SIPHON = strands(6, 32, 1.2, [0.19,0.45,0.08], [1.1,2.1,0.45], (i,u,w,p) => {
+  polar(p, i*TAU/6+u*4.8, 1.57-0.76*u+0.092*w, (i%2 ? -1 : 1)*(1-u)*0.95+w*0.12);
+});
+
 class CondenserVisual extends EntityVisual {
+  private siphon!: MeshFx;
   private core!: MeshFx; private rim!: MeshFx; private lensFx!: DistortFx; private ring!: Decal; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.4; this.fade = 1;
-    this.core = this.mesh(Geo.sphere(20, 14), COND_CORE, 'alpha', 1); this.rim = this.mesh(Geo.sphere(20, 14), COND_RIM, 'add', 2);
+    this.core = this.mesh(sculpt(Geo.sphere(24, 16), 'molten'), COND_CORE, 'alpha', 1); this.rim = this.mesh(sculpt(Geo.sphere(24, 16), 'molten'), COND_RIM, 'add', 2);
     this.ring = this.decal(DecalType.GlowRing); this.ring.p2 = 0.04; this.ring.color = [0.45, 1.0, 0.3]; this.ring.fadeIn = 0.3;
     this.lensFx = this.lens(s.x, s.y, s.z, 1, 0, 0.6, 2);
+    this.siphon = this.threadMesh(SIPHON, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -391,6 +465,7 @@ class CondenserVisual extends EntityVisual {
     const R = (0.85 + 0.6 * k) * (1 + 0.05 * Math.sin(this.age * 6)), y = gy + 1.6;
     this.core.mesh.position.set(s.x, y, s.z); this.core.mesh.scale.setScalar(R * pw + 0.001); this.core.mesh.rotation.set(0, this.age * 2, 0);
     this.rim.mesh.position.set(s.x, y, s.z); this.rim.mesh.scale.setScalar(R * 1.25 * pw + 0.001); this.core.alpha = pw; this.rim.alpha = pw;
+    placeFlow(this.siphon, s.x, y, s.z, R*(1.28-0.32*k), R, this.age*(1.2+k), pw*(0.68+0.5*k));
     const g = this.ring; g.x = s.x; g.z = s.z; g.size(Math.max(1, s.radius)); g.alpha = 0.3 * pw; g.commit();
     this.lensFx.at(s.x, y, s.z); this.lensFx.u.uSize.value.set(R * 3, R * 3); this.lensFx.u.uStrength.value = 0.03 * pw;
     if (dt <= 0 || this.ending) return;
@@ -398,6 +473,17 @@ class CondenserVisual extends EntityVisual {
     em.reset(); em.groundY = gy; em.at(s.x, y - 0.6, s.z);
     sys.particles.orbit(IN_CLOUD, (16 + 20 * k) * dt, em, L * 0.6, L, [0.8, 1.4], [-L * 0.9, -L * 0.7], [0.3, 0.6], 0.2, 1.2);
     em.at(s.x, y, s.z); sys.particles.orbit(GV_MOTE, 14 * dt, em, R * 2, R * 3.5, [3, 5], [-5, -3], [-0.3, 0.3], -0.3, 0.3);
+    const targets = sys.enemies;
+    if (targets && dt > 0) {
+      let drawn = 0;
+      for (let i = 0; i < targets.count && drawn < 8; i++) {
+        const dx = s.x - targets.x[i], dz = s.z - targets.z[i], d = Math.hypot(dx, dz);
+        if (targets.poison[i] <= 0 || d < R || d > L) continue;
+        em.at(targets.x[i], targets.y[i] + 1, targets.z[i]);
+        em.vx = dx * 1.7; em.vz = dz * 1.7; em.vy = (y - em.y) * 1.7;
+        sys.particles.point(BUBBLE, 8 * dt, em); drawn++;
+      }
+    }
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
 }
@@ -405,7 +491,7 @@ class CondensateCoreVisual extends EntityVisual {
   private core!: MeshFx; private rim!: MeshFx; private trail!: Ribbon;
   protected onInit(s: FxState): void {
     this.endDuration = 0.05;
-    this.core = this.mesh(Geo.sphere(16, 12), COND_CORE, 'alpha', 1); this.rim = this.mesh(Geo.sphere(16, 12), COND_RIM, 'add', 2);
+    this.core = this.mesh(sculpt(Geo.sphere(18, 12), 'molten'), COND_CORE, 'alpha', 1); this.rim = this.mesh(sculpt(Geo.sphere(18, 12), 'molten'), COND_RIM, 'add', 2);
     const t = this.trail = this.ribbon(1, 'alpha'); t.tex = RibbonTex.Flame; t.noise = 0.8; t.scroll = 4; t.uvScale = 0.5; t.seed = this.rng.next(); t.halo = BOLUS_H; t.core = BOLUS_C; t.coreWidth = 0.4; t.taper0 = 1; t.taper1 = 0;
   }
   protected onUpdate(s: FxState, dt: number): void {
@@ -454,6 +540,13 @@ export function registerFusionsC2(sys: VfxSystem): void {
   sys.register('iceComet', () => new IceCometVisual());
   sys.register('cometTail', () => new CometTailVisual());
   sys.on('burst', 'cometPulse', (s, ev) => { if (ev.t === 'burst') cometPulse(s, ev.x, ev.y, ev.z, ev.radius); });
+  sys.register('toxicNode', () => new ToxicNodeVisual());
+  sys.on('burst', 'toxicDischarge', (s, ev) => {
+    if (ev.t !== 'burst') return;
+    em.reset().at(ev.x, ev.y, ev.z); em.size = 1.6;
+    s.particles.sphere(TOX_SPARK, 12, em, 0.25, 0.55);
+    shockC(s, ev.x, ev.z, ev.radius, TOX_C, 0.28, 0.05);
+  });
   sys.on('chain', 'toxicCurrent', (s, ev) => { if (ev.t === 'chain') toxicChain(s, ev.points, ev.power); });
   sys.on('burst', 'toxicSeed', (s, ev) => { if (ev.t === 'burst') toxicSeed(s, ev.x, ev.y, ev.z); });
   sys.on('burst', 'toxicNova', (s, ev) => { if (ev.t === 'burst') toxicNova(s, ev.x, ev.y, ev.z, ev.radius); });

@@ -276,7 +276,7 @@ Cells are assigned from each fusion's §3 archetype. "R" marks a fusion with a r
 | 17 | 흑염 | fire+dark | 단발 × 방향 | | |
 | 18 | 맹화 독액 | fire+poison | **집중 × 방향** | | cone breath while held |
 | 19 | 심연의 문 | water+dark | 지속 × 지점 | | |
-| 20 | 결정 전도체 | ice+lightning | **연사 × 방향** | R | both parents rapid → stays rapid: crystal shots plant pylons, arcs run between them |
+| 20 | 결정 전도체 | ice+lightning | **연사 × 방향** | R | 서리 창의 연사를 유지하고 4발마다 전도탑을 세워 전기 울타리를 만든다 |
 | 21 | 정지의 저주 | ice+dark | 단발 × 지점 | R | |
 | 22 | 오로라 장막 | ice+light | 지속 × 방향 | R | barrier arc in front |
 | 23 | 뇌풍 원반 | lightning+wind | 단발 × 방향 | R | |
@@ -443,7 +443,7 @@ Spread), displacement, and puddles for world reactions.
 | 2 | **2 lines** `[+N]` at ±20°, 7 spires each | — | twin lines, dust bursts |
 | 3 | **Pillars**: the last spire of each line stays as a pillar (`obstacle` r0.8, 4 s, blocks enemy movement and enemy projectiles, breaks after 3 enemy hits). Max 6 alive | — | pillars with glowing ochre seams |
 | 4 | **3 lines** (−25°, 0°, +25°); **Aftershock**: 0.5 s after a line completes, it erupts again at 50% | — | second eruption with rock debris thrown up |
-| 5 마스터 **"대지의 이빨"** | Every 4th cast is a radial star of 8 lines (10 m each) around the player; expiring pillars **explode** (r2.5, 30 dmg absolute, Stagger) | star | radial crack star decal, camera-safe small shake, deep rumble |
+| 5 마스터 **"대지의 이빨"** | 네 번째 시전마다 조준점에서 앞뒤와 좌우로 송곳이 뻗고, 돌기둥은 부서질 때 폭발해 경직을 준다. | 4방향 × 5개 · 폭발 반경 2.5m | 십자로 순차 융기 |
 
 ### 1.8 `prismRay` — "프리즘 광선" Prism Ray · Light
 | Field | Value |
@@ -504,7 +504,7 @@ II‑1..II‑3 rows unlocked (the per-spell "II‑2 / II‑3" notes below now de
 tooltip lists all three `spell.<id>.lv1..lv3` lines. Damage numbers were retuned so the form is ≈ 1.6–1.9× its Lv5
 base on the combined verdict (a felt power spike; `tools/sim/out/spellTable.md`, "Power spikes" 1; `EVOLVED_PW`
 plagueSpores 1.7 because its damage is Poison stacks rather than row keys). (Historical: at II‑3, with ≥ 2 Seals activated, an **Apex** card
-can appear (also via Catalyst/Crucible). ~~Every tier replaces the attack mechanic~~ **(superseded 2026-12-11 by §0.6
+can appear (also via a Crucible). ~~Every tier replaces the attack mechanic~~ **(superseded 2026-12-11 by §0.6
 rule 1: an evolution keeps its base spell's input model, aim and mana class)**; the Apex keeps the Tier II
 behaviour running underneath and adds its own signature mechanic on a separate timer. Evolved spells are pure-element:
 they receive full resonance and weather effects and full resistances.
@@ -1189,17 +1189,22 @@ Matchup vocabulary below: **swarm** (chasers en masse), **charger** (Dartling), 
 - **Budget:** ≈ 250 direct (large indirect via zones) / 60.
 
 #### 20 · `crystalConductor` — "결정 전도체" Crystal Conductor · Ice + Lightning · A
-- **Fantasy:** ice pylons spring up and weave an electric fence; frozen enemies become part of the circuit.
-- **Mechanic:** **construct pylons + arc fence**: pylons connect by arcs to every pylon within 9 m; enemies Frozen
-  inside the network become **conductor nodes** linked to the nearest pylon; pylons pulse lightning around themselves.
-- **Targeting:** 4 pylons on a square (6 m spacing) centred on Densest within 12 m.
-- **Numbers:** F1 cd 7 s · pylons r0.6, 8 s, max 4 · fence `tether` 20 per 0.25 s + 1 Chill per 0.5 s · pulse every 2 s:
-  r3, 35 dmg + Shock · F2: +1 pylon; expiring pylons shatter (r3, 50 dmg, Freeze 0.8 s non-elite) · F3: conductor nodes
-  also link to each other (max 6 nodes) — a spiderweb.
-- **Split / statuses:** Ice 45 / Lightning 55 · Chill/Freeze, Shock (Crystal Conduct reaction on Frozen).
-- **Matchups:** + charger (fences), swarm, floating (fence height 3 m) · − elite, ranged (stay outside).
-- **World / weather:** `conductive` objects within 9 m join as nodes; puddles inside the square are electrified. 한파:
-  +1 Chill per tick. 마력 폭풍: +2 pylons. 수정 공명: pylons last +4 s. Best on crystal-dense worlds.
+- **시전** 서리 창 + 연쇄 번개 완성형. 얼음 45% · 번개 55%. 방향 연사, 0.45초, 마나 3, 사거리 12m.
+  모든 창은 첫 명중 시 반경 2.2m에 피해 69와 냉기 1을 대상별 한 번씩 준다. 일반 명중은 9m 이내에서
+  가장 가까운 탑과 전기 호로 이어진다. 호 자체에는 피해가 없다.
+- **충전** 수동·자동 시전으로 슬롯의 세 칸을 채우면 4번째 발은 전도 결정이 된다. 쉬어도 유지하고
+  새로 장착하면 초기화한다. 메아리는 일반 창만 복제한다. 기본 주기는 1.8초다.
+- **배치** 전도 결정이 적·벽·사거리 끝에서 멈추면 전도탑을 세운다. 3m 안에 탑이 있거나 자리가 막히면
+  반경 2.8m에서 진행 방향 +90°부터 144°씩 돌며 빈자리를 찾는다. 실패하면 중간 각도와 반경 1.68m,
+  지나온 경로 순으로 찾는다. 플레이어와 2m 이상, 탑끼리 밑면이 겹치지 않고 반경 0.6m 전체가 안전한
+  곳만 허용한다. 후보가 없으면 기존 탑을 유지하고 설치를 건너뛴다.
+- **전도탑** 최대 5개, 8초 유지. 초과 시 가장 오래된 탑을 교체한다. 일반 적을 막고 플레이어·돌진 중인 적·
+  정예·보스는 통과한다. 2초마다 반경 3m에 피해 156과 감전을 주고 물웅덩이를 대전한다.
+  수명이 끝나면 반경 3m에 피해 246을 주고 일반 적을 0.8초 얼린다. 교체 시에는 폭발하지 않는다.
+- **전기 울타리** 9m 이내 모든 탑 쌍을 연결한다. 빙결 적 최대 6명도 9m 이내 가장 가까운 탑과 연결되며,
+  서로 9m 이내면 추가로 이어진다. 폭 0.8m, 0.25초마다 줄당 피해 72, 0.5초마다 냉기 1.
+  모든 연결을 합해 한 번에 적당 최대 2줄, 보스는 1줄까지 적용한다. 공중의 적에게도 닿는다.
+- **날씨** 한파는 냉기 +1, 마력 폭풍은 전도탑 한도 +2, 수정 공명은 수명 +4초.
 - **VFX:** mesh — tall hexagonal ice pylons with violet electric cores; ribbons — animated arc fences; particles —
   frost sparks; ground — frost decal under pylons; light — violet-blue sprites; screen — none; audio — hum + crackle
   + chime on pulse. Palette #BEEBFF, #6FC8FF, #E9E4FF, #7C6CFF.
@@ -1664,7 +1669,7 @@ Matchup vocabulary below: **swarm** (chasers en masse), **charger** (Dartling), 
 
 Rules: a fused spell at **F3** + the listed third ingredient (a **mastered** base spell of that element, or that
 element's **Tier II** evolution at any II level) → the legendary, `tier` 4. It consumes both and occupies one slot (one
-more slot freed). Offered as a card (rarity 3) when both are owned, guaranteed at a Fusion Crucible, or via a Catalyst.
+more slot freed). Offered as a card (rarity 3) when both are owned, guaranteed at a Fusion Crucible.
 Legendaries have no levels and split damage three ways by the stated ratio (same per-part multiplier rule as §0.2). Each element is the third ingredient of at most one legendary. Unlock: each legendary is
 visible in the codex as a silhouette with the hint text once the base fusion has been discovered; first craft adds it
 to the meta unlock list (`GAME_DESIGN.md` §10). Budget ≈ 5.0–5.5 PU; all have screen-scale VFX and are excluded from
@@ -1811,7 +1816,7 @@ makes slot order a light decision, used by several relics).
 | `elementalCrown` | "원소의 관" | +1 spell slot (6), −1 passive slot (4). Taken with a full passive bar: the lowest-level passive is removed. |
 | `worldEater` | "세계를 삼키는 자" | World reactions deal ×2 damage, +50% radius, and triggered objects restore after 20 s. |
 | `heartOfStorm` | "폭풍의 심장" | Each distinct element that hit an enemy in the last 4 s adds +8% damage taken (max 5 → +40%, uses the vulnerability bucket). |
-| `catalystEngine` | "촉매 기관" | Each Seal grants 2 Catalysts; a Catalyst can also raise a fused or evolved spell by one level. |
+| `fatePrism` | "운명의 프리즘" | 획득 즉시 다시 뽑기 3회를 추가한다. |
 
 ### 6.4 Legendary (2)
 | id | Korean | Effect |
@@ -1830,7 +1835,7 @@ Pick budget assumption: ~38 level-up picks per run + ~5 chest/seal/altar picks (
 | Build | Typical end state at 18:00 | PU | Strengths | Costs |
 |---|---|---|---|---|
 | All-evolution | 2 Apex + 2 II‑3 + 1 base Lv5 | ≈ 11 | resonance and favourable weather apply in full; fewest picks per PU (8 picks → 2.0 PU); Apex timers are spectacular | needs ≥ 2 Seals for Apex (time); full exposure to resistances (a resisting ecology costs −25% on everything); only 5 elements covered at most, usually 4 |
-| All-fusion | 3 fusions at F3 (9 PU) + 1 legendary if lucky (replaces one, +2.5) + 1–2 base spells mid-level | ≈ 10–12 | dual elements: each half checks weakness, so resistant ecologies hurt half as much; self-contained reactions; frees slots → more elements and statuses; legendary ceiling | each fusion costs 13 picks (two Lv5s + 3); resonance only applies to the matching half; more catalyst/crucible dependence |
+| All-fusion | 3 fusions at F3 (9 PU) + 1 legendary if lucky (replaces one, +2.5) + 1–2 base spells mid-level | ≈ 10–12 | dual elements: each half checks weakness, so resistant ecologies hurt half as much; self-contained reactions; frees slots → more elements and statuses; legendary ceiling | each fusion costs 13 picks (two Lv5s + 3); resonance only applies to the matching half; more growth picks needed |
 
 The ±15% target holds on neutral worlds because: evolution is pick-efficient but slot-capped; fusion is pick-hungry
 but slot-efficient and gains breadth. The world decides: a run whose resonance and weather favour one element pushes

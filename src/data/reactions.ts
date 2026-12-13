@@ -65,6 +65,8 @@ export interface ReactionRule {
   radius: number;
   maxTargets: number;
   hitMul: number;
+  /** 빠르게 반복되거나 별도 보상이 있는 반응의 대상당 마나 환급 상한. */
+  manaPerEnemy?: number;
   event: boolean;              // emits a `reaction` event (all rules since 2026-12-12)
   /** combat v3: a burst reaction also detonates every enemy in its radius carrying the same status (each consumed). */
   crowd?: boolean;
@@ -72,32 +74,31 @@ export interface ReactionRule {
 
 // Priority order (docs §2.2). Index in this array = ICD column index.
 export const REACTIONS: readonly ReactionRule[] = [
-  // combat v3 Stage B (2026-12-12): every reaction consumes the status it used; per-target ICD 0.5 s (was 1–3 s);
-  // burst reactions detonate the primed crowd in their radius (crowd); modifier reactions ×2.0–2.4 (were ×1.3–1.6).
-  { id: 'shatter', status: 'freeze', element: 'heavy', icd: 0.5, radius: 3, maxTargets: 6, hitMul: 1, event: true, crowd: true },
-  { id: 'toxicDetonation', status: 'poison3', element: 'fire', icd: 0.5, radius: 3, maxTargets: 8, hitMul: 1, event: true, crowd: true },
-  { id: 'conductiveSurge', status: 'wet', element: 'lightning', icd: 0.5, radius: 6, maxTargets: 12, hitMul: 1, event: true, crowd: true },
-  { id: 'flashFreeze', status: 'wet', element: 'ice', icd: 0.5, radius: 2.5, maxTargets: 8, hitMul: 1, event: true, crowd: true },
-  { id: 'steamBurst', status: 'burn', element: 'water', icd: 0.5, radius: 3, maxTargets: 10, hitMul: 1, event: true, crowd: true },
-  { id: 'purgingFlare', status: 'curse', element: 'light', icd: 0.5, radius: 3.5, maxTargets: 8, hitMul: 1, event: true, crowd: true },
-  { id: 'gravitySlam', status: 'airborne', element: 'gravity', icd: 0.5, radius: 3, maxTargets: 8, hitMul: 1, event: true, crowd: true },
-  { id: 'overload', status: 'shock', element: 'fire', icd: 0.5, radius: 3, maxTargets: 8, hitMul: 1, event: true, crowd: true },
-  { id: 'crystalConduct', status: 'freeze', element: 'lightning', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.2, event: true },
-  { id: 'thermalCrack', status: 'chill2OrFreeze', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.0, event: true },
-  { id: 'crushingSpire', status: 'groundedPull', element: 'earth', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.2, event: true },
+  // 재발동 대기 시간은 적마다 적용한다. 군중 반응은 같은 선행 상태를 가진 주변 적에게도 적용된다.
+  { id: 'shatter', status: 'freeze', element: 'heavy', icd: 0.5, radius: 5, maxTargets: 10, hitMul: 1, event: true, crowd: true },
+  { id: 'toxicDetonation', status: 'poison3', element: 'fire', icd: 1, radius: 5.5, maxTargets: 14, hitMul: 1, manaPerEnemy: 1, event: true, crowd: true },
+  { id: 'conductiveSurge', status: 'wet', element: 'lightning', icd: 0.5, radius: 9, maxTargets: 18, hitMul: 1, event: true, crowd: true },
+  { id: 'flashFreeze', status: 'wet', element: 'ice', icd: 0.5, radius: 4, maxTargets: 12, hitMul: 1, event: true, crowd: true },
+  { id: 'steamBurst', status: 'burn', element: 'water', icd: 0.5, radius: 4.5, maxTargets: 14, hitMul: 1, manaPerEnemy: 1, event: true, crowd: true },
+  { id: 'purgingFlare', status: 'curse', element: 'light', icd: 1, radius: 3.5, maxTargets: 5, hitMul: 1, manaPerEnemy: 1, event: true, crowd: true },
+  { id: 'gravitySlam', status: 'airborne', element: 'gravity', icd: 0.5, radius: 7, maxTargets: 16, hitMul: 1, event: true, crowd: true },
+  { id: 'overload', status: 'shock', element: 'fire', icd: 0.8, radius: 4.5, maxTargets: 12, hitMul: 1, manaPerEnemy: 1, event: true, crowd: true },
+  { id: 'crystalConduct', status: 'freeze', element: 'lightning', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 4.5, event: true },
+  { id: 'thermalCrack', status: 'chill2OrFreeze', element: 'fire', icd: 1.4, radius: 0, maxTargets: 1, hitMul: 2.5, manaPerEnemy: 1, event: true },
+  { id: 'crushingSpire', status: 'groundedPull', element: 'earth', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 5, event: true },
   // combat v3 new (light / earth / dark were under-connected):
-  { id: 'mudRoot', status: 'wet', element: 'earth', icd: 0.5, radius: 3.5, maxTargets: 10, hitMul: 1, event: true, crowd: true },
-  { id: 'refraction', status: 'chill2OrFreeze', element: 'light', icd: 0.5, radius: 5, maxTargets: 5, hitMul: 1, event: true, crowd: true },
-  { id: 'curseDischarge', status: 'curse', element: 'lightning', icd: 0.5, radius: 4, maxTargets: 6, hitMul: 1, event: true, crowd: true },
-  { id: 'wildfire', status: 'burn', element: 'wind', icd: 0.5, radius: 4, maxTargets: 6, hitMul: 1, event: true },
-  { id: 'windChill', status: 'wet', element: 'wind', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 1, event: true },
-  { id: 'corrosiveSpread', status: 'poison', element: 'water', icd: 0.5, radius: 3, maxTargets: 6, hitMul: 1, event: true },
-  { id: 'blight', status: 'curse', element: 'poison', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 1, event: true },
-  { id: 'magnetize', status: 'shock', element: 'gravity', icd: 0.5, radius: 1.5, maxTargets: 6, hitMul: 1, event: true },
-  // evaporate: a real reaction (fire hit ×2.0, consumes Wet) — emits its `reaction` event since 2026-12-12, marked
+  { id: 'mudRoot', status: 'wet', element: 'earth', icd: 0.5, radius: 5, maxTargets: 15, hitMul: 1, event: true, crowd: true },
+  { id: 'refraction', status: 'chill2OrFreeze', element: 'light', icd: 0.5, radius: 6, maxTargets: 7, hitMul: 1, manaPerEnemy: 2, event: true, crowd: true },
+  { id: 'curseDischarge', status: 'curse', element: 'lightning', icd: 0.7, radius: 4.5, maxTargets: 7, hitMul: 1, manaPerEnemy: 1, event: true, crowd: true },
+  { id: 'wildfire', status: 'burn', element: 'wind', icd: 0.5, radius: 7, maxTargets: 10, hitMul: 1, event: true },
+  { id: 'windChill', status: 'wet', element: 'wind', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.4, event: true },
+  { id: 'corrosiveSpread', status: 'poison', element: 'water', icd: 0.5, radius: 6, maxTargets: 10, hitMul: 1, event: true },
+  { id: 'blight', status: 'curse', element: 'poison', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 1.6, manaPerEnemy: 1, event: true },
+  { id: 'magnetize', status: 'shock', element: 'gravity', icd: 0.5, radius: 4, maxTargets: 6, hitMul: 1, event: true },
+  // 증발은 습윤을 소모하며 발동 타격을 강화한다.
   // `minor` and capped at COMBAT.minorReactionEventsPerSecond (a rapid fire spell on a wet pack makes ~14/s); per-target
   // ICD 0.5 s like every reaction (was 0); mana refund under the shared per-second cap; never a ward kind
-  { id: 'evaporate', status: 'wet', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 2.0, event: true },
+  { id: 'evaporate', status: 'wet', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 3, event: true },
 ];
 export const REACTION_COUNT = REACTIONS.length;
 export function reactionIndex(id: string): number { return REACTIONS.findIndex(r => r.id === id); }
@@ -108,28 +109,26 @@ export function reactionIndex(id: string): number { return REACTIONS.findIndex(r
 // thermalCrack ×2.5→×2.0, overload base 60→40); lifted fire's weak ones (wildfire burnFrac 0.75→1.25, toxicDetonation perStack 12→16).
 export const REACTION_PARAMS = {
   // combat v3 Stage B: burst reactions about ×2 and scaling with the triggering hit (`hitFrac` × the hit's damage)
-  shatter: { base: 20, bonus: 3, shards: 6, shardFrac: 0.6 },
-  toxicDetonation: { minStacks: 3, perStack: 16, splash: 0.6, hitFrac: 0.8 },
-  conductiveSurge: { frac: 1.4, base: 15 },
-  flashFreeze: { base: 12, freeze: 1.5, eliteChill: 4, hitFrac: 1.1 },
-  steamBurst: { base: 40, burnFrac: 3, hitFrac: 1.8, cap: 240, capPerMin: 10, cloudRadius: 3, cloudLife: 2 },
-  purgingFlare: { base: 45, maxHp: 0.05, maxHpElite: 0.04, maxHpBoss: 0.01, capHit: 5, healPer: 1, healCap: 5, hitFrac: 0.5 },
-  gravitySlam: { base: 60, maxHp: 0.1, splash: 0.6, grounded: 2, hitFrac: 0.5 },
-  // second pass: base 60 → 40 — its flat part (× player level) fired twice a second on the Calamity and made a no-spike
-  // fireball + chainLightning build kill the boss in ~85 s (Overload 66–68 % of its boss damage)
-  overload: { base: 40, frac: 1.8 },
-  mudRoot: { base: 15, root: 1.6, frac: 1.0, slow: 0.4 },
-  refraction: { base: 12, frac: 0.9, dazzle: 1.5 },
-  curseDischarge: { base: 40, frac: 1.4, spread: 4 },
+  shatter: { base: 45, bonus: 5, shards: 10, shardFrac: 1.6 },
+  toxicDetonation: { minStacks: 3, perStack: 22, splash: 0.2, hitFrac: 1.05, keep: 0.7, residue: 2, bossMul: 0.5 },
+  conductiveSurge: { frac: 4, base: 50 },
+  flashFreeze: { base: 40, freeze: 1.5, eliteChill: 4, hitFrac: 3.5 },
+  steamBurst: { base: 60, burnFrac: 5, hitFrac: 2.4, cap: 420, capPerMin: 16, cloudRadius: 3, cloudLife: 2, bossMul: 0.45 },
+  purgingFlare: { base: 32, maxHp: 0.035, maxHpElite: 0.03, maxHpBoss: 0.005, capHit: 3.5, healPer: 1, healCap: 3, hitFrac: 0.55 },
+  gravitySlam: { base: 110, maxHp: 0.15, splash: 0.85, grounded: 2, hitFrac: 2.8 },
+  overload: { base: 48, frac: 2, perShock: 0.08, bonusCap: 0.48 },
+  mudRoot: { base: 50, root: 1.6, frac: 3, slow: 0.4 },
+  refraction: { base: 35, frac: 2, dazzle: 1.5, perChilled: 0.1, bonusCap: 0.5, extraTargets: 1 },
+  curseDischarge: { base: 38, frac: 1.55, spread: 5, bossMul: 0.8 },
   crystalConduct: { jumps: 2 },
   thermalCrack: { wet: 2 },
-  crushingSpire: { stagger: 0.2 },
-  wildfire: { cone: 0.5, burnFrac: 1.25, galeBonusRange: 0 },
-  windChill: { chill: 2 },
-  corrosiveSpread: { frac: 0.5 },
-  blight: { duration: 3, tickMul: 1.5 },
-  magnetize: { pullMul: 2, arc: 30, duration: 3 },
-  barrierBreak: { stun: 0.6, eliteStun: 0.3, flash: 20 },
+  crushingSpire: { stagger: 0.5 },
+  wildfire: { cone: 0.5, burnFrac: 4, galeBonusRange: 0 },
+  windChill: { chill: 3 },
+  corrosiveSpread: { frac: 1 },
+  blight: { duration: 3, tickMul: 2.5 },
+  magnetize: { pullMul: 2, arc: 100, duration: 3 },
+  barrierBreak: { stun: 0.6, eliteStun: 0.3, flash: 60 },
   // combat v3 Stage B: elites wear an elemental ward (damage × `mul`) that comes off at once by its matching reaction,
   // or slowly: after `erode` × max HP of (already reduced) damage. Break → stun `stun` s + flash.
   ward: { mul: 0.5, erode: 0.4, stun: 0.8, flash: 30 },

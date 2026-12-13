@@ -171,7 +171,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const feared = !!fearT && fearT[i] > 0;
   for (let p = 0; p < np; p++) {
     const el = els[p];
-    PART_MUL[p] = elementMultiplier(type, mut, el);
+    PART_MUL[p] = ctx.dev?.neutralTrial ? 1 : elementMultiplier(type, mut, el);
     // M5c toxicCurrent Corroded: resistances become neutral, weaknesses +10 %
     if (corroded) PART_MUL[p] = PART_MUL[p] < 1 ? 1 : PART_MUL[p] > 1 ? PART_MUL[p] + 0.1 : 1;
     // M5c wailingGale: Terrified enemies take +15 % from Wind
@@ -281,6 +281,8 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     if (mass >= 2 || (mut & MutationFlag.heavy) !== 0) mul *= COMBAT.knockHeavy;
     if (e.elite[i] === 1) mul *= COMBAT.knockElite; else if (e.elite[i] === 2) mul *= COMBAT.knockMiniBoss;
     mul *= weatherMul(ctx, 'knock');
+    const rift = ctx.pois?.rift;
+    if (rift && (e.x[i] - rift.x) ** 2 + (e.z[i] - rift.z) ** 2 <= 12 ** 2) mul *= 2;
     e.kx[i] += kx * knock * mul; e.kz[i] += kz * knock * mul;
     // wind resonance (RESONANCE.wind.collision; combat v3 implements the rule that existed only as data): an enemy a
     // wind hit knocks back slams into the enemies just behind it — it and up to 2 of them take collision × the hit

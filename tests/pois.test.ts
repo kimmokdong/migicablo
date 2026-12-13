@@ -6,13 +6,45 @@ import assert from 'node:assert/strict';
 import { createSim, simHash, type Sim } from '../src/sim/sim';
 import { makeArenaWorld } from '../src/world/testWorld';
 import type { InputState, PoiView, SimEvent } from '../src/sim/api';
-import { OBJECTIVES } from '../src/data/director';
+import { DIRECTOR, OBJECTIVES } from '../src/data/director';
+import { enemyColumns, updateDirector } from '../src/sim/director';
+import { killEnemy } from '../src/sim/deaths';
+import { ENEMY_INDEX } from '../src/data/enemies';
+import { MutationFlag } from '../src/data/defs';
+import { EnemyState } from '../src/sim/api';
 import { ELEMENT_IDS } from '../src/data/elements';
 import { PS_CHANNEL, PS_DONE, PS_IDLE, PS_PAUSED } from '../src/sim/pois';
 
 function mk(seed: string): Sim {
   return createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true } });
 }
+
+test('공세는 30초 전에 한 번 예고하고 정기 웨이브를 대체한다. 보스전에는 공세와 붕괴가 없다', () => {
+  for (const bossActive of [false, true]) {
+    const sim = createSim({ seed: 'surge', characterId: 'emberPilgrim', difficulty: 0, world: makeArenaWorld('surge') });
+    const ctx = sim.ctx, d = ctx.director;
+    ctx.progress.bossActive = bossActive;
+    d.nextPack = d.nextElite = d.nextWave = Infinity;
+    d.wardenIndex = DIRECTOR.wardenAt.length;
+    for (const wave of DIRECTOR.surges) {
+      ctx.time = wave.at - 30;
+      updateDirector(ctx);
+      updateDirector(ctx);
+      assert.equal(sim.drainEvents().filter(e => e.t === 'announce' && e.key === 'announce.surge').length, bossActive ? 0 : 1);
+      const before = ctx.enemies.count;
+      ctx.time = wave.at;
+      if (!bossActive) d.nextWave = ctx.time;
+      updateDirector(ctx);
+      updateDirector(ctx);
+      assert.equal(ctx.enemies.count - before, bossActive ? 0 : wave.size);
+      d.nextWave = Infinity;
+    }
+    ctx.time = DIRECTOR.collapseAt;
+    updateDirector(ctx);
+    assert.equal(ctx.progress.collapse, !bossActive);
+    assert.equal(d.wraithWave, bossActive ? 0 : 1);
+  }
+});
 const input = (interact = false, mx = 0, mz = 0): InputState => ({ moveX: mx, moveZ: mz, dash: false, ultimate: false, interact });
 function step(sim: Sim, inp: InputState, n: number, each?: () => void): SimEvent[] {
   const ev: SimEvent[] = [];
@@ -35,6 +67,67 @@ function place(sim: Sim, k: number, d: number): void {
 }
 const distTo = (sim: Sim, k: number) => Math.hypot(sim.ctx.world.pois[k].x - sim.ctx.player.x, sim.ctx.world.pois[k].z - sim.ctx.player.z);
 const sealIdx = (sim: Sim) => sim.ctx.world.pois.findIndex(p => p.kind === 'seal');
+
+test('새 정예와 감시자의 체력만 봉인 4개까지 추가 성장한다. 경험치·피해·일반 적은 기존 보정을 유지한다', () => {
+  const sim = mk('warden-growth'), { ctx } = sim, e = ctx.enemies;
+  sim.dev.setTime(600);
+  const eliteHp = [1, 1.125, 1.25, 1.375, 1.5, 1.5];
+  const wardenHp = [1, 1.25, 1.5, 1.75, 2, 2];
+  for (let n = 0; n <= 5; n++) {
+    ctx.progress.instability = ctx.progress.sealsActivated = n;
+    const i = e.count;
+    sim.dev.spawnEnemy('warden', 1, 1, { elite: 2 });
+    sim.dev.spawnEnemy('sentinel', 1, 1, { elite: 1 });
+    sim.dev.spawnEnemy('sentinel', 1, 1);
+    assert.ok(Math.abs(e.maxHp[i] - 1044 * (1 + 0.25 * n) * wardenHp[n]) < 0.001);
+    assert.ok(e.maxHp[i] > e.maxHp[i + 1]);
+    assert.ok(Math.abs(e.maxHp[i + 1] / e.maxHp[i + 2] - 2.6 * eliteHp[n]) < 1e-5);
+    assert.ok(Math.abs(e.maxHp[i + 2] / e.maxHp[2] - (1 + 0.1 * n)) < 1e-5);
+    for (const j of [0, 1, 2]) {
+      assert.equal(e.hp[i + j], e.maxHp[i + j]);
+      assert.equal(e.xp[i + j], e.xp[j]);
+      assert.ok(Math.abs(e.dmgMul[i + j] / e.dmgMul[j] - (1 + 0.1 * n)) < 1e-5);
+    }
+  }
+  ctx.progress.sealsActivated = 1;
+  ctx.progress.instability = 2; // 저주받은 제단의 불안정 +1은 추가 봉인으로 세지 않는다.
+  sim.dev.spawnEnemy('warden', 1, 1, { elite: 2 });
+  assert.equal(e.maxHp[e.count - 1], 1044 * 1.35 * 1.25);
+  sim.dev.spawnEnemy('sentinel', 1, 1, { elite: 1, mutation: MutationFlag.shielded });
+  const last = e.count - 1;
+  assert.ok(Math.abs(e.maxHp[last] / e.maxHp[1] - 1.2 * 1.125) < 1e-5);
+  assert.ok(Math.abs(e.shield[last] / e.maxHp[last] - 0.3) < 1e-5);
+  assert.equal(e.maxHp[0], 1044);
+});
+
+test('선택 봉인은 필드 불안정만 높이고 재앙의 결계를 벗긴다. 제단의 대가는 남는다', () => {
+  function measure(seals: number, curse = 0) {
+    const sim = mk('optional-seals'), { ctx } = sim;
+    ctx.world.calamity.wards = ['a', 'b'];
+    ctx.progress.instability = curse;
+    const indices = ctx.world.pois.flatMap((p, k) => p.kind === 'seal' ? [k] : []);
+    for (const k of indices.slice(0, seals)) {
+      place(sim, k, 2);
+      ctx.pois.progress[k] = OBJECTIVES.sealSeconds - ctx.dt / 2;
+      step(sim, input(true), 1);
+    }
+    assert.equal(ctx.progress.instability, seals + curse);
+    assert.equal(ctx.progress.coreOpen, true);
+    assert.equal(ctx.progress.wardsRemoved, seals - 3);
+    assert.equal(new Set(ctx.offers.laws).size, seals);
+    sim.dev.triggerBoss();
+    const e = enemyColumns(ctx.enemies), i = ctx.boss.hint;
+    return { hp: e.maxHp[i], contact: e.dmgMul[i], pattern: ctx.boss.dmgMul };
+  }
+  const three = measure(3), four = measure(4), five = measure(5);
+  assert.deepEqual([three.hp, four.hp, five.hp], [45630, 40365, 35100]);
+  for (const result of [four, five]) {
+    assert.equal(result.contact, three.contact);
+    assert.equal(result.pattern, three.pattern);
+  }
+  const cursed = measure(5, 1);
+  assert.ok(cursed.hp > five.hp && cursed.contact > five.contact && cursed.pattern > five.pattern);
+});
 const sealEvents = (ev: SimEvent[], id: number) => ev.filter(e => (e.t === 'seal' || e.t === 'poi') && e.poi === id)
   .map(e => e.t === 'seal' ? `seal.${e.stage}` : `poi.${(e as { state: string }).state}`).filter(s => s !== 'seal.progress');
 
@@ -143,24 +236,27 @@ test('poiViews: one view per POI with each kind\'s real interact / auto radius a
     assert.equal(v.kind, kind); assert.equal(v.x, pois[k].x); assert.equal(v.z, pois[k].z);
     if (kind === 'seal') continue;
     if (kind === 'start') { assert.equal(v.interactRadius, 0); assert.equal(v.usable, false); continue; }
-    assert.equal(v.interactRadius, foot[k] + O.interactRadius, kind);
+    assert.equal(v.interactRadius, Math.max(kind === 'core' ? O.coreRadius : 0, foot[k] + O.interactRadius), kind);
+    assert.equal(v.autoRadius, 0, kind);
     if (kind === 'core') {
       assert.equal(v.state, 'locked'); assert.equal(v.usable, false); assert.equal(v.reason, 'poi.coreLocked');
-      assert.equal(v.autoRadius, Math.max(O.coreRadius, foot[k] + O.touchRadius));
     } else {
       assert.equal(v.state, 'idle');
-      assert.equal(v.autoRadius, ['chest', 'guardedChest', 'spring', 'tablet', 'resCrystal'].includes(kind) ? foot[k] + O.touchRadius : 0, kind);
       if (kind === 'crucible') {
         // nothing to evolve / fuse with the starting spell → not usable
         assert.equal(v.usable, false); assert.equal(v.reason, 'poi.crucibleEmpty');
+      } else if (kind === 'spring') {
+        assert.equal(v.usable, false); assert.equal(v.reason, 'poi.springFull');
       } else assert.equal(v.usable, true, kind);
     }
     if (kind === 'altar') assert.ok(v.element);
   }
-  // touching a chest consumes it; the view follows
+  // 보관함은 지나가도 남고 상호작용으로 열린다.
   const c = pois.findIndex(p => p.kind === 'chest');
   sim.ctx.player.x = pois[c].x; sim.ctx.player.z = pois[c].z;
-  const ev = step(sim, input(), 2);
+  step(sim, input(), 2);
+  assert.equal(sim.poiViews()[c].state, 'idle');
+  const ev = step(sim, input(true), 1);
   assert.ok(ev.some(e => e.t === 'poi' && e.poi === pois[c].id && e.state === 'used'));
   assert.equal(sim.poiViews!()[c].state, 'used'); assert.equal(sim.poiViews!()[c].usable, false); assert.equal(sim.poiViews!()[c].reason, 'poi.used');
   // the core opens with the required seals
@@ -171,6 +267,122 @@ test('poiViews: one view per POI with each kind\'s real interact / auto radius a
   assert.equal(sim.ctx.progress.coreOpen, true);
   const cv = sim.poiViews!()[core];
   assert.equal(cv.state, 'open'); assert.equal(cv.usable, true); assert.equal(cv.reason, '');
+  place(sim, core, 1);
+  step(sim, input(), 2);
+  assert.equal(sim.bossActive, false);
+  step(sim, input(true), 1);
+  assert.equal(sim.bossActive, true);
+});
+
+test('마력 샘은 생명력·마나가 모두 가득 차면 보존하고, 둘 중 하나라도 부족하면 각각 최대치의 35%까지 회복한다', () => {
+  for (const [hp, mana] of [[20, 10], [90, 100], [100, 10]]) {
+    const sim = mk('spring'), p = sim.ctx.player;
+    const k = sim.ctx.world.pois.findIndex(o => o.kind === 'spring');
+    place(sim, k, 0);
+    step(sim, input(true), 1);
+    assert.equal(sim.poiViews()[k].reason, 'poi.springFull');
+    p.hp = hp; p.mana = mana;
+    sim.step({ ...input(), cast: 0 });
+    assert.equal(sim.poiViews()[k].usable, true);
+    const beforeHp = p.hp, beforeMana = p.mana, regen = p.manaRegen * sim.ctx.dt;
+    sim.step({ ...input(true), cast: 0 });
+    assert.ok(Math.abs(p.hp - Math.min(p.maxHp, beforeHp + DIRECTOR.difficulties[0].regen * sim.ctx.dt + p.maxHp * 0.35)) < 1e-6);
+    assert.ok(Math.abs(p.mana - Math.min(p.maxMana, beforeMana + regen + p.maxMana * 0.35)) < 1e-6);
+    assert.equal(sim.poiViews()[k].state, 'used');
+    p.hp = p.mana = 1;
+    sim.step({ ...input(true), cast: 0 });
+    assert.ok(p.hp < 2 && p.mana < 2);
+  }
+});
+
+test('석판과 공명 수정은 지나쳐도 남으며 상호작용 한 번으로 한 곳만 소모된다', () => {
+  const sim = mk('manual-pois'), { ctx } = sim;
+  const a = ctx.world.pois.findIndex(o => o.kind === 'tablet');
+  const b = ctx.world.pois.findIndex(o => o.kind === 'resCrystal');
+  const tab = ctx.world.pois[a];
+  Object.assign(ctx.world.pois[b], { x: tab.x + 0.4, z: tab.z });
+  place(sim, a, 0);
+  step(sim, input(), 2);
+  assert.equal(sim.poiViews()[a].state, 'idle');
+  assert.equal(sim.poiViews()[b].state, 'idle');
+  step(sim, input(true), 1);
+  assert.equal(sim.poiViews()[a].state, 'used');
+  assert.equal(ctx.progress.resonanceBoostT, 0);
+  step(sim, input(true), 1);
+  assert.equal(ctx.progress.resonanceBoostT, OBJECTIVES.resonanceSeconds);
+  assert.equal(sim.poiViews()[b].state, 'used');
+});
+
+function guarded(kind: 'guardedChest' | 'altar' | 'crucible' | 'cursedAltar') {
+  const seed = 'guard-' + kind, world = makeArenaWorld(seed);
+  const start = world.pois.find(o => o.kind === 'start')!;
+  const target = world.pois.find(o => o.kind === kind)!;
+  world.pois = [start, target];  // id와 배열 인덱스가 다른 경우도 검증한다.
+  world.ecology.dominant = ['construct', 'rift'];
+  world.ecology.minor = ['guardian'];
+  const sim = createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world, dev: { invincible: true } });
+  sim.ctx.offers.pool = [...ELEMENT_IDS];
+  if (kind === 'crucible') sim.dev.grantSpell('fireball', 5);
+  place(sim, 1, 0);
+  return sim;
+}
+
+for (const [kind, ranks] of [
+  ['guardedChest', [1, 0, 0]], ['altar', [0, 0, 0]], ['cursedAltar', [2]], ['crucible', [1, 1]],
+] as const) {
+  test(`${kind} 수호자를 전부 처치하고 다시 상호작용해야 열린다`, () => {
+    const sim = guarded(kind), ctx = sim.ctx, e = ctx.enemies;
+    const press = (interact = true) => sim.step({ ...input(interact), cast: 0 });
+    assert.equal(sim.poiViews()[1].reason, 'poi.guarded');
+    press();
+    assert.equal(sim.pendingOffer, null);
+    assert.equal(e.count, ranks.length);
+    assert.deepEqual(Array.from(e.elite.slice(0, e.count)), ranks);
+    if (kind === 'cursedAltar') {
+      assert.equal(e.type[0], ENEMY_INDEX.warden);
+      assert.ok(e.mutation[0] & MutationFlag.corrosiveHull);
+    }
+    sim.dev.spawnEnemy('shardling', ctx.player.x, ctx.player.z);
+    killEnemy(ctx, e.count - 1, null, { noDrop: true });
+    for (let i = 0; i < ranks.length; i++) {
+      assert.equal(e.guardPoi[i], 2);
+      press();
+      assert.equal(sim.poiViews()[1].guardsLeft, ranks.length - i);
+      assert.equal(sim.pendingOffer, null);
+      killEnemy(ctx, i, null, { noDrop: true });
+    }
+    press(false);
+    assert.equal(sim.pendingOffer, null);
+    assert.equal(sim.poiViews()[1].usable, true);
+    press();
+    assert.equal(sim.pendingOffer?.reason, kind === 'guardedChest' ? 'chest' : kind);
+    sim.skipOffer();
+    assert.equal(sim.poiViews()[1].state, kind === 'crucible' ? 'idle' : 'used');
+  });
+}
+
+test('적 상한에 막힌 수호자는 남은 자리만 재시도하고, 멀어져도 소속과 처치 수를 유지한다', () => {
+  const sim = guarded('guardedChest'), { ctx } = sim, e = ctx.enemies;
+  const press = () => sim.step({ ...input(true), cast: 0 });
+  for (let j = 0; j < DIRECTOR.cap - 2; j++) sim.dev.spawnEnemy('shardling', 0, 0);
+  press();
+  assert.equal(ctx.pois.guardSpawned[1], 1);
+  killEnemy(ctx, e.count - 1, null, { noDrop: true });
+  assert.equal(sim.poiViews()[1].guardsLeft, 2);
+  killEnemy(ctx, 0, null, { noDrop: true });
+  press();
+  assert.equal(ctx.pois.guardSpawned[1], 3);
+  assert.equal(sim.pendingOffer, null);
+  place(sim, 0, 0);
+  for (let j = 0; j < 60; j++) sim.step({ ...input(), cast: 0 });
+  const assigned = () => Array.from({ length: e.count }, (_, i) => i).filter(i => e.guardPoi[i] === 2 && e.state[i] !== EnemyState.Dying);
+  assert.equal(assigned().length, 2);
+  place(sim, 1, 0);
+  press();
+  assert.equal(assigned().length, 2);
+  for (const i of assigned()) killEnemy(ctx, i, null, { noDrop: true });
+  press();
+  assert.equal(sim.pendingOffer?.reason, 'chest');
 });
 
 test('poiViews never changes the sim: same hash and RNG with and without calling it every step', () => {
@@ -214,9 +426,18 @@ test('crucible: an empty press does not consume it (rate-limited notice); after 
   v = sim.poiViews!()[k];
   assert.equal(v.usable, true); assert.equal(v.reason, '');
   sim.step(input(true));
-  const ev2 = sim.drainEvents();
-  assert.ok(ev2.some(e => e.t === 'poi' && e.poi === id && e.state === 'used'));
-  assert.equal(sim.pendingOffer?.reason, 'crucible');
-  assert.ok(sim.pendingOffer!.cards.some(c => c.kind === 'fuse'));
+  sim.ctx.player.hp = 40;
+  sim.chooseOffer('invalid');
+  sim.skipOffer();
+  assert.equal(sim.ctx.player.hp, 40);
+  assert.equal(sim.poiViews!()[k].usable, true);
+  assert.ok(!sim.drainEvents().some(e => e.t === 'poi' && e.poi === id && e.state === 'used'));
+  sim.step(input(true));
+  const offer = (sim as Sim).pendingOffer;
+  assert.equal(offer?.reason, 'crucible');
+  const level = sim.player.level;
+  sim.chooseOffer(offer!.cards.find(c => c.kind === 'fuse')!.key);
+  assert.equal(sim.player.level, level);
+  assert.equal(sim.drainEvents().filter(e => e.t === 'poi' && e.poi === id && e.state === 'used').length, 1);
   assert.equal(sim.poiViews!()[k].state, 'used');
 });

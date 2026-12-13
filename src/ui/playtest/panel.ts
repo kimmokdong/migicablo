@@ -15,7 +15,7 @@ import { SPELLS, SPELL_IDS } from '../../data/spells/index';
 import { ELEMENT_IDS, type ElementId } from '../../data/elements';
 import { ENEMY_TYPES } from '../../data/enemies';
 import { REACTIONS } from '../../data/reactions';
-import { PASSIVES, MAX_PASSIVE_SLOTS } from '../../data/passives';
+import { PASSIVES, MAX_PASSIVE_SLOTS, passiveCap } from '../../data/passives';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../../data/characters';
 import { BIND, keyLabel } from '../../core/bindings';
 import { Meter, type MeterView } from './meter';
@@ -98,11 +98,12 @@ export function installPlaytest(host: PlaytestHost): void {
 
   // ---- helpers over the sim
   const sim = (): SimApi | null => run?.sim ?? null;
-  const starter = (s: SimApi): string => CHARACTERS[s.config.characterId]?.startSpell ?? CHARACTERS[DEFAULT_CHARACTER]?.startSpell ?? 'fireball';
+  const starter = (s: SimApi): string => s.stats.timeline.find(e => e.type === 'spellNew')?.id
+    ?? CHARACTERS[s.config.characterId]?.startSpell ?? CHARACTERS[DEFAULT_CHARACTER]?.startSpell ?? 'fireball';
   const loadout = (s: SimApi): Loadout => s.player.spells.map((v) => [v.id, v.level]);
   /** Make the slots exactly `list` (dense, in order), using the sim's own grant / remove (dev.setSlot / clearSlot). */
   const applyLoadout = (s: SimApi, list: Loadout): void => {
-    list.slice(0, 5).forEach(([id, lv], k) => s.dev.setSlot?.(k, id, lv));
+    list.slice(0, BIND.slots.length).forEach(([id, lv], k) => s.dev.setSlot?.(k, id, lv));
     for (let k = s.player.spells.length - 1; k >= list.length; k--) s.dev.clearSlot?.(k);
   };
   const ahead = (dist: number): { x: number; z: number } => { const p = sim()!.player; return { x: p.x + dir.x * dist, z: p.z + dir.z * dist }; };
@@ -194,7 +195,7 @@ export function installPlaytest(host: PlaytestHost): void {
     const spells = s.player.spells;
     if (selSlot > spells.length) selSlot = spells.length;
     const slotsEl = h('div', 'pt-slots');
-    for (let k = 0; k < 5; k++) {
+    for (let k = 0; k < BIND.slots.length; k++) {
       const v = spells[k];
       const key = keyLabel(BIND.slots[k] ?? '');
       const card = h('div', `pt-slot${k === selSlot ? ' sel' : ''}${v ? '' : ' empty'}`, { 'data-interactive': true, 'data-slot': k, onclick: () => { selSlot = Math.min(k, spells.length); render(); } },
@@ -333,11 +334,11 @@ export function installPlaytest(host: PlaytestHost): void {
     const owned = s.player.passives;
     const pas = h('div', 'pt-tiles');
     for (const id of Object.keys(PASSIVES)) {
-      const def = PASSIVES[id], have = owned.find((q) => q.id === id), lv = have?.level ?? 0;
+      const cap = passiveCap(id, s.config.difficulty), have = owned.find((q) => q.id === id), lv = have?.level ?? 0;
       const full = !have && owned.length >= MAX_PASSIVE_SLOTS;
-      pas.append(h('button', `pt-tile${have ? ' owned' : ''}`, { type: 'button', disabled: lv >= def.maxLevel || full, onclick: () => {
+      pas.append(h('button', `pt-tile${have ? ' owned' : ''}`, { type: 'button', disabled: lv >= cap || full, onclick: () => {
         const ok = s.dev.grantPassive?.(id) ?? false; say(ok ? `${passiveName(id)} Lv.${lv + 1}` : `${passiveName(id)}: 올릴 수 없음`, !ok); render();
-      } }, h('span', 'pt-tile-n', null, passiveName(id)), h('span', 'pt-tile-at', null, `Lv.${lv}/${def.maxLevel}`)));
+      } }, h('span', 'pt-tile-n', null, passiveName(id)), h('span', 'pt-tile-at', null, `Lv.${lv}/${cap}`)));
     }
     wrap.append(section(`각인 (패시브) — ${owned.length}/${MAX_PASSIVE_SLOTS}칸`, pas, note('누를 때마다 1레벨씩 올립니다 (선택지에서 고르는 것과 같은 함수). 빼는 기능은 없습니다.')));
     return wrap;

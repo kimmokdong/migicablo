@@ -3,9 +3,10 @@
 // conduits at rune / obelisk / core spots. Density scales with the pattern and the weather.
 import type { Rng } from '../../core/rng';
 import { EnvTag, Surface, Walk, type EnvObjectKind, type Weather } from '../types';
-import { TAU, dcos, dsin } from './dmath';
+import { TAU } from './dmath';
 import type { Gen } from './plan';
 import { hAt } from './pois';
+import { arenaPoint } from './sealArenas';
 
 const TAGS: Record<EnvObjectKind, number> = {
   puddle: EnvTag.Wet | EnvTag.Conductive,
@@ -35,6 +36,27 @@ export function placeEnvObjects(g: Gen, rng: Rng, weather: Weather): void {
     out.push({ id: out.length, kind, x: r3(x), y: r3(hAt(g, x, z)), z: r3(z), r: r3(r), tags: TAGS[kind], nodeId });
     return true;
   };
+  // 일반 장식보다 먼저 예약해 날씨나 개수 상한에 관계없이 반응 지점을 보장한다.
+  for (const p of g.pois) {
+    const kind = p.arena?.kind;
+    if (kind === 'prism') {
+      for (let i = 0; i < 3; i++) {
+        const { x, z } = arenaPoint(p, i * TAU / 3, 6.7);
+        add('crystal', x, z, 2.2, p.nodeId);
+      }
+    } else if (kind === 'flood') {
+      for (let i = 0; i < 4; i++) {
+        const { x, z } = arenaPoint(p, i * TAU / 4, 5.2);
+        const r = 3.2;
+        add('puddle', x, z, r, p.nodeId);
+        for (let j = -4; j <= 4; j++) for (let k = -4; k <= 4; k++) {
+          const cx = Math.floor(x + half) + k, cz = Math.floor(z + half) + j;
+          if (walk[cz * n + cx] === Walk.Open && (cx + 0.5 - half - x) ** 2 + (cz + 0.5 - half - z) ** 2 <= r * r)
+            surface[cz * n + cx] = Surface.Water;
+        }
+      }
+    }
+  }
   // objects bound to props
   for (const p of g.props) {
     if (/^Crystal_(M|L)_/.test(p.module) && rng.chance(0.55 * mul('crystal'))) add('crystal', p.x, p.z, p.module.startsWith('Crystal_L') ? 3 : 2.2, p.nodeId);
@@ -58,9 +80,5 @@ export function placeEnvObjects(g: Gen, rng: Rng, weather: Weather): void {
   sample('sporePod', 3 + P.weights.crystalDense * 2 + P.weights.splitIsles * 2, (i) => surface[i] === Surface.Grass && g.floorDist[i] > -1, [1.2, 1.8]);
   sample('dryBrush', 4 + P.weights.openRuins * 3, (i) => (surface[i] === Surface.Grass || surface[i] === Surface.Dirt) && g.floorDist[i] > 0, [2, 3.5]);
   sample('manaConduit', 2, (i) => surface[i] === Surface.Rune || surface[i] === Surface.CrystalGround, [1.4, 1.8]);
-  // a few puddles around the seals so every run has a wet-reaction option
-  for (const p of g.pois) if (p.kind === 'seal' && rng.chance(0.35 * mul('puddle'))) {
-    const a = rng.range(0, TAU); add('puddle', p.x + dsin(a) * 5, p.z + dcos(a) * 5, 2.2, p.nodeId);
-  }
 }
 const r3 = (v: number) => Math.round(v * 1000) / 1000;

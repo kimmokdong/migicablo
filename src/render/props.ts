@@ -21,7 +21,7 @@ export class PropRenderer {
     for (const p of props) {
       if (!assets.has(p.module)) { this.missing.add(p.module); continue; }
       if (opts.objectModules?.test(p.module)) {
-        const object = assets.instantiate(p.module)!;
+        const object = assets.instantiate(p.module, 'field')!;
         object.position.set(p.x, p.y, p.z); object.rotation.y = p.rotY; object.scale.setScalar(p.scale);
         this.group.add(object); this.objects.push({ prop: p, object });
         continue;
@@ -38,7 +38,9 @@ export class PropRenderer {
       const def = assets.modules.get(name)!;
       const far = FAR.test(name);
       for (const part of def.parts) {
-        const mesh = new THREE.InstancedMesh(part.geometry, namedMaterial(part.materialName), list.length);
+        const braid = name.startsWith('Banner_') && part.name.includes('Cloth') && part.materialName === 'M_Gold';
+        const slot = name === 'Roots_A' ? 'M_Bark' : braid ? 'M_Braid' : part.materialName;
+        const mesh = new THREE.InstancedMesh(part.geometry, namedMaterial(slot, 'field'), list.length);
         // 정적 소품의 변환은 모두 instanceMatrix에 있다. 회전하는 장치 등은 위에서 따로 처리한다.
         mesh.matrixAutoUpdate = false;
         mesh.name = `${name}/${part.name}`;
@@ -65,7 +67,7 @@ export class PropRenderer {
   }
 
   /** 소품과 그 그림자가 모두 카메라 밖에 머무는 경우에만 그림자 패스에서 제외한다. */
-  updateShadows(camera: THREE.Camera, toSun: THREE.Vector3): void {
+  updateShadows(camera: THREE.Camera, toSun: THREE.Vector3): THREE.Frustum {
     camera.updateMatrixWorld();
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const planes = this.frustum.setFromProjectionMatrix(this.viewProjection).planes;
@@ -79,6 +81,7 @@ export class PropRenderer {
         if (plane.distanceToPoint(sphere.center) < -sphere.radius - 1) mesh.castShadow = false;
       }
     }
+    return this.frustum;
   }
 
   dispose(): void { this.group.removeFromParent(); }

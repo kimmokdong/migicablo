@@ -1,5 +1,5 @@
 // Casting model v2 — milestone M5 (2026-12-11): the forced fusion path, shared by tests/fusions.test.ts and the sheet
-// tools/sim/fusions.ts. For one registered recipe: two Lv5 base parents → a catalyst crucible → the fuse card → (raise to
+// tools/sim/fusions.ts. For one registered recipe: two Lv5 base parents → a level-up → the fuse card → (raise to
 // the asked fusion level) → play against waves for N seconds while holding the fused spell's button, aiming at the nearest
 // enemy → stop, idle until every effect has ended. Every registered fusion is covered automatically (FUSIONS ∩ SPELLS).
 // Deterministic: arena world, no director spawns, fixed wave pattern, the sim's own seeded streams.
@@ -44,7 +44,7 @@ function inp(cast: number, tx?: number, tz?: number): InputState {
 }
 function finite(...v: number[]): boolean { for (const x of v) if (!Number.isFinite(x)) return false; return true; }
 
-/** A sim whose 7-element pool holds both parents' elements (crucible cards outside the pool are never offered). */
+/** A sim whose 7-element pool holds both parents' elements (level-up cards outside the pool are never offered). */
 function simFor(id: string, parents: [string, string], tag: string): Sim {
   let sim!: Sim;
   for (let n = 0; n < 60; n++) {
@@ -76,8 +76,7 @@ export function runForcedFusion(recipe: FusionDef, level: number, opts: FusionOp
     sim.step(inp(0)); drain();
     const before = sim.player.spells.length;
     const envBase = ctx.env.objs.filter(o => o.alive && o.dynamic).length;
-    ctx.player.catalysts = 1;
-    if (!sim.useCatalyst()) { fail('crucible did not open'); return out; }
+    sim.dev.forceOffer('levelUp');
     const card = sim.pendingOffer?.cards.find(c => (c.kind === 'fuse' || c.kind === 'legendary') && c.id === id);
     if (!card) { fail(`no fuse card for ${id} (cards: ${sim.pendingOffer?.cards.map(c => c.key).join(', ')})`); return out; }
     if ([...(card.consumes ?? [])].sort().join() !== [...parents].sort().join()) fail(`card consumes ${card.consumes} ≠ parents ${parents}`);

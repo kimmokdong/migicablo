@@ -5,6 +5,8 @@ import { Terrain } from './terrain';
 import { PropRenderer } from './props';
 import { Grass } from './grass';
 import { CloudSea } from './cloudsea';
+import { FieldDetails } from './fieldDetails';
+import type { SimApi } from '../sim/api';
 import type { WorldData } from '../world/types';
 
 export const WORLD_PACKS = ['env_arch', 'env_nature', 'env_landmarks'];
@@ -12,20 +14,24 @@ export const WORLD_PACKS = ['env_arch', 'env_nature', 'env_landmarks'];
 /** Everything static that visualises one WorldData: terrain, cliffs, instanced props, grass, cloud sea. */
 export class WorldView {
   readonly group = new THREE.Group();
+  readonly details: FieldDetails;
   readonly terrain: Terrain; readonly props: PropRenderer; readonly grass: Grass; readonly cloudSea: CloudSea;
 
   constructor(private engine: Engine, readonly world: WorldData, assets: Assets) {
     this.terrain = new Terrain(world);
+    this.details = new FieldDetails(world);
     this.props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
     this.cloudSea = new CloudSea(engine.sky);
     this.grass = new Grass(world, engine.q.grass);
+    this.props.group.add(this.details.group);
     this.group.add(this.terrain.group, this.props.group, this.cloudSea.group, this.grass.group);
     engine.scene.add(this.group);
     engine.scene.userData.world = world;     // read by the VFX layer (POI beacons) — presentation only
   }
 
-  update(dt: number): void {
-    this.props.updateShadows(this.engine.camera, this.engine.sky.sunDir);
+  update(dt: number, sim?: SimApi): void {
+    const frustum = this.props.updateShadows(this.engine.camera, this.engine.sky.sunDir);
+    this.details.update(sim, frustum);
     this.cloudSea.update(this.engine.camera);
     this.grass.update(this.engine.focus.x, this.engine.focus.z);
     for (const o of this.props.objects) {
@@ -39,6 +45,9 @@ export class WorldView {
     this.engine.scene.remove(this.group);
     if (this.engine.scene.userData.world === this.world) delete this.engine.scene.userData.world;
     this.terrain.dispose();
+    this.details.group.removeFromParent();
+    this.details.dispose();
+    for (const layer of this.cloudSea.group.children) (layer as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material.dispose();
     // grass / cloud geometry is owned by this view; prop geometry belongs to the shared asset packs (only free instance buffers)
     for (const g of [this.grass.group, this.cloudSea.group]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (o as THREE.InstancedMesh).dispose?.(); } });
     this.props.group.traverse((o) => (o as THREE.InstancedMesh).dispose?.());

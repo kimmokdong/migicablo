@@ -3,21 +3,21 @@
 // the propagation. Layers: RIBBONS forked bolts (white core + violet halo + wide outer glow), re-jittering ~0.25 s ·
 // PARTICLES impact flare + sparks per node · GROUND glow + crawling afterglow arcs (short ground bolts) + scorch-ish
 // glow ring · LIGHT pulse per node · SCREEN tiny flash.
-import { OneShotVisual } from '../core/visual';
+import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
 import { RAMP, SPR } from '../core/textures';
 import { Orient, type PSpec } from '../core/particles';
-import { DecalType } from '../core/decals';
+import { DecalType, type Decal } from '../core/decals';
 import type { BoltStyle } from '../core/lightning';
 import type { VfxSystem } from '../system';
 import { clamp01 } from './common';
 
-const FLARE: PSpec = { life: [0.1, 0.15], size: [1.6, 2.0], sizeEnd: 1.3, sprite: SPR.lightning_flare, ramp: RAMP.lightning, ramp0: 0.85, ramp1: 0.6, intensity: [2.2, 3], fadeIn: 0.01, fadeOut: 0.3, priority: 0 };
-const FLARE_GLOW: PSpec = { life: [0.15, 0.22], size: [1.6, 2.2], sizeEnd: 1.3, sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.55, ramp1: 0.35, intensity: [0.9, 1.2], fadeIn: 0.01, priority: 1 };
+const FLARE: PSpec = { life: [0.1, 0.15], size: [1.24, 1.63], sizeEnd: 1.3, sprite: SPR.lightning_flare, ramp: RAMP.lightning, ramp0: 0.85, ramp1: 0.6, intensity: [2.2, 3], fadeIn: 0.01, fadeOut: 0.3, priority: 0 };
+const FLARE_GLOW: PSpec = { life: [0.15, 0.22], size: [1.33, 1.84], sizeEnd: 1.3, sprite: SPR.glow_soft, ramp: RAMP.lightning, ramp0: 0.55, ramp1: 0.35, intensity: [0.63, 0.84], fadeIn: 0.01, priority: 1 };
 const SPARK: PSpec = { life: [0.2, 0.45], size: [0.05, 0.1], speed: [5, 11], drag: 3, gravity: 6, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.lightning, ramp0: 1, ramp1: 0.7, intensity: [5, 8], fadeOut: 0.5, ground: true, priority: 1 };
 const MOTE: PSpec = { life: [0.4, 0.8], size: [0.12, 0.2], speed: [0.3, 1.2], sprite: SPR.star_4pt, ramp: RAMP.lightning, ramp0: 0.95, ramp1: 0.7, intensity: [3, 5], turb: 0.3, turbFreq: 3, fadeOut: 0.3, priority: 3 };
 
-const MAIN: Partial<BoltStyle> = { width: 0.3, halo: [0.55, 0.32, 3.2], core: [3.2, 3.0, 5.0], outer: [0.12, 0.05, 0.7], outerWidth: 1.5, roughness: 0.13, forks: 2, forkLen: 0.32, rejitter: 0.055, segments: 5, arch: 0.6 };
-const BIG: Partial<BoltStyle> = { ...MAIN, width: 0.38, outerWidth: 2.0, forks: 3, forkLen: 0.4 };
+const MAIN: Partial<BoltStyle> = { width: 0.162, halo: [0.17, 0.48, 1.92], core: [2.8, 3.8, 5.4], outer: [0.036, 0.048, 0.32], outerWidth: 0.72, roughness: 0.13, forks: 2, forkLen: 0.32, rejitter: 0.055, segments: 5, arch: 0.77 };
+const BIG: Partial<BoltStyle> = { ...MAIN, width: 0.195, outerWidth: 0.86, forks: 3, forkLen: 0.4 };
 // miss (casting model v2: nothing on the aim line → one bolt player → max range at power 0.5): thinner, dimmer, no
 // node flare; the last 15 % is a frayed thread that fizzles out in a few falling sparks and crawling ground arcs.
 const MISS: Partial<BoltStyle> = { width: 0.16, halo: [0.38, 0.22, 2.1], core: [2.2, 2.1, 3.4], outer: [0.06, 0.03, 0.4], outerWidth: 0.9, roughness: 0.15, forks: 1, forkLen: 0.25, rejitter: 0.05, segments: 5, arch: 0.25 };
@@ -30,8 +30,8 @@ const GROUND: Partial<BoltStyle> = { width: 0.08, halo: [0.35, 0.2, 1.6], core: 
 // bright core with more forks, a narrow halo and a faint outer; fork chains and world `conduct` chains are thinner
 // still. The delayed re-strike and the stormDeluge strikes are thin vertical bolts from ~6 m with a small ground flash
 // (several land per second). Ribbon widths are HALF-widths. stormDeluge arcs crawl low between wet enemies.
-const LASH: Partial<BoltStyle> = { ...MAIN, width: 0.16, halo: [0.5, 0.3, 2.4], core: [3.4, 3.2, 5.0], outer: [0.035, 0.018, 0.2], outerWidth: 0.5, forks: 3, forkLen: 0.4, roughness: 0.14, rejitter: 0.045 };
-const LASH_FORK: Partial<BoltStyle> = { ...MAIN, width: 0.08, halo: [0.35, 0.2, 1.6], core: [2.2, 2.1, 3.4], outer: [0, 0, 0], outerWidth: 0, forks: 1, forkLen: 0.3 };
+const LASH: Partial<BoltStyle> = { ...MAIN, arch: 0.29, width: 0.17, halo: [0.5, 0.3, 2.4], core: [3.4, 3.2, 5.0], outer: [0.035, 0.018, 0.2], outerWidth: 0.5, forks: 3, forkLen: 0.4, roughness: 0.14, rejitter: 0.045 };
+const LASH_FORK: Partial<BoltStyle> = { ...MAIN, arch: 0.18, width: 0.105, halo: [0.35, 0.2, 1.6], core: [2.2, 2.1, 3.4], outer: [0, 0, 0], outerWidth: 0, forks: 1, forkLen: 0.3 };
 const SKY: Partial<BoltStyle> = { width: 0.09, halo: [0.45, 0.3, 2.2], core: [3.0, 2.9, 4.5], outer: [0.03, 0.02, 0.18], outerWidth: 0.35, roughness: 0.08, forks: 2, forkLen: 0.2, rejitter: 0.04, segments: 5, arch: 0 };
 const ARC: Partial<BoltStyle> = { width: 0.07, halo: [0.35, 0.22, 1.8], core: [1.9, 1.8, 3.0], outer: [0, 0, 0], outerWidth: 0, roughness: 0.18, forks: 1, forkLen: 0.3, rejitter: 0.045, segments: 5, arch: 0.4 };
 const SKY_FLARE: PSpec = { life: [0.08, 0.12], size: [0.9, 1.1], sizeEnd: 0.8, sprite: SPR.lightning_flare, ramp: RAMP.lightning, ramp0: 0.85, ramp1: 0.6, intensity: [1.4, 1.8], fadeIn: 0.01, fadeOut: 0.3, priority: 0 };
@@ -50,7 +50,7 @@ export class ChainLightningVisual extends OneShotVisual {
 
   protected onStart(): void {
     const lash = this.style === ChainStyle.Lash;
-    this.duration = this.miss ? 0.55 : this.style === ChainStyle.Sky ? 0.3 : this.style === ChainStyle.Arc || this.style === ChainStyle.LashFork ? 0.25 : 0.2 + this.n * 0.025 + (lash ? 0.2 : 0.45);
+    this.duration = this.miss ? 0.55 : this.style === ChainStyle.Sky ? 0.3 : this.style === ChainStyle.Arc || this.style === ChainStyle.LashFork ? 0.25 : 0.2 + this.n * 0.025 + (lash ? 0.22 : 0.24);
     this.fired = 0; this.arcsT = 0;
   }
   protected override onTick(dt: number): void {
@@ -65,20 +65,27 @@ export class ChainLightningVisual extends OneShotVisual {
     while (this.fired < this.n - 1 && this.age >= this.fired * 0.025) {
       const i = this.fired, a = i * 3, b = a + 3, p = this.pts;
       const bolt = this.bolt();
-      bolt.strike(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], sys.time, thin ? 0.18 : 0.26, this.seed * 13 + i * 1.7, st, nodeK < 1 ? 2 : 1);
+      bolt.strike(p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], sys.time, thin ? 0.18 : 0.26, this.seed * 13 + i * 1.7, st, this.style === ChainStyle.LashFork ? 2 : 0);
       // a lash puts at most 3 node flares / ground flashes / lights on screen (it fires twice a second for a whole fight)
       if (thin && i >= 3) { em.at(p[b], p[b + 1], p[b + 2]); em.groundY = sys.ground(p[b], p[b + 2]); em.vx = em.vy = em.vz = 0; P.sphere(SPARK, 4, em, 0.1, 0.35); this.fired++; continue; }
       // node impact at b
       const x = p[b], y = p[b + 1], z = p[b + 2], gy = sys.ground(x, z);
       // Manual casting fires this twice a second (it was tuned for one cast every ~1.5 s): node flashes are halved so a
       // held button does not white out the middle of the screen. The bolts themselves keep their full brightness.
-      em.at(x, y, z); em.groundY = gy; em.vx = em.vy = em.vz = 0; em.intensity = 0.5 * nodeK; em.size = 0.8;
+      em.at(x, y, z); em.groundY = gy; em.vx = em.vy = em.vz = 0; em.intensity = 0.37 * nodeK; em.size = 0.8;
       P.point(FLARE, 1, em); P.point(FLARE_GLOW, 1, em); em.intensity = 1; em.size = 1;
       P.sphere(SPARK, (10 + 8 * lvl) * nodeK, em, 0.1, 0.35);
       P.sphere(MOTE, (4 + 4 * lvl) * nodeK, em, 0.4, 0.5);
-      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(thin ? 1.2 : 1.8); g.color = [0.12 * nodeK, 0.08 * nodeK, 0.55 * nodeK]; g.spawn = sys.time; g.life = thin ? 0.3 : 0.5; g.fadeOut = 0.4; g.commit();
-      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(thin ? 1.0 : 1.4); rg.color = [0.3 * nodeK, 0.2 * nodeK, 1.3 * nodeK]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.3; rg.commit();
-      sys.lights.pulse(x, y + 0.5, z, 0.45, 0.35, 1, (16 + 12 * lvl) * nodeK, 6, 0.01, 0.05, thin ? 0.15 : 0.22, i === 0 ? 1 : 2);
+      if (thin) {
+        // 뇌격 사슬은 감긴 전하가 짧은 시간 안에 타격점으로 수축한다.
+        P.orbit(SPARK, 8, em, 0.48,0.87, [11,18], [-3.7,-1.1], [-1.5,1.3]);
+      } else {
+        const span = Math.hypot(x-p[a],z-p[a+2]) || 1;
+        P.cone(SPARK, 6, em, (x-p[a])/span,0.5,(z-p[a+2])/span,0.6,0.09);
+      }
+      const g = sys.decals.alloc(DecalType.Glow); g.x = x; g.z = z; g.size(thin ? 1.2 : 1.45); g.color = [0.058 * nodeK, 0.085 * nodeK, 0.32 * nodeK]; g.spawn = sys.time; g.life = thin ? 0.27 : 0.34; g.fadeOut = 0.26; g.commit();
+      const rg = sys.decals.alloc(DecalType.Shock); rg.x = x; rg.z = z; rg.size(thin ? 1.0 : 1.4); rg.color = [0.16 * nodeK, 0.24 * nodeK, 0.87 * nodeK]; rg.p2 = 0.1; rg.p3 = 0.06; rg.spawn = sys.time; rg.life = 0.24; rg.fadeOut = 0.13; rg.commit();
+      sys.lights.pulse(x, y + 0.5, z, 0.45, 0.35, 1, (10 + 7 * lvl) * nodeK, 6, 0.01, 0.05, thin ? 0.15 : 0.22, i === 0 ? 1 : 2);
       this.fired++;
     }
     // afterglow: short ground arcs crawling around nodes (cosmetic)
@@ -158,7 +165,26 @@ export class ChainLightningVisual extends OneShotVisual {
   }
 }
 
+class SkyStrikeVisual extends EntityVisual {
+  private scar!: Decal;
+  protected onInit(s: FxState): void {
+    const d = this.scar = this.decal(DecalType.Cracks);
+    d.x = s.x; d.z = s.z; d.size(s.radius); d.seed = this.rng.next(); d.cell = RAMP.lightning;
+    d.color = [0.55, 0.38, 1.4]; this.onUpdate(s);
+  }
+  protected onUpdate(s: FxState): void {
+    this.scar.p0 = 0.4 + 0.6 * clamp01(this.age / 0.075);
+    this.scar.alpha = s.power; this.scar.commit();
+  }
+}
+
 export function registerChainLightning(sys: VfxSystem): void {
+  sys.register('skyBolt', () => new SkyStrikeVisual());
+  sys.on('burst', 'skyBolt', (s, ev) => {
+    const ring = s.decals.alloc(DecalType.Shock);
+    ring.x = ev.x; ring.z = ev.z; ring.size(ev.radius); ring.color = [0.32, 0.16, 0.85];
+    ring.p2 = 0.22; ring.p3 = 0.085; ring.spawn = s.time; ring.life = 0.22; ring.commit();
+  });
   sys.registerOneShot('chainLightning', () => new ChainLightningVisual());
   sys.on('chain', '*', (s, ev) => {
     const v = s.oneShot<ChainLightningVisual>('chainLightning'); if (!v) return;
@@ -167,12 +193,19 @@ export function registerChainLightning(sys: VfxSystem): void {
     const lash = ev.kind === 'arcLash', p = ev.points, near = (a: number) => Math.abs(ev.power - a) < 1e-3;
     v.miss = (ev.kind === 'chainLightning' || lash) && n === 2 && near(0.5);
     v.style = ChainStyle.Normal;
-    if (ev.kind === 'stormBolt') v.style = ChainStyle.Sky;
+    if (ev.kind === 'stormBolt' || ev.kind === 'skyBolt') v.style = ChainStyle.Sky;
     else if (ev.kind === 'conduct') v.style = ChainStyle.LashFork;   // world conduct jumps: thin side bolts, not full hops
-    else if (ev.kind === 'stormArc') v.style = ChainStyle.Arc;
+    else if (ev.kind === 'stormArc' || ev.kind === 'puddleArc') v.style = ChainStyle.Arc;
     else if (lash && !v.miss) {
       const vertical = n === 2 && p[1] - p[4] > 3 && Math.hypot(p[0] - p[3], p[2] - p[5]) < 1.5;
       v.style = vertical ? ChainStyle.Sky : n === 2 && near(0.7) ? ChainStyle.LashFork : ChainStyle.Lash;
+    }
+    if (n >= 2 && (v.style === ChainStyle.Lash || ev.kind === 'stormBolt')) {
+      const rain = ev.kind === 'stormBolt';
+      const mark = s.decals.alloc(rain ? DecalType.GlowRing : DecalType.Sigil);
+      mark.x = p[3]; mark.z = p[5]; mark.size(rain ? 1.28 : 0.95); mark.cell = 1; mark.p0 = 1; mark.p2 = 0.08;
+      mark.color = rain ? [0.18, 0.82, 1.55] : [0.86, 0.44, 1.82];
+      mark.spawn = s.time; mark.life = rain ? 0.31 : 0.43; mark.fadeIn = 0.03; mark.fadeOut = 0.12; mark.commit();
     }
     v.n = n; v.x = ev.points[0]; v.y = ev.points[1]; v.z = ev.points[2]; v.power = ev.power; v.seed = s.rng.next();
     v.start();

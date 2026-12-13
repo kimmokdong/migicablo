@@ -5,12 +5,8 @@
 // GATE A (intake) opens at the cursor (r2.5, rain +0.5). A dark current (r`current`, `pull` m/s) drags non-elites in;
 // a non-elite, non-boss enemy touching A is TELEPORTED to GATE B: `dmg` + Wet + Curse + Disoriented (−50 % speed 1 s).
 // Cap `cap` teleports per cast (dimensional rift +50 %). Elites in the current are only slowed (30 %) and Cursed.
-// GATE B (outfall) is re-chosen every 1 s (dimensional rift: a random hazard / point every 1.5 s): (1) inside one of the
-// player's own damage zones (any live player-spell fx with radius ≥ 2 m that is not a projectile, ≥ 6 m from A);
-// (never within 5 m of the player); (2) else a world hazard (poison cloud / puddle / heat vent) within 16 m of the player; (3) else the densest pack
-// ≥ 12 m from A within 20 m of the player; (4) else 10 m beyond A along the aim.
-// F2: B throws arrivals 4 m in a random direction; enemies they land on take `collide`. F3: when the gates close, B
-// erupts an ABYSSAL GEYSER r4: `geyser` × teleported (cap 300).
+// 출구는 한 번 결정한다. 내 피해 지대, 위험 지대, 멀리 있는 적 무리, 전방을 순서대로 찾는다.
+// 차원 균열이나 통행 불가 지형에서만 출구를 옮긴다. 운반 수에 따라 출구의 수압과 종료 피해가 커진다.
 // fx 'abyssGateA' (anchor): x,z, radius = intake r, length = current r; data[0] = teleports so far.
 // fx 'abyssGateB': x,z, radius 2; data[0] = B choice (1 zone, 2 hazard, 3 pack, 4 fallback). Both phase 1.
 // Chain events 'abyssTeleport' (A → B, one per teleported enemy). Bursts 'abyssArrive' (r1.5 at B per arrival),
@@ -39,8 +35,10 @@ export const abyssGate: SpellBehaviour = {
     const a = spawnSpellFx(ctx, slot, { kind: 'abyssGateA', x: t.x, y: 0.05, z: t.z, dx: t.dx, dz: t.dz, radius: r, length: (p.current ?? 4) * CAST.area, life, dmg: p.dmg, phase: 1 });
     if (!a) return;
     const b = spawnChildFx(ctx, a, { kind: 'abyssGateB', x: t.x + t.dx * 10, y: 0.05, z: t.z + t.dz * 10, radius: 2, life, dmg: 0, phase: 1 });
-    a.n[0] = b ? b.id : -1; a.n[1] = 0; a.n[2] = 0;
-    if (b) placeB(ctx, a, b);
+    a.n[0] = b ? b.id : -1; a.n[1] = 1.5; a.n[2] = 0; a.n[3] = CAST.area;
+    if (!b) { ctx.fx.kill(a); return; }
+    placeB(ctx, a, b);
+    a.data[1] = b.x; a.data[2] = b.z;
     worldReaction(ctx, t.x, t.z, r, 'water', 0);
   },
 };
@@ -70,9 +68,12 @@ function placeB(ctx: SimCtx, a: FxRt, b: FxRt): void {
   }
   // (3) the densest pack far from A
   if (densestPoint(ctx, pl.x, pl.z, 20, 3, DP) > 0 && Math.hypot(DP.x - a.x, DP.z - a.z) >= 12 && ok(DP.x, DP.z)) { b.x = DP.x; b.z = DP.z; b.data[0] = 3; return; }
-  // (4) beyond A along the aim
-  const x = a.x + a.dx * 10, z = a.z + a.dz * 10;
-  if (walkAt(ctx.world, x, z) === Walk.Open) { b.x = x; b.z = z; } else { b.x = pl.x - a.dx * 6; b.z = pl.z - a.dz * 6; }
+  // 같은 화면 안에 입·출구가 보이도록 조준 방향 옆의 열린 지점을 먼저 찾는다.
+  for (const angle of [Math.PI / 2, -Math.PI / 2, 0, Math.PI, 0.75, -0.75]) {
+    const cs = Math.cos(angle), sn = Math.sin(angle);
+    const x = a.x + (a.dx * cs + a.dz * sn) * 8, z = a.z + (a.dz * cs - a.dx * sn) * 8;
+    if (ok(x, z)) { b.x = x; b.z = z; break; }
+  }
   b.data[0] = 4;
 }
 
@@ -83,8 +84,9 @@ function teleport(ctx: SimCtx, a: FxRt, b: FxRt, i: number): void {
   let x = b.x + (ctx.rng.combat.next() - 0.5), z = b.z + (ctx.rng.combat.next() - 0.5);
   if (p?.throw) {
     const ang = ctx.rng.combat.next() * Math.PI * 2;
-    const tx = b.x + Math.sin(ang) * 4, tz = b.z + Math.cos(ang) * 4;
-    if (walkAt(ctx.world, tx, tz) === Walk.Open) { x = tx; z = tz; }
+    const dist = 2 + 1.6 * Math.min(1, a.data[0] / (p.cap ?? 12));
+    const tx = b.x + Math.sin(ang) * dist, tz = b.z + Math.cos(ang) * dist;
+    if (walkAt(ctx.world, tx, tz) === Walk.Open && Math.hypot(tx - a.x, tz - a.z) > a.radius + 1) { x = tx; z = tz; }
   }
   e.x[i] = x; e.z[i] = z;
   ctx.events.push({ t: 'chain', kind: 'abyssTeleport', points: [fx, e.y[i] + 1, fz, x, e.y[i] + 1, z], elements: a.elements, power: 1 });
@@ -95,12 +97,14 @@ function teleport(ctx: SimCtx, a: FxRt, b: FxRt, i: number): void {
   hitEnemy(ctx, i, S);
   applyStatus(ctx, i, 'slow', 0.5, 1, a.depth);
   if (p?.throw) {
-    const n = queryCircle(ctx, x, z, 1.2, QB);
+    // 방출 시 보이는 물보라와 같은 반경 안에 있는 적에게 충돌 피해를 준다.
+    const n = queryCircle(ctx, x, z, 1.5, QB);
     Object.assign(S, fxSpec(a, p.collide ?? 20));
     S.noCrit = true; S.originX = x; S.originZ = z; S.knock = 2;
     for (let j = 0; j < n; j++) if (QB[j] !== i) hitEnemy(ctx, QB[j], S);
   }
   a.data[0]++;
+  b.data[1] = a.data[0] / (p?.cap ?? 12);
 }
 
 registerSpellFx('abyssGateA', (ctx, a) => {
@@ -110,12 +114,14 @@ registerSpellFx('abyssGateA', (ctx, a) => {
   if (a.age + ctx.dt >= a.life) {
     if (a.n[2] === 0 && b && p?.geyser && a.data[0] > 0) {
       a.n[2] = 1;
-      const amt = Math.min(300, p.geyser * a.data[0]);
-      ctx.events.push({ t: 'burst', kind: 'abyssGeyser', x: b.x, y: gy(ctx, b.x, b.z) + 0.3, z: b.z, radius: 4, elements: a.elements, power: 1 });
+      const pressure = Math.min(1, a.data[0] / (p.cap ?? 12));
+      const amt = p.geyser * (0.25 + 1.25 * pressure);
+      const radius = (3.4 + 1.6 * pressure) * a.n[3];
+      ctx.events.push({ t: 'burst', kind: 'abyssGeyser', x: b.x, y: gy(ctx, b.x, b.z) + 0.3, z: b.z, radius, elements: a.elements, power: 0.5 + pressure });
       Object.assign(S, fxSpec(a, amt));
       S.status = 'wet'; S.statusPower = 1; S.statusDur = 3; S.originX = b.x; S.originZ = b.z; S.knock = 3;
-      hitCircle(ctx, b.x, b.z, 4 * CAST.area, S, null);
-      worldReaction(ctx, b.x, b.z, 4, 'water', a.depth);
+      hitCircle(ctx, b.x, b.z, radius, S, null);
+      worldReaction(ctx, b.x, b.z, radius, 'water', a.depth);
     }
     a.n[2] = 1;
     return;
@@ -123,7 +129,11 @@ registerSpellFx('abyssGateA', (ctx, a) => {
   if (!b) return;
   // B relocation
   a.n[1] -= ctx.dt;
-  if (a.n[1] <= 0) { a.n[1] = ctx.env?.weather === 'dimensionalRift' ? 1.5 : 1; placeB(ctx, a, b); }
+  if (a.n[1] <= 0 && (ctx.env?.weather === 'dimensionalRift' || walkAt(ctx.world, b.x, b.z) !== Walk.Open)) {
+    a.n[1] = 1.5;
+    placeB(ctx, a, b);
+    a.data[1] = b.x; a.data[2] = b.z;
+  }
   const cap = Math.round((p?.cap ?? 12) * (ctx.env?.weather === 'dimensionalRift' ? 1.5 : 1));
   const e = ctx.enemies;
   const n = queryCircle(ctx, a.x, a.z, a.length, Q);

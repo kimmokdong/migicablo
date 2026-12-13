@@ -28,8 +28,9 @@ export const auroraVeil: SpellBehaviour = {
   kind: 'auroraVeil',
   cast(ctx, slot, p, t) {
     const pl = ctx.player;
-    const f = spawnSpellFx(ctx, slot, { kind: 'auroraVeil', x: pl.x, y: 0, z: pl.z, dx: t.dx, dz: t.dz, radius: R * CAST.area, length: (p.arc ?? 120) * Math.PI / 360, life: (p.life ?? 6) * CAST.dur, dmg: p.dmg, hitEvery: 0.5, phase: 1 });
-    if (f) { f.tickT = 2; f.n[0] = f.length; }
+    const f = spawnSpellFx(ctx, slot, { kind: 'auroraVeil', x: pl.x, y: 0, z: pl.z, dx: t.dx, dz: t.dz, radius: R, length: (p.arc ?? 120) * Math.PI / 360, life: (p.life ?? 6) * CAST.dur, dmg: p.dmg, hitEvery: 0.5, phase: 1 });
+    // 장막을 적 바깥으로 밀어내지 않고 피격 띠의 폭만 확장한다.
+    if (f) { f.tickT = 2; f.n[0] = f.length; f.n[2] = BAND * CAST.area; }
   },
 };
 
@@ -60,7 +61,7 @@ registerSpellFx('auroraVeil', (ctx, f) => {
     const o = a[k];
     if (!o.alive || !o.hostile || o.kind !== 'enemyBolt') continue;
     const dist = Math.hypot(o.x - f.x, o.z - f.z);
-    if (Math.abs(dist - f.radius) > BAND + o.radius || !inArc(f, o.x, o.z)) continue;
+    if (Math.abs(dist - f.radius) > f.n[2] + o.radius || !inArc(f, o.x, o.z)) continue;
     const vl = Math.hypot(o.vx, o.vz);
     const rx = vl > 1e-4 ? -o.vx / vl : (o.x - f.x) / Math.max(1e-4, dist), rz = vl > 1e-4 ? -o.vz / vl : (o.z - f.z) / Math.max(1e-4, dist);
     ctx.events.push({ t: 'burst', kind: 'auroraReflect', x: o.x, y: o.y, z: o.z, radius: 0.8, elements: f.elements, power: 1 });
@@ -70,7 +71,7 @@ registerSpellFx('auroraVeil', (ctx, f) => {
   }
   // crossing enemies
   const e = statusColumns(ctx.enemies);
-  const n = queryRing(ctx, f.x, f.z, f.radius - BAND, f.radius + BAND, Q);
+  const n = queryRing(ctx, f.x, f.z, f.radius - f.n[2], f.radius + f.n[2], Q);
   for (let j = 0; j < n; j++) {
     const i = Q[j];
     if (e.state[i] !== EnemyState.Alive || !inArc(f, e.x[i], e.z[i]) || !fxCanHit(f, e.id[i], ctx.time)) continue;

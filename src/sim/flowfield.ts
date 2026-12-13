@@ -5,6 +5,7 @@
 // Internally the window is padded by one solid cell on each side (P = W + 2) so the inner loops need no bounds checks.
 import type { SimCtx, Vec2 } from './ctx';
 import { Walk } from '../world/types';
+import { flood, nearestCell } from '../world/generator/grid';
 import { cellHasCollider } from './worldQuery';
 
 const W = 96;                 // window cells per side (1 m cells)
@@ -21,6 +22,7 @@ const LOS_R = 8;              // direct seek with clear line within this range
 export interface FlowField {
   windowSize: number;
   solid: Uint8Array;          // cells² static solid bitmap (Void/Blocked/collider)
+  reachable: Uint8Array;      // 시작점에서 걸어서 회수할 수 있는 보상 위치
   ox: number; oz: number;     // window origin (world cell coords of window cell 0,0)
   local: Uint8Array;          // padded window copy of `solid` (border = solid)
   dist: Int32Array; dirX: Int8Array; dirZ: Int8Array;   // padded window
@@ -46,7 +48,12 @@ export function createFlow(ctx: SimCtx): FlowField {
     }
   }
   const maxEntries = PN * 8 + 16;
+  const start = w.pois.find(p => p.kind === 'start');
+  const open = solid.map(v => 1 - v);
+  const origin = nearestCell(n, n / 2, open, (start?.x ?? 0) / w.cell, (start?.z ?? 0) / w.cell, 8);
+  const reachable = origin >= 0 ? flood(n, open, [origin]) : open;
   return {
+    reachable,
     windowSize: W, solid, ox: 0, oz: 0, local: new Uint8Array(PN),
     dist: new Int32Array(PN).fill(INF), dirX: new Int8Array(PN), dirZ: new Int8Array(PN),
     bucketHead: new Int32Array(BUCKETS).fill(-1), entryNode: new Int32Array(maxEntries), entryNext: new Int32Array(maxEntries),

@@ -28,6 +28,8 @@ const BF_T = 6, RANGE = 14, SPEED = 18;
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const DOT: HitSpec = { amount: 0, elements: [], spellId: ID, slot: -1, dot: true, noCrit: true };
 const QB = new Int32Array(256);
+// 적이 끝없이 충원돼도 최초 한 발로 전투 내내 연쇄가 이어지지 않도록 명중마다 갱신한다.
+const jumpsLeft = new WeakMap<SimCtx, number>();
 const SPLIT = [0.5, 0.5];
 
 export const blackFlame: SpellBehaviour = {
@@ -59,8 +61,10 @@ function burst(ctx: SimCtx, f: FxRt): void {
   Object.assign(S, fxSpec(f));
   S.status = 'curse'; S.statusPower = 0.15; S.statusDur = BF_T; S.originX = f.x; S.originZ = f.z;
   const n = queryCircle(ctx, f.x, f.z, r, QB);
-  hitCircle(ctx, f.x, f.z, r, S, null);
+  if (n > 0) jumpsLeft.set(ctx, 32);
+  // 첫 타격에 쓰러져도 사망 처리에서 전염을 발동하도록 피해보다 먼저 붙인다.
   for (let j = 0; j < n; j++) igniteBF(ctx, QB[j], 0);
+  hitCircle(ctx, f.x, f.z, r, S, null);
   worldReaction(ctx, f.x, f.z, r, 'fire', f.depth);
   worldReaction(ctx, f.x, f.z, r, 'dark', f.depth);
   ctx.fx.kill(f);
@@ -107,7 +111,8 @@ registerDeathWatch((ctx, i, depth) => {
   if (!p || depth > 4) return;
   const x = e.x[i], z = e.z[i];
   const range = (p.leapR ?? 6) + (ctx.env?.weather === 'heatWave' ? 2 : 0);
-  const want = p.leaps ?? 2;
+  const remaining = jumpsLeft.get(ctx) ?? 0;
+  const want = Math.min(p.leaps ?? 2, remaining);
   const n = queryCircle(ctx, x, z, range, QB);
   // pick the `want` nearest not-yet-burning (else any) enemies
   const picks: number[] = [];
@@ -126,6 +131,7 @@ registerDeathWatch((ctx, i, depth) => {
     }
   }
   const sec = Math.floor(ctx.time);
+  jumpsLeft.set(ctx, remaining - picks.length);
   let hb = HEAL.get(ctx);
   if (!hb) { hb = { sec: -1, n: 0 }; HEAL.set(ctx, hb); }
   if (sec !== hb.sec) { hb.sec = sec; hb.n = 0; }

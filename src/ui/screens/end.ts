@@ -1,6 +1,6 @@
 // Game over, victory and the results / build-analysis screen.
 import { h, elUi, fmtNum, fmtTime } from '../dom';
-import { t, spellName, relicName, anyName, has } from '../../i18n/index';
+import { t, spellName, relicName, anyName, has, characterName } from '../../i18n/index';
 import { SPELLS } from '../../data/spells/index';
 import { RELICS } from '../../data/relics';
 import { spellIcon, relicIcon, passiveIcon, uiIcon, familyIcon } from '../icons';
@@ -20,6 +20,7 @@ function endButtons(ctx: ScreenCtx, end: EndInfo, withResults: boolean): HTMLEle
     withResults ? navBtn(t('end.results'), () => { ctx.sound('confirm'); ctx.nav.show('results', undefined, true); }, 'btn btn-primary', { 'data-autofocus': '' }) : null,
     navBtn(t('end.retry'), () => { ctx.sound('confirm'); ctx.hooks.onRetrySameSeed?.(end.seed); }, withResults ? 'btn' : 'btn btn-primary', withResults ? undefined : { 'data-autofocus': '' }),
     navBtn(t('end.newWorld'), () => { ctx.sound('confirm'); ctx.hooks.onNewWorld?.(); }),
+    navBtn(t('menu.research'), () => { ctx.sound('confirm'); ctx.nav.show('research', undefined, true); }),
     navBtn(t('end.title'), () => { ctx.sound('back'); ctx.hooks.onQuitToTitle?.(); }));
 }
 
@@ -42,9 +43,15 @@ function endScreen(victory: boolean): ScreenFactory {
         stat(t('end.seals'), `${s.sealsActivated}`), sep(),
         stat(t('end.explored'), `${Math.round(s.exploredPct * (s.exploredPct <= 1 ? 100 : 1))}%`)) : null,
       end ? h('div', 'end-shards', null, h('span', 'ico-inline', { html: uiIcon('shard') }), h('span', 'caption', { text: t('end.shardsEarned') }), h('b', 'num', { text: `+${end.shardsEarned}` })) : null,
+      h('div', 'end-unlocks scroll', null, end?.unlocked?.length ? h('div', 'gold-text', { text: '새로 해금 · ' + end.unlocked.map(key =>
+        key.startsWith('character.') ? characterName(key.slice(10)) : t(key)).join(' / ') }) : null),
       end ? endButtons(ctx, end, true) : null);
     el.append(col);
-    return { el };
+    return { el, onKey(e) {
+      if (e.key !== 'Escape') return false;
+      if (!e.repeat) ctx.hooks.onQuitToTitle?.();
+      return true;
+    } };
   };
 }
 export const gameoverScreen = endScreen(false);
@@ -151,7 +158,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
       h('div', 'divider')),
     summary,
     h('div', 'res-timeline', null, h('div', 'section-title', { text: t('results.timeline') }), axis),
-    h('div', 'res-body', null,
+    h('div', 'res-body scroll', null,
       h('div', 'res-col', null, h('div', 'section-title', { text: t('results.damage') }), dmgList),
       h('div', 'res-col', null,
         h('div', 'section-title', { text: t('results.reactions') }), counts(s.reactionCounts, 'reaction'),

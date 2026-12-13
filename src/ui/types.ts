@@ -25,6 +25,8 @@ export const DEFAULT_SETTINGS: Settings = {
 export interface RunRecord { seed: string; characterId: string; difficulty: number; victory: boolean; time: number; level: number; kills: number; date: number; }
 export interface MetaSave {
   shards: number;
+  research: import('../data/research').Research;
+  workshop: import('../data/ornaments').Workshop;
   unlockedCharacters: string[];
   unlockedDifficulties: number[];
   runs: number; wins: number; bestWinTime: number; totalKills: number;
@@ -41,8 +43,8 @@ export interface CodexSave {
 }
 
 export type ScreenId =
-  | 'none' | 'title' | 'seed' | 'character' | 'difficulty' | 'briefing' | 'hud' | 'pause' | 'settings'
-  | 'spellCodex' | 'monsterCodex' | 'records' | 'gameover' | 'victory' | 'results' | 'loading' | 'error';
+  | 'none' | 'title' | 'sanctuary' | 'facilities' | 'seed' | 'character' | 'difficulty' | 'briefing' | 'starter' | 'hud' | 'pause' | 'settings'
+  | 'spellCodex' | 'monsterCodex' | 'records' | 'research' | 'gameover' | 'victory' | 'results' | 'loading' | 'error';
 
 export interface StartRunOptions { seed?: string; characterId: string; difficulty: 0 | 1 | 2; }
 
@@ -53,13 +55,13 @@ export interface UiHooks {
   onBanish(key: string): void;
   onSkip(): void;
   onStartRun?(opts: StartRunOptions): void;
-  /** Called when the player confirms the briefing card ("세계로 내려가기"). */
-  onBriefingDone?(): void;
+  previewOrnament?(id?: import('../data/ornaments').Ornament): void;
+  sanctuary?(): { nearest?: import('../data/sanctuary').Site; markers: Partial<Record<import('../data/sanctuary').Site, { x: number; y: number }>>; interact: boolean };
+  /** 세계 관측 후 시작 마법을 확정한다. */
+  onBriefingDone?(spellId: string): void;
   onSettingsChanged?(settings: Settings): void;
   onPause?(paused: boolean): void;
   onAbandon?(): void;
-  /** Spend one catalyst (opens a crucible-style offer). Return false if nothing happened. */
-  onSpendCatalyst?(): boolean | void;
   onRetrySameSeed?(seed: string): void;
   onNewWorld?(): void;
   onQuitToTitle?(): void;

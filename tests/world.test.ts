@@ -2,6 +2,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateWorld, worldHash, validateWorld } from '../src/world/index';
 import { Walk } from '../src/world/types';
+import { rollCrucibleCount, rollRewardCounts } from '../src/world/generator/rolls';
+
+test('한 판의 탐험 보상 수는 종류별 범위 안에서 시드마다 달라진다', () => {
+  const totals = new Set<number>();
+  for (let i = 0; i < 1000; i++) {
+    const seed = 'reward-' + i, counts = rollRewardCounts(seed);
+    assert.equal(counts.altar, 2);
+    assert.equal(counts.crucible, rollCrucibleCount(seed));
+    assert.ok([0, 1].includes(counts.cursedAltar));
+    for (const n of [counts.chest, counts.tablet, counts.resCrystal]) assert.ok([2, 3].includes(n));
+    for (const n of [counts.guardedChest, counts.spring]) assert.ok([1, 2].includes(n));
+    totals.add(Object.values(counts).reduce((sum, n) => sum + n, 0));
+  }
+  assert.ok(totals.size >= 7);
+});
+
+test('도가니 수는 50/40/10 확률로 정해지며 지도 재생성 중 유지된다', () => {
+  const counts = [0, 0, 0];
+  for (let i = 0; i < 10000; i++) {
+    const seed = 'crucible-check-' + i, n = rollCrucibleCount(seed);
+    if (counts[n]++ === 0) {
+      const world = generateWorld(seed);
+      assert.equal(world.pois.filter(p => p.kind === 'crucible').length, n);
+      assert.ok(validateWorld(world).ok);
+    }
+  }
+  [5000, 4000, 1000].forEach((expected, n) => assert.ok(Math.abs(counts[n] - expected) < 200));
+});
 
 const SEEDS = ['alpha', 'sheet-3', 'sheet-9', 'world-42', 'seed-777'];
 
@@ -32,6 +60,23 @@ test('generated worlds pass validation and the shared contract check', () => {
     assert.equal(w.pois.filter((p) => p.kind === 'seal').length, 5);
     assert.equal(w.pois.filter((p) => p.kind === 'start').length, 1);
     assert.equal(w.pois.filter((p) => p.kind === 'core').length, 1);
+    const start = w.pois.find(p => p.kind === 'start')!;
+    const counts = rollRewardCounts(s);
+    const rewards = w.pois.filter(p => p.kind in counts);
+    for (const [kind, n] of Object.entries(counts)) assert.equal(rewards.filter(p => p.kind === kind).length, n);
+    assert.equal(new Set(rewards.filter(p => p.kind === 'altar').map(p => p.element)).size, 2);
+    const nearby = rewards.filter(p => Math.hypot(p.x - start.x, p.z - start.z) <= 40);
+    assert.deepEqual(nearby.map(p => p.kind), ['chest']);
+    assert.ok(rep.metrics.earlyReward >= 30 && rep.metrics.earlyReward <= 40);
+    const major = rewards.filter(p => p.kind !== 'tablet' && p.kind !== 'resCrystal');
+    assert.equal(major.length, new Set(major.map(p => p.nodeId)).size);
+    const rare = major.filter(p => p.kind !== 'chest');
+    const veryRare = rare.filter(p => p.kind === 'crucible' || p.kind === 'cursedAltar');
+    for (const [group, gap] of [[rewards, 25], [rare, 45], [veryRare, 70]] as const) {
+      for (const p of group) for (const q of group) {
+        if (p !== q) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) >= gap, `${s} ${p.kind}/${q.kind}`);
+      }
+    }
     assert.ok(w.props.length <= 2500 && w.colliders.length <= 1500);
     assert.ok(w.environment.shift?.weather, 'one telegraphed shift with a weather');
     assert.equal(w.elementPool?.length, 7);

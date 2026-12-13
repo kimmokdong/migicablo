@@ -4,6 +4,7 @@ import type { SimApi, SimEvent, PlayerState, EnemyStore, PickupStore, FxEntity, 
 import type { WorldData, Poi, PoiKind } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { lawCard } from '../data/worldLaws';
+import { starterDraft } from '../sim/starters';
 import { ENEMY_TYPES } from '../data/enemies';
 import { SPELLS, CAST_PROFILES, EVOLUTIONS, FUSIONS } from '../data/spells/index';
 import type { EndInfo } from './screens/types';
@@ -162,6 +163,13 @@ export class MockSim implements SimApi {
   pendingOffer: Offer | null = null;
   stats: RunStats;
   elementPool: ElementId[] = ['fire', 'water', 'ice', 'lightning', 'wind', 'earth', 'gravity'];
+  starterChoices: string[];
+  chooseStarter(id: string): boolean {
+    if (!this.starterChoices.includes(id)) return false;
+    this.player.spells = [slot(id, 1)];
+    this.starterChoices = [];
+    return true;
+  }
   get collapseIn(): number { return 20 * 60 - this.time; }
   /** When false the mock stops generating ambient hits/events (clean screenshots). */
   ambient = true;
@@ -173,17 +181,18 @@ export class MockSim implements SimApi {
   readonly dev: SimApi['dev'];
 
   constructor(readonly world: WorldData) {
+    this.starterChoices = starterDraft(world.seed, this.elementPool, world.environment);
     this.config = { seed: world.seed, characterId: 'emberPilgrim', difficulty: 1, world };
     this.player = {
       x: 0, y: 0, z: 6, vx: 0, vz: 0, yaw: 0, hp: 84, maxHp: 120, shield: 12, level: 12, xp: 46, xpNext: 120,
       dashCooldown: 1.2, dashCooldownMax: 3.5, dashing: 0, ultCharge: 0, ultActive: 0, invuln: 0, alive: true, castPulse: 0, aimX: 0, aimZ: -1,
       // casting model v2 slot states: rapid · tap · channel (channelling) · sustained (running) · auto slot (on)
-      spells: [slot('chainLightning', 5, 0.45), slot('hellfire', 2, 2.6), slot('prismRay', 3), slot('gravityWell', 3, 7.5), slot('infernoTornado', 1, 4.2)]
+      spells: [slot('chainLightning', 5, 0.45), slot('hellfire', 2, 2.6), slot('gravityWell', 3, 7.5), slot('infernoTornado', 1, 4.2)]
         .map((s, i) => ({ ...s, damageDealt: [141200, 182400, 52100, 38200, 96400][i] })),
       mana: 62, maxMana: 100, manaRegen: 6, autoSlots: 1,
       passives: [{ id: 'arcaneHaste', level: 2 }, { id: 'expansion', level: 3 }, { id: 'lodestone', level: 1 }],
       relics: [{ id: 'stormEye' }, { id: 'wayfarerCompass' }, { id: 'emberHeart' }],
-      rerolls: 2, banishes: 1, catalysts: 1, shards: 482, chilled: 0,
+      rerolls: 2, banishes: 1, shards: 482, chilled: 0,
     };
     this.stats = {
       time: this.time, kills: 1764, level: 12, sealsActivated: 1, chestsOpened: 3, exploredPct: 0.42,
@@ -199,7 +208,7 @@ export class MockSim implements SimApi {
         { time: 820, type: 'relic', id: 'emberHeart' }, { time: 905, type: 'seal', id: 'seal3' }, { time: 1012, type: 'legendary', id: 'kalpaFirestorm' },
       ],
     };
-    { const sp = this.player.spells; sp[3].active = 2.2; sp[3].activeMax = 3; sp[4].autoCapable = true; sp[4].auto = true; }
+    { const sp = this.player.spells, last = sp[sp.length - 1]; if (sp[3]) { sp[3].active = 2.2; sp[3].activeMax = 3; } if (last) { last.autoCapable = true; last.auto = true; } }
     this.spawnEnemies(90);
     const self = this;
     this.dev = {
@@ -316,7 +325,7 @@ export class MockSim implements SimApi {
     if (c.kind === 'relic') this.dev.grantRelic(c.id);
     else if (c.kind === 'newPassive') this.player.passives.push({ id: c.id, level: 1 });
     else if (c.kind === 'passiveLevel') { const ps = this.player.passives.find(p => p.id === c.id); if (ps) ps.level = c.toLevel; }
-    else if (c.kind === 'newSpell' && this.player.spells.length < 5) { this.player.spells.push(slot(c.id, 1)); this.events.push({ t: 'spellChange', spellId: c.id, change: 'new' }); }
+    else if (c.kind === 'newSpell' && this.player.spells.length < 4) { this.player.spells.push(slot(c.id, 1)); this.events.push({ t: 'spellChange', spellId: c.id, change: 'new' }); }
     else if (c.kind === 'spellLevel') {
       const s = this.player.spells.find(x => x.id === c.id);
       if (s) { s.level = c.toLevel; s.mastered = s.tier === 0 && s.level >= s.maxLevel; this.events.push({ t: 'spellChange', spellId: c.id, change: s.mastered ? 'master' : 'level' }); }
@@ -341,10 +350,6 @@ export class MockSim implements SimApi {
     this.player.banishes--;
     const repl = sampleOffer('altar').cards[2];
     this.pendingOffer = { ...o, cards: o.cards.map(c => (c.key === key ? { ...repl, key: repl.key + ':' + o.id } : c)) };
-  }
-  useCatalyst(): boolean {
-    if (this.player.catalysts <= 0 || this.pendingOffer) return false;
-    this.player.catalysts--; this.pendingOffer = sampleOffer('crucible'); return true;
   }
   skipOffer(): void { this.pendingOffer = null; this.player.hp = Math.min(this.player.maxHp, this.player.hp + this.player.maxHp * 0.05); }
 }

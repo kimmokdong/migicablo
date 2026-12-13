@@ -3,6 +3,7 @@
 // __dev.renderAll(), __dev.analyze(), __dev.stress(), __dev.viz(ids), __dev.director.
 
 import { AudioDirector, type MusicState } from '../audio';
+import { DEFAULT_VOLUMES } from '../audio/engine';
 import { analyzeLibrary, drawBuffer, stressMix, type StressResult } from '../audio/analysis';
 import { MUSIC_STATES } from '../audio/music';
 import type { TimeOfDay, Weather } from '../world/types';
@@ -32,7 +33,7 @@ export async function createAudioLab(_params: URLSearchParams): Promise<LabScene
     <label>Intensity <input id="al-int" type="range" min="0" max="1" step="0.01" value="0.3"><span id="al-intv">0.30</span></label>
     <label>Time <select id="al-tod">${TODS.map((s) => `<option>${s}</option>`).join('')}</select></label>
     <label>Weather <select id="al-w">${WEATHERS.map((s) => `<option>${s}</option>`).join('')}</select></label>
-    ${(['master', 'music', 'sfx', 'ambience', 'ui'] as const).map((k) => `<label>${k} <input data-vol="${k}" type="range" min="0" max="1" step="0.01" value="0.8" style="width:70px"></label>`).join('')}
+    ${(['master', 'music', 'sfx', 'ambience', 'ui'] as const).map((k) => `<label>${k} <input data-vol="${k}" type="range" min="0" max="1" step="0.01" value="${DEFAULT_VOLUMES[k]}" style="width:70px"></label>`).join('')}
     <button id="al-an">Analyze</button><button id="al-st">Stress mix 20 s</button><button id="al-stp">▶ stress</button>
   </div>
   <div id="al-info" style="font-family:monospace;font-size:11px;margin-top:4px"></div>
@@ -46,6 +47,7 @@ export async function createAudioLab(_params: URLSearchParams): Promise<LabScene
   const groups = new Map<string, string[]>();
   for (const d of dir.lib.defs) { const g = d.id.split('.')[0]; if (!groups.has(g)) groups.set(g, []); groups.get(g)!.push(d.id); }
   const loopSlots = new Map<string, number>();
+  const beds = new Map<string, { src: AudioBufferSourceNode; level: GainNode }>();
   let loopKey = 1_000_000;
   for (const [g, ids] of groups) {
     const h = document.createElement('h3'); h.textContent = `${g} (${ids.length})`; list.appendChild(h);
@@ -57,7 +59,19 @@ export async function createAudioLab(_params: URLSearchParams): Promise<LabScene
       b.onclick = async () => {
         await dir.unlock();
         const e = dir.engine; if (!e) return;
-        if (isLoop) {
+        if (isLoop && dir.lib.get(id)?.recipe.bus === 'amb') {
+          const active = beds.get(id);
+          if (active) {
+            active.level.gain.setTargetAtTime(0, e.now, 0.035);
+            active.src.stop(e.now + 0.2); beds.delete(id); b.classList.remove('on'); return;
+          }
+          const def = dir.lib.get(id)!, buffer = def.buffers?.[0];
+          if (!e.ctx || !buffer) return;
+          const src = e.ctx.createBufferSource(), level = e.ctx.createGain();
+          src.buffer = buffer; src.loop = true; level.gain.value = 0;
+          level.gain.setTargetAtTime(def.recipe.vol ?? 0.4, e.now, 0.035);
+          src.connect(level).connect(e.ambBus); src.start(); beds.set(id, { src, level }); b.classList.add('on');
+        } else if (isLoop) {
           const s = loopSlots.get(id);
           if (s !== undefined) { e.loopStop(s); loopSlots.delete(id); b.classList.remove('on'); }
           else { const k = loopKey++; const si = e.loopStart(k, dir.lib.index(id), 1, NaN, NaN); if (si >= 0) { loopSlots.set(id, si); b.classList.add('on'); } }
@@ -133,6 +147,10 @@ export async function createAudioLab(_params: URLSearchParams): Promise<LabScene
       $('al-mtxt').textContent = `peak ${db(m.peak).toFixed(1)} dBFS · rms ${db(m.rms).toFixed(1)} · voices ${dir.engine?.activeVoices() ?? 0}`;
       if (dir.music) $('al-info').textContent = `music ${dir.music.state} · ${dir.music.tempo.toFixed(0)} bpm · chord ${dir.music.currentChord} · I=${dir.music.intensity.toFixed(2)} · layers ${JSON.stringify(dir.music.levels(), (_k, v) => typeof v === 'number' ? +v.toFixed(2) : v)}`;
     },
-    dispose() { root.remove(); css.remove(); },
+    dispose() {
+      for (const { src } of beds.values()) src.stop();
+      for (const slot of loopSlots.values()) dir.engine?.loopStop(slot);
+      root.remove(); css.remove();
+    },
   };
 }

@@ -20,6 +20,7 @@ export interface LBase {
   jit?: number;         // per-variant pitch jitter (ratio, default 0.03)
 }
 export type Layer =
+  | (LBase & { k: 'sample'; buffer: AudioBuffer; offset: number; len: number; rate: number })
   | (LBase & { k: 'noise'; color: NoiseColor; rate?: number })
   | (LBase & { k: 'osc'; wave: OscillatorType; f: number; f1?: number; t?: number; stack?: number[]; vib?: { rate: number; cents: number } })
   | (LBase & { k: 'fm'; f: number; f1?: number; t?: number; ratio: number; index: number; index1?: number; it?: number })
@@ -79,6 +80,16 @@ export function buildLayer(ctx: BaseAudioContext, L: Layer, t0: number, r: Rnd, 
   let src: AudioNode;
   const sum = (): GainNode => ctx.createGain();
   switch (L.k) {
+    case 'sample': {
+      const s = ctx.createBufferSource();
+      s.buffer = L.buffer;
+      const rate = L.rate * pj;
+      s.playbackRate.value = rate;
+      s.start(t, L.offset);
+      // 같은 파일의 다음 구간과 다음 변형에 소리가 넘어가지 않도록 재생 속도를 반영한다.
+      s.stop(Math.min(end, t + L.len / rate));
+      src = s; break;
+    }
     case 'noise': {
       const s = ctx.createBufferSource();
       s.buffer = noiseBuffer(ctx, L.color); s.loop = true;

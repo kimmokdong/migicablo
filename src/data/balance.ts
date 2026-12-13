@@ -1,4 +1,8 @@
 // [W1] Core balance constants (player, XP curve, caps). Other systems keep their numbers in their own data files.
+export const MAX_SPELL_SLOTS = 4;
+export const MAX_AUTO_SLOTS = 2;
+export const initialAutoSlots = (difficulty: number) => difficulty === 0 ? 1 : 0;
+
 export const BALANCE = {
   // ---- caps
   maxAliveEnemies: 450,
@@ -50,15 +54,13 @@ export const BALANCE = {
   separationPushCap: 0.5,    // × radius per step
 };
 
-// XP curve: xpNext(L) = XP_BASE + XP_SCALE · (L − 1)^XP_EXPONENT
-// Calibrated against W2's director (credits ≈ 1 → 12 /s, ≈2–5 XP per kill):
-//   level 2 needs 10 XP (≈ 5 early kills, ~10 s), Σ(1..9) ≈ 800 XP (≈ level 10 at ~3:30),
-//   Σ(1..39) ≈ 27 000 XP (≈ level 40 at 20:00). The lead re-tunes these three constants with the bot.
+// 첫 융합 준비 구간을 단축한다. Lv.10부터 할인을 줄여 Lv.15 이후의 레벨별 비용은 유지한다.
 const XP_BASE = 15;
 const XP_SCALE = 12;
 const XP_EXPONENT = 1.85;
 
 /** XP needed to go from `level` to `level + 1`. */
 export function xpNext(level: number): number {
-  return Math.round(XP_BASE + XP_SCALE * Math.pow(Math.max(0, level - 1), XP_EXPONENT));
+  const early = Math.min(1, Math.max(0, (15 - level) / 5));
+  return Math.round(XP_BASE + XP_SCALE * (1 - 0.12 * early) * Math.pow(Math.max(0, level - 1), XP_EXPONENT));
 }

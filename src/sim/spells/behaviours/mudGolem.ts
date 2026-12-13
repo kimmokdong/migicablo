@@ -11,7 +11,7 @@
 // F2: walking over a puddle heals 20 % and grows it +10 % size / damage (cap 3 growths, the puddle is consumed).
 // F3: the collapse splits into 2 MUDLINGS (allies, 60 % size, 6 s, slam at 50 %).
 // fx 'mudGolem' (anchor, ally): x,z, radius 1.2 (× growth), dx,dz facing, phase 1; data[0] = hp fraction 0..1, data[1] =
-//   growths, data[2] = slam flash 1 → 0. fx 'mudling' (ally): same layout, radius 0.7. fx 'mudPrint' [G] r1.2.
+//   growths, data[2] = slam flash 1 → 0, data[3] = windup 0 → 1. fx 'mudling' (ally): same layout, radius 0.7. fx 'mudPrint' [G] r1.2.
 //   fx 'mudPit' [G] r4. Bursts 'golemSlam' (cone: x,z golem, dx,dz, radius 4), 'golemCollapse' (r4).
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
@@ -35,7 +35,7 @@ export const mudGolem: SpellBehaviour = {
     const f = spawnSpellFx(ctx, slot, { kind: 'mudGolem', x: t.x, y: 0, z: t.z, dx: t.dx, dz: t.dz, radius: 1.2, life: (p.life ?? 12) * CAST.dur, dmg: p.dmg, phase: 1 });
     if (!f) return;
     makeAlly(f, { hp, tauntR: 6, chance: 1, eliteChance: 0 });
-    f.n[0] = hp; f.n[1] = SLAM_EVERY; f.n[2] = 0; f.n[3] = 1; f.n[4] = 0; f.n[5] = 0;
+    f.n[0] = hp; f.n[1] = p.firstSlam ?? SLAM_EVERY; f.n[2] = 0; f.n[3] = 1; f.n[4] = 0; f.n[5] = 0;
     ctx.events.push({ t: 'burst', kind: 'golemRise', x: t.x, y: gy(ctx, t.x, t.z), z: t.z, radius: 1.5, elements: f.elements, power: 1 });
   },
 };
@@ -110,7 +110,18 @@ registerSpellFx('mudGolem', (ctx, f) => {
     break;
   }
   f.n[1] -= ctx.dt;
-  if (f.n[1] <= 0) { f.n[1] += SLAM_EVERY; slam(ctx, f, f.kind === 'mudling' ? 1 : 1); }
+  if (f.n[1] <= 0) { f.n[1] += SLAM_EVERY; slam(ctx, f, 1); }
+  // 피해 판정 직전 0.6초만 팔을 든다. 준비 동작도 실제 공격 방향으로 맞춘다.
+  f.data[3] = 0;
+  if (f.n[1] < 0.6) {
+    const i = nearestEnemy(ctx, f.x, f.z, 4 + f.radius);
+    if (i >= 0) {
+      const dx = ctx.enemies.x[i] - f.x, dz = ctx.enemies.z[i] - f.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0) { f.dx = dx / dist; f.dz = dz / dist; }
+      f.data[3] = 1 - f.n[1] / 0.6;
+    }
+  }
 });
 registerSpellFx('mudling', () => { /* driven by beh 'mudGolem' */ });
 

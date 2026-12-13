@@ -17,13 +17,13 @@ import { growSlow } from './growthMoment';
 export type Growth = '' | 'evolve' | 'fuse';
 
 /** Per slot: '' · 'evolve' (an evolution of this mastered base spell is not owned yet) · 'fuse' (a fusion with another
- *  mastered base spell of a different element is available). Evolve wins when both. */
+ *  mastered base spell of a different element is available). Show the rarer two-spell opportunity first. */
 export function growthReady(spells: ReadonlyArray<SpellSlotView | null | undefined>, out: Growth[], opts?: readonly GrowthOption[] | null): Growth[] {
   out.length = spells.length;
   if (opts) {
     // the sim's own list (§9.9 growthOptions: mastery, ownership, banish, element pool — what the offers draw from)
     for (let i = 0; i < spells.length; i++) out[i] = '';
-    for (const o of opts) if (o.slot >= 0 && o.slot < out.length) out[o.slot] = o.evolve ? 'evolve' : o.fuse?.length ? 'fuse' : '';
+    for (const o of opts) if (o.slot >= 0 && o.slot < out.length) out[o.slot] = o.fuse?.length ? 'fuse' : o.evolve ? 'evolve' : '';
     return out;
   }
   // fallback (mock sims): the recipes
@@ -32,7 +32,7 @@ export function growthReady(spells: ReadonlyArray<SpellSlotView | null | undefin
   for (let i = 0; i < spells.length; i++) {
     const a = spells[i]; out[i] = '';
     if (!a || !a.mastered || a.tier !== 0) continue;
-    if (EVOLUTIONS.some((ev) => ev.from === a.id && !owned.has(ev.to))) { out[i] = 'evolve'; continue; }
+    if (EVOLUTIONS.some((ev) => ev.from === a.id && !owned.has(ev.to))) out[i] = 'evolve';
     for (let j = 0; j < spells.length; j++) {
       const b = spells[j];
       if (j === i || !b || !b.mastered || b.tier !== 0) continue;

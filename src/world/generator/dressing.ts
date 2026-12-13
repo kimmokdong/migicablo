@@ -392,10 +392,13 @@ export function dressFiller(g: Gen, rng: Rng): void {
 // ---- edges: cliffs, roots, undersides, debris, distant isles ----------------------------------------------------------------
 export function dressEdges(g: Gen, rng: Rng): void {
   const { n, half, keep } = g, P0 = g.plan.params;
+  const rift = g.pois.find(p => p.arena?.kind === 'rift');
   const cliffP = 0.5 + P0.rockDensity * 0.15;
   for (let vz = 6; vz < n - 6; vz += 5) for (let vx = 6; vx < n - 6; vx += 5) {
     const x = vx + rng.range(-2, 2) - half, z = vz + rng.range(-2, 2) - half, l = landAt(g, x, z);
     if (l <= -0.6 || l >= 2.2) continue;
+    // 절벽 봉인의 낙사 지점을 커다란 해안 장식으로 가리지 않는다.
+    if (rift && (x - rift.x) ** 2 + (z - rift.z) ** 2 < 16 ** 2) continue;
     const ci = Math.floor(z + half) * n + Math.floor(x + half);
     let nearDeck = false;
     for (let dz = -3; dz <= 3 && !nearDeck; dz++) for (let dx = -3; dx <= 3; dx++) { const j = ci + dz * n + dx; if (j >= 0 && j < n * n && keep[j] === 3) { nearDeck = true; break; } }

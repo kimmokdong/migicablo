@@ -16,7 +16,17 @@
     "test": "tsx --test tests/*.test.ts",
     "sim": "tsx tools/sim/run.ts",
     "manual": "tsx tools/docs/build_manual.ts",
-    "balance:report": "tsx tools/sim/buildBalanceReport.ts"
+    "balance:report": "tsx tools/sim/buildBalanceReport.ts",
+    "balance:measure": "node --import tsx tools/sim/measureSpells.ts",
+    "balance:pairs": "node --import tsx tools/sim/rolePairs.ts",
+    "balance:progress": "node --import tsx tools/sim/progression.ts",
+    "balance:journey": "node --import tsx tools/sim/journeyBatch.ts",
+    "balance:journey-report": "node --import tsx tools/sim/journeyReport.ts",
+    "balance:lab": "npm run balance:journey && npm run balance:journey-report",
+    "balance:situations": "node --import tsx tools/sim/situationTrial.ts && node --import tsx tools/sim/situationDefense.ts && node --import tsx tools/sim/singleFusion.ts --matrix && node --import tsx tools/sim/situationCast.ts && npm run balance:pairs && node --import tsx tools/sim/situationReport.ts",
+    "balance:single": "node --import tsx tools/sim/singleFusion.ts",
+    "balance:all": "npm run balance:measure && npm run balance:pairs && npm run balance:roles",
+    "balance:roles": "node --import tsx tools/sim/reportRoles.ts"
   },
   "dependencies": {
     "n8ao": "2.1.1",

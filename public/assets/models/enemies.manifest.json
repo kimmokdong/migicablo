@@ -14,8 +14,8 @@
  "enemies": [
   {
    "id": "shardling",
-   "tris": 1164,
-   "radius": 0.614,
+   "tris": 1696,
+   "radius": 0.7,
    "height": 1.024,
    "hover": 0.0,
    "bottom": 0.0,
@@ -45,7 +45,7 @@
       0.05,
       0.42
      ],
-     "tris": 348
+     "tris": 412
     },
     {
      "name": "shardling_head",
@@ -72,7 +72,7 @@
       -0.25,
       0.45
      ],
-     "tris": 256
+     "tris": 492
     },
     {
      "name": "shardling_legBL",
@@ -91,7 +91,7 @@
       0.26,
       0.36
      ],
-     "tris": 86
+     "tris": 146
     },
     {
      "name": "shardling_legBR",
@@ -110,7 +110,7 @@
       0.26,
       0.36
      ],
-     "tris": 86
+     "tris": 130
     },
     {
      "name": "shardling_legFL",
@@ -129,7 +129,7 @@
       -0.2,
       0.36
      ],
-     "tris": 86
+     "tris": 138
     },
     {
      "name": "shardling_legFR",
@@ -148,7 +148,7 @@
       -0.2,
       0.36
      ],
-     "tris": 98
+     "tris": 138
     },
     {
      "name": "shardling_spikes",
@@ -175,15 +175,15 @@
       0.04,
       0.6
      ],
-     "tris": 204
+     "tris": 240
     }
    ]
   },
   {
    "id": "dartling",
-   "tris": 520,
+   "tris": 788,
    "radius": 0.835,
-   "height": 0.502,
+   "height": 0.504,
    "hover": 0.0,
    "bottom": 0.0,
    "parts": [
@@ -239,7 +239,7 @@
       -0.12,
       0.36
      ],
-     "tris": 44
+     "tris": 106
     },
     {
      "name": "dartling_finR",
@@ -266,7 +266,7 @@
       -0.12,
       0.36
      ],
-     "tris": 44
+     "tris": 106
     },
     {
      "name": "dartling_legBL",
@@ -285,7 +285,7 @@
       0.14,
       0.26
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "dartling_legBR",
@@ -304,7 +304,7 @@
       0.14,
       0.26
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "dartling_legFL",
@@ -323,7 +323,7 @@
       -0.22,
       0.26
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "dartling_legFR",
@@ -342,7 +342,7 @@
       -0.22,
       0.26
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "dartling_tail",
@@ -367,11 +367,11 @@
   },
   {
    "id": "geode",
-   "tris": 1884,
-   "radius": 0.938,
-   "height": 1.58,
+   "tris": 2192,
+   "radius": 0.997,
+   "height": 1.576,
    "hover": 0.0,
-   "bottom": 0.004,
+   "bottom": 0.0,
    "parts": [
     {
      "name": "geode_core",
@@ -417,7 +417,7 @@
       0.38,
       0.34
      ],
-     "tris": 84
+     "tris": 162
     },
     {
      "name": "geode_legBR",
@@ -436,7 +436,7 @@
       0.38,
       0.34
      ],
-     "tris": 76
+     "tris": 162
     },
     {
      "name": "geode_legFL",
@@ -455,7 +455,7 @@
       -0.38,
       0.34
      ],
-     "tris": 60
+     "tris": 162
     },
     {
      "name": "geode_legFR",
@@ -474,7 +474,7 @@
       -0.38,
       0.34
      ],
-     "tris": 72
+     "tris": 162
     },
     {
      "name": "geode_plateBL",
@@ -501,7 +501,7 @@
       0.3011,
       0.32
      ],
-     "tris": 272
+     "tris": 200
     },
     {
      "name": "geode_plateBR",
@@ -528,7 +528,7 @@
       0.3011,
       0.32
      ],
-     "tris": 292
+     "tris": 200
     },
     {
      "name": "geode_plateFL",
@@ -555,7 +555,7 @@
       -0.2113,
       0.32
      ],
-     "tris": 276
+     "tris": 338
     },
     {
      "name": "geode_plateFR",
@@ -582,14 +582,14 @@
       -0.2113,
       0.32
      ],
-     "tris": 284
+     "tris": 338
     }
    ]
   },
   {
    "id": "wisp",
-   "tris": 522,
-   "radius": 0.533,
+   "tris": 1110,
+   "radius": 0.507,
    "height": 1.965,
    "hover": 1.2,
    "bottom": 0.544,
@@ -619,7 +619,7 @@
       0.0,
       1.2
      ],
-     "tris": 228
+     "tris": 476
     },
     {
      "name": "wisp_mote0",
@@ -684,7 +684,7 @@
       -0.1541,
       1.2
      ],
-     "tris": 32
+     "tris": 94
     },
     {
      "name": "wisp_petal1",
@@ -711,7 +711,7 @@
       0.0798,
       1.18
      ],
-     "tris": 32
+     "tris": 94
     },
     {
      "name": "wisp_petal2",
@@ -738,7 +738,7 @@
       0.1617,
       1.16
      ],
-     "tris": 32
+     "tris": 94
     },
     {
      "name": "wisp_petal3",
@@ -765,7 +765,7 @@
       -0.044,
       1.14
      ],
-     "tris": 32
+     "tris": 94
     },
     {
      "name": "wisp_petal4",
@@ -792,7 +792,7 @@
       -0.1472,
       1.12
      ],
-     "tris": 32
+     "tris": 94
     },
     {
      "name": "wisp_tail",
@@ -811,13 +811,13 @@
       0.05,
       1.04
      ],
-     "tris": 94
+     "tris": 124
     }
    ]
   },
   {
    "id": "ringOrb",
-   "tris": 2368,
+   "tris": 3736,
    "radius": 0.727,
    "height": 2.122,
    "hover": 1.5,
@@ -875,7 +875,7 @@
       0.0,
       1.5
      ],
-     "tris": 1216
+     "tris": 2584
     },
     {
      "name": "ringOrb_ringA",
@@ -919,11 +919,11 @@
   },
   {
    "id": "sentinel",
-   "tris": 8250,
-   "radius": 2.827,
-   "height": 5.471,
+   "tris": 11080,
+   "radius": 2.849,
+   "height": 5.477,
    "hover": 0.0,
-   "bottom": -0.022,
+   "bottom": 0.0,
    "parts": [
     {
      "name": "sentinel_armL",
@@ -950,7 +950,7 @@
       0.05,
       3.84
      ],
-     "tris": 1064
+     "tris": 1576
     },
     {
      "name": "sentinel_armR",
@@ -977,7 +977,7 @@
       0.05,
       3.84
      ],
-     "tris": 1176
+     "tris": 1576
     },
     {
      "name": "sentinel_coreRing",
@@ -1023,7 +1023,7 @@
       -1.9917,
       2.2
      ],
-     "tris": 56
+     "tris": 60
     },
     {
      "name": "sentinel_debris1",
@@ -1061,7 +1061,7 @@
       -0.6988,
       4.6
      ],
-     "tris": 64
+     "tris": 56
     },
     {
      "name": "sentinel_head",
@@ -1088,7 +1088,7 @@
       -0.27,
       4.3
      ],
-     "tris": 198
+     "tris": 620
     },
     {
      "name": "sentinel_legL",
@@ -1107,7 +1107,7 @@
       0.05,
       2.02
      ],
-     "tris": 792
+     "tris": 1196
     },
     {
      "name": "sentinel_legR",
@@ -1126,7 +1126,7 @@
       0.05,
       2.02
      ],
-     "tris": 914
+     "tris": 1196
     },
     {
      "name": "sentinel_pelvis",
@@ -1145,7 +1145,7 @@
       0.05,
       2.24
      ],
-     "tris": 196
+     "tris": 320
     },
     {
      "name": "sentinel_shoulderL",
@@ -1164,7 +1164,7 @@
       0.05,
       4.32
      ],
-     "tris": 914
+     "tris": 1080
     },
     {
      "name": "sentinel_shoulderR",
@@ -1183,7 +1183,7 @@
       0.05,
       4.32
      ],
-     "tris": 856
+     "tris": 1080
     },
     {
      "name": "sentinel_torso",
@@ -1210,13 +1210,13 @@
       0.08,
       3.46
      ],
-     "tris": 1236
+     "tris": 1536
     }
    ]
   },
   {
    "id": "splitter",
-   "tris": 1202,
+   "tris": 1450,
    "radius": 0.808,
    "height": 1.26,
    "hover": 0.0,
@@ -1258,7 +1258,7 @@
       0.36,
       0.3
      ],
-     "tris": 28
+     "tris": 74
     },
     {
      "name": "splitter_legBR",
@@ -1277,7 +1277,7 @@
       0.36,
       0.3
      ],
-     "tris": 28
+     "tris": 74
     },
     {
      "name": "splitter_legFL",
@@ -1296,7 +1296,7 @@
       -0.28,
       0.3
      ],
-     "tris": 28
+     "tris": 74
     },
     {
      "name": "splitter_legFR",
@@ -1315,7 +1315,7 @@
       -0.28,
       0.3
      ],
-     "tris": 28
+     "tris": 74
     },
     {
      "name": "splitter_lobeA",
@@ -1342,7 +1342,7 @@
       -0.31,
       0.48
      ],
-     "tris": 388
+     "tris": 400
     },
     {
      "name": "splitter_lobeB",
@@ -1369,7 +1369,7 @@
       0.185,
       0.48
      ],
-     "tris": 282
+     "tris": 324
     },
     {
      "name": "splitter_lobeC",
@@ -1396,14 +1396,14 @@
       0.185,
       0.48
      ],
-     "tris": 334
+     "tris": 344
     }
    ]
   },
   {
    "id": "splitterling",
-   "tris": 298,
-   "radius": 0.229,
+   "tris": 442,
+   "radius": 0.245,
    "height": 0.531,
    "hover": 0.0,
    "bottom": 0.0,
@@ -1452,7 +1452,7 @@
       0.1,
       0.17
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "splitterling_legBR",
@@ -1471,7 +1471,7 @@
       0.1,
       0.17
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "splitterling_legFL",
@@ -1490,7 +1490,7 @@
       -0.07,
       0.17
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "splitterling_legFR",
@@ -1509,7 +1509,7 @@
       -0.07,
       0.17
      ],
-     "tris": 22
+     "tris": 58
     }
    ]
   }

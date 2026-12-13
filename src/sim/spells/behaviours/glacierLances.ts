@@ -23,7 +23,7 @@ import { hitEnemy } from '../../combat';
 import { queryCapsule } from '../../spatial';
 import { statusColumns } from '../../statuses';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, rot, spawnSpellFx, spawnChildFx, V, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, splitPower, fxSpec, rot, spawnSpellFx, spawnChildFx, V, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
 const LANCE_LEN = 2.0;
 const SHARD_SPEED = 20;
@@ -41,6 +41,7 @@ export const glacierLances: SpellBehaviour = {
       const a = n === 1 ? 0 : (k / (n - 1) - 0.5) * fan;
       rot(t.dx, t.dz, a, V);
       const f = spawnSpellFx(ctx, slot, {
+        splitPower: splitPower(ctx, k, n, 0.4, true),
         kind: 'frostLance', beh: 'glacierLance', x: pl.x + V.x * 0.6, y: 1.2, z: pl.z + V.z * 0.6, dx: V.x, dz: V.z,
         radius: (p.width ?? 0.45) * CAST.area, length: LANCE_LEN, life: reach / speed + 0.1, dmg: p.dmg,
         pierce: (p.pierce ?? 0) + CAST.pierce,

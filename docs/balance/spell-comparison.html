@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마법 65종 · 동급 비교와 성장 곡선</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10141e;color:#e8eaf4;font:15px/1.65 "Malgun Gothic",sans-serif;word-break:keep-all;font-variant-numeric:tabular-nums}
+main{max-width:1250px;margin:auto;padding:36px 24px 70px}header,nav,.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}header,.bar{justify-content:space-between}
+header,.rank,small{color:#a9b5d0;font-size:13px}header{letter-spacing:1px}a,h1,b{color:#efd299}a{text-decoration:none}a:hover{text-decoration:underline}
+h1{font:700 clamp(28px,4vw,41px)/1.4 "Malgun Gothic",serif;margin:16px 0 5px;letter-spacing:-1.5px}p{margin:5px 0 15px;color:#c4cce1}
+nav{margin:24px 0 14px;border-bottom:1px solid #38425b;gap:4px}button,input,select{font:inherit;background:#1b2334;color:inherit;border:1px solid #41506b;border-radius:7px;padding:6px 12px;cursor:pointer}
+nav button,th button{background:transparent;border:0;border-radius:0;font-weight:bold}nav button{border-bottom:3px solid transparent;padding:10px 18px;color:#a9b5d0}
+nav button[aria-pressed=true]{border-color:#eec377;color:#ffda98;background:#252631}button:hover{color:#fff3cc;background:#303746}
+#note{max-width:1000px;min-height:50px}input{width:180px;cursor:text}option{background:#1b2334}
+.bar{margin:14px 0}.legend{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:13px}
+.wrap{border:1px solid #39445b;border-radius:10px;overflow:auto;max-height:69vh;background:#141c2a}
+table{width:100%;border-spacing:0;font-size:14px;white-space:nowrap;text-align:right}
+td,th{padding:10px 12px;border-bottom:1px solid #283347}th{background:#202a40;position:sticky;top:0;z-index:2;color:#c4d0e9}
+th button{font-size:13px;padding:2px 0;color:inherit}td:first-child,th:first-child{position:sticky;left:0;text-align:left;background:#192233;z-index:1}
+th:first-child{z-index:3;background:#202a40}td:first-child a{color:#f2f4ff;font-weight:bold}td:first-child small{display:block;margin-left:32px;color:#98aaca}
+.rank{display:inline-block;width:32px}.up{color:#70e0c4}.down{color:#ffac96}.mid{color:#dce4f6}.key{background:#1b2437}
+td:last-child{text-align:left}tr:hover td{background:#293651}td strong{display:inline-block;min-width:39px}
+td .meter{display:inline-block;position:relative;width:64px;background:#394154;height:5px;border-radius:3px;vertical-align:middle;margin:0 3px 2px 0}
+.meter i{display:block;background:currentColor;height:100%;border-radius:3px}.meter:after{content:"";position:absolute;left:50%;top:-2px;height:9px;width:1px;background:#fff9}
+details{padding:14px 0;border-bottom:1px solid #39445b}summary{cursor:pointer;color:#e6cc9a;font-weight:bold}details p{margin:10px 0}.info{margin-top:14px;font-size:14px}
+@media(max-width:730px){main{padding:20px 12px}nav button{font-size:14px;padding:8px}td,th{padding:8px}.meter{display:none!important}td:first-child small{font-size:11px}}
+.controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.controls label{font-size:14px;color:#c4cce1;cursor:pointer}
+input[type=checkbox]{width:auto;accent-color:#eec377;vertical-align:middle}
+#note{min-height:0;margin-bottom:10px}
+.summary td,.summary th{padding:7px 16px}
+@media(min-width:851px){main{padding-top:22px}h1{margin-top:8px;font-size:36px}nav{margin-top:14px}main>details:first-of-type{padding:7px 0}main>p:first-of-type{margin-bottom:6px}}
+.previous,.movement,.change{font-size:12px;line-height:1.45}
+.previous{color:#9eacc6}
+.change,.movement{font-weight:700}.change{margin-left:6px}
+.movement{min-width:34px;display:inline-block;text-align:center}
+.flat{color:#8898b8}.changed td{background:#1b283a}.changed td:first-child{box-shadow:inset 3px 0 #dfb572;background:#1e2a40}
+.summary .changed td{background:#141c2a}.summary .changed td:first-child{background:#192233;box-shadow:none}
+.summary tr:hover td,.changed:hover td{background:#293651}
+.summary td:last-child,.summary th:last-child{text-align:right}
+.summary td:first-child small{margin-left:0}.summary .score{font-size:17px}
+.summary .meter{width:100px}.summary td .previous{font-size:14px}
+td .previous{display:block}.summary .change{font-size:14px;margin:0}
+.compare td{padding:8px 10px}.compare .meter{width:40px}
+.compare .rank{width:26px}.compare td:first-child small{margin-left:26px}
+td small .movement{margin-left:6px}.compare td:first-child a{font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:850px){.summary td,.summary th,.compare td{padding:8px}.compare td:first-child small{margin-left:0}.summary .meter{display:none}main{padding:16px 10px}.bar{margin:10px 0}nav{margin-top:14px}nav button{padding:8px 10px}}
+</style>
+<main>
+<header><span>ARCANE ASCENSION　 /　 2026.12.12</span><a href="spell-tuning.html">마법 조정 전후 ↗</a><a href="spell-situations.html">상황별 특화 비교 ↗</a><a href="journey.html">통합 밸런스 · 실제 맵과 다회차 ↗</a><a href="spell-roles.html">7개 지표 전투 성능표 ↗</a><a href="spell-balance.html">원본 리포트 ↗</a></header>
+<h1>마법 65종, 같은 등급에서 비교하기</h1>
+<p>같은 등급·레벨의 <b>조정 전 중앙값을 100</b>으로 고정했습니다. 수정한 7종은 다시 측정했고, 나머지 58종은 기존 측정값으로 현재 순위를 계산했습니다.</p>
+<details><summary>이번 조정의 효과와 역병 노예 시험 결과</summary>
+<p><b>중력장</b>　첫 레벨업 중앙값 42.7초 → 22.0초. 첫 레벨업까지 30초를 넘긴 경우가 12회에서 6회로 줄었습니다. 조정 후 상자가 먼저 열린 시드 32는 양쪽에서 제외했습니다.</p>
+<p><b>융합</b>　고정 보스 단독 초당 피해는 뇌조 떼 1,684 → 672, 전격 폭우 850 → 516입니다. 조석 고정은 물마루의 폭을 넓혀 고체력 지수가 77 → 93으로 올랐습니다.</p>
+<p><b>진화</b>　일반 체력 지수가 특이점 66 → 81, 역병 포자 82 → 92, 폭풍의 눈 86 → 98로 올랐습니다.</p>
+<p><b>역병 노예</b>　10분대 적 20마리를 6m 거리에서 계속 보충하며 45초씩 세 시드로 측정했습니다. 체력 24배 단독 시험에서는 소환 0회, 일반 체력에서는 51회였습니다. 한 마리 이상 소환된 시간의 비율은 일반 체력 단독 79%, 화염구와 함께 90%입니다. 처치 조건에 따라 기여도가 크게 달라져 수치를 유지했습니다.</p></details>
+<nav id="tabs"><button value="summary">조정 결과 7종</button><button value="fus">융합 45종</button><button value="evo">진화 10종</button><button value="base">일반 10종</button><button value="path">일반 → 진화</button><button value="start">첫 레벨업 실험</button></nav>
+<p id="note"></p>
+<div class="bar"><div class="controls">
+<select id="version" aria-label="비교 시점"><option value="both">조정 전후 함께 보기</option><option value="after">조정 후만</option><option value="before">조정 전만</option></select>
+<select id="summaryMetric" aria-label="조정 전후 비교 지표"></select>
+<input type="search" id="q" placeholder="마법명 · 원소 검색" aria-label="마법명과 원소 검색">
+<select id="level" aria-label="일반 마법 레벨" hidden><option value="0">Lv.1</option><option value="1">Lv.2</option><option value="2">Lv.3</option><option value="3">Lv.4</option><option value="4">Lv.5</option></select>
+<select id="metric" aria-label="성장 비교 지표" hidden><option value="Vr">일반 체력 종합</option><option value="V">고체력 종합</option><option value="hps">단독 피해</option><option value="hpm">마나 효율</option></select>
+<label id="onlyLabel"><input type="checkbox" id="only"> 조정 마법만</label></div>
+<div class="legend" id="legend"><span class="up">125 이상</span><span>중앙 100</span><span class="down">80 이하</span><span>열 제목으로 정렬 ↕</span></div></div>
+<div class="wrap"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<p class="info" id="caption"></p>
+<details open><summary>개성과 과도한 격차를 가르는 기준</summary>
+<p><b>1. 동급 안에서 먼저 봅니다.</b> 80~125를 기본 허용 범위로 제안합니다. 100에서 양쪽으로 1.25배까지 허용하는 기준입니다. 두 종합 지수가 모두 125 이상 또는 80 이하이면 우선 검토합니다. 단일 지표의 순위로 수치를 바꾸지 않습니다.</p>
+<p><b>2. 역할과 대가를 확인합니다.</b> 보스 특화는 이동하는 보스에서도 강한지, 제어기는 적 접근과 피격을 실제로 줄이는지, 소환은 조건이 충족되었을 때 몇 초나 유지되는지 확인합니다. 제어와 조합은 종합에 이미 들어 있어 별도로 합산하지 않습니다.</p>
+<p><b>3. 성장 과정도 비교합니다.</b> Lv.1과 Lv.5, 진화가 각각 동급에서 몇 점인지 봅니다. 초반이 약해도 후반에 다른 계열을 앞선다면 성장형으로 남길 근거가 있습니다. 단, 첫 레벨업이 자주 막히면 시작 구간만 보완하는 편이 좋습니다.</p>
+<p><b>4. 실제 조정 전 교차 검증합니다.</b> 동일 맵 30개 이상에서 마법 한 칸만 교체하고 일반전·정예전·이동 보스전을 비교합니다. 발동에 필요한 조합 유무와 유리·중립·불리한 날씨를 나눕니다. 클리어 시간과 받은 피해가 반복해서 한쪽에 유리할 때만 가장 영향이 큰 변수 하나를 5~10%씩 바꿔 재측정합니다.</p></details>
+<details><summary>측정 조건과 해석의 한계</summary>
+<p>원본 리포트의 고체력 종합(V)은 피해 55%, 제어 20%, 조합 25%입니다. 5분대 적 10마리의 체력을 24배로 올린 조건입니다. 일반 체력 종합(Vr)은 피해만 10분대 적 20마리의 기본 체력으로 다시 측정합니다. 거리와 밀도도 달라지며, 두 값은 독립적인 실험 두 개가 아닙니다. 종합 점수는 45초 마나 예산과 3개 시드 기준입니다.</p>
+<p>단독 피해는 고체력 조건의 초당 실제 피해입니다. 제어는 행동 불능과 감속 기여, 조합은 화염구·연쇄 번개를 기준으로 한 팀 성과입니다. 마나 효율은 마나 제한을 풀고 측정한 소모량당 피해입니다. 보스 열은 20초 고정 표적·마나 무제한 시험에서 보스에게 준 초당 피해를 단독과 잡몹 동반으로 구분했습니다. 각 열은 해당 집단 중앙값으로 다시 나눴습니다. 짝수 집단은 가운데 두 수의 평균을 씁니다.</p>
+<p>지표가 없는 경우는 —로 표시합니다. 순위는 필터를 적용하기 전의 전체 등급 기준입니다. 첫 레벨업 실험은 원본과 별개로 진행했습니다. 플레이어의 수동 조작이나 다른 캐릭터의 성과까지 대표하지 않습니다.</p></details>
+</main>
+<script>
+const spells=[
+{"id":"fireball","name":"화염구","grade":"base","el":"화염","to":"hellfire","lv":[{"V":0.445794,"Vr":0.381398,"hps":121.285312,"C":0.087567,"T":0.965108,"hpm":15.589192,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.504324,"Vr":0.422315,"hps":136.700692,"C":0.088203,"T":1.103646,"hpm":19.060322,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.577033,"Vr":0.523193,"hps":181.668068,"C":0.092153,"T":1.113988,"hpm":22.522071,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.775973,"Vr":0.802315,"hps":255.381445,"C":0.076221,"T":1.467875,"hpm":30.590856,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.93118,"Vr":0.947226,"hps":345.499154,"C":0.071649,"T":1.536569,"hpm":45.936482,"bossDps":117.212031,"bossDpsA":110.272031,"unstable":false}]},
+{"id":"tidalWave","name":"해일","grade":"base","el":"물","to":"greatTsunami","lv":[{"V":0.357597,"Vr":0.480742,"hps":39.419217,"C":0.709591,"T":0.619601,"hpm":29.567444,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.534798,"Vr":0.665345,"hps":45.879915,"C":0.729026,"T":1.273012,"hpm":33.795642,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.563495,"Vr":0.705643,"hps":54.464236,"C":0.849649,"T":1.238356,"hpm":35.692231,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.615855,"Vr":0.755162,"hps":58.742654,"C":0.881483,"T":1.395946,"hpm":38.189594,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.859149,"Vr":1.04109,"hps":153.751557,"C":1.098105,"T":1.609865,"hpm":80.554976,"bossDps":25.2,"bossDpsA":18.9,"unstable":true}]},
+{"id":"frostLances","name":"서리 창","grade":"base","el":"얼음","to":"glacierLances","lv":[{"V":0.591055,"Vr":0.591704,"hps":50.156858,"C":2.279729,"T":0.231101,"hpm":6.827547,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.8305,"Vr":0.823454,"hps":75.297678,"C":2.821194,"T":0.600652,"hpm":9.753823,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.914166,"Vr":0.91861,"hps":97.287457,"C":3.24904,"T":0.656654,"hpm":12.276068,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.003171,"Vr":0.96649,"hps":139.561369,"C":4.144542,"T":0.751951,"hpm":17.319509,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.135577,"Vr":1.099715,"hps":207.590392,"C":4.689831,"T":0.862015,"hpm":26.913084,"bossDps":65.25,"bossDpsA":40.2125,"unstable":false}]},
+{"id":"chainLightning","name":"연쇄 번개","grade":"base","el":"번개","to":"arcLash","lv":[{"V":1.02978,"Vr":1.007278,"hps":116.940508,"C":2.759768,"T":1.190086,"hpm":15.087096,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.17702,"Vr":1.19018,"hps":139.513091,"C":2.784936,"T":1.619696,"hpm":18.020446,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.487918,"Vr":1.605762,"hps":292.04407,"C":2.761706,"T":1.941154,"hpm":35.302709,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.637553,"Vr":1.757948,"hps":345.694376,"C":2.747595,"T":2.220098,"hpm":41.941816,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.597408,"Vr":1.711812,"hps":391.835031,"C":2.597831,"T":1.894762,"hpm":46.052021,"bossDps":104.775,"bossDpsA":95.21,"unstable":false}]},
+{"id":"miasma","name":"독안개","grade":"base","el":"독","to":"plagueSpores","lv":[{"V":0.182607,"Vr":0.26106,"hps":51.708843,"C":0.118052,"T":0.317077,"hpm":62.997165,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.340178,"Vr":0.428012,"hps":93.063048,"C":0.118052,"T":0.692313,"hpm":103.528843,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.413528,"Vr":0.807171,"hps":132.45988,"C":0.118052,"T":0.742739,"hpm":136.299888,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.616907,"Vr":0.843643,"hps":257.992361,"C":0.121844,"T":0.779009,"hpm":234.181538,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.897386,"Vr":0.95819,"hps":416.352837,"C":0.118321,"T":0.927068,"hpm":315.082635,"bossDps":6.1875,"bossDpsA":4.2,"unstable":false}]},
+{"id":"galeBlades","name":"바람 칼날","grade":"base","el":"바람","to":"eyeOfStorm","lv":[{"V":0.223262,"Vr":0.226738,"hps":77.381402,"C":0.121222,"T":0.318826,"hpm":66.931021,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.319531,"Vr":0.318516,"hps":77.80625,"C":0.121222,"T":0.701283,"hpm":67.332332,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.409172,"Vr":0.422813,"hps":105.550239,"C":0.283392,"T":0.759002,"hpm":90.376311,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.679278,"Vr":0.470147,"hps":268.555065,"C":0.217832,"T":0.886561,"hpm":213.341563,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":0.932422,"Vr":0.743652,"hps":356.714019,"C":0.693929,"T":0.974545,"hpm":286.645194,"bossDps":220,"bossDpsA":201.25,"unstable":true}]},
+{"id":"stoneSpires","name":"대지 송곳","grade":"base","el":"대지","to":"tectonicShift","lv":[{"V":0.711777,"Vr":0.695667,"hps":244.111003,"C":1.328841,"T":0.278505,"hpm":27.14125,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.890445,"Vr":0.921166,"hps":287.081825,"C":1.487604,"T":0.601146,"hpm":29.433596,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.850113,"Vr":0.959232,"hps":277.407118,"C":1.349467,"T":0.609996,"hpm":28.051916,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.050835,"Vr":1.197367,"hps":389.776703,"C":1.42168,"T":0.662086,"hpm":35.810852,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.136464,"Vr":1.25326,"hps":435.010493,"C":1.484387,"T":0.675459,"hpm":41.695593,"bossDps":142.1875,"bossDpsA":143.75,"unstable":false}]},
+{"id":"prismRay","name":"프리즘 광선","grade":"base","el":"빛","to":"sanctumPrisms","lv":[{"V":0.376522,"Vr":0.581189,"hps":185.606527,"C":0.122938,"T":0.263027,"hpm":27.678383,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.465945,"Vr":0.749674,"hps":201.489395,"C":0.122298,"T":0.523273,"hpm":29.156523,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.481412,"Vr":0.789464,"hps":211.210073,"C":0.117861,"T":0.528741,"hpm":30.8476,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.740611,"Vr":1.053667,"hps":359.705172,"C":0.113211,"T":0.653426,"hpm":47.34018,"bossDps":null,"bossDpsA":null,"unstable":true},{"V":1.063285,"Vr":1.341578,"hps":544.595597,"C":0.100706,"T":0.813835,"hpm":74.145918,"bossDps":224,"bossDpsA":105.42,"unstable":true}]},
+{"id":"umbralField","name":"저주의 장","grade":"base","el":"암흑","to":"voidVeil","lv":[{"V":0.503648,"Vr":0.53173,"hps":195.870894,"C":0.113862,"T":0.715487,"hpm":24.940907,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.628905,"Vr":0.681571,"hps":227.548028,"C":0.113862,"T":1.021149,"hpm":29.616207,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.822093,"Vr":0.870253,"hps":244.949319,"C":1.04662,"T":0.940373,"hpm":31.904185,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.884993,"Vr":0.916527,"hps":282.805203,"C":1.012013,"T":0.986189,"hpm":37.400536,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":1.017457,"Vr":1.021297,"hps":354.223458,"C":1,"T":1.085187,"hpm":46.273425,"bossDps":45.925,"bossDpsA":22.35,"unstable":false}]},
+{"id":"gravityWell","name":"중력장","grade":"base","el":"중력","to":"singularity","lv":[{"V":0.19367,"Vr":0.236482,"hps":46.688949,"C":0.113862,"T":0.395641,"hpm":22.417467,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.342279,"Vr":0.375741,"hps":80.640416,"C":0.113862,"T":0.780683,"hpm":36.247751,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.519618,"Vr":0.487077,"hps":163.066223,"C":0.242972,"T":0.8784,"hpm":77.000609,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.703617,"Vr":0.626934,"hps":226.322598,"C":0.588101,"T":0.948165,"hpm":103.769994,"bossDps":null,"bossDpsA":null,"unstable":false},{"V":0.816706,"Vr":0.694246,"hps":269.289183,"C":0.757511,"T":1,"hpm":126.720245,"bossDps":70.041,"bossDpsA":37.921,"unstable":false}]},
+{"id":"hellfire","name":"지옥불","grade":"evo","el":"화염","to":null,"lv":[{"V":1.85786,"Vr":1.190714,"hps":815.892688,"C":0.092025,"T":2.32588,"hpm":102.909662,"bossDps":350.924375,"bossDpsA":295.324375,"unstable":false}]},
+{"id":"glacierLances","name":"빙하 창","grade":"evo","el":"얼음","to":null,"lv":[{"V":2.085004,"Vr":1.787174,"hps":695.988634,"C":4.14388,"T":1.647571,"hpm":97.598684,"bossDps":229.0875,"bossDpsA":112.8675,"unstable":false}]},
+{"id":"arcLash","name":"뇌격 사슬","grade":"evo","el":"번개","to":null,"lv":[{"V":2.907223,"Vr":2.361228,"hps":1293.105805,"C":1.928418,"T":2.111051,"hpm":143.480258,"bossDps":217.466,"bossDpsA":213.364563,"unstable":false}]},
+{"id":"greatTsunami","name":"대해일","grade":"evo","el":"물","to":null,"lv":[{"V":1.43059,"Vr":1.262366,"hps":457.986358,"C":1.048388,"T":2.05906,"hpm":208.814368,"bossDps":187.6,"bossDpsA":160.8,"unstable":true}]},
+{"id":"plagueSpores","name":"역병 포자","grade":"evo","el":"독","to":null,"lv":[{"V":1.48704,"Vr":1.181046,"hps":768.269006,"C":0.123959,"T":1.110765,"hpm":542.638235,"bossDps":7.14,"bossDpsA":5.865,"unstable":false}]},
+{"id":"eyeOfStorm","name":"폭풍의 눈","grade":"evo","el":"바람","to":null,"lv":[{"V":1.558306,"Vr":1.242725,"hps":669.930542,"C":0.978245,"T":1.318896,"hpm":353.770649,"bossDps":259.925,"bossDpsA":248.841667,"unstable":false}]},
+{"id":"tectonicShift","name":"지각 변동","grade":"evo","el":"대지","to":null,"lv":[{"V":1.98636,"Vr":1.736677,"hps":993.158759,"C":1.124976,"T":0.920247,"hpm":96.082613,"bossDps":495.1875,"bossDpsA":500.4,"unstable":false}]},
+{"id":"sanctumPrisms","name":"성광의 프리즘","grade":"evo","el":"빛","to":null,"lv":[{"V":1.973151,"Vr":1.946657,"hps":1052.69178,"C":0.073988,"T":1.341038,"hpm":114.031723,"bossDps":910,"bossDpsA":459.55,"unstable":false}]},
+{"id":"voidVeil","name":"공허의 장막","grade":"evo","el":"암흑","to":null,"lv":[{"V":1.828594,"Vr":1.62375,"hps":880.358464,"C":0.726761,"T":1.303439,"hpm":100.52316,"bossDps":146.960001,"bossDpsA":341.678002,"unstable":false}]},
+{"id":"singularity","name":"특이점","grade":"evo","el":"중력","to":null,"lv":[{"V":1.393228,"Vr":0.949009,"hps":643.266761,"C":0.342861,"T":1.331337,"hpm":247.024515,"bossDps":186.67,"bossDpsA":144.655,"unstable":false}]},
+{"id":"infernoTornado","name":"지옥불 토네이도","grade":"fus","el":"화염 · 바람","to":null,"lv":[{"V":2.595348,"Vr":1.463536,"hps":1185.072069,"C":0.757157,"T":2.466848,"hpm":537.888174,"bossDps":739.385018,"bossDpsA":722.645018,"unstable":false}]},
+{"id":"stormDeluge","name":"전격 폭우","grade":"fus","el":"물 · 번개","to":null,"lv":[{"V":4.113013,"Vr":2.999474,"hps":1769.057091,"C":1.807464,"T":4.095588,"hpm":816.153547,"bossDps":850.85,"bossDpsA":740.1205,"unstable":false}]},
+{"id":"emSingularity","name":"전자기 특이점","grade":"fus","el":"번개 · 중력","to":null,"lv":[{"V":4.020384,"Vr":1.142458,"hps":2081.665426,"C":0.710314,"T":2.674809,"hpm":849.150799,"bossDps":522.3,"bossDpsA":356.63,"unstable":false}]},
+{"id":"thermalShock","name":"열충격","grade":"fus","el":"화염 · 얼음","to":null,"lv":[{"V":3.151053,"Vr":1.696166,"hps":1693.262764,"C":0.940479,"T":1.408792,"hpm":159.120718,"bossDps":590.145,"bossDpsA":590.145,"unstable":false}]},
+{"id":"whiteout","name":"백색 폭풍","grade":"fus","el":"얼음 · 바람","to":null,"lv":[{"V":2.937614,"Vr":0.918655,"hps":1567.622746,"C":0.520502,"T":1.665888,"hpm":638.492448,"bossDps":353.400011,"bossDpsA":353.400011,"unstable":false}]},
+{"id":"plagueFlood","name":"역병의 홍수","grade":"fus","el":"물 · 독","to":null,"lv":[{"V":2.130045,"Vr":1.425441,"hps":881.157242,"C":0.441239,"T":2.732736,"hpm":698.226705,"bossDps":356.48751,"bossDpsA":211.075006,"unstable":false}]},
+{"id":"magmaEruption","name":"용암 분출","grade":"fus","el":"화염 · 대지","to":null,"lv":[{"V":2.874222,"Vr":1.227396,"hps":1537.822536,"C":0.256881,"T":1.80701,"hpm":371.401465,"bossDps":669.664375,"bossDpsA":491.174375,"unstable":false}]},
+{"id":"crystalGlacier","name":"수정 빙하","grade":"fus","el":"얼음 · 대지","to":null,"lv":[{"V":3.02491,"Vr":1.271053,"hps":1559.386676,"C":0.427492,"T":2.140276,"hpm":680.601271,"bossDps":1241.5,"bossDpsA":1241.5,"unstable":false}]},
+{"id":"artificialSun","name":"인공 태양","grade":"fus","el":"빛 · 중력","to":null,"lv":[{"V":2.783611,"Vr":2.034156,"hps":1330.828696,"C":0.117789,"T":2.832454,"hpm":646.385621,"bossDps":864.97,"bossDpsA":868.07,"unstable":false}]},
+{"id":"eventHorizon","name":"사건의 지평선","grade":"fus","el":"암흑 · 중력","to":null,"lv":[{"V":2.603476,"Vr":1.202665,"hps":1261.909989,"C":0.726904,"T":2.049671,"hpm":374.985138,"bossDps":225.860008,"bossDpsA":198.087507,"unstable":false}]},
+{"id":"venomHurricane","name":"맹독 허리케인","grade":"fus","el":"독 · 바람","to":null,"lv":[{"V":2.514805,"Vr":2.391842,"hps":1141.340013,"C":1.115327,"T":2.127854,"hpm":680.93299,"bossDps":286.725008,"bossDpsA":286.725008,"unstable":false}]},
+{"id":"eclipse","name":"일식","grade":"fus","el":"빛 · 암흑","to":null,"lv":[{"V":3.555163,"Vr":1.426805,"hps":1841.930782,"C":0.103695,"T":2.77776,"hpm":1421.718681,"bossDps":966.120003,"bossDpsA":674.880002,"unstable":false}]},
+{"id":"plasmaOrb","name":"플라스마 구체","grade":"fus","el":"화염 · 번개","to":null,"lv":[{"V":4.097334,"Vr":2.984076,"hps":1731.735982,"C":1.909059,"T":4.181769,"hpm":302.198975,"bossDps":670.02665,"bossDpsA":596.832026,"unstable":false}]},
+{"id":"steamGeyser","name":"증기 간헐천","grade":"fus","el":"물 · 화염","to":null,"lv":[{"V":2.780264,"Vr":2.204456,"hps":1206.644161,"C":0.930227,"T":2.935009,"hpm":451.989538,"bossDps":342.166688,"bossDpsA":443.843,"unstable":false}]},
+{"id":"meteorFall","name":"유성 낙하","grade":"fus","el":"화염 · 중력","to":null,"lv":[{"V":2.759765,"Vr":1.66771,"hps":1342.36132,"C":1.616899,"T":1.466655,"hpm":171.476227,"bossDps":229.793944,"bossDpsA":237.643944,"unstable":false}]},
+{"id":"solarFocus","name":"태양 초점","grade":"fus","el":"화염 · 빛","to":null,"lv":[{"V":3.051036,"Vr":2.131293,"hps":1635.52586,"C":0.094902,"T":2.04127,"hpm":171.160276,"bossDps":1805.68425,"bossDpsA":1805.68425,"unstable":false}]},
+{"id":"blackFlame","name":"흑염","grade":"fus","el":"화염 · 암흑","to":null,"lv":[{"V":2.702232,"Vr":1.812621,"hps":1300.046073,"C":0.10419,"T":2.707663,"hpm":193.553176,"bossDps":219.325001,"bossDpsA":49.7,"unstable":false}]},
+{"id":"blazingBile","name":"맹화 독액","grade":"fus","el":"독 · 화염","to":null,"lv":[{"V":2.64816,"Vr":2.318347,"hps":1367.484085,"C":0.081374,"T":2.093712,"hpm":146.340194,"bossDps":275.2425,"bossDpsA":193.2275,"unstable":false}]},
+{"id":"abyssGate","name":"심연의 문","grade":"fus","el":"물 · 암흑","to":null,"lv":[{"V":2.657537,"Vr":1.08097,"hps":1270.567993,"C":0.53591,"T":2.36531,"hpm":340.260934,"bossDps":283.408876,"bossDpsA":283.408876,"unstable":false}]},
+{"id":"crystalConductor","name":"결정 전도체","grade":"fus","el":"얼음 · 번개","to":null,"lv":[{"V":4.019687,"Vr":2.056909,"hps":1784.469504,"C":1.811321,"T":3.624146,"hpm":264.143879,"bossDps":218.3425,"bossDpsA":90.064175,"unstable":false}]},
+{"id":"stasisHex","name":"정지의 저주","grade":"fus","el":"얼음 · 암흑","to":null,"lv":[{"V":2.943545,"Vr":1.254257,"hps":1384.224522,"C":2.498202,"T":1.238546,"hpm":313.363148,"bossDps":214.590001,"bossDpsA":268.410001,"unstable":false}]},
+{"id":"auroraVeil","name":"오로라 장막","grade":"fus","el":"얼음 · 빛","to":null,"lv":[{"V":3.152343,"Vr":2.073356,"hps":1477.223761,"C":1.090368,"T":2.626441,"hpm":493.331219,"bossDps":733.080022,"bossDpsA":733.080022,"unstable":false}]},
+{"id":"thunderDiscs","name":"뇌풍 원반","grade":"fus","el":"번개 · 바람","to":null,"lv":[{"V":4.35349,"Vr":2.289711,"hps":2215.222659,"C":1.086438,"T":2.882633,"hpm":345.194461,"bossDps":769.980023,"bossDpsA":781.884823,"unstable":false}]},
+{"id":"flashRail","name":"섬광 레일","grade":"fus","el":"번개 · 빛","to":null,"lv":[{"V":4.090153,"Vr":1.518979,"hps":2225.402371,"C":0.44949,"T":2.276061,"hpm":369.665635,"bossDps":785.9,"bossDpsA":433.6,"unstable":false}]},
+{"id":"thunderRavens","name":"뇌조 떼","grade":"fus","el":"번개 · 암흑","to":null,"lv":[{"V":4.45333,"Vr":2.397559,"hps":1858.326749,"C":1.296369,"T":5.315169,"hpm":446.988963,"bossDps":1683.572559,"bossDpsA":1698.261509,"unstable":false}]},
+{"id":"fungalColony","name":"독버섯 군락","grade":"fus","el":"독 · 대지","to":null,"lv":[{"V":2.35811,"Vr":0.996992,"hps":1039.73126,"C":0.323155,"T":2.761473,"hpm":575.119108,"bossDps":1125.075,"bossDpsA":990.675,"unstable":true}]},
+{"id":"sinkhole","name":"지반 함몰","grade":"fus","el":"대지 · 중력","to":null,"lv":[{"V":2.957612,"Vr":1.181878,"hps":1482.632653,"C":1.46078,"T":1.517827,"hpm":343.771311,"bossDps":377.250011,"bossDpsA":377.250011,"unstable":false}]},
+{"id":"frozenTide","name":"결빙 해류","grade":"fus","el":"물 · 얼음","to":null,"lv":[{"V":2.984248,"Vr":1.55517,"hps":1404.369853,"C":0.899636,"T":2.555963,"hpm":458.510563,"bossDps":449.65,"bossDpsA":555.053627,"unstable":false}]},
+{"id":"waterspout","name":"물기둥 회오리","grade":"fus","el":"물 · 바람","to":null,"lv":[{"V":2.272104,"Vr":1.822941,"hps":726.610167,"C":4.031166,"T":2.207117,"hpm":200.395007,"bossDps":237.15,"bossDpsA":251.55,"unstable":true}]},
+{"id":"mudGolem","name":"진흙 골렘","grade":"fus","el":"물 · 대지","to":null,"lv":[{"V":2.838529,"Vr":1.880638,"hps":1073.717314,"C":1.955604,"T":3.167583,"hpm":302.321691,"bossDps":400.425012,"bossDpsA":309.100009,"unstable":true}]},
+{"id":"rainbowLens","name":"무지개 렌즈","grade":"fus","el":"물 · 빛","to":null,"lv":[{"V":2.761382,"Vr":2.840549,"hps":1282.48936,"C":1.078983,"T":2.272711,"hpm":106.38832,"bossDps":416.880012,"bossDpsA":401.440012,"unstable":false}]},
+{"id":"tidalLock","name":"조석 고정","grade":"fus","el":"물 · 중력","to":null,"lv":[{"V":2.208121,"Vr":1.22403,"hps":975.568023,"C":0.717111,"T":2.242073,"hpm":332.116912,"bossDps":235.6,"bossDpsA":250.325,"unstable":false}]},
+{"id":"rimeSkimmer","name":"서리독 활강체","grade":"fus","el":"얼음 · 독","to":null,"lv":[{"V":3.006046,"Vr":2.834302,"hps":1192.859754,"C":3.07194,"T":2.267334,"hpm":182.906406,"bossDps":182.685,"bossDpsA":167.31,"unstable":false}]},
+{"id":"cometOrbit","name":"얼음 혜성","grade":"fus","el":"얼음 · 중력","to":null,"lv":[{"V":3.24156,"Vr":2.059357,"hps":1333.627643,"C":1.995388,"T":3.144908,"hpm":570.462364,"bossDps":491.625015,"bossDpsA":417.850012,"unstable":false}]},
+{"id":"toxicCurrent","name":"독전류","grade":"fus","el":"번개 · 독","to":null,"lv":[{"V":4.37865,"Vr":1.056826,"hps":2415.882453,"C":0.6787,"T":2.071911,"hpm":310.668234,"bossDps":464.5125,"bossDpsA":715.54125,"unstable":false}]},
+{"id":"telluricSurge","name":"지전류","grade":"fus","el":"번개 · 대지","to":null,"lv":[{"V":4.161307,"Vr":2.62501,"hps":2119.97373,"C":1.145662,"T":2.653962,"hpm":354.139589,"bossDps":640.2,"bossDpsA":796.21875,"unstable":false}]},
+{"id":"toxicRadiance","name":"독광 맥동","grade":"fus","el":"독 · 빛","to":null,"lv":[{"V":2.752377,"Vr":1.466268,"hps":1415.423877,"C":0.096621,"T":2.20272,"hpm":590.495573,"bossDps":205.675,"bossDpsA":204.4375,"unstable":false}]},
+{"id":"plagueThralls","name":"역병 노예","grade":"fus","el":"독 · 암흑","to":null,"lv":[{"V":0.746485,"Vr":1.292661,"hps":96.030924,"C":0.118052,"T":2.299238,"hpm":17.991469,"bossDps":294.97501,"bossDpsA":173.724756,"unstable":false}]},
+{"id":"toxicCondensate","name":"맹독 응축핵","grade":"fus","el":"독 · 중력","to":null,"lv":[{"V":2.642962,"Vr":1.696898,"hps":1264.079528,"C":0.117388,"T":2.681846,"hpm":330.912517,"bossDps":315.225009,"bossDpsA":313.350009,"unstable":false}]},
+{"id":"duneWake","name":"모래 물결","grade":"fus","el":"바람 · 대지","to":null,"lv":[{"V":2.807411,"Vr":1.50189,"hps":1406.970585,"C":0.493431,"T":2.157541,"hpm":652.236956,"bossDps":279.93,"bossDpsA":90.3,"unstable":false}]},
+{"id":"mirage","name":"신기루","grade":"fus","el":"바람 · 빛","to":null,"lv":[{"V":2.940835,"Vr":1.414935,"hps":1561.480003,"C":0.147551,"T":2.015019,"hpm":667.394645,"bossDps":335.40001,"bossDpsA":373.500011,"unstable":false}]},
+{"id":"wailingGale","name":"통곡의 바람","grade":"fus","el":"바람 · 암흑","to":null,"lv":[{"V":2.670251,"Vr":1.829387,"hps":1209.926612,"C":2.084313,"T":1.551447,"hpm":254.677037,"bossDps":250.430001,"bossDpsA":232.202501,"unstable":false}]},
+{"id":"vacuumCorridor","name":"진공 회랑","grade":"fus","el":"바람 · 중력","to":null,"lv":[{"V":2.973306,"Vr":1.815517,"hps":1345.214961,"C":1.286213,"T":2.567769,"hpm":294.160405,"bossDps":719.6,"bossDpsA":743.1,"unstable":false}]},
+{"id":"sanctuaryMonolith","name":"성역의 석비","grade":"fus","el":"대지 · 빛","to":null,"lv":[{"V":2.82838,"Vr":1.42501,"hps":1432.502664,"C":0.432154,"T":2.132974,"hpm":800.468196,"bossDps":455.850014,"bossDpsA":455.850014,"unstable":false}]},
+{"id":"graveGrasp","name":"무덤의 손아귀","grade":"fus","el":"대지 · 암흑","to":null,"lv":[{"V":2.562272,"Vr":0.757313,"hps":1371.864495,"C":0.319624,"T":1.532544,"hpm":338.150868,"bossDps":1261.120004,"bossDpsA":970.727503,"unstable":false}]}
+];
+const early={"fireball":[[15.5,1,100,6,4],[15.85,1,100,6,5],[17.95,1,100,9,7],[13.27,1,100,6,8],[22.4,1,100,12,10],[21.32,1,100,2,14],[10.63,1,100,6,15],[11.6,1,100,6,16],[12.07,1,100,6,17],[17.15,1,100,9,19],[24.37,1,100,7,20],[12.5,1,100,6,23],[27,1,100,5,24],[24.33,1,100,18,25],[11.22,1,100,6,26],[17.63,1,100,7,28],[13.72,1,100,6,29],[14.83,1,100,6,30],[31.55,1,100,11,32],[9.8,1,100,5,34]],"tidalWave":[[18.23,1,100,5,4],[20.63,1,100,6,5],[43.73,1,100,9,7],[29,1,100,5,8],[23.73,1,100,2,10],[48.3,1,100,6,14],[14.98,1,100,8,15],[38.97,1,100,9,16],[14.05,1,100,6,17],[17.48,1,100,7,19],[42.72,1,100,8,20],[17.53,1,100,6,23],[32.05,1,99,7,24],[28.78,1,100,6,25],[58.02,1,100,12,26],[36.27,1,95,7,28],[17.67,1,100,6,29],[14.27,1,100,5,30],[37.4,1,100,6,32],[27.2,1,100,3,34]],"frostLances":[[12.4,1,100,5,4],[17.12,1,100,6,5],[14.55,1,100,6,7],[13.9,1,100,6,8],[40.05,1,100,15,10],[21.28,1,100,1,14],[11.05,1,100,6,15],[15.63,1,100,6,16],[14.57,1,100,6,17],[18.68,1,100,9,19],[31.08,1,100,9,20],[12.98,1,100,6,23],[31.42,1,100,5,24],[21.02,1,100,15,25],[12.72,1,100,7,26],[55.52,1,100,31,28],[15.63,1,100,6,29],[13.88,1,100,6,30],[14.07,1,100,6,32],[12.45,1,100,5,34]],"chainLightning":[[43.62,1,91,5,4],[66.25,1,100,23,5],[39.33,1,100,6,7],[30.32,1,100,11,8],[28.77,1,100,8,10],[37.9,1,100,5,14],[20.47,1,100,8,15],[36.55,1,100,9,16],[19.28,1,100,8,17],[28,1,90,8,19],[47.47,1,100,7,20],[21.07,1,100,8,23],[35.72,1,100,7,24],[65.72,1,100,27,25],[32.78,1,100,6,26],[37.13,1,99,9,28],[21.07,1,100,5,29],[22.68,1,95,9,30],[37.27,1,100,12,32],[12.07,1,100,2,34]],"miasma":[[39.5,1,93,5,4],[23.03,1,100,5,5],[45.23,1,100,6,7],[34.7,1,100,6,8],[23.83,1,100,5,10],[27.73,1,100,3,14],[15.9,1,100,6,15],[32.22,1,100,12,16],[29.4,1,100,8,17],[18.05,1,100,6,19],[38.52,1,86,5,20],[44.93,1,100,6,23],[41.08,1,81,5,24],[32.1,1,99,7,25],[41.97,1,100,6,26],[29.75,1,100,6,28],[50.27,1,98,6,29],[19.92,1,100,6,30],[16.1,1,100,6,32],[15.13,1,100,3,34]],"galeBlades":[[36.5,1,100,5,4],[12.17,1,100,5,5],[80.53,1,100,9,7],[27.75,1,100,6,8],[22.4,1,100,6,10],[22.4,1,100,2,14],[11.27,1,100,6,15],[49.32,1,100,9,16],[25.68,1,100,8,17],[14.78,1,100,6,19],[40.17,1,83,6,20],[15.48,1,100,6,23],[30.45,1,100,5,24],[17.63,1,100,8,25],[27.45,1,100,6,26],[25.07,1,100,4,28],[39.22,1,100,6,29],[47.67,1,100,8,30],[11.18,1,100,6,32],[8.97,1,100,2,34]],"stoneSpires":[[41.17,1,94,9,4],[52.53,1,100,11,5],[45.12,1,100,17,7],[25.38,1,100,10,8],[36.45,1,100,9,10],[33.67,1,100,0,14],[20.97,1,100,11,15],[38.7,1,100,6,16],[19.28,1,100,5,17],[15.85,1,100,5,19],[43.28,1,100,7,20],[39.28,1,100,7,23],[35,1,93,6,24],[65.22,1,84,21,25],[33.78,1,98,9,26],[27.17,1,100,8,28],[55.05,1,92,17,29],[12.72,1,100,6,30],[11.73,1,100,6,32],[10.35,1,100,1,34]],"prismRay":[[16.13,1,100,6,4],[12.78,1,100,6,5],[15.37,1,100,9,7],[15.15,1,100,6,8],[18.35,1,100,6,10],[22.03,1,100,2,14],[11.47,1,100,6,15],[11.55,1,100,6,16],[14.47,1,100,6,17],[16.75,1,100,9,19],[24.43,1,100,7,20],[16.7,1,100,6,23],[31.47,1,100,6,24],[61.65,1,100,63,25],[13.88,1,100,8,26],[58.93,1,100,45,28],[12.9,1,100,6,29],[13.75,1,100,6,30],[13.08,1,100,6,32],[12.42,1,100,9,34]],"umbralField":[[12.35,1,100,9,4],[14.5,1,100,6,5],[15.17,1,100,6,7],[14.47,1,100,6,8],[18.93,1,100,5,10],[22,1,100,1,14],[11.12,1,100,8,15],[13.67,1,100,6,16],[12.48,1,100,6,17],[24.05,1,100,11,19],[24.55,1,100,5,20],[17.85,1,100,8,23],[31.1,1,100,7,24],[15.03,1,100,5,25],[14.52,1,100,8,26],[20.07,1,100,6,28],[12.38,1,100,6,29],[13.65,1,100,6,30],[12.05,1,100,6,32],[14.23,1,100,8,34]],"gravityWell":[[48.95,1,99,12,4],[57.08,1,100,11,5],[61.2,1,67,19,7],[17.02,1,100,6,8],[32.52,1,100,7,10],[30.68,1,100,2,14],[19.45,1,100,8,15],[63.17,1,100,16,16],[52.97,1,100,16,17],[23.05,1,87,9,19],[70.8,1,100,13,20],[51.72,1,100,15,23],[42.72,1,82,7,24],[17.83,1,100,5,25],[52.5,1,91,19,26],[61.02,1,94,9,28],[18.85,1,100,5,29],[15.78,1,100,5,30],[53.17,1,100,18,32],[23.55,1,100,7,34]]};
+const $=id=>document.getElementById(id);
+const med=a=>{const s=a.slice().sort((x,y)=>x-y);return (s[Math.floor(s.length/2)]+s[Math.floor((s.length-1)/2)])/2};
+const labels={V:'고체력',Vr:'일반 체력',hps:'단독 피해',C:'제어',T:'조합',hpm:'마나 효율',bossDps:'보스 단독',bossDpsA:'잡몹 동반'};
+const note={
+ fus:'뇌조 떼와 전격 폭우는 두 종합 지수와 보스전 모두 강합니다. 조석 고정은 두 조건과 보스전에서 모두 낮습니다. 역병 노예는 저주한 적이 죽어야 소환되므로 처치 기회가 충분한 조건에서 다시 확인해야 합니다.',
+ evo:'뇌격 사슬은 두 종합 지수 모두 1위지만 보스 단독은 중앙 부근입니다. 특이점은 두 종합 지수가 낮아도 마나 효율은 높습니다. 적을 모은 뒤 후속 공격이 얼마나 좋아지는지 확인할 필요가 있습니다.',
+ base:'같은 레벨 10종을 비교합니다. 1레벨 점수도 중반 적과 조합을 포함한 시험입니다. 게임을 시작할 때의 난이도는 첫 레벨업 실험 탭에서 확인하세요.',
+ path:'각 열은 그 단계에서 다른 계열과 비교한 값입니다. 수치가 낮아지면 절대 위력이 줄었다는 뜻이 아니라 경쟁 마법의 성장 속도가 더 빨랐다는 뜻입니다. 지표를 바꾸면 강해지는 시점과 역할을 구분할 수 있습니다.',
+ start:'재의 순례자 · 보통 난이도 · 같은 맵 20개 × 일반 마법 10종 · 거리 유지 봇. 200회 모두 90초 안에 첫 레벨업에 도달했습니다. 소요 시간은 짧을수록 좋습니다. 처치한 위치와 경험치 회수 동선도 영향을 줍니다.'
+};
+const tuning=[
+{"id":"plagueSpores","level":1,"stats":{"V":2.012921743345662,"Vr":1.328587771260303,"hps":1067.1552657869127,"C":0.10929376736920232,"T":1.3826727138133665,"hpm":634.8963812589645,"unstable":false,"bossDps":9.36,"bossDpsA":6.727500000000001}},
+{"id":"eyeOfStorm","level":1,"stats":{"V":1.7554638878758908,"Vr":1.4187081488920779,"hps":753.6228925916884,"C":1.2372992247555648,"T":1.3841182059905208,"hpm":385.2783242954927,"unstable":false,"bossDps":357.17500000000007,"bossDpsA":248.84166666666664}},
+{"id":"thunderRavens","level":1,"stats":{"V":3.885540112265842,"Vr":2.2213842655972518,"hps":1563.365495639377,"C":1.312903884826581,"T":4.849928399380497,"hpm":397.6386737902959,"unstable":false,"bossDps":671.5950234322233,"bossDpsA":687.7410240238295}},
+{"id":"tidalLock","level":1,"stats":{"V":2.6825242747917057,"Vr":1.3408623727868698,"hps":1208.7298905266655,"C":0.705933807142229,"T":2.7106226898113563,"hpm":433.9657386938731,"unstable":false,"bossDps":292,"bossDpsA":292}},
+{"id":"gravityWell","level":1,"stats":{"V":0.27652756463901923,"Vr":0.32449586371039363,"hps":88.93128526475695,"C":0.11500467738105577,"T":0.4656312196118375,"hpm":28.80055554707845,"unstable":false}},
+{"id":"gravityWell","level":2,"stats":{"V":0.43508279573965125,"Vr":0.44037278663034674,"hps":135.04018825954861,"C":0.11386211440365192,"T":0.8163938928947477,"hpm":41.58630688985189,"unstable":false}},
+{"id":"gravityWell","level":3,"stats":{"V":0.670015121540374,"Vr":0.6088170484340689,"hps":248.12517428927953,"C":0.2828649519496314,"T":0.9234799623021495,"hpm":86.41408050537109,"unstable":false}},
+{"id":"gravityWell","level":4,"stats":{"V":0.869772533593626,"Vr":0.8071438397111006,"hps":289.84759894476997,"C":0.7585894554016067,"T":1.084610896846804,"hpm":99.74411026000976,"unstable":false}},
+{"id":"gravityWell","level":5,"stats":{"V":0.9973095257178142,"Vr":0.8733829684611996,"hps":347.21573215060766,"C":0.9597106904163544,"T":1.0800493376052374,"hpm":121.40741759080153,"unstable":false,"bossDps":78.03599999999997,"bossDpsA":41.530999999999985}},
+{"id":"singularity","level":1,"stats":{"V":1.8718229518156497,"Vr":1.1745668187197404,"hps":939.2743873596191,"C":0.33959066495108475,"T":1.4227332613994703,"hpm":375.42474539485977,"unstable":false,"bossDps":222.4,"bossDpsA":222.4}},
+{"id":"stormDeluge","level":1,"stats":{"V":3.4140851254377593,"Vr":2.466000310003785,"hps":1441.8802615271675,"C":1.9383339718902508,"T":3.213013082323295,"hpm":664.0850420278662,"unstable":false,"bossDps":515.7,"bossDpsA":461.6374999627471}}
+];
+const firstLevel=[[54.37,1,70,14,4],[30.77,1,100,12,5],[21.18,1,100,9,7],[15.68,1,100,6,8],[28.78,1,100,8,10],[29.15,1,100,2,14],[17.92,1,100,9,15],[38.58,1,100,8,16],[20.02,1,100,9,17],[19.1,1,93,9,19],[46.42,1,100,9,20],[21.95,1,100,9,23],[38.78,1,100,7,24],[16.73,1,100,6,25],[30.38,1,100,9,26],[28.18,1,100,8,28],[13.4,1,100,6,29],[14.58,1,100,6,30],[30,0,100,10,32],[12,1,100,2,34]];
+const paired=new Set(firstLevel.filter(r=>r[1]).map(r=>r[4]));
+function comparison(after){return Array.from({length:7},(_,i)=>{
+ const rows=spells.filter(s=>s.grade===(i<5?'base':i===5?'evo':'fus')).map(s=>{
+   const level=i<5?i+1:1,base=s.lv[level-1],change=tuning.find(x=>x.id===s.id&&x.level===level);
+   return {s,base,raw:after&&change?{...base,...change.stats}:base};
+ });
+ for(const k of Object.keys(labels)){
+   const m=med(rows.map(x=>x.base[k]).filter(Number.isFinite));
+   rows.forEach(r=>r[k]=m>0&&r.raw[k]!=null?100*r.raw[k]/m:null);
+ }
+ return rows;
+});}
+const tables={before:comparison(false),after:comparison(true)};
+const revised={
+ fus:'뇌조 떼는 보스 집중 피해를 낮췄고, 전격 폭우는 낙뢰 간격을 늘려 다수전에 강한 특성을 남겼습니다. 조석 고정은 6초 안에 세 번 물마루가 발생합니다.',
+ evo:'특이점은 흡인 중 피해와 파편을, 역병 포자는 전염을 강화했습니다. 폭풍의 눈은 종료 후 다시 쓰기까지 12초에서 9초로 줄었습니다.',
+ base:'중력장의 1레벨 재사용 대기시간은 효과 종료 후 8초에서 5초로 줄었습니다. 흡인 중 피해도 1~3레벨에 한해 올렸습니다.'
+};
+const changed=new Set(tuning.map(t=>t.id));
+const gradeNames={fus:'융합',evo:'진화',base:'일반'};
+const metricNames={Vr:'일반 체력 종합',V:'고체력 종합',hps:'단독 피해',C:'제어',T:'조합',hpm:'마나 효율',bossDps:'보스 단독',bossDpsA:'보스 + 잡몹'};
+$('summaryMetric').innerHTML=Object.entries(metricNames).map(([k,n])=>'<option value="'+k+'">'+n+'</option>').join('');
+let tab='summary',sort='now',sign=-1;
+function value(n,bar=false){
+ if(n==null)return '—';
+ const style=n>=125?'up':n<=80?'down':'mid';
+ return '<span class="'+style+'">'+(bar?'<span class="meter"><i style="width:'+Math.min(100,n/2)+'%"></i></span>':'')+'<strong>'+Math.round(n)+'</strong></span>';
+}
+function delta(n,unit='',lower=false,digits=0){
+ const rounded=Number(n.toFixed(digits));
+ const color=rounded===0?'flat':(lower?-rounded:rounded)>0?'up':'down';
+ return '<span class="change '+color+'">'+(rounded>0?'+':'')+rounded.toFixed(digits)+unit+'</span>';
+}
+function movement(n){
+ return '<span class="movement '+(n>0?'up':n<0?'down':'flat')+'">'+(n>0?'▲ '+n:n<0?'▼ '+(-n):'–')+'</span>';
+}
+function nameLink(s){
+ return '<a title="조정 전 원본 상세 보기" href="spell-balance.html#sort=el&dir=1&sel='+s.id+(s.grade==='fus'?'&fu='+s.id:'')+'">'+s.name+'</a>';
+}
+function rank(rows,key,row,lower=false){
+ return 1+rows.filter(other=>lower?other[key]<row[key]:other[key]>row[key]).length;
+}
+function header(cols,first,last=''){
+ if(!(sort in cols)){sort=Object.keys(cols)[0];sign=-1}
+ $('head').innerHTML='<tr><th>'+first+'</th>'+Object.entries(cols).map(([k,n])=>
+   '<th aria-sort="'+(sort!==k?'none':sign===1?'ascending':'descending')+'"><button data-k="'+k+'">'+n+(sort===k?(sign===1?' ↑':' ↓'):'')+'</button></th>').join('')+(last?'<th style="text-align:left">'+last+'</th>':'')+'</tr>';
+}
+const empty='<tr><td colspan="10">일치하는 마법이 없습니다.</td></tr>';
+function summary(q){
+ const k=$('summaryMetric').value;
+ const boss=k==='bossDps'||k==='bossDpsA';
+ $('level').hidden=boss;
+ const level=boss?4:+$('level').value;
+ $('note').textContent='선택한 지표로 동급 순위를 비교합니다. '+(boss?'보스 성능은 각 마법의 최고 레벨에서 측정했습니다.':'레벨 선택은 일반 마법인 중력장에만 적용됩니다.');
+ const cols={old:'조정 전',now:'현재 지수',diff:'증감',pct:'변화율',oldRank:'이전 순위',nowRank:'현재 순위',move:'순위 변동'};
+ header(cols,'마법 · 등급');
+ const rows=spells.filter(s=>changed.has(s.id)&&(s.name+s.el+gradeNames[s.grade]).replaceAll(' ','').includes(q)).map(s=>{
+   const i=s.grade==='fus'?6:s.grade==='evo'?5:level;
+   const prev=tables.before[i],curr=tables.after[i],a=prev.find(r=>r.s===s),b=curr.find(r=>r.s===s);
+   const old=a[k],now=b[k],oldRank=rank(prev,k,a),nowRank=rank(curr,k,b);
+   return {s,old,now,diff:Math.round(now)-Math.round(old),pct:old?100*(now/old-1):null,oldRank,nowRank,move:oldRank-nowRank,size:curr.length};
+ });
+ rows.sort((a,b)=>sign*(a[sort]-b[sort]));
+ $('body').innerHTML=rows.map(r=>{
+   const s=r.s,grade=gradeNames[s.grade]+(s.grade==='base'?' Lv.'+(level+1):'');
+   const cells={old:'<span class="previous">'+Math.round(r.old)+'</span>',now:'<span class="score">'+value(r.now,true)+'</span>',
+     diff:delta(r.diff),pct:r.pct===null?'—':delta(r.pct,'%',false,1),oldRank:r.oldRank+'위',nowRank:'<strong>'+r.nowRank+'위</strong> / '+r.size,move:movement(r.move)};
+   return '<tr class="changed"><td>'+nameLink(s)+'<small>'+grade+' · '+s.el+'</small></td>'+Object.entries(cells).map(([key,v])=>'<td class="'+(sort===key?'key':'')+'">'+v+'</td>').join('')+'</tr>';
+ }).join('')||empty;
+ $('caption').textContent='지수 100은 조정 전 동급 중앙값입니다. 증감은 표시 지수의 차이이며 변화율과 순위는 반올림 전 수치로 계산합니다. 순위는 각 등급 전체에서 매깁니다. 마법명은 조정 전 상세 보고서로 연결됩니다.';
+}
+function groupData(groups,after){
+ if(tab==='path'){
+   const metric=$('metric').value;
+   return groups[0].map(({s})=>({s,...Object.fromEntries([0,1,2,3,4,5].map(i=>['abcdef'[i],groups[i].find(r=>r.s.id===(i===5?s.to:s.id))[metric]]))}));
+ }
+ if(tab==='start')return groups[0].map(({s})=>{
+   const a=(after&&s.id==='gravityWell'?firstLevel:early[s.id]).filter(r=>paired.has(r[4]));
+   const t=a.map(r=>r[0]).sort((x,y)=>x-y);
+   return {s,time:med(t),p90:t[Math.ceil(t.length*0.9)-1],max:t.at(-1),late:a.filter(r=>r[0]>30).length,loss:a.filter(r=>r[2]<100).length,success:a.filter(r=>r[1]).length};
+ });
+ return groups[tab==='fus'?6:tab==='evo'?5:+$('level').value];
+}
+function render(){
+ const overview=tab==='summary',path=tab==='path',start=tab==='start',both=$('version').value==='both',after=$('version').value!=='before';
+ const q=$('q').value.replaceAll(' ','');
+ $('summaryMetric').hidden=!overview;$('version').hidden=$('onlyLabel').hidden=overview;
+ $('metric').hidden=!path;$('level').hidden=tab!=='base';$('legend').hidden=start;
+ document.querySelector('table').className=overview?'summary':both?'compare':'';
+ for(const b of $('tabs').children)b.setAttribute('aria-pressed',String(b.value===tab));
+ if(overview)return summary(q);
+ $('note').textContent=start?'재의 순례자 · 보통 난이도 · 거리 유지 봇. 두 시험 모두 추가 보상 없이 끝난 19개 맵에서 비교했습니다. 중력장만 다시 측정했고 나머지 9종은 같은 맵의 이전 기록을 사용합니다.':(after&&revised[tab])||note[tab];
+ const prev=groupData(tables.before,false),data=after?groupData(tables.after,true):prev;
+ let cols={...labels},last='검토 신호',caption='≈ 표시는 고체력 단독 피해의 시드별 범위가 중앙값의 35%를 넘는 경우입니다.';
+ if(path){
+   cols={a:'Lv.1',b:'Lv.2',c:'Lv.3',d:'Lv.4',e:'Lv.5',f:'진화'};
+   last='진화 마법';caption='각 단계의 같은 레벨끼리 비교합니다. 진화 열은 진화 마법 10종을 기준으로 합니다.';
+ }else if(start){
+   cols={time:'중앙값',p90:'90백분위',max:'최장 시간',late:'30초 초과',loss:'체력 감소',success:'도달'};
+   last='중앙값 대비';caption='짧을수록 좋습니다. 90백분위는 빠른 순서로 18번째 기록, 체력 감소는 도달 시 체력이 100 미만인 횟수입니다. 시드 접두어 draft-check- 뒤에 붙인 번호는 '+[...paired].join(', ')+'입니다.';
+ }else if(tab==='base'&&$('level').value!=='4'){delete cols.bossDps;delete cols.bossDpsA}
+ if(!(sort in cols)){sort=start?'time':path?'f':'Vr';sign=start?1:-1}
+ header(cols,'순위　마법',last);
+ const lower=start&&sort!=='success';
+ const center=start?med(data.map(r=>r.time)):0;
+ $('caption').textContent=(both?'큰 숫자는 현재 값, 아래는 이전 값과 증감입니다. ▲▼는 선택한 열의 동급 순위 변동입니다. ':'')+'검색과 정렬 방향은 순위에 영향을 주지 않습니다. '+caption;
+ $('body').innerHTML=data.slice().sort((a,b)=>sign*(a[sort]-b[sort])).map(r=>{
+   const s=r.s,evo=path?spells.find(x=>x.id===s.to).name:'',updated=changed.has(s.id)||(path&&changed.has(s.to));
+   if(($('only').checked&&!updated)||!(s.name+s.el+evo).replaceAll(' ','').includes(q))return '';
+   const old=prev.find(x=>x.s===s),pos=rank(data,sort,r,lower),move=rank(prev,sort,old,lower)-pos;
+   const signal=path?evo:start?(r.time/center).toFixed(2)+'배':r.V>=125&&r.Vr>=125?'두 조건 상위':r.V<=80&&r.Vr<=80?'두 조건 하위':Math.max(r.V,r.Vr)/Math.min(r.V,r.Vr)>1.5?'조건 차이 큼':r.bossDps>=200?'보스전 강세':'—';
+   const cells=Object.keys(cols).map(k=>{
+     const timed=start&&['time','p90','max'].includes(k);
+     const round=n=>timed?Math.round(n*10)/10:Math.round(n);
+     const show=n=>timed?round(n).toFixed(1)+'초':String(round(n));
+     let v=start?show(r[k])+(timed?'':' / '+paired.size):value(r[k],path||k==='V'||k==='Vr');
+     if(k==='hps'&&r.raw.unstable)v+=' ≈';
+     if(both&&updated&&round(r[k])!==round(old[k])){
+       v+='<span class="previous">'+show(old[k])+delta(round(r[k])-round(old[k]),timed?'초':'',start&&k!=='success',timed?1:0)+'</span>';
+     }
+     return '<td class="'+(sort===k?'key':'')+'">'+v+'</td>';
+   }).join('');
+   return '<tr class="'+(updated?'changed':'')+'"><td><span class="rank">'+pos+'</span>'+nameLink(s)+'<small>'+s.el+(both&&move?movement(move):'')+'</small></td>'+cells+'<td>'+signal+'</td></tr>';
+ }).join('')||empty;
+}
+function refresh(){render();document.querySelector('.wrap').scrollTo(0,0)}
+$('tabs').onclick=e=>{
+ if(e.target.tagName!=='BUTTON')return;
+ tab=e.target.value;sort=tab==='summary'?'now':'';sign=-1;$('q').value='';refresh();
+};
+$('head').onclick=e=>{
+ const k=e.target.dataset.k;if(!k)return;
+ sign=k===sort?-sign:(tab==='start'&&k!=='success'||k==='oldRank'||k==='nowRank'?1:-1);
+ sort=k;render();document.querySelector('.wrap').scrollTop=0;
+};
+for(const id of ['version','level','metric','only','summaryMetric'])$(id).onchange=refresh;
+$('q').oninput=refresh;
+render();
+</script>
+</html>

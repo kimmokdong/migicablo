@@ -10,6 +10,7 @@ import type { ScreenFactory, ScreenCtx } from './types';
 import { StatusPanel } from '../statusPanel';
 import type { Settings, GraphicsPreset } from '../types';
 import { RELICS } from '../../data/relics';
+import { MAX_PASSIVE_SLOTS, passiveCap } from '../../data/passives';
 import { ACTIONS, BIND, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
 
 export const pauseScreen: ScreenFactory = (ctx) => {
@@ -23,13 +24,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     menu.append(b);
     return b;
   };
-  const cats = run?.sim.player.catalysts ?? 0;
   mi(t('pause.resume'), resume, h('span', 'key', { text: 'Esc' }), true);
-  mi(t('pause.catalyst'), () => {
-    ctx.sound('confirm');
-    const r = ctx.hooks.onSpendCatalyst?.();
-    if (r !== false) { ctx.hooks.onPause?.(false); ctx.nav.show('hud'); }
-  }, h('span', 'menu-sub', { html: `<span class="ico-inline">${uiIcon('catalyst')}</span>${cats ? t('pause.catalystCount', { n: cats }) : t('pause.catalystNone')}` }), false, cats <= 0);
   // 내 상태 (the offer screen's panel): player numbers with breakdowns, the run record per spell
   let panelOpen = false;
   const panel = new StatusPanel(() => togglePanel(false));
@@ -54,7 +49,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   abandon.classList.add('danger');
   menu.append(confirm);
 
-  const build = h('div', 'pause-build plate ornate');
+  const build = h('div', 'build-body scroll');
   let refreshBuild: (() => void) | null = null, bindSig = BIND.slots.join();
   if (run) {
     const p = run.sim.player;
@@ -66,8 +61,8 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     const renderSpells = (focus = -1): void => {
       const total = Math.max(1, ...p.spells.map((s) => s.damageDealt));
       spells.replaceChildren();
-      const autoFrom = 5 - (p.autoSlots ?? 0);
-      for (let i = 0; i < 5; i++) {
+      const autoFrom = BIND.slots.length - (p.autoSlots ?? 0);
+      for (let i = 0; i < BIND.slots.length; i++) {
         const s = p.spells[i];
         const keyTag = h('span', 'build-key key', { text: keyLabel(BIND.slots[i] ?? '') });
         if (!s) {
@@ -108,11 +103,11 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     renderSpells();
     refreshBuild = () => { const sig = BIND.slots.join(); if (sig !== bindSig) { bindSig = sig; renderSpells(); } };
     const passives = h('div', 'build-icons');
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < MAX_PASSIVE_SLOTS; i++) {
       const ps = p.passives[i];
       passives.append(ps
         ? h('div', 'build-chip', { title: passiveName(ps.id) }, h('span', 'build-chip-ico', { html: passiveIcon(ps.id) }),
-            h('div', null, null, h('div', 'build-chip-name', { text: passiveName(ps.id) }), pips(ps.level, 3)))
+            h('div', null, null, h('div', 'build-chip-name', { text: passiveName(ps.id) }), pips(ps.level, passiveCap(ps.id, run.sim.config.difficulty))))
         : h('div', 'build-chip empty', null, h('span', 'build-chip-ico'), h('span', 'caption', { text: t('hud.empty') })));
     }
     const relics = h('div', 'build-relics');
@@ -150,7 +145,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   }
   const el = h('div', 'screen pause-screen', null, h('div', 'backdrop'),
     h('div', 'pause-left', null, h('div', 'pause-title display gold-text', { text: t('pause.title') }), h('div', 'rule'), menu),
-    build, panel.el);
+    h('div', 'pause-build plate ornate', null, build), panel.el);
   return {
     el,
     update: () => refreshBuild?.(),   // key labels follow a rebinding made in settings
@@ -173,7 +168,7 @@ let stopCapture: (() => void) | null = null;
 type Tab = 'controls' | 'graphics' | 'audio' | 'gameplay' | 'interface' | 'data';
 export const settingsScreen: ScreenFactory = (ctx, params) => {
   let tab: Tab = (params?.tab as Tab) ?? 'graphics';
-  const body = h('div', 'settings-body');
+  const body = h('div', 'settings-body scroll');
   const tabs = h('div', 'tabs settings-tabs');
   const TABS: Tab[] = ['graphics', 'audio', 'controls', 'gameplay', 'interface', 'data'];
   const tabEls = TABS.map((k) => {
@@ -187,6 +182,7 @@ export const settingsScreen: ScreenFactory = (ctx, params) => {
   function render(): void {
     tabEls.forEach((b, i) => b.classList.toggle('active', TABS[i] === tab));
     body.replaceChildren(...rows(ctx, tab, set, render));
+    body.scrollTop = 0;
   }
   render();
   const p = h('div', 'panel ornate settings-panel', null,
@@ -284,7 +280,7 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
         grid.append(h('div', 'bind-row', null, h('span', 'bind-label', { text: t(`bind.${a}`) }), b));
       }
       const fixed = (label: string, keys: string): HTMLElement => h('div', 'bind-row fixed', null, h('span', 'bind-label', { text: label }), h('span', 'keybind fixed', { text: keys }));
-      grid.append(fixed(t('bind.move'), 'W A S D'), fixed(t('bind.auto'), '1 – 5'), fixed(t('bind.pause'), 'Esc'), fixed(t('bind.zoom'), t('bind.zoomKey')));
+      grid.append(fixed(t('bind.move'), 'W A S D'), fixed(t('bind.auto'), '1 – 4'), fixed(t('bind.pause'), 'Esc'), fixed(t('bind.zoom'), t('bind.zoomKey')));
       paint();
       const reset = navBtn(t('bind.reset'), () => { stopCapture?.(); commit({ ...DEFAULT_KEYS }); hint(); }, 'btn btn-s');
       return [grid, h('div', 'bind-foot', null, note, reset)];

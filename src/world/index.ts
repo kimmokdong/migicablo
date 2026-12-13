@@ -11,6 +11,7 @@ import { rasterize } from './generator/raster';
 import { markCorridors, placeStructures, dressNodes, dressLinks, dressFiller, dressEdges } from './generator/dressing';
 import { poiContext, chooseSeals, placePois } from './generator/pois';
 import { placeEnvObjects } from './generator/envobjects';
+import { buildSealArenas } from './generator/sealArenas';
 import { rollEnvironment, rollElementPool, rollEcology, rollCalamity } from './generator/rolls';
 import { seedNum } from './generator/dmath';
 import { colliderMask, flood, nearestCell, passableMask } from './generator/grid';
@@ -19,7 +20,7 @@ import { spec } from './generator/catalogue';
 import type { Gen, PatternParams } from './generator/plan';
 import { validateWorld, type ValidationReport, RULES } from './validate';
 
-export const GEN_VERSION = 1;
+export const GEN_VERSION = 4;
 
 export interface GenerateOptions {
   startElement?: ElementId;
@@ -85,7 +86,7 @@ export function generateWorld(seed: string, opts: GenerateOptions = {}): WorldDa
   w.meta = { genVersion: GEN_VERSION, attemptSeed: 'best-effort', attempt: attempts.length, stageVariant: 0, fallback: true, firstPass: false, repairLog: log, dominant: 'centralPlaza', secondary: 'openRuins', outline: 'round', metrics: metricsOf(best!.r) };
   return w;
 }
-const STAGE_RULES = new Set(['reach', 'poi-clear', 'start-clear', 'seal-dist', 'early-reward', 'seal-variety', 'camera', 'link-width', 'combat', 'poi-count', 'spawn']);
+const STAGE_RULES = new Set(['reach', 'poi-clear', 'start-clear', 'seal-dist', 'early-reward', 'seal-variety', 'camera', 'link-width', 'combat', 'poi-count', 'poi-spacing', 'spawn']);
 
 type Rolls = { environment: WorldData['environment']; elementPool: ElementId[]; ecology: WorldData['ecology']; calamity: WorldData['calamity'] };
 
@@ -110,6 +111,7 @@ export function runAttempt(seed: string, attemptSeed: string, variant: number, p
   const poiRng = st.get('pois' + v);
   const seals = chooseSeals(g, poiRng, ctx);
   placePois(g, poiRng, ctx, seals, rolls.elementPool);
+  buildSealArenas(g, st.get('seal-arenas'));
   const pr = st.get('props' + v);
   dressNodes(g, pr); dressLinks(g, pr); dressFiller(g, pr); dressEdges(g, pr);
   placeEnvObjects(g, st.get('env:objects'), rolls.environment.weather);

@@ -6,8 +6,25 @@ import { Rng } from '../../core/rng';
 import { ELEMENTS, ELEMENT_IDS, type ElementId } from '../../data/elements';
 import { ENEMY_TYPES, MUTATIONS } from '../../data/enemies';
 import type { EnemyFamily, MutationId } from '../../data/defs';
-import type { CalamityRoll, EcologyRoll, EnvironmentRoll, StructuralPattern, TimeOfDay, Weather } from '../types';
+import type { CalamityRoll, EcologyRoll, EnvironmentRoll, PoiKind, StructuralPattern, TimeOfDay, Weather } from '../types';
 import { TAU } from './dmath';
+
+/** 지형 재시도와 독립적으로 한 판의 도가니 수를 결정한다. */
+export function rollCrucibleCount(seed: string): number {
+  const roll = new Rng(`${seed}/world:crucibles`).next();
+  return roll < 0.5 ? 0 : roll < 0.9 ? 1 : 2;
+}
+
+export type RewardKind = Exclude<PoiKind, 'start' | 'core' | 'seal'>;
+
+/** 첫 상자와 비밀 구역까지 포함한 한 판의 보상 수. 배치 재시도 시에도 유지한다. */
+export function rollRewardCounts(seed: string): Record<RewardKind, number> {
+  const rng = new Rng(`${seed}/world:rewards`);
+  return {
+    chest: rng.int(2, 3), guardedChest: rng.int(1, 2), altar: 2, cursedAltar: rng.int(0, 1),
+    crucible: rollCrucibleCount(seed), spring: rng.int(1, 2), tablet: rng.int(2, 3), resCrystal: rng.int(2, 3),
+  };
+}
 
 // ---- environment ----------------------------------------------------------------------------------------------------------
 export const TOD_WEIGHTS: Record<TimeOfDay, number> = { dusk: 30, dawn: 15, noon: 12, blueNight: 15, starNight: 12, eclipse: 8, manaStorm: 8 };

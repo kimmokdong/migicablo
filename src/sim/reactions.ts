@@ -1,7 +1,7 @@
 // [W3] Enemy reactions R1–R18 — docs/ELEMENTAL_INTERACTIONS.md §2. Data in src/data/reactions.ts.
 // Resolution (inside hitEnemy): pickReaction() looks at the target's statuses BEFORE the hit, takes the single
 // highest-priority ICD-ready rule (both elements of a fused hit are tested), sets the per-target ICD and returns the
-// rule index; modifier reactions (crystalConduct, thermalCrack, crushingSpire, evaporate) multiply that same hit.
+// rule index; modifier reactions multiply that same hit by the rule's hitMul.
 // After damage, fireReaction() applies the effect (depth + 1 instances) and refunds mana by the enemies it affected
 // (reactionMana; combat v3). Depth-2 instances never react
 // (chainCodex relic: 3). Caps: 64 reactions per step (excess dropped), 40 `reaction` events per kind per second.
@@ -142,7 +142,8 @@ export function pickReaction(ctx: SimCtx, i: number, spec: HitSpec, amount: numb
 /** Multiplier a modifier reaction applies to the triggering hit (1 for normal reactions). */
 export function reactionHitMul(ctx: SimCtx, k: number): number {
   if (k < 0) return 1;
-  const m = REACTIONS[k].hitMul;
+  // 타격 증폭형도 반응이 더한 피해에만 위력을 적용한다. 원래 타격은 보존한다.
+  const m = 1 + (REACTIONS[k].hitMul - 1) * (1 + (ctx.mods?.reactionPotency ?? 0));
   return k === R.thermalCrack ? m * weatherMul(ctx, 'steamCrackBonus') : m;
 }
 
@@ -193,6 +194,8 @@ function crowdOf(ctx: SimCtx, e: ERt, k: number, i: number, x: number, z: number
   for (let j = 0; j < n && c < CROWD_CAP; j++) {
     const t = q[j];
     if (t === i || e.state[t] !== EnemyState.Alive || !hasStatus(e, t, r)) continue;
+    // 잔여 중독이 다른 적의 연쇄 폭발에 매번 다시 소모되지 않도록 한다.
+    if (k === R.toxicDetonation && e.rIcd[k][t] > 0) continue;
     if (CROWD_OWN.src > 0 && ownedOnlyBy(e, t, r, CROWD_OWN.src)) continue;   // the trigger spell's own statuses stay
     out[c++] = t;
   }
@@ -236,10 +239,8 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const lvl = NEST++;
   EVS[lvl] = null;
   const wardCol = (e as unknown as { ward: Uint8Array }).ward;
-  if (wardCol[i] === k + 1) breakWard(ctx, i, src);        // combat v3: the matching reaction tears the ward off
-  // run record: reactions caused per spell (stat preview / level-up screen)
-  const rbs = ctx.stats?.reactionsBySpell;
-  if (rbs && src.spellId) { const m = rbs[src.spellId] ??= {}; m[r.id] = (m[r.id] ?? 0) + 1; }
+  const brokeWard = wardCol[i] === k + 1;
+  if (brokeWard) breakWard(ctx, i, src);
   let aff = 1;                       // enemies this reaction affected (the struck one + the ones it reached) → mana, event count
   switch (k) {
     case R.shatter: {
@@ -271,24 +272,35 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
     case R.toxicDetonation: {
       const P = REACTION_PARAMS.toxicDetonation;
       const stacks = e.poisonN[i];
-      e.poisonN[i] = 0; e.poisonT[i] = 0;
+      // 사망 시 독 전염에 필요한 최소 중첩을 보존한다. 재폭발은 대상별 ICD로 제한한다.
+      e.poisonN[i] = Math.max(P.minStacks, Math.floor(stacks * P.keep));
       emit(ctx, k, x, y, z, radius, EL.poison);
       const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
       const dmg = (stacks * P.perStack * L + P.hitFrac * H) * potency;
-      const s = prep(src, k, depth, dmg, EL.poison);
+      // 폭발의 중심이 보스여도 주변 일반 적에게는 보스 배율이 전파되지 않는다.
+      const s = prep(src, k, depth, isBoss(e, i) ? dmg * P.bossMul : dmg, EL.poison);
       s.status = 'burn'; s.statusPower = STATUS.burn.power; s.statusDur = STATUS.burn.duration;
       if (alive()) hitEnemy(ctx, i, s);
       for (let j = 0; j < g; j++) {               // the primed crowd detonates on its own stacks
         const t = G[j], st = e.poisonN[t];
-        e.poisonN[t] = 0; e.poisonT[t] = 0;
-        s.amount = (st * P.perStack * L + P.hitFrac * H) * potency;
+        e.poisonN[t] = Math.max(P.minStacks, Math.floor(st * P.keep));
+        e.rIcd[k][t] = r.icd;
+        s.amount = (st * P.perStack * L + P.hitFrac * H) * potency * (isBoss(e, t) ? P.bossMul : 1);
         if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s);
       }
-      const s2 = prep(src, k, depth, dmg * P.splash, EL.poison);
+      const splash = dmg * P.splash;
+      const s2 = prep(src, k, depth, splash, EL.poison);
+      s2.status = 'poison'; s2.statusPower = P.residue; s2.statusDur = STATUS.poison.duration;
       s2.originX = x; s2.originZ = z; s2.knock = 2;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
-      for (let j = 0; j < n && c < r.maxTargets; j++) { if (q[j] === i || inCrowd(depth, g, q[j])) continue; hitEnemy(ctx, q[j], s2); c++; }
+      for (let j = 0; j < n && c < r.maxTargets; j++) {
+        const t = q[j];
+        if (t === i || inCrowd(depth, g, t)) continue;
+        s2.amount = isBoss(e, t) ? splash * P.bossMul : splash;
+        hitEnemy(ctx, t, s2);
+        c++;
+      }
       aff = 1 + g + c;
       break;
     }
@@ -342,7 +354,10 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       s.originX = x; s.originZ = z; s.knock = 3;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
-      for (let j = 0; j < n && c < r.maxTargets; j++) { hitEnemy(ctx, q[j], s); c++; }
+      for (let j = 0; j < n && c < r.maxTargets; j++) {
+        s.amount = dmg * (isBoss(e, q[j]) ? P.bossMul : 1);
+        hitEnemy(ctx, q[j], s); c++;
+      }
       aff = Math.max(1, c);
       break;
     }
@@ -380,7 +395,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       s.amount = dmg * P.splash; s.status2 = undefined;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
-      for (let j = 0; j < n && c < 6; j++) { if (q[j] === i || inCrowd(depth, g, q[j])) continue; hitEnemy(ctx, q[j], s); c++; }
+      for (let j = 0; j < n && c < r.maxTargets; j++) { if (q[j] === i || inCrowd(depth, g, q[j])) continue; hitEnemy(ctx, q[j], s); c++; }
       aff = 1 + g + c;
       break;
     }
@@ -389,7 +404,8 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       emit(ctx, k, x, y, z, radius, EL.overload);
       const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
       for (let j = 0; j < g; j++) e.shockT[G[j]] = 0;                // the shocked crowd discharges into the blast
-      const s = prep(src, k, depth, (REACTION_PARAMS.overload.base * L + REACTION_PARAMS.overload.frac * H) * potency * (1 + 0.15 * g), EL.overload);
+      const P = REACTION_PARAMS.overload;
+      const s = prep(src, k, depth, (P.base * L + P.frac * H) * potency * (1 + Math.min(P.bonusCap, P.perShock * g)), EL.overload);
       s.status = 'stagger'; s.statusPower = 1; s.statusDur = STATUS.stagger.duration; s.originX = x; s.originZ = z; s.knock = 2;
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
@@ -440,11 +456,11 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       emit(ctx, k, x, y, z, radius, EL.light);
       const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
       for (let j = 0; j < g; j++) { const t = G[j]; e.chillAmt[t] = 0; e.chillT[t] = 0; consumeFreeze(e, t); }
-      const s = prep(src, k, depth, (P.base * L + P.frac * H) * potency * (1 + 0.2 * g), EL.light);
+      const s = prep(src, k, depth, (P.base * L + P.frac * H) * potency * (1 + Math.min(P.bonusCap, P.perChilled * g)), EL.light);
       const n = queryCircle(ctx, x, z, radius, q);
       const pts: number[] = [];
       let c = 0;
-      for (let j = 0; j < n && c < r.maxTargets + g; j++) {
+      for (let j = 0; j < n && c < r.maxTargets + Math.min(g, P.extraTargets); j++) {
         const t = q[j];
         if (t === i) continue;
         pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]);
@@ -465,11 +481,16 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       emit(ctx, k, x, y, z, radius, EL.lightning);
       const g = crowdOf(ctx, e, k, i, x, z, radius, depth);
       for (let j = 0; j < g; j++) { e.curseT[G[j]] = 0; e.curseAmt[G[j]] = 0; }
-      const s = prep(src, k, depth, (P.base * L + P.frac * H) * potency, EL.lightning);
+      const dmg = (P.base * L + P.frac * H) * potency;
+      const s = prep(src, k, depth, dmg, EL.lightning);
       s.status = 'shock'; s.statusPower = 1; s.statusDur = STATUS.shock.duration;
-      if (alive()) hitEnemy(ctx, i, s);
+      const discharge = (t: number) => {
+        s.amount = dmg * (isBoss(e, t) ? P.bossMul : 1);
+        if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s);
+      };
+      discharge(i);
       const pts: number[] = [];
-      for (let j = 0; j < g; j++) { const t = G[j]; pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]); if (e.state[t] === EnemyState.Alive) hitEnemy(ctx, t, s); }
+      for (let j = 0; j < g; j++) { const t = G[j]; pts.push(x, y, z, e.x[t], e.y[t] + 1, e.z[t]); discharge(t); }
       const n = queryCircle(ctx, x, z, radius, q);
       let c = 0;
       for (let j = 0; j < n && c < P.spread; j++) {
@@ -492,10 +513,8 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         dx = x - (src.originX ?? ctx.player.x); dz = z - (src.originZ ?? ctx.player.z);
         const l = Math.hypot(dx, dz); if (l > 1e-4) { dx /= l; dz /= l; } else { dx = 0; dz = 1; }
       }
-      emit(ctx, k, x, y, z, radius, EL.fire);
       const range = (radius + weatherAdd(ctx, 'wildfireRangeAdd')) * weatherMul(ctx, 'wildfireRangeMul');
       const dps = Math.max(STATUS.burn.power, e.burnDps[i]) * REACTION_PARAMS.wildfire.burnFrac;
-      e.burnT[i] = 0; e.burnDps[i] = 0;                      // combat v3: the wind carries the fire on (consumed here)
       const n = queryCircle(ctx, x, z, range, q);
       const pts: number[] = [];
       let c = 0;
@@ -508,7 +527,10 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         applyStatus(ctx, t, 'burn', dps, STATUS.burn.duration, depth);
         c++;
       }
-      if (pts.length) ctx.events.push({ t: 'chain', kind: 'wildfire', points: pts, elements: EL.fire, power: 1 });
+      if (c > 0) {
+        e.burnT[i] = 0; e.burnDps[i] = 0; e.heat[i] = 0;
+        ctx.events.push({ t: 'chain', kind: 'wildfire', points: pts, elements: EL.fire, power: 1 });
+      }
       aff = 1 + c;
       break;
     }
@@ -520,8 +542,6 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
     }
     case R.corrosiveSpread: {
       const stacks = Math.max(1, Math.floor(e.poisonN[i] * REACTION_PARAMS.corrosiveSpread.frac));
-      e.poisonN[i] = 0; e.poisonT[i] = 0;                    // combat v3: the water washes the poison onward (consumed)
-      emit(ctx, k, x, y, z, radius, EL.poison);
       const n = queryCircle(ctx, x, z, radius, q);
       const pts: number[] = [];
       let c = 0;
@@ -532,7 +552,10 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
         applyStatus(ctx, t, 'poison', stacks, STATUS.poison.duration, depth);
         c++;
       }
-      if (pts.length) ctx.events.push({ t: 'chain', kind: 'corrosiveSpread', points: pts, elements: EL.poison, power: 0.7 });
+      if (c > 0) {
+        // 습윤을 통해 독이 퍼져도 원래 대상의 중독 중첩과 남은 시간은 유지한다.
+        ctx.events.push({ t: 'chain', kind: 'corrosiveSpread', points: pts, elements: EL.poison, power: 0.7 });
+      }
       aff = 1 + c;
       break;
     }
@@ -568,11 +591,18 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
       break;
     }
   }
+  // 실제 전파도 결계 파괴도 없으면 발동 기록, 연출과 연쇄 보상을 남기지 않는다.
+  const spread = k === R.corrosiveSpread || k === R.wildfire;
+  if (spread && (aff > 1 || brokeWard)) emit(ctx, k, x, y, z, radius, k === R.wildfire ? EL.fire : EL.poison);
   NEST = lvl;
   CROWD_OWN.src = prevCrowdOwn;
+  if (spread && aff === 1 && !brokeWard) return;
+  const rbs = ctx.stats?.reactionsBySpell;
+  if (rbs && src.spellId) { const m = rbs[src.spellId] ??= {}; m[r.id] = (m[r.id] ?? 0) + 1; }
   const myEv = EVS[lvl] as { count: number } | null;     // (set by emit during the switch)
   if (myEv) myEv.count = aff;                           // one event per reaction, carrying the crowd it affected
-  reactionMana(ctx, src, aff);
+  // 전파 대상이 없으면 원래 상태를 유지하고 마나도 돌려주지 않는다.
+  if (!spread || aff > 1) reactionMana(ctx, src, aff, r);
   // 전장 효과로 감전만 전파한다. 추가 타격이나 반응 보상은 발생하지 않는다.
   if (triggerLaw(ctx, 'echo')) {
     const target = nearestEnemy(ctx, x, z, 6, e.id[i]);
@@ -585,13 +615,13 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   }
 }
 
-/** Combat v3 (2026-12-12): a reaction caused by a player spell refunds MANA.reactionPerEnemy × the enemies it affected,
- *  within a budget of MANA.reactionCapPerSec per whole second (ctx.spells.manaReactN = mana refunded this second). */
-function reactionMana(ctx: SimCtx, src: HitSpec, aff: number): void {
-  if (!src.spellId || !ctx.spells) return;
+/** 플레이어 마법의 직접 반응만 환급한다. 파생 타격의 재반응은 피해와 상태 효과만 낸다. */
+function reactionMana(ctx: SimCtx, src: HitSpec, aff: number, rule: ReactionRule): void {
+  if (!src.spellId || !ctx.spells || src.reaction || src.world) return;
   const sp = ctx.spells, sec = Math.floor(ctx.tick / 60);
   if (sp.manaReactSec !== sec) { sp.manaReactSec = sec; sp.manaReactN = 0; }
-  const amt = Math.min(MANA.reactionPerEnemy * aff, MANA.reactionCapPerSec - sp.manaReactN);
+  const perEnemy = Math.min(MANA.reactionPerEnemy, rule.manaPerEnemy ?? MANA.reactionPerEnemy);
+  const amt = Math.min(perEnemy * aff, MANA.reactionCapPerSec - sp.manaReactN);
   if (amt <= 0) return;
   sp.manaReactN += amt;
   gainMana(ctx, amt, 'reaction');

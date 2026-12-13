@@ -339,6 +339,15 @@ html.ui-art .hud-portrait .ring { display: none; }
 
 /* ── spell growth (§9.8): evolved / fused spells are one complete form — no pips, a form mark instead ── */
 .slot.form .pips { display: none; }
+.slot.form .pips[data-charge] { display: flex; gap: 0.34rem; margin-top: 0.34rem; }
+.slot .pips[data-charge] .pip {
+  width: 0.52rem; height: 0.52rem; background: #11182e; box-shadow: inset 0 0 0 1px #98c9e8;
+}
+.slot .pips[data-charge] .pip.on {
+  background: #e3ffff; box-shadow: 0 0 0.38rem #39dfff, inset 0 0 0 1px #73dfff;
+}
+.slot.crystal-ready .sd-wrap { filter: drop-shadow(0 0 0.48rem #65eaff); }
+.slot.crystal-ready .pips .pip.on { transform: rotate(45deg) scale(1.22); }
 .slot.form .lv { min-width: 2.8rem; font-size: max(var(--fs-xs), 11px); letter-spacing: 0.08em; color: #fff3d6; }
 .slot.form.evolved .lv { background: linear-gradient(180deg, #4a3415, #1a1208); box-shadow: inset 0 0 0 1px #ffd36a, 0 0 0.4rem rgba(255,211,106,0.35); }
 .slot.form.fused .lv { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, #120c1a) 0%, color-mix(in srgb, var(--c) 45%, #120c1a) 50%, color-mix(in srgb, var(--c2) 45%, #120c1a) 50%, color-mix(in srgb, var(--c2) 45%, #120c1a) 100%);

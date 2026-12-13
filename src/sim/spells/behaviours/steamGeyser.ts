@@ -46,7 +46,8 @@ export const steamGeyser: SpellBehaviour = {
     const n = (p.runes ?? 4) + CAST.extra;
     const a0 = ctx.rng.combat.next() * Math.PI * 2;
     for (let k = 0; k < n; k++) {
-      const a = a0 + k * Math.PI * 2 / n, r = 4 * CAST.area;
+      // 확장은 폭발 범위에 적용한다. 룬 간격까지 벌리면 연쇄가 끊긴다.
+      const a = a0 + k * Math.PI * 2 / n, r = 4;
       pts.push([cx + Math.sin(a) * r, cz + Math.cos(a) * r]);
     }
     const pl = ctx.player;

@@ -69,7 +69,10 @@ export function spellStatuses(id: string, level?: number): Set<string> {
   const st = statApi()?.spellStats?.(id, level ?? undefined) ?? null;
   if (st) return new Set(st.rows.filter((r) => r.key.startsWith('statusDuration.')).map((r) => r.key.slice('statusDuration.'.length)));
   const out = new Set<string>(SPELLS[id]?.statuses ?? []);
-  for (const e of (SPELLS[id]?.elements ?? []) as ElementId[]) { const s = EL_DEFAULT[e]; if (s) out.add(s); }
+  // 융합에 사용된 원소가 항상 기본 마법의 상태 이상까지 부여하지는 않는다.
+  if (SPELLS[id]?.tier === 0) {
+    for (const e of (SPELLS[id]?.elements ?? []) as ElementId[]) { const s = EL_DEFAULT[e]; if (s) out.add(s); }
+  }
   if (out.has('chill')) out.add('freeze');
   return out;
 }

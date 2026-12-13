@@ -17,7 +17,7 @@ import { nearestEnemy, queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
 import { registerDeathRule } from '../../statuses';
 import { hitEnemy, type HitSpec } from '../../combat';
-import { CAST, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, type Target, registerSpellFx, gy, Y_OFF } from '../common';
+import { CAST, splitPower, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, type Target, registerSpellFx, gy, Y_OFF } from '../common';
 
 const ARC_H = 0.7;            // manual casting: low, readable arc
 const IMPACT_R = 0.9;
@@ -33,6 +33,7 @@ function launch(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, tx: number, tz: n
   const T = Math.min(MAX_FLIGHT, Math.max(0.2, dist / speed));
   const radius = (great ? p.greatR : p.radius) * CAST.area;
   const f = spawnSpellFx(ctx, slot, {
+    splitPower: splitPower(ctx, k, (p.count ?? 1) + CAST.extra, 0.25),
     kind: great ? 'fireballGreat' : 'fireball', beh: 'fireball', x: pl.x, y: START_Y, z: pl.z, radius, life: T + 1,
     dmg: great ? p.greatDmg : p.dmg, dx: dist > 0 ? (tx - pl.x) / dist : 0, dz: dist > 0 ? (tz - pl.z) / dist : 1, phase: 0,
   });

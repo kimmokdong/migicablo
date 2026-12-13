@@ -1,5 +1,5 @@
 // Shared body of the data-driven forced-fusion test (tests/fusions.test.ts, tests/fusions2.test.ts). For EVERY
-// registered recipe (FUSIONS ∩ SPELLS) — its one complete form (2026-12-12; was F1 and F3): two Lv5 parents → catalyst crucible → fuse → play against waves →
+// registered recipe (FUSIONS ∩ SPELLS) — its one complete form (2026-12-12; was F1 and F3): two Lv5 parents → level-up → fuse → play against waves →
 // idle tail. The shared harness (tools/sim/fusionHarness.ts) asserts: a slot is freed, both parents consumed,
 // damage > 0, ≥ 2 casts, mana per cast (per second for channels) matches the CAST_PROFILES class, the rapid-loss rule
 // matches the parents, no NaN / exception, no leaked fx or world objects after the effect ends. Plus determinism (same

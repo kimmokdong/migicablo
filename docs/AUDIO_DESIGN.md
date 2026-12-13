@@ -1,14 +1,21 @@
 # ARCANE ASCENSION — Audio Design
 
-All audio is synthesised in code with the Web Audio API: no samples, no files, no network, no dependencies.
-Everything here was **measured, not auditioned** — the numbers below come from `tools/audio/analyze.ts`; nobody has
-listened to the result yet (see §8).
+Web Audio synthesises the score, ambience and effects. Casts, impacts and elemental reactions also use a local
+mono FLAC bank (30 excerpts, 32 kHz). The library starts synthesis immediately and replaces any early dry renders
+when the bank arrives. If the file is unavailable or decoding fails, the synthesised sounds remain playable.
+Both layers share one voice, SFX bus, reverb sends, rate and position. No external audio service is used.
+
+To rebuild the bank, put the two original ZIPs from [section 1.2](../THIRD_PARTY_NOTICES.md) in
+`captures/audio/magic-sources/` and run `python tools/audio/build_magic.py` (NumPy and FFmpeg required).
+Commit the resulting `magic.flac` and `magicClips.json` together. Clip offsets and lengths are in milliseconds.
+The measurements below describe the earlier synthesis-only version.
 
 ## 1. Architecture
 
 | File | Role |
 |---|---|
 | `src/audio/synth/core.ts` | seeded RNG, cached seamless white/pink/brown noise, tanh / soft-clip curves, AHD envelopes, DC removal, loop crossfade |
+| `src/audio/sfx/magic.ts` | local sample bank, element and reaction accents, timing, pitch and level trims for one-shots |
 | `src/audio/synth/layers.ts` | declarative layer specs + graph builders: `noise`, `osc` (detuned stacks, vibrato, glides), `fm`, `bell` (inharmonic partial stacks), `pluck` (Karplus-Strong), `crackle` (band-passed impulse trains), `bubbles` (rising sine chirps), `grains` (granular clouds), `formant` (vowel-filtered saw stacks); per-layer filter/filter2 with sweeps, waveshaping, feedback comb (static or gliding = "time-stretch" warble), tremolo, pan. Recipe = `{ id, dur, layers, variants, stereo, loop, sends, vol, prio, max, gap }` |
 | `src/audio/synth/render.ts` | renders every recipe at load through one `OfflineAudioContext` per recipe (variants laid end-to-end, then sliced), trims the tail at −54 dB re peak, normalises to −3 dBFS, crossfades loops (equal power) into seamless buffers; generates the reverb impulse responses |
 | `src/audio/sfx/*.ts` | the sound library: `elements.ts` (10 palettes), `signatures.ts` (fusion/evolution signatures + generic pair fallback), `feedback.ts` (combat, reactions, player, pickups, progression, POIs, boss, hostile, environment, UI), `ambient.ts`, `instruments.ts` (music samples), `library.ts` (registry, priority-ordered async batch rendering, lazy pair sounds) |

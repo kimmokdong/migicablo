@@ -126,7 +126,14 @@ export function integrateEnemies(ctx: SimCtx): void {
         e.x[i] = tmpA.x; e.z[i] = tmpA.z;
       } else {
         const wk = walkCell(ctx, nx, nz);
-        if (wk === Walk.Void && Math.hypot(kx, kz) > BALANCE.knockFallSpeed) {
+        // 일반 충돌 보정은 중심을 경계에서 반지름만큼 밀어낸다. 절벽 봉인에서는
+        // 넉백 방향의 앞쪽 끝이 먼저 벼랑을 넘는 순간을 검사한다.
+        const rift = ctx.pois?.rift;
+        const speed = Math.hypot(kx, kz);
+        const overRim = rift && speed > BALANCE.knockFallSpeed &&
+          (nx - rift.x) ** 2 + (nz - rift.z) ** 2 <= 12 ** 2 &&
+          walkCell(ctx, nx + kx * r / speed, nz + kz * r / speed) === Walk.Void;
+        if ((wk === Walk.Void || overRim) && speed > BALANCE.knockFallSpeed) {
           // knocked over the edge
           e.x[i] = nx; e.z[i] = nz;
           e.flags[i] |= EF.Falling; e.fallT[i] = 0;

@@ -97,7 +97,8 @@ registerSpellFx('eventHorizon', (ctx, f) => {
       f.data[0] = Math.min(maxT, f.data[0] + 0.01);
       continue;
     }
-    Object.assign(S, fxSpec(f, elite && !boss ? Math.min(120, 0.03 * e.maxHp[i]) : f.dmg));
+    // 정예는 처형 면역이므로 일반 타격의 일부를 보장한다. 체력이 높을수록 증가하되 상한은 유지한다.
+    Object.assign(S, fxSpec(f, elite && !boss ? Math.min(150, 0.35 * f.dmg + 0.03 * e.maxHp[i]) : f.dmg));
     S.status = 'curse'; S.statusPower = 0.2; S.statusDur = 3; S.noCrit = elite;
     hitEnemy(ctx, i, S);
   }

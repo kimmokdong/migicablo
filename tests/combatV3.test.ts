@@ -113,7 +113,7 @@ test('evolutions keep their cell: hellfire and glacierLances rapid with a small 
   // hellfire: heavier bolts with a short cooldown, small burning patches with a cap
   for (const r of SPELLS.hellfire.levels) {
     assert.ok(r.cd <= 0.6 && r.dmg > SPELLS.fireball.levels[4].dmg, `hellfire bolt ${r.dmg} / cd ${r.cd}`);
-    assert.ok(r.pitR <= 1.6 && r.maxPits <= 4, 'small, capped patches');
+    assert.ok(r.pitR <= 1.9 && r.pitR < r.radius && r.maxPits <= 4, 'small, capped patches');
   }
 });
 

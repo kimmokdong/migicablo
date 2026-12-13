@@ -3,8 +3,7 @@
 // the Lv5 second wave; power = sim envelope (fades during the last 0.2 s, when the wall has stopped at its reach).
 // The visual matches the hit volume: the wall spans 2·radius across and `length` deep, centred on x,z.
 // Read from the top-down camera: a broad band of churning white water (2·radius wide) rolling along the aim, the darker
-// blue body behind it thinning into a trailing sheet. Silhouette: a LOW, DEEP surf roller (Geo.wave), level along the
-// whole width with a short taper at the ends and a slight crescent bow — never a fan / sail outline.
+// blue body behind it thinning into a trailing sheet. The crest breaks unevenly above a curved, tapering base.
 // Layers: MESH roller body (alpha: deep blue-cyan, carried enemies show through the back two thirds) + white-water
 // foam cap over the leading third (alpha-blended, nearly opaque, noise flowing forward — no additive bloom) ·
 // RIBBONS foam line racing on the ground at the front foot, thinning sheet of water behind, wet trail that outlives
@@ -15,11 +14,12 @@
 // spray and churn. data[2] = 2 is the BACKWASH running back toward the caster: a LOW (0.45 m), lacy sheet of foam with
 // a translucent body, no spray thrown ahead, foam bubbling over its whole top and a long wet sheet behind — water
 // being pulled back, not another breaking wall.
+import { sculpt } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo, waveEnd } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
 import { RAMP, SPR, SPRG } from '../core/textures';
-import { Orient, type PSpec } from '../core/particles';
+import { Emitter, Orient, type PSpec } from '../core/particles';
 import { Facing, RibbonTex, type Ribbon } from '../core/ribbons';
 import { DecalType, type Decal } from '../core/decals';
 import type { VLight } from '../core/lights';
@@ -27,18 +27,18 @@ import type { VfxSystem } from '../system';
 import { clamp01, easeOut, smooth } from './common';
 
 const BODY: SurfacePreset = {         // deep blue-cyan water, lighter toward the crest, softly churning
-  ramp: RAMP.water, rampLo: 0.0, rampHi: 0.62, rampGain: 1.5, intensity: 0.95, alpha: 1, dark: 1, heatV: [0.25, 1.3],
+  surf: true, ramp: RAMP.water, rampLo: 0.13, rampHi: 0.73, rampGain: 1.4, intensity: 0.96, alpha: 1, dark: 1, heatV: [0.29, 1.33],
   noiseA: [5, 2.2, 0.03, -0.9], chanA: 'perlin', noiseB: [3, 1.5, -0.05, -0.5], chanB: 'worley', mix: 0.5, distort: 0.6,
-  erode: [-0.02, 0.16, 0.04, 0.05], maskV: [0.0, 0.5, 0.9, 1.0], displace: [0.12, 2.5, 1.3],
+  erode: [-0.02, 0.16, 0.04, 0.05], maskV: [0.0, 0.38, 0.9, 1.0], displace: [0.082, 2.5, 1.3],
 };
 const FOAM: SurfacePreset = {         // white water from the crest forward (alpha blend: white without bloom), lacy at its back
-  ramp: RAMP.water, rampLo: 0.86, rampHi: 1.0, rampGain: 3, intensity: 0.9, alpha: 1, dark: 1, heatV: [0.5, 1.6],
+  surf: true, ramp: RAMP.water, rampLo: 0.86, rampHi: 1.0, rampGain: 3, intensity: 0.9, alpha: 1, dark: 1, heatV: [0.5, 1.6],
   noiseA: [10, 2.2, 0.04, -1.8], chanA: 'worley', noiseB: [6, 1.4, -0.04, -1.1], chanB: 'perlin', mix: 0.7, distort: 1.0,
-  erode: [0.2, 0.3, 0.05, 0.0], maskV: [0.36, 0.6, 0.92, 1.0], displace: [0.12, 2.5, 1.3],
+  erode: [0.2, 0.3, 0.05, 0.0], maskV: [0.30, 0.52, 0.71, 0.94], displace: [0.078, 2.5, 1.3],
 };
 
 const DROP: PSpec = {
-  life: [0.5, 0.85], size: [0.08, 0.15], speed: [0.5, 2.5], gravity: 11, drag: 0.3, sprite: SPR.water_droplet,
+  life: [0.5, 0.85], size: [0.092, 0.168], speed: [0.5, 2.5], gravity: 11, drag: 0.3, sprite: SPR.water_droplet,
   orient: Orient.Stretch, stretch: 0.018, ramp: RAMP.water, ramp0: [0.84, 0.95], ramp1: 0.7, intensity: [1.4, 2.1], fadeOut: 0.6, ground: true, priority: 2,
 };
 const MIST: PSpec = {
@@ -50,8 +50,8 @@ const FOAM_POP: PSpec = {            // churning white water at the foot of the 
   ramp: RAMP.water, ramp0: 0.95, ramp1: 0.85, rampTex: 0.3, intensity: 1.1, alpha: [0.35, 0.55], additive: 0.4, fadeIn: 0.08, fadeOut: 0.4, priority: 2,
 };
 const CHURN: PSpec = {               // white water tumbling over the crest: softens the roller's silhouette
-  blend: 'alpha', life: [0.3, 0.5], size: [0.35, 0.65], sizeEnd: 1.0, speed: [0.3, 1.0], drag: 1.5, gravity: 2, sprite: SPRG.smoke, spin: [0.6, 1.8],
-  ramp: RAMP.water, ramp0: [0.93, 1.0], ramp1: 0.82, rampTex: 0.35, intensity: 0.85, alpha: [0.35, 0.55], additive: 0.1, fadeIn: 0.06, fadeOut: 0.45, priority: 1,
+  blend: 'alpha', life: [0.3, 0.5], size: [0.43, 0.77], sizeEnd: 1.0, speed: [0.3, 1.0], drag: 1.5, gravity: 2, sprite: SPRG.smoke, spin: [0.6, 2.2],
+  ramp: RAMP.water, ramp0: [0.93, 1.0], ramp1: 0.82, rampTex: 0.35, intensity: 0.85, alpha: [0.44, 0.69], additive: 0.1, fadeIn: 0.06, fadeOut: 0.45, priority: 1,
 };
 const SPLASH_DROP: PSpec = { ...DROP, life: [0.6, 1.0], size: [0.1, 0.18], speed: [3, 7], priority: 1 };
 const CRASH_MIST: PSpec = { ...MIST, life: [0.8, 1.3], size: [1.2, 2.0], speed: [1, 3], alpha: [0.2, 0.3], priority: 1 };
@@ -90,16 +90,17 @@ export class TidalWaveVisual extends EntityVisual {
     const great = s.spellId === 'greatTsunami';
     this.mode = great ? (s.dataLen > 2 && s.data[2] > 1.5 ? 2 : 1) : 0;
     this.lv = great ? 1 : clamp01((s.level - 1) / 4);
-    this.H = this.mode === 2 ? 0.45 : this.mode === 1 ? (s.level >= 3 ? 2.0 : 1.45 + 0.05 * (s.level - 1)) : s.level >= 5 ? 1.5 : 0.95 + 0.05 * (s.level - 1);
+    this.H = this.mode === 2 ? 0.86 : this.mode === 1 ? 3.65 : 0.92 + 0.1 * (s.level - 1);
     this.crash = -1;
     const bw = this.mode === 2;
     const d0 = s.dataLen > 0 ? s.data[0] : 1;
     this.ox = s.x - s.dx * d0; this.oz = s.z - s.dz * d0;
-    this.body = this.mesh(Geo.wave(48, 28), bw ? BW_BODY : BODY, 'alpha');
-    this.foam = this.mesh(Geo.wave(48, 28), bw ? BW_FOAM : FOAM, 'alpha', 1);
+    const breaker = great && !bw ? sculpt(Geo.wave(72, 36), 'tsunami') : Geo.wave(56, 32);
+    this.body = this.mesh(breaker, bw ? BW_BODY : BODY, 'alpha');
+    this.foam = this.mesh(breaker, bw ? BW_FOAM : FOAM, 'alpha', 1);
     this.body.seed = this.rng.next() * 10; this.foam.seed = this.rng.next() * 10;
     this.foam.mesh.renderOrder = 22;                                       // white water over the body
-    // (no tipSoft on these ribbons: a zero-width end vertex is culled together with its segment — taper per point)
+    // 물결 양 끝의 폭은 아래의 waveEnd 곡선에 맞춘다.
     const L = this.line = this.ribbon(1);
     L.facing = Facing.Ground; L.tex = RibbonTex.Wind; L.noise = 0.95; L.scroll = 4; L.uvScale = 1.4; L.seed = this.rng.next();
     L.halo = [0.3, 0.6, 0.75]; L.core = [0.5, 0.75, 0.85]; L.coreWidth = 0.15; L.width = 0.38;
@@ -142,7 +143,8 @@ export class TidalWaveVisual extends EntityVisual {
     const rise = easeOut(this.age / 0.18);
     const col = this.crash >= 0 ? smooth(0, 0.2, this.crash) : 0;          // 0 travelling → 1 slumped at the end
     const sink = (1 - 0.5 * col) * (0.3 + 0.7 * rise) * (0.1 + 0.9 * live);
-    const h = this.H * sink, depth = Ld * (1 + 0.5 * col + 0.5 * (1 - live));
+    const crest = this.mode === 1 ? 0.68 + 0.32 * smooth(0, 0.9, s.age) : 1;
+    const h = this.H * sink * crest, depth = Ld * (1 + 0.5 * col + 0.5 * (1 - live));
     const pw = clamp01(s.power + (this.crash >= 0 ? 0.6 : 0)) * live;
     const yaw = Math.atan2(dx, dz);
     this.body.mesh.position.set(s.x, gy, s.z); this.body.mesh.rotation.set(0, yaw, 0);
@@ -150,7 +152,7 @@ export class TidalWaveVisual extends EntityVisual {
     this.body.mesh.scale.set(2 * R, h, depth);
     this.foam.mesh.scale.set(2 * R * 1.004, h * 1.02, depth * 1.01);
     const bw = this.mode === 2;
-    this.body.alpha = (bw ? 0.6 : 0.88) * pw; this.foam.alpha = pw * (1 - 0.3 * col);
+    this.body.alpha = (bw ? 0.56 : 0.77) * pw; this.foam.alpha = pw * (1 - 0.3 * col);
     this.body.erode = (bw ? 0.12 : -0.02) + 0.6 * (1 - live) + 0.15 * col; this.foam.erode = (bw ? 0.3 : 0.2) + 0.6 * (1 - live) + 0.1 * col;
     const fz = 0.5 * depth, cz0 = 0.3 * depth;                             // front foot, crest (Geo.wave profile)
     if (!this.ending) {
@@ -197,7 +199,7 @@ export class TidalWaveVisual extends EntityVisual {
     if (bw) { this.backwashFx(s, dt, h, depth, moveK); return; }
     const big = this.mode === 1 ? 0.75 : 1;                 // the great wall is wider: per-metre rates a little lower
     // spray thrown FORWARD off the crest
-    em.vx = dx * sp * 1.05; em.vy = 1.8 + lv; em.vz = dz * sp * 1.05;
+    em.vx = dx * sp * 1.05; em.vy = 2.2 + lv; em.vz = dz * sp * 1.05;
     em.at(s.x - px * rr + dx * cz0, gy + ch, s.z - pz * rr + dz * cz0);
     P.line(DROP, (40 + 30 * lv) * R * dt * moveK * big, em, s.x + px * rr + dx * cz0, gy + ch, s.z + pz * rr + dz * cz0);
     // streaks racing ahead along the travel direction (crest and foot)
@@ -212,11 +214,16 @@ export class TidalWaveVisual extends EntityVisual {
     em.vx = dx * sp * 0.85; em.vy = 0; em.vz = dz * sp * 0.85;
     em.at(s.x - px * rr + dx * fz, gy + 0.2, s.z - pz * rr + dz * fz);
     P.line(FOAM_POP, 8 * R * dt * moveK, em, s.x + px * rr + dx * fz, gy + 0.2, s.z + pz * rr + dz * fz);
+    // 뒤쪽으로 부서지는 두 번째 포말은 진행 방향과 반대로 흩어진다.
+    const wake = -depth*0.27;
+    em.vx = dx*sp*0.32; em.vz = dz*sp*0.32; em.vy = 0.44;
+    em.at(s.x-px*rr+dx*wake, gy+0.12, s.z-pz*rr+dz*wake);
+    P.line(FOAM_POP, 6*R*dt*moveK, em, s.x+px*rr+dx*wake, gy+0.12, s.z+pz*rr+dz*wake);
     // white water tumbling over the crest (moves with the wall), heavier at the two ends where the roller breaks up
-    const cr = (0.35 + 0.15 * lv) * depth;
+    const cr = (0.31 + 0.1 * lv) * depth;
     em.vx = dx * sp * 0.95; em.vy = 0.6; em.vz = dz * sp * 0.95;
-    em.at(s.x - px * rr + dx * cr, gy + h * 0.97, s.z - pz * rr + dz * cr);
-    P.line(CHURN, (20 + 6 * lv) * R * dt * moveK * big, em, s.x + px * rr + dx * cr, gy + h * 0.97, s.z + pz * rr + dz * cr);
+    em.at(s.x - px * rr + dx * cr, gy + h * 0.93, s.z - pz * rr + dz * cr);
+    P.line(CHURN, (20 + 6 * lv) * R * dt * moveK * big, em, s.x + px * rr + dx * cr, gy + h * 0.93, s.z + pz * rr + dz * cr);
     for (let k = -1; k <= 1; k += 2) {
       const ex = R * 0.92 * k, ez = cr - 0.35 * depth;
       em.at(s.x + px * ex + dx * ez, gy + h * 0.45, s.z + pz * ex + dz * ez);
@@ -287,4 +294,12 @@ export class TidalWaveVisual extends EntityVisual {
 
 export function registerTidalWave(sys: VfxSystem): void {
   sys.register('tidalWave', () => new TidalWaveVisual());
+  sys.on('burst', 'tsunamiBreak', (s, ev) => {
+    if (ev.t !== 'burst') return;
+    const dx = ev.dx ?? 0, dz = ev.dz ?? 1, r = ev.radius;
+    const spray = new Emitter().at(ev.x - dz*r, ev.y + 1, ev.z + dx*r);
+    spray.vy = 6; spray.vx = -dx * 4; spray.vz = -dz * 4; spray.groundY = ev.y;
+    s.particles.line(SPLASH_DROP, 65, spray, ev.x + dz*r, ev.y + 1, ev.z - dx*r);
+    s.particles.line(CRASH_MIST, 23, spray, ev.x + dz*r, ev.y, ev.z - dx*r);
+  });
 }

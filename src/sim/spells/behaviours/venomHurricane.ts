@@ -3,10 +3,10 @@
 // player for `life` s (anchor 'venomHurricane'; cooldown after). Mana MID: a no-aim self effect pays the no-aim tax
 // (§0.6 rule 4) and neither parent is rapid. ALL NUMBERS ARE PLACEHOLDERS.
 // `arms` curved gas ARMS (4-segment spirals from r2 to r12, width `armW`) rotate around the player at `spin` °/s. An
-// enemy crossed by an arm (once per arm per 0.6 s) takes dmg + `stacks` Poison (cap 12) and is shoved 2 m along the
+// enemy crossed by an arm (once per arm per 0.6 s) takes dmg (+25% per prior Poison stack, max +200%) + `stacks` Poison (cap 12) and is shoved 2 m along the
 // rotation (they pile up between arms). The EYE (r2) is calm. Poison clouds within r12 (world or spell, not its own)
 // are sucked in: +0.5 m arm width each (cap +2 m). Wind + poison world reactions along the arms every 0.5 s.
-// F1: 3 arms, 90 °/s, 6 s. F2: 4 arms, 120 °/s; an enemy crossed again within 1.2 s is lifted (Airborne 0.5 s).
+// F1: 3 arms, 90 °/s, 6 s. F2: 4 arms, 110 °/s; an enemy crossed again within 1.2 s is lifted (Airborne 0.5 s).
 // F3: 8 s; at the end the arms DISPERSE into lines of poison clouds (world 'poisonCloud' objects, 8 s; fire ignites).
 // (§3.1 "fire hitting an arm detonates that segment" is left to the world's own poison-cloud rule on the F3 clouds.)
 // fx 'venomHurricane' (anchor): x,z = player, radius 12; data[0] = rotation (rad), data[1] = extra arm width (m),
@@ -112,7 +112,9 @@ registerSpellFx('venomArm', (ctx, arm) => {
       if (e.state[i] !== EnemyState.Alive) continue;
       const rx = e.x[i] - hub.x, rz = e.z[i] - hub.z, rl = Math.hypot(rx, rz);
       if (rl < R0 || !fxCanHit(arm, e.id[i], ctx.time)) continue;
-      Object.assign(S, fxSpec(arm));
+      // 새로 진입한 적은 여러 번 휩쓸어야 하고, 이미 중독된 적에게는 최대 3배까지 강해진다.
+      const potency = 1 + Math.min(8, e.poisonN[i]) * 0.25;
+      Object.assign(S, fxSpec(arm, arm.dmg * potency));
       S.status = 'poison'; S.statusPower = stacks; S.statusDur = 5;
       S.knock = 4; S.knockX = sign * rz / rl; S.knockZ = -sign * rx / rl; S.originX = hub.x; S.originZ = hub.z;
       hitEnemy(ctx, i, S);

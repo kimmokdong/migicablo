@@ -182,10 +182,10 @@ export async function stressMix(lib: SoundLibrary, seconds = 20, mode: 0 | 1 | 2
     const n = 2 + ((rnd() * 10) | 0);
     evs.push({ t, id: I(`hit.${els[(rnd() * 10) | 0]}`), g: Math.min(1.6, 1 + 0.15 * Math.log2(n)) * 1.1, rate: 1, x: (rnd() - 0.5) * 20, z: (rnd() - 0.5) * 20 });
     if (rnd() < 0.3) evs.push({ t, id: I(['kill.crystal', 'kill.stone', 'kill.ethereal', 'kill.void', 'kill.metal'][(rnd() * 5) | 0]), g: 1.1, rate: 1, x: (rnd() - 0.5) * 20, z: (rnd() - 0.5) * 20 });
-    if (rnd() < 0.15) evs.push({ t, id: I(['rx.electrocute', 'rx.steamBurst', 'rx.toxicBlast', 'rx.shatter', 'rx.purgeBurst', 'rx.slam'][(rnd() * 6) | 0]), g: 1.2, rate: 1, x: (rnd() - 0.5) * 16, z: (rnd() - 0.5) * 16 });
+    if (rnd() < 0.15) evs.push({ t, id: I(['rx.conductiveSurge', 'rx.steamBurst', 'rx.toxicDetonation', 'rx.shatter', 'rx.purgingFlare', 'rx.gravitySlam'][(rnd() * 6) | 0]), g: 1.2, rate: 1, x: (rnd() - 0.5) * 16, z: (rnd() - 0.5) * 16 });
     if (rnd() < 0.2) evs.push({ t, id: I('pickup.xp'), g: 0.9, rate: Math.pow(2, ((rnd() * 12) | 0) / 12), x: NaN, z: NaN });
   }
-  for (const [t, id] of [[5, 'player.hurt'], [8, 'prog.levelup'], [10, 'prog.fusion'], [12, 'boss.intro'], [15, 'player.ultimate'], [16, 'sig.hellfire.impact'], [17, 'sig.absoluteZero.nova'], [18, 'death.elite']] as const)
+  for (const [t, id] of [[5, 'player.hurt'], [8, 'prog.levelup'], [10, 'prog.fusion'], [12, 'boss.intro'], [15, 'boss.phase'], [16, 'sig.hellfire.impact'], [17, 'seal.complete'], [18, 'death.elite']] as const)
     if (!light) evs.push({ t, id: I(id), g: 1.2, rate: 1, x: NaN, z: NaN });
   evs.sort((p, q) => p.t - q.t);
   await lib.renderAll();   // lazily created pair sounds

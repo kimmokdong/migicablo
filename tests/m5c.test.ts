@@ -64,6 +64,22 @@ test('waterspout: the column holds non-elites in the air, then one slam scaled b
   assert.ok(burst(ev, 'spoutSlam') >= 1 && burst(ev, 'spoutSlam') <= 2, 'one slam per column (the complete form may raise 2)');
 });
 
+test('진흙 골렘은 첫 공격만 앞당기고 후속 공격의 간격은 유지한다', () => {
+  const sim = mk('golem-first-slam', 'mudGolem', 1);
+  const p = sim.ctx.player;
+  const g = spawn(sim, p.x, p.z + 8);
+  const hold = () => { tank(sim, g); pin(sim, g, p.x, p.z + 8); };
+  run(sim, inp(0), 60, hold);
+  const hits: number[] = [];
+  for (let tick = 1; tick <= 160; tick++) {
+    const events = run(sim, inp(tick === 1 ? 2 : 0, p.x, p.z + 6), 1, hold);
+    if (burst(events, 'golemSlam')) hits.push(tick);
+  }
+  assert.equal(hits.length, 2);
+  assert.ok(Math.abs(hits[0] - 60 * SPELLS.mudGolem.levels[0].firstSlam) <= 2);
+  assert.ok(Math.abs(hits[1] - hits[0] - 90) <= 1);
+});
+
 test('mudGolem (ally): taunts nearby enemies, takes their hits, never counts as a kill, collapses into a mud pit', () => {
   const sim = mk('m5c-golem', 'mudGolem', 1);
   const p = sim.ctx.player;
@@ -163,6 +179,62 @@ test('toxicCurrent: the bolt jumps only between poisoned enemies, converts stack
   const ev2 = run(sim2, inp(2, sim2.ctx.player.x, sim2.ctx.player.z + 6), 1, () => tank(sim2, q));
   assert.equal(burst(ev2, 'toxicSeed'), 1, 'one enemy: seeded once (hops need more enemies)');
   assert.ok(statusColumns(sim2.ctx.enemies).poisonN[idx(sim2, q)] >= SPELLS.toxicCurrent.levels[0].seed);
+  const keepTarget = () => { tank(sim2, q); pin(sim2, q, sim2.ctx.player.x, sim2.ctx.player.z + 6); };
+  run(sim2, inp(0), 60, keepTarget);
+  const n = sim2.fx.find(f => f.kind === 'toxicNode');
+  assert.ok(n && n.data[0] > 0 && n.data[0] < 1);
+  const tail = run(sim2, inp(0), 60 * 2, keepTarget);
+  assert.equal(burst(tail, 'toxicDischarge'), 1, '외딴 적도 충전이 끝나면 한 번 방전');
+  assert.ok(!sim2.fx.some(f => f.kind === 'toxicNode'));
+});
+
+test('독전류는 8겹으로 포화되면 타이머보다 먼저 방전한다', () => {
+  const sim = mk('current-early', 'toxicCurrent', 1);
+  const { x, z } = sim.ctx.player, id = spawn(sim, x, z + 6);
+  const keep = () => { tank(sim, id); pin(sim, id, x, z + 6); };
+  run(sim, inp(0), 60, keep);
+  run(sim, inp(2, x, z + 6), 1, keep);
+  E(sim).poisonN[idx(sim, id)] = 8;
+  const ev = run(sim, inp(0), 30, keep);
+  assert.equal(burst(ev, 'toxicDischarge'), 1);
+  assert.ok(!sim.fx.some(f => f.kind === 'toxicNode'));
+});
+
+test('독전류 방전 처치로 전염된 독은 새 자동 방전을 예약하지 않는다', () => {
+  const sim = mk('current-spread', 'toxicCurrent', 1);
+  const { x, z } = sim.ctx.player, id = spawn(sim, x, z + 6);
+  const keep = () => { tank(sim, id); pin(sim, id, x, z + 6); };
+  run(sim, inp(0), 60, keep);
+  run(sim, inp(2, x, z + 6), 1, keep);
+  const others = [-2, -1, 1, 2].map(dx => spawn(sim, x + dx, z + 6));
+  const pinAll = () => {
+    keep();
+    others.forEach((o, k) => { tank(sim, o); pin(sim, o, x + [-2, -1, 1, 2][k], z + 6); });
+  };
+  run(sim, inp(0), 65, pinAll);
+  const e = E(sim);
+  e.hp[idx(sim, id)] = 1; e.poisonN[idx(sim, id)] = 8;
+  const ev = run(sim, inp(0), 2);
+  assert.equal(burst(ev, 'toxicNova'), 1);
+  assert.equal(burst(ev, 'toxicDischarge'), 3, '처치 대상과 전염된 두 적');
+  assert.ok(!sim.fx.some(f => f.kind === 'toxicNode'));
+});
+
+test('독전류는 첫 시전으로 독낭을 잇고 재시전하면 과충전 전에 방전한다', () => {
+  const sim = mk('current-circuit', 'toxicCurrent', 1);
+  const { x, z } = sim.ctx.player;
+  const ids = [0, 1, 2].map(k => spawn(sim, x + k * 2, z + 6));
+  const keep = () => ids.forEach((id, k) => { tank(sim, id); pin(sim, id, x + k * 2, z + 6); });
+  run(sim, inp(0), 60, keep);
+  const seed = run(sim, inp(2, x, z + 6), 2, keep);
+  assert.equal(burst(seed, 'toxicSeed'), 3);
+  assert.equal(burst(seed, 'toxicDischarge'), 0);
+  run(sim, inp(0), 110, keep);
+  assert.equal(sim.fx.filter(f => f.kind === 'toxicNode' && f.data[1]).length, 2);
+  const discharge = run(sim, inp(2, x, z + 6), 1, keep);
+  assert.ok(burst(discharge, 'toxicDischarge') >= 3);
+  assert.ok(ids.every(id => E(sim).corrodeT[idx(sim, id)] > 0));
+  assert.ok(!sim.fx.some(f => f.kind === 'toxicNode'));
 });
 
 test('telluricSurge: the ground crack forks toward new enemies and leaves electrified segments', () => {
@@ -189,6 +261,18 @@ test('toxicRadiance: light pulses Irradiate, poison pulses give Irradiated enemi
   ev = run(sim, inp(0), 60 * 1.3, () => { tank(sim, g); pin(sim, g, p.x, p.z + 4); });
   assert.equal(burst(ev, 'radiancePoison'), 1);
   assert.ok(E(sim).poisonN[idx(sim, g)] >= 3, `${E(sim).poisonN[idx(sim, g)]} stacks`);
+});
+
+test('역병 노예는 직접 저주한 대상에게만 지정된 중독 중첩을 부여한다', () => {
+  const sim = mk('thrall-open', 'plagueThralls', 1);
+  const p = sim.ctx.player, level = SPELLS.plagueThralls.levels[0];
+  const ids = Array.from({length: level.hexN + 1}, (_, i) => spawn(sim, p.x + i - 3, p.z + 8));
+  const hold = () => ids.forEach((id,i) => { tank(sim, id); pin(sim, id, p.x + i - 3, p.z + 8); });
+  run(sim, inp(0), 60, hold);
+  run(sim, inp(2, p.x, p.z + 8), 2, hold);
+  const stacks = ids.map(id => E(sim).poisonN[idx(sim, id)]);
+  assert.equal(stacks.filter(n => n === level.hexStacks).length, level.hexN);
+  assert.equal(stacks.filter(n => n === 0).length, 1);
 });
 
 test('plagueThralls: a hexed enemy dies once (one kill), and rises as an allied thrall; elites never rise', () => {
@@ -229,7 +313,7 @@ test('toxicCondensate: extracts half the stacks inside, then fires the core at a
   assert.ok(far.some(id => E(sim).poisonN[idx(sim, id)] > 0), 'stacks redistributed');
 });
 
-test('duneWake: moving drops dunes behind the player, standing still rings them; all dunes gust together', () => {
+test('duneWake: moving drops dunes behind the player, standing still rings them; gusts travel along the ridge', () => {
   const sim = mk('m5c-dune', 'duneWake', 1);
   const p = sim.ctx.player;
   run(sim, inp(0), 30);
@@ -243,6 +327,30 @@ test('duneWake: moving drops dunes behind the player, standing still rings them;
   run(sim, inp(0), 50, () => tank(sim, g));
   const ev = run(sim, inp(0), 60 * 2.2, () => tank(sim, g));
   assert.ok(burst(ev, 'duneGust') >= 1, 'gusts');
+  const wake = sim.fx.find(f => f.kind === 'duneWake');
+  assert.ok(wake);
+  // 종료 0.6초 전에는 언덕이 모이고 아직 모래 폭풍이 생기지 않아야 한다.
+  run(sim, inp(0), Math.round((wake.life - wake.age - 0.6) / sim.ctx.dt), () => tank(sim, g));
+  assert.ok(sim.fx.some(f => f.kind === 'dune' && f.phase === 2), '끝나기 전에 모래 언덕이 모임');
+  assert.equal(sim.fx.filter(f => f.kind === 'sandstorm').length, 0);
+  run(sim, inp(0), 30);
+  assert.equal(sim.fx.filter(f => f.kind === 'sandstorm').length, 1);
+});
+
+test('모래 물결의 돌풍이 생성된 순서대로 지나간다', () => {
+  const sim = mk('dune-gust-order', 'duneWake', 1);
+  const { x, z } = sim.ctx.player;
+  const id = spawn(sim, x, z + 0.6);
+  const keep = () => { tank(sim, id); pin(sim, id, x, z + 0.6); };
+  run(sim, inp(0), 60, keep);
+  run(sim, inp(2), 1, keep);
+  const frames: number[] = [];
+  for (let k = 0; k < 180; k++) {
+    const count = burst(run(sim, inp(0), 1, keep), 'duneGust');
+    assert.ok(count <= 1);
+    if (count) frames.push(k);
+  }
+  assert.ok(frames.length >= 3);
 });
 
 test('mirage (ally): decoys pull aggro, flash when they expire, never count as kills', () => {
@@ -301,6 +409,7 @@ test('sanctuaryMonolith: the Sanctuary wards and heals the player, eats enemy bo
   run(sim, inp(0), 60, () => tank(sim, g));
   let ev = run(sim, inp(2, p.x + 2, p.z + 1), 2, () => tank(sim, g));
   assert.ok((p.wardUntil ?? 0) > sim.ctx.time - 0.05, 'player warded');
+  assert.equal(sim.fx.find(f => f.kind === 'sanctuaryMonolith')?.data[0], 1, '보호 중일 때 석비 문자 점등');
   sim.ctx.fx.spawn(0, { kind: 'enemyBolt', x: p.x + 4, y: 1, z: p.z + 1, dx: -1, dz: 0, vx: -2, vz: 0, radius: 0.3, life: 3, power: 1, hostile: true, dmg: 5, owner: -1, ownerId: 'test' });
   ev = ev.concat(run(sim, inp(0), 60 * 2.5, () => tank(sim, g)));
   assert.ok(!sim.fx.some(f => f.kind === 'enemyBolt'), 'bolt destroyed');
@@ -322,7 +431,15 @@ test('graveGrasp: hands root and curse, then drag under and execute the weak', (
   assert.ok(E(sim).rootT[idx(sim, strong)] > 0 && E(sim).curseT[idx(sim, strong)] > 0, 'rooted + cursed');
   const wi = idx(sim, weak);
   sim.enemies.maxHp[wi] = 1e6; sim.enemies.hp[wi] = 1e5;   // survives the drag, but is under the execute line
-  const ev2 = run(sim, inp(0), 60 * 2.5, () => tank(sim, strong));
+  const ev2 = run(sim, inp(0), 60 * 2, () => tank(sim, strong));
+  const si = idx(sim, strong);
+  assert.ok(E(sim).graveDepth[si] > 0.95 && E(sim).rootT[si] > 0, '생존한 일반 적이 땅에 묻힌다');
+  assert.equal(E(sim).sunkT[si], 0, '지반 함몰의 무적 효과는 적용하지 않는다');
+  E(sim).attack[si] = 1;
+  ev2.push(...run(sim, inp(0), 1));
+  assert.equal(E(sim).attack[idx(sim, strong)], 0, '땅속에서 공격하지 않는다');
+  ev2.push(...run(sim, inp(0), 29, () => tank(sim, strong)));
+  assert.equal(E(sim).graveDepth[idx(sim, strong)], 0, '생존한 적이 다시 올라온다');
   const ev = [...ev0, ...ev1, ...ev2];
   assert.ok(burst(ev, 'handRise') >= 2 && burst(ev, 'dragUnder') >= 2);
   assert.equal(burst(ev, 'graveExecute'), 1, 'the weak one executed');

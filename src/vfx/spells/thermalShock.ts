@@ -13,6 +13,7 @@
 //   chain 'thermalShard' (pairs fracture → target): ice shards streaking along each pair, a frost glint where they land.
 //   'meteorPit' (Lv2, ≤ 2): the hellfire pit look (low light) — registered in hellfire.ts.
 // Fires often: no meshes except the meteor, light pulses short and low, every particle burst small.
+import { sculpt, place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -68,7 +69,14 @@ const STREAK: PSpec = {            // thermalShard: an ice shard streaking along
 };
 const LAND: PSpec = { life: [0.12, 0.16], size: [0.5, 0.6], sprite: SPR.star_4pt, rot: [0, 6.28], ramp: RAMP.ice, ramp0: 0.95, ramp1: 0.8, intensity: [1.6, 2.0], delay: [0.18, 0.2], priority: 2 };
 
+// 냉각 균열 위로 열이 번진 뒤 얼음 조각이 바깥으로 들린다.
+const FISSURES = strands(15,15,1.08,[2.2,0.37,0.035],[0.24,1.24,2.08],(i,u,w,p)=>{
+  const k = Math.sin(4.13*i), a = i*TAU/15+0.13*Math.sin(19*u+i)+w*(0.06-0.034*u);
+  polar(p,a,(0.15+0.79*u)*(0.91+0.09*k),Math.pow(u,3)*(0.86+0.26*k)+0.047*w);
+});
+
 export class ThermalShockVisual extends EntityVisual {
+  private fissures!: MeshFx;
   private frost!: Decal; private ring!: Decal; private tele!: Decal; private cracks!: Decal; private lamp!: VLight;
   private fade = 1; private hot = 0;
   protected onInit(s: FxState): void {
@@ -77,8 +85,9 @@ export class ThermalShockVisual extends EntityVisual {
     const f = this.frost = this.decal(DecalType.Frost); f.size(R); f.rot = this.rng.next() * TAU; f.color = [0.22, 0.38, 0.6]; f.color2 = [0.2, 0.5, 1.1]; f.seed = this.rng.next();
     const r = this.ring = this.decal(DecalType.GlowRing); r.size(R); r.p2 = 0.03;
     const t = this.tele = this.decal(DecalType.GlowRing); t.p2 = 0.12; t.color = HOT_RING;
-    const c = this.cracks = this.decal(DecalType.Cracks); c.size(R * 0.8); c.cell = RAMP.fire; c.color = [1.3, 0.55, 0.15]; c.seed = this.rng.next();
+    const c = this.cracks = this.decal(DecalType.Cracks); c.size(R * 0.8); c.cell = RAMP.fire; c.color = [2.1, 0.36, 0.07]; c.seed = this.rng.next();
     this.lamp = this.light(s.x, s.y + 1, s.z, 0.4, 0.7, 1, 0, R * 2, 0.05, 2);
+    this.fissures = this.threadMesh(FISSURES, 1);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -93,8 +102,9 @@ export class ThermalShockVisual extends EntityVisual {
     // landing telegraph: an orange ring closing in on the centre while the meteor falls
     const t = this.tele, k = clamp01(this.age / 0.8);
     t.x = s.x; t.z = s.z; t.size(0.7 + (R * 0.55 - 0.7) * (1 - k)); t.alpha = (0.3 + 0.6 * k) * pw * cold; t.commit();
-    const c = this.cracks; c.x = s.x; c.z = s.z; c.p0 = 0.2 + 0.8 * Math.max(warm, hot); c.alpha = (0.15 + 0.6 * warm) * pw * (1 - 0.5 * hot * (this.ending ? 1 : 0)); c.commit();
+    const c = this.cracks; c.x = s.x; c.z = s.z; c.p0 = 0.2 + 0.8 * Math.max(warm, hot); c.alpha = (0.11 + 0.87 * warm) * pw * (1 - 0.5 * hot * (this.ending ? 1 : 0)); c.commit();
     this.lamp.set(s.x, sys.ground(s.x, s.z) + 1, s.z);
+    place(this.fissures, s.x,sys.ground(s.x,s.z)+0.08,s.z,R,0.12+hot*1.21,s.seed,pw*(0.29+0.69*warm));
     const lp = this.lamp; lp.r = 0.4 + 0.6 * warm; lp.g = 0.7 - 0.35 * warm; lp.b = 1 - 0.9 * warm; this.lamp.intensity = (5 + 3 * warm) * pw * (1 - hot);
     if (dt <= 0 || pw < 0.05 || hot > 0.5) return;
     const P = sys.particles, em = this.em, gy = sys.ground(s.x, s.z);
@@ -111,7 +121,7 @@ export class ThermalMeteorVisual extends EntityVisual {
     this.endDuration = 0.05;
     // meteorFall (M5b): the main meteor is much bigger, its F2 fragments a little bigger than thermalShock's
     this.k = s.spellId === 'meteorFall' ? (s.radius >= 3 ? 2.3 : 1.15) : 1;
-    this.body = this.mesh(Geo.sphere(16, 10), METEOR); this.body.seed = this.rng.next() * 10;
+    this.body = this.mesh(sculpt(Geo.sphere(24, 16), s.spellId === 'meteorFall' ? 'basalt' : 'molten'), METEOR); this.body.seed = this.rng.next() * 10;
     const t = this.trail = this.ribbon(1);
     t.tex = RibbonTex.Flame; t.noise = 0.7; t.scroll = 4; t.uvScale = 0.6; t.seed = this.rng.next();
     t.halo = [1.6, 0.3, 0.04]; t.core = [2.4, 1.1, 0.25]; t.coreWidth = 0.35; t.taper0 = 1; t.taper1 = 0; t.width = 0.32 * this.k;
@@ -123,7 +133,7 @@ export class ThermalMeteorVisual extends EntityVisual {
     const sys = this.sys, gy = sys.ground(s.x, s.z), h = Math.max(0, s.y - gy);
     const l = Math.hypot(s.dx, s.dz) || 1, ox = (s.dx / l) * h * 0.4, oz = (s.dz / l) * h * 0.4;   // comes in along its tilt
     const x = s.x - ox, y = gy + h, z = s.z - oz;
-    const m = this.body.mesh; m.position.set(x, y, z); m.scale.setScalar(0.42 * this.k); m.rotation.set(this.age * 3, this.age * 2, 0);
+    const m = this.body.mesh; m.position.set(x, y, z); m.scale.setScalar(0.53 * this.k); m.rotation.set(this.age * 3, this.age * 2, 0);
     this.body.alpha = this.ending ? 0 : 1;
     if (!this.ending) { const t = this.trail; t.trailPush(x, y, z, 0.16, 10); t.alpha = 1; t.commit(); }
     this.lamp.set(x, y, z); this.lamp.intensity = this.ending ? 0 : 12;

@@ -20,7 +20,7 @@ import { eligibleFusions } from '../../src/sim/spells/index';
 import { pairKey } from '../../src/data/elements';
 import { Rng } from '../../src/core/rng';
 import {
-  createBot, botInput, botObserve, createCardBot, resolveOffer, wantsCatalyst,
+  createBot, botInput, botObserve, createCardBot, resolveOffer,
   MOVEMENT_POLICIES, CARD_POLICIES, type MovementPolicy, type CardPolicy,
 } from './bots';
 
@@ -101,7 +101,7 @@ export interface RunResult {
   spellTimeline: Array<{ time: number; spellId: string; change: string }>;
   dps: Record<string, { damage: number; owned: number; dps: number }>;
   step: { avg: number; p95: number; max: number; n: number }; eventsDropped: number; hash: string;
-  offers: number; catalystsUsed: number; lastHits: Array<{ time: number; amount: number; element?: string }>;
+  offers: number; lastHits: Array<{ time: number; amount: number; element?: string }>;
   hpAtMinute: number[];
   lowManaShare: number;            // share of steps with mana < 20 % of max (manual casting)
   castFails: number;
@@ -131,7 +131,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
   const alivePerMinute: Array<{ avg: number; max: number }> = [];
   let minSum = 0, minN = 0, minMax = 0, allSum = 0, allN = 0, allMax = 0, lowMana = 0, manaN = 0, castFails = 0;
   const seals: number[] = [];
-  let bossStart: number | null = null, bossEnd: number | null = null, victory = false, offers = 0, catalystsUsed = 0;
+  let bossStart: number | null = null, bossEnd: number | null = null, victory = false, offers = 0;
   const spellTimeline: RunResult['spellTimeline'] = [];
   const owned = new Map<string, { from: number; total: number; active: boolean }>();
   const lastHits: RunResult['lastHits'] = [];
@@ -194,7 +194,6 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
       continue;
     }
     if (!sim.player.alive || sim.ctx.progress.runOver) break;
-    if (!idle && sim.player.catalysts > 0 && step % 60 === 0 && wantsCatalyst(cb, sim)) { if (sim.useCatalyst()) { catalystsUsed++; continue; } }
     botInput(mb, sim, input);
     if (AUTOCAST) { input.cast = 0; const sv = sim.player.spells; for (let k = 0; k < sv.length; k++) if (!sv[k].auto) sim.setAutoCast?.(k, true); }
     timer.time(() => sim.step(input));
@@ -232,7 +231,7 @@ export function runBot(seed: string, bot: MovementPolicy, cards: CardPolicy, min
     finalLevel: sim.player.level, kills: sim.stats.kills, killsPerMin: r2(sim.stats.kills / Math.max(1e-9, t / 60)),
     levelAtMinute, hpAtMinute, aliveAvg: r2(allSum / Math.max(1, allN)), aliveMax: allMax, alivePerMinute,
     seals, bossStart, bossEnd, spellTimeline, dps, step: roundStep(timer.summary()),
-    eventsDropped: sim.ctx.events.dropped, hash: simHash(sim), offers, catalystsUsed, lastHits,
+    eventsDropped: sim.ctx.events.dropped, hash: simHash(sim), offers, lastHits,
     lowManaShare: r3(lowMana / Math.max(1, manaN)), castFails, mastery: { ...mlog, evolveDodged: { ...cb.evolveDodged } },
   };
 }
@@ -256,7 +255,7 @@ function printRun(r: RunResult, quiet: boolean): void {
   console.log(`DPS per spell: ${Object.entries(r.dps).sort((a, b) => b[1].dps - a[1].dps).map(([id, d]) => `${id}=${d.dps} (${d.damage} over ${Math.round(d.owned)}s)`).join(', ')}`);
   const m = r.mastery;
   console.log(`mastery: mastered ${m.masteredAt.map(x => `${mmss(x.time)} ${x.id}`).join(', ') || 'none'}; recipe pair owned from ${m.recipePairAt === null ? '-' : mmss(m.recipePairAt)}; fuse eligible ${m.fuseEligibleSeconds}s (first ${m.firstFuseEligible === null ? '-' : mmss(m.firstFuseEligible)}); offers with evolve ${m.offersWithEvolve}, with fuse ${m.offersWithFuse.length}${m.offersWithFuse.length ? ' [' + m.offersWithFuse.map(o => `${mmss(o.time)} ${o.reason} → ${o.picked}`).join('; ') + ']' : ''}; evolved a recipe parent: ${m.evolvedBeforeFusable.join(', ') || 'none'}; evolve-only offers rerolled ${m.evolveDodged?.rerolls ?? 0} / skipped ${m.evolveDodged?.skips ?? 0}`);
-  console.log(`step ms avg=${r.step.avg} p95=${r.step.p95} max=${r.step.max} (n=${r.step.n}); events dropped=${r.eventsDropped}; offers=${r.offers}; catalysts used=${r.catalystsUsed}`);
+  console.log(`step ms avg=${r.step.avg} p95=${r.step.p95} max=${r.step.max} (n=${r.step.n}); events dropped=${r.eventsDropped}; offers=${r.offers}`);
   if (r.cause === 'death' && !quiet) console.log(`last hits: ${r.lastHits.map(h => `${mmss(h.time)} ${h.amount}${h.element ? ' ' + h.element : ''}`).join(', ')}`);
   console.log(`hash=${r.hash}`);
 }

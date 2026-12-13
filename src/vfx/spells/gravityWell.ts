@@ -10,6 +10,7 @@
 //   violet rim) with a faint violet trail; orbiting pieces crumble into chips when they vanish at the implosion.
 //   burst 'gravityRepulse' (base Lv5, singularity Lv3): an OUTWARD wave — expanding pink-violet shock ring, outward
 //   screen shock, a ring of dust thrown out.
+import { sculpt, place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -43,7 +44,17 @@ const POP: PSpec = { life: [0.15, 0.22], size: [2.4, 3], sizeEnd: 1.8, sprite: S
 const PHOTON: PSpec = { life: [0.05, 0.07], size: [1, 1], sprite: SPR.glow_ring_soft, ramp: RAMP.gravity, ramp0: 0.86, ramp1: 0.8, intensity: [0.9, 1.0], fadeIn: 0.2, fadeOut: 0.6, priority: 1 };
 const BURST_SPARK: PSpec = { life: [0.4, 0.8], size: [0.08, 0.14], speed: [8, 15], drag: 2.5, gravity: 4, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.04, ramp: RAMP.gravity, ramp0: 1, ramp1: 0.7, intensity: [5, 8], fadeOut: 0.6, ground: true, priority: 1 };
 
+const INFALL = strands(4,44,0.76,[0.22,0.05,0.28],[1.86,0.39,1.34],(i,u,w,p)=>{
+  const r = 0.99-0.83*u;
+  polar(p,i*TAU/4+3.8*u*u,r+0.027*w, u*u+0.028*w);
+});
+const POLAR_JETS = strands(8,36,1.4,[1.55,0.34,1.26],[0.43,0.32,2.1],(i,u,w,p)=>{
+  const side = i%2 ? -1 : 1;
+  polar(p,i*Math.PI/4+side*u*5,0.22+0.82*Math.pow(1-u,3)+w*0.053,side*(0.12+1.5*u));
+});
+
 export class GravityWellVisual extends EntityVisual {
+  private infall!: MeshFx;
   private core!: MeshFx; private horizon!: MeshFx; private disc!: MeshFx; private torus!: MeshFx;
   private sigil!: Decal; private ring!: Decal; private well!: Decal; private grounds: Decal[] = [];
   private lamp!: VLight; private lensFx!: DistortFx;
@@ -53,10 +64,11 @@ export class GravityWellVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.75;
     this.sing = s.spellId === 'singularity';
+    this.infall = this.threadMesh(this.sing ? POLAR_JETS : INFALL, 1);
     this.lv = this.sing ? 0.75 : clamp01((s.level - 1) / 4); this.act = 0; this.imploded = false;
     this.core = this.mesh(Geo.sphere(32, 20), CORE, 'alpha');
     this.horizon = this.mesh(Geo.sphere(40, 24), HORIZON);
-    this.disc = this.mesh(Geo.ring(0.3, 64, 4), DISC);
+    this.disc = this.mesh(sculpt(Geo.ring(0.3, 72, 12), 'orbit'), DISC);
     this.torus = this.mesh(Geo.torus(0.05, 64, 8), TORUS);
     const R = s.radius;
     this.well = this.decal(DecalType.Shadow); this.well.size(R * 0.8); this.well.color = [0.01, 0.0, 0.02]; this.well.alpha = 0;
@@ -79,22 +91,31 @@ export class GravityWellVisual extends EntityVisual {
   private pose(s: FxState, dt: number, live: number): void {
     const R = s.radius, a = this.act, t = this.sys.time, lv = this.lv;
     const sing = this.sing;
-    const cr = (0.35 + 0.35 * a + 0.15 * lv) * live * (sing ? 1.3 : 1);    // core radius
+    // 위성 파편은 실제 궤도에 남겨 두고 주위의 광륜만 마지막 0.55초 동안 중심으로 접는다.
+    const pinch = sing ? smooth(0, 0.55, 0.55 - (s.life - s.age)) : 0;
+    const cr = (0.35 + 0.35 * a + 0.15 * lv) * live * (sing ? 1.72 - pinch * 0.79 : 0.9);
     this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(cr * (sing ? 0.93 : 0.82) + 0.001);
     this.horizon.mesh.position.set(s.x, s.y, s.z); this.horizon.mesh.scale.setScalar(cr + 0.001);
-    const dr = (cr * 2.8 + a * 0.6) * live;
-    this.disc.mesh.position.set(s.x, s.y, s.z); this.disc.mesh.scale.set(dr, 1, dr); this.disc.mesh.rotation.set(0.38, t * 0.4, 0.12);
-    this.disc.alpha = (0.4 + 0.6 * a) * (this.sing ? 0.5 : 1); this.torus.alpha = this.sing ? 0.6 : 1;
-    this.torus.mesh.position.set(s.x, s.y, s.z); this.torus.mesh.scale.set(dr * 0.75, dr * 0.75, dr * 0.75); this.torus.mesh.rotation.set(0.38, -t * 0.7, 0.12);
+    const dr = (cr * 2.65 + a * 0.6) * live;
+    const tilt = sing ? 0.74 + pinch * 0.55 : 0.32;
+    this.disc.mesh.position.set(s.x, s.y, s.z);
+    this.disc.mesh.scale.set(dr, 1, dr); this.disc.mesh.rotation.set(tilt, t * 0.6, 0.12);
+    this.disc.alpha = (0.4 + 0.6 * a) * (sing ? 0.85 + pinch * 0.4 : 0.62);
+    this.torus.alpha = sing ? 0.91 : 0.62;
+    this.torus.mesh.position.set(s.x, s.y, s.z); this.torus.mesh.scale.setScalar(dr * 0.75);
+    this.torus.mesh.rotation.set(sing ? -tilt : tilt, -t * 0.7, sing ? 0.7 : 0.12);
     const gy = this.sys.ground(s.x, s.z);
+    place(this.infall, s.x,sing ? s.y : gy+0.1,s.z,sing ? dr*0.82 : R,sing ? cr*1.74 : s.y-gy,t*(sing ? -1.35 : -0.72),a*live*0.84);
     for (const d of this.grounds) { d.x = s.x; d.z = s.z; }
-    this.well.alpha = (sing ? 0.95 : 0.85) * a * live; this.ring.alpha = (sing ? 0.4 : 1) * a * live; this.sigil.alpha = (sing ? 0.14 : 0.9) * a * live; this.sigil.p0 = a;
+    this.well.alpha = (sing ? 0.95 : 0.61) * a * live;
+    this.ring.alpha = (sing ? 0.39 : 0.25) * a * live;
+    this.sigil.alpha = (sing ? 0.28 : 0.22) * a * live; this.sigil.p0 = a;
     for (const d of this.grounds) d.commit();
-    this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (sing ? 10 + 22 * a : 25 + 60 * a) * live;
-    const lk = sing ? 0.55 : 1;
+    this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (sing ? 15 + 38 * a + 26 * pinch : 12 + 21 * a) * live;
+    const lk = sing ? 1.05 + 0.5 * pinch : 0.54;
     this.lensFx.at(s.x, s.y, s.z); this.lensFx.u.uSize.value.set(R * 1.3, R * 1.3); this.lensFx.u.uStrength.value = (0.012 + 0.05 * a) * live * lk;
     if (sing && dt > 0 && live > 0.05) {                       // photon ring hugging the core (camera-facing)
-      const em = this.em; em.at(s.x, s.y, s.z); em.vx = em.vy = em.vz = 0; em.size = cr * 2.7; em.intensity = 0.15 + 0.25 * a;
+      const em = this.em; em.at(s.x, s.y, s.z); em.vx = em.vy = em.vz = 0; em.size = cr * 2.7; em.intensity = 0.28 + 0.36 * a + 0.22 * pinch;
       this.sys.particles.point(PHOTON, 1, em); em.size = 1; em.intensity = 1;
     }
     if (a > 0 && live > 0.5 && !this.ending) {
@@ -103,7 +124,7 @@ export class GravityWellVisual extends EntityVisual {
       const k = a * dt * (1 + lv * 0.6);
       P.orbit(DEBRIS, 16 * k, em, R * 0.7, R * 1.05, [1.5, 2.6], [-R * 0.75, -R * 0.55], [0.6, 1.3], 0.2, 0.8);
       em.at(s.x, s.y - 0.4, s.z);
-      P.orbit(SPARK, 40 * k * (this.sing ? 0.45 : 1), em, R * 0.4, R * 1.0, [2.5, 4], [-R * 0.85, -R * 0.6], [-0.2, 0.3], -0.6, 0.6);
+      P.orbit(SPARK, 40 * k * (this.sing ? 1.05 : 0.53), em, R * 0.4, R * 1.0, [2.5, 4], [-R * 0.85, -R * 0.6], [-0.2, 0.3], -0.6, 0.6);
       em.at(s.x, gy + 0.2, s.z);
       P.orbit(DUST, 8 * k, em, R * 0.8, R * 1.05, [0.8, 1.4], [-R * 0.8, -R * 0.6], [0.2, 0.6], 0, 0.3);
     }
@@ -202,7 +223,40 @@ function repulseWave(sys: VfxSystem, x: number, y: number, z: number, r: number)
 }
 const REM = new Emitter();
 
+class WellTetherVisual extends EntityVisual {
+  private tetherRibbons: Ribbon[] = [];
+  protected onInit(s: FxState): void {
+    this.tetherRibbons.length = 0;
+    for (let k = 0; k < 2; k++) {
+      const r = this.ribbon(1);
+      r.tex = RibbonTex.Wind; r.noise = 0.82; r.scroll = k ? -2 : 2; r.uvScale = 0.4;
+      r.halo = [0.38, 0.14, 0.64]; r.core = [0.85, 0.42, 1.25]; r.coreWidth = 0.18;
+      r.width = 0.26; r.seed = this.rng.next(); this.tetherRibbons.push(r);
+    }
+    this.onUpdate(s);
+  }
+  protected onUpdate(s: FxState): void {
+    for (let k = 0; k < 2; k++) {
+      const r = this.tetherRibbons[k];
+      for (let i = 0; i <= 10; i++) {
+        const t = i / 10, a = t * TAU + this.age * 3.2 + k * Math.PI;
+        const w = Math.sin(t * Math.PI) * s.radius * 0.62;
+        const x = s.x + s.dx * s.length * t + s.dz * w * Math.cos(a);
+        const z = s.z + s.dz * s.length * t - s.dx * w * Math.cos(a);
+        r.setPoint(i, x, this.sys.ground(x, z) + 0.94 + w * Math.sin(a), z);
+      }
+      r.n = 11; r.alpha = 0.85 * s.power; r.commit();
+    }
+  }
+}
+
 export function registerGravityWell(sys: VfxSystem): void {
+  sys.register('wellTether', () => new WellTetherVisual());
+  sys.on('burst', 'gravityImplode', (s, ev) => {
+    const r = ev.radius, gy = s.ground(ev.x, ev.z);
+    REM.reset(); REM.at(ev.x, gy + 0.7, ev.z); REM.groundY = gy;
+    s.particles.orbit(OUT_STREAK, 18, REM, 0.68 * r, r, [0.5, 1.1], [-3.5 * r, -3 * r], [0, 0.4], 0, 0.3);
+  });
   sys.register('gravityWell', () => new GravityWellVisual());
   sys.register('debrisShard', () => new DebrisShardVisual());
   sys.on('burst', 'gravityRepulse', (s, ev) => { if (ev.t === 'burst') repulseWave(s, ev.x, ev.y, ev.z, ev.radius); });

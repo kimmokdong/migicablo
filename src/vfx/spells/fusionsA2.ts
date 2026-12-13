@@ -21,6 +21,7 @@
 //                totality). data[1] = totality flash.
 // eclipseTotality (burst) the diamond-ring flash: a 4-point star on the umbra rim + a pale gold shock ring.
 // eclipseFlare   (chain) a gold-white line disc → cursed enemy + a star burst on it.
+import { sculpt, place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -56,17 +57,25 @@ const FLARE_SPARK: PSpec = {
 const HEAT: PSpec = { life: [0.8, 1.3], size: [0.06, 0.1], speed: [0.2, 0.5], gravity: -1.2, sprite: SPR.ember, ramp: RAMP.light, ramp0: [0.8, 0.95], ramp1: 0.6, intensity: [1.6, 2.2], turb: 0.3, fadeOut: 0.5, priority: 3 };
 const RAY_HIT: PSpec = { life: [0.12, 0.18], size: [0.5, 0.7], sprite: SPR.star_4pt, rot: [0, 6.28], ramp: RAMP.light, ramp0: 0.95, ramp1: 0.8, intensity: [1.6, 2], fadeIn: 0.02, priority: 1 };
 
+// 항성 표면에서 솟아올라 다시 닿는 홍염.
+const PROMINENCE = strands(10,26,0.63,[2.4,1.25,0.21],[1.73,0.18,0.03],(i,u,w,p)=>{
+  const bow = Math.sin(Math.PI*u), h = 0.49+0.31*Math.cos(4.62*i);
+  polar(p,i*TAU/10+u*0.72,0.88+bow*h+0.043*w,(0.75*Math.sin(8.2*i)+0.08*w)*bow);
+});
+
 class ArtificialSunVisual extends EntityVisual {
+  private prominence!: MeshFx;
   private core!: MeshFx; private shell!: MeshFx; private orbits: Decal[] = []; private pool!: Decal; private lamp!: VLight; private fade = 1; private spin = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.6; this.fade = 1; this.spin = 0;
-    this.core = this.mesh(Geo.sphere(28, 18), SUN_CORE, 'add'); this.shell = this.mesh(Geo.sphere(28, 18), SUN_SHELL, 'add');
+    this.core = this.mesh(Geo.sphere(28, 18), SUN_CORE, 'add'); this.shell = this.mesh(sculpt(Geo.sphere(32, 20), 'molten'), SUN_SHELL, 'add');
     this.core.seed = this.rng.next() * 10; this.shell.seed = this.rng.next() * 10;
     this.orbits.length = 0;
     for (const r of [5, 8]) {
       const d = this.decal(DecalType.GlowRing); d.size(r); d.p2 = 0.012; d.color = [0.9, 0.62, 0.25]; d.fadeIn = 0.4; this.orbits.push(d);
     }
     this.pool = this.decal(DecalType.Glow); this.pool.color = [0.45, 0.32, 0.12]; this.pool.fadeIn = 0.4;
+    this.prominence = this.threadMesh(PROMINENCE, 1);
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.8, 0.5, 0, 14, 0.3, 1, 0.05);
     this.pose(s, 0);
   }
@@ -74,10 +83,11 @@ class ArtificialSunVisual extends EntityVisual {
   private pose(s: FxState, dt: number): void {
     const pw = clamp01(s.power + 0.3) * this.fade, fl = s.dataLen > 0 ? clamp01(s.data[0]) : 0, rise = easeOut(this.age / 0.5);
     this.spin += dt * 0.6;
-    const cr = (0.42 + 0.25 * fl) * rise * (0.3 + 0.7 * this.fade) + 0.001;
+    const cr = (0.54 + 0.32 * fl) * rise * (0.3 + 0.7 * this.fade) + 0.001;
     this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(cr); this.core.mesh.rotation.set(0, this.spin, 0);
     this.shell.mesh.position.set(s.x, s.y, s.z); this.shell.mesh.scale.setScalar(cr * 1.7); this.shell.mesh.rotation.set(0.3, -this.spin * 0.7, 0);
-    this.core.alpha = pw; this.shell.alpha = (0.45 + 0.5 * fl) * pw;
+    this.core.alpha = 0.72*pw; this.shell.alpha = (0.45 + 0.5 * fl) * pw;
+    place(this.prominence, s.x,s.y,s.z,cr*1.53,cr*1.8,this.spin*1.76,pw*(0.91+fl));
     for (const d of this.orbits) { d.x = s.x; d.z = s.z; d.alpha = 0.22 * pw; d.commit(); }
     const p = this.pool; p.x = s.x; p.z = s.z; p.size(3 + 3 * fl); p.alpha = (0.25 + 0.4 * fl) * pw; p.commit();
     this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (7 + 28 * fl) * pw; this.lamp.distance = 14 + 6 * fl;
@@ -167,16 +177,32 @@ const HAWK_SPARK: PSpec = {
 const HAWK_FLASH: PSpec = { life: [0.14, 0.18], size: [3, 3.5], sizeEnd: 1.5, sprite: SPR.star_6pt, ramp: RAMP.gravity, ramp0: 0.95, ramp1: 0.85, intensity: [1.5, 1.8], fadeIn: 0.01, priority: 0 };
 
 const HORIZONS: EventHorizonVisual[] = [];
+// 빛이 수평선 안으로 말려들면서 한쪽만 위로 휘어진다.
+const HORIZON = strands(5,62,-0.79,[1.3,0.84,1.94],[0.28,0.1,0.65],(i,u,w,p)=>{
+  const a = i*TAU/5+4.9*u;
+  polar(p,a,0.94+u*u*0.56+w*0.039,0.12+Math.max(0,Math.sin(a))*u+0.065*w);
+});
+
 class EventHorizonVisual extends EntityVisual {
+  private horizon!: MeshFx;
   private disc!: MeshFx; private rim!: Decal; private dim!: Decal; private ripples: Decal[] = []; private lensFx!: DistortFx; private fade = 1;
+  private folds: Ribbon[] = [];
   cx = 0; cz = 0; cy = 0; hr = 2.5;
   protected onInit(s: FxState): void {
     this.endDuration = 0.5; this.fade = 1;
     this.disc = this.mesh(Geo.disc(48, 2), VOID_DISC, 'alpha');
+    this.folds.length = 0;
+    for (let i = 0; i < 3; i++) {
+      const line = this.ribbon(2);
+      line.halo = [0.21, 0.06, 0.59]; line.core = [1.5, 0.72, 2.2];
+      line.width = 0.16; line.coreWidth = 0.32; line.noise = 0.26; line.tex = RibbonTex.Wind; line.scroll = -3;
+      this.folds.push(line);
+    }
     this.dim = this.decal(DecalType.Shadow); this.dim.color = [0.02, 0.0, 0.04]; this.dim.fadeIn = 0.5;
     this.rim = this.decal(DecalType.GlowRing); this.rim.p2 = 0.035; this.rim.color = [0.85, 0.6, 1.3]; this.rim.fadeIn = 0.3;
     this.ripples.length = 0;
     for (let i = 0; i < 3; i++) { const d = this.decal(DecalType.GlowRing); d.p2 = 0.02; d.color = [0.38, 0.28, 0.6]; this.ripples.push(d); }
+    this.horizon = this.threadMesh(HORIZON, 1);
     this.lensFx = this.lens(s.x, s.y, s.z, 1, 0, 0.3, 2);
     if (!HORIZONS.includes(this)) HORIZONS.push(this);
     this.pose(s, 0);
@@ -188,12 +214,26 @@ class EventHorizonVisual extends EntityVisual {
     this.cx = s.x; this.cz = s.z; this.cy = gy; this.hr = h;
     const m = this.disc.mesh; m.position.set(s.x, gy + 0.06, s.z); m.scale.set(h, 1, h); this.disc.alpha = 0.97 * pw;
     const rm = this.rim; rm.x = s.x; rm.z = s.z; rm.size(h * 1.04); rm.alpha = (0.55 + 0.1 * Math.sin(this.age * 9)) * pw; rm.commit();
+    place(this.horizon, s.x,gy+0.09,s.z,h,h*1.35,-this.age*1.35,pw*0.86);
     const dm = this.dim; dm.x = s.x; dm.z = s.z; dm.size(R); dm.alpha = 0.4 * pw; dm.commit();
     for (let i = 0; i < 3; i++) {              // slow ripples shrinking from the dilation edge into the horizon
       const t = ((this.age / 3) + i / 3) % 1, rr = R - (R - h) * t;
       const d = this.ripples[i]; d.x = s.x; d.z = s.z; d.size(rr); d.alpha = 0.3 * Math.sin(t * Math.PI) * pw; d.commit();
     }
-    this.lensFx.at(s.x, gy + 0.3, s.z); this.lensFx.u.uSize.value.set(h * 2.2, h * 2.2); this.lensFx.u.uStrength.value = 0.02 * pw;
+    // 광선은 소멸 경계에서 수평선 위로 휜 뒤 검은 중심으로 사라진다.
+    this.lensFx.at(s.x, gy + 0.3, s.z); this.lensFx.u.uSize.value.set(h * 2.6, h * 2.6);
+    this.lensFx.u.uStrength.value = (0.043 + 0.003 * Math.min(s.data[1], 5)) * pw;
+    for (let j = 0; j < this.folds.length; j++) {
+      const line = this.folds[j];
+      line.n = 28; line.alpha = pw * 0.82;
+      for (let k = 0; k < line.n; k++) {
+        const u = k / (line.n - 1), a = TAU * j / 3 + this.age * 0.74 + 4.2 * u * u;
+        const d = h * (1.52 - u * 0.85), bend = Math.sin(Math.PI * u);
+        line.setPoint(k, s.x + Math.cos(a) * d, gy + 0.1 + bend * bend * h * 0.64, s.z + Math.sin(a) * d);
+        line.pw[k] = 0.05 + bend * (0.72 + 0.23 * Math.sin(u * 15 - this.age * 8));
+      }
+      line.commit();
+    }
     if (dt <= 0 || pw < 0.05 || this.ending) return;
     em.reset(); em.groundY = gy; em.at(s.x, gy + 0.2, s.z);
     this.sys.particles.orbit(EH_DUST, 5 * dt, em, h + 1, R, [0.4, 0.7], [-2.5, -1.5], [0, 0.1], 0, 0.4);
@@ -235,6 +275,7 @@ const V_STREAK: PSpec = {
   blend: 'alpha', life: [0.3, 0.45], size: [0.25, 0.4], sprite: SPR.streak, orient: Orient.Stretch, stretch: 0.08, ramp: RAMP.venomTide, ramp0: [0.8, 0.92], ramp1: 0.75,
   intensity: [1.2, 1.4], alpha: [0.55, 0.8], additive: 0.4, fadeIn: 0.15, fadeOut: 0.5, priority: 2,
 };
+const V_DROP: PSpec = { ...V_STREAK, life: [0.28, 0.52], size: [0.11, 0.17], gravity: 11, stretch: 0.045, ramp: RAMP.poison, ground: true };
 const V_PUFF: PSpec = { ...V_CLOUD, life: [1.0, 1.6], size: [1.5, 2.2], sizeEnd: 2.2, speed: [3, 6], drag: 1.6, alpha: [0.3, 0.42], priority: 1 };
 
 class VenomHurricaneVisual extends EntityVisual {
@@ -278,10 +319,12 @@ class VenomArmVisual extends EntityVisual {
     for (let k = 0; k < 3; k++) {
       const r = k === 0 ? this.band : k === 1 ? this.wall : this.wind;
       for (let i = 0; i < n; i++) {
-        const y = sys.ground(X[i], Z[i]) + (k === 1 ? 0.75 : 0.05 + 0.02 * k); r.setPoint(i, X[i], y, Z[i]);
+        const phase = i*1.33 - this.age*5.6, lift = Math.sin(phase)*0.46;
+        const y = sys.ground(X[i], Z[i]) + (k === 0 ? 0.05 : k === 1 ? 0.76+lift : 1.16-lift);
+        r.setPoint(i, X[i]+(k ? 0.31*Math.cos(phase) : 0), y, Z[i]);
         const u = i / (ARM_N - 1); r.pw[i] = Math.min(1, u * 6) * Math.min(1, (1 - u) * 5 + 0.15);
       }
-      r.n = n; r.width = W * (k === 0 ? 1.0 : k === 1 ? 0.75 : 0.3); r.alpha = (k === 0 ? 0.78 : k === 1 ? 0.6 : 0.35) * pw; r.commit();
+      r.n = n; r.width = W * (k === 0 ? 1.0 : k === 1 ? 0.61 : 0.22); r.alpha = (k === 0 ? 0.78 : k === 1 ? 0.54 : 0.84) * pw; r.commit();
     }
     if (dt <= 0 || pw < 0.05 || this.ending) return;
     // clouds and streaks blowing along the rotation (tangent around the player = the centre)
@@ -296,7 +339,10 @@ class VenomArmVisual extends EntityVisual {
       const x = X[i], z = Z[i], rx = x - cx, rz = z - cz, rl = Math.hypot(rx, rz) || 1, tx = -rz / rl, tz = rx / rl, gy = sys.ground(x, z), v = om * rl;
       em.groundY = gy; em.at(x, gy + 0.7, z); em.vx = tx * v * 0.95; em.vy = 0.1; em.vz = tz * v * 0.95;
       P.disc(V_CLOUD, 4 * W * dt, em, W * 0.7);
-      if (i & 1) { em.y = gy + 1.1; P.disc(V_LIME, 2 * W * dt, em, W * 0.6); }
+      if (i & 1) { em.y = gy + 1.1; P.disc(V_LIME, 2 * W * dt, em, W * 0.6);
+        em.vx = -tx * 4; em.vz = -tz * 4; em.vy = 1.6;
+        P.disc(V_DROP, 4 * dt, em, W * 0.32);
+      }
       else { em.vx = tx * v * 1.3; em.vz = tz * v * 1.3; em.y = gy + 0.5; P.disc(V_STREAK, 4 * W * dt, em, W * 0.8); }
     }
   }
@@ -321,14 +367,24 @@ const UMBRA_WISP: PSpec = {
 };
 const FLARE_HIT: PSpec = { life: [0.2, 0.28], size: [0.9, 1.2], sizeEnd: 0.4, sprite: SPR.star_6pt, rot: [0, 6.28], ramp: RAMP.light, ramp0: 0.95, ramp1: 0.8, intensity: [1.8, 2.2], fadeIn: 0.01, priority: 1 };
 
+// 일식 가장자리에서 드러나는 불규칙한 금빛 광선.
+const BAILEYS = strands(34,10,0.52,[2.1,1.48,0.65],[0.66,0.24,0.86],(i,u,w,p)=>{
+  const length = 0.14+0.48*Math.pow(0.5+0.5*Math.cos(i*9.2),3);
+  polar(p,i*TAU/34+w*(0.049-0.04*u)+u*0.13,0.98+u*length,0.02+0.17*u*u);
+});
+
 class EclipseVisual extends EntityVisual {
-  private umbra!: Decal; private edge!: Decal; private corona!: Decal; private disc!: MeshFx; private rim!: MeshFx; private lamp!: VLight; private fade = 1;
+  private baileys!: MeshFx;
+  private crescent!: Ribbon; private umbra!: Decal; private edge!: Decal; private corona!: Decal; private disc!: MeshFx; private rim!: MeshFx; private lamp!: VLight; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.5; this.fade = 1;
     this.umbra = this.decal(DecalType.Shadow); this.umbra.color = [0.02, 0.0, 0.04]; this.umbra.fadeIn = 0.4;
     this.corona = this.decal(DecalType.GlowRing); this.corona.color = [0.75, 0.6, 0.3]; this.corona.fadeIn = 0.4;
     this.edge = this.decal(DecalType.GlowRing); this.edge.p2 = 0.03; this.edge.color = [1.2, 0.95, 0.5]; this.edge.fadeIn = 0.3;
+    const c = this.crescent = this.ribbon(1);
+    c.tex = RibbonTex.Plain; c.facing = Facing.Ground; c.halo = [1.58, 0.8, 0.17]; c.core = [2.1, 1.48, 0.68]; c.coreWidth = 0.42;
     this.disc = this.mesh(Geo.disc(40, 2), ECL_DISC, 'alpha'); this.rim = this.mesh(Geo.ring(0.92, 48, 1), ECL_RIM, 'add');
+    this.baileys = this.threadMesh(BAILEYS, 1);
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.85, 0.55, 0, 10, 0.2, 2);
     this.pose(s, 0);
   }
@@ -340,10 +396,19 @@ class EclipseVisual extends EntityVisual {
     const ed = this.edge; ed.x = s.x; ed.z = s.z; ed.size(u * 1.02); ed.alpha = (0.25 + 0.12 * br + 0.9 * fl) * pw; ed.commit();
     // corona: a pale gold band from the umbra edge out to R
     const co = this.corona; co.x = s.x; co.z = s.z; co.size(R); co.p2 = Math.max(0.04, (R - u) / R * 0.5); co.alpha = (0.1 + 0.05 * (1 - br) + 0.35 * fl) * pw; co.commit();
-    // the hovering disc (its size follows the umbra): solid black, only a thin gold rim; the halo is the totality flash only
+    // 빛을 가리는 원판과 초승달. 개기 순간에는 가느다란 금환만 남긴다.
     const dr = (0.75 + 0.25 * u) * pw + 0.001;
-    this.disc.mesh.position.set(s.x, s.y, s.z); this.disc.mesh.scale.set(dr, 1, dr); this.disc.alpha = pw;
-    this.rim.mesh.position.set(s.x, s.y + 0.01, s.z); this.rim.mesh.scale.set(dr * 1.04, 1, dr * 1.04); this.rim.alpha = (0.45 + 0.2 * br + 1.2 * fl) * pw;
+    const gap = (1 - fl) * (0.45 - br * 0.28), c = this.crescent;
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI * (0.5 + i / 16), w = Math.max(0, -Math.cos(a));
+      const r = dr * (1 - gap * 0.42 * w);
+      c.setPoint(i, s.x + Math.cos(a) * r, s.y + 0.06, s.z + Math.sin(a) * r);
+      c.pw[i] = w;
+    }
+    c.n = 17; c.width = gap * dr * 0.66; c.alpha = (1 - fl) * pw; c.commit();
+    this.disc.mesh.position.set(s.x + gap * dr, s.y + 0.03, s.z); this.disc.mesh.scale.set(dr, 1, dr); this.disc.alpha = pw;
+    this.rim.mesh.position.set(s.x, s.y + 0.01, s.z); this.rim.mesh.scale.set(dr * 1.04, 1, dr * 1.04); this.rim.alpha = (0.65 + 0.22 * br + 1.2 * fl) * pw;
+    place(this.baileys, s.x,s.y+0.018,s.z,dr,dr,-this.age*0.18,pw*(0.54+fl*0.86));
     this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (3 + 22 * fl) * pw;
     if (dt <= 0 || pw < 0.05 || this.ending) return;
     const P = this.sys.particles;

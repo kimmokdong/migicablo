@@ -29,6 +29,8 @@ import * as pois from './pois';
 import * as boss from './boss';
 import * as environment from './environment';
 import * as offers from './offers';
+import { starterDraft } from './starters';
+import { researchLevels } from '../data/research';
 import * as combat from './combat';
 import * as deaths from './deaths';
 import * as enemyAI from './enemyAI';
@@ -48,6 +50,8 @@ const EXPLORE_STEP = 8;        // visited grid spacing (m)
 const EXPLORE_R = 40;          // cells within this radius of a visited grid point count as explored
 
 export class Sim implements SimApi {
+  private starters: string[] = [];
+  get starterChoices(): readonly string[] { return this.starters; }
   readonly config: RunConfig;
   readonly ctx: SimCtx;
   private timeOffset = 0;
@@ -59,6 +63,8 @@ export class Sim implements SimApi {
   readonly dev: SimApi['dev'];
 
   constructor(cfg: RunConfig) {
+    const research = researchLevels(cfg.research);
+    if (cfg.research) cfg = { ...cfg, research };
     this.config = cfg;
     const world = cfg.world;
     const streams = new RngStreams(cfg.seed);
@@ -69,7 +75,7 @@ export class Sim implements SimApi {
     const progress: Progress = {
       instability: 0, sealsActivated: 0, sealsRequired: OBJECTIVES?.requiredSeals ?? 3,
       coreOpen: false, bossActive: false, bossDefeated: false, collapse: false, runOver: false, victory: false,
-      wardsRemoved: 0, resonanceBoostT: 0, eliteCatalystPity: 0,
+      wardsRemoved: 0, resonanceBoostT: 0,
     };
     const stats: RunStats = {
       time: 0, kills: 0, killsByFamily: {}, damageBySpell: {}, statusCounts: {}, reactionCounts: {}, timeline: [],
@@ -114,9 +120,14 @@ export class Sim implements SimApi {
     ctx.player.hp = ctx.player.maxHp;
     ctx.player.mana = ctx.player.maxMana;
     spells.syncAutoSlots(ctx);
-    spells.grantSpell(ctx, ch.startSpell, 1);
-    for (const id of ch.extraStartSpells ?? []) spells.grantSpell(ctx, id, 1);
-    for (const s of cfg.dev?.startSpells ?? []) spells.grantSpell(ctx, s.id, s.level);
+    ctx.player.rerolls += research.reroll;
+    ctx.player.banishes += research.banish;
+    if (cfg.chooseStarter) this.starters = starterDraft(cfg.seed, ctx.offers.pool, world.environment, research.choice > 0);
+    else {
+      spells.grantSpell(ctx, ch.startSpell, 1 + research.starter);
+      for (const id of ch.extraStartSpells ?? []) spells.grantSpell(ctx, id, 1);
+      for (const s of cfg.dev?.startSpells ?? []) spells.grantSpell(ctx, s.id, s.level);
+    }
 
     // exploration bitmaps
     const n = world.cells;
@@ -146,6 +157,11 @@ export class Sim implements SimApi {
         const i = director.spawnEnemyOfType(ctx, idx, x, z, opts);
         if (i < 0) return;
         const e = ctx.enemies;
+        // 갤러리는 표적 사망으로 레벨업·카드 선택 연출이 끼어들지 않게 한다.
+        if (opts?.galleryHp !== undefined) {
+          e.xp[i] = 0;
+          if (opts.galleryHp > 0) e.hp[i] = e.maxHp[i] = Math.max(e.maxHp[i], opts.galleryHp);
+        }
         if (opts?.ward !== undefined) { e.ward[i] = Math.max(0, Math.min(REACTION_COUNT, opts.ward | 0)); e.wardDmg[i] = 0; }
         if (opts?.innate !== undefined) { e.innate[i] = Math.max(0, Math.min(3, opts.innate | 0)); e.innateT[i] = INNATE.reprime; }
       },
@@ -184,15 +200,41 @@ export class Sim implements SimApi {
         if (ctx.offers.pending?.cards[0]?.key === key) { ctx.offers.pending = null; ctx.offers.active = null; return false; }   // did not apply: never leave it open
         return true;
       },
+      // ---- spell gallery (src/ui/gallery)
+      setDummies(v) { ctx.dev.dummies = v; },
+      setUndying(v) { ctx.dev.undying = v; },
+      clearField() {
+        // every spell-owned effect (projectiles, zones, summons) and every dynamic world object with its visual
+        // (puddles, ice sheets, clouds, burning ground); static world objects and POI effects stay
+        for (const f of ctx.fx.active) if (f.alive && f.spellId) ctx.fx.kill(f);
+        for (const o of ctx.env?.objs ?? []) {
+          if (!o.alive || !o.dynamic) continue;
+          if (o.fx && o.fx.id === o.fxId) ctx.fx.kill(o.fx);
+          if (o.stateFx && o.stateFx.id === o.stateFxId) ctx.fx.kill(o.stateFx);
+          o.alive = false;
+        }
+      },
     };
   }
 
   // ---- SimApi read-only facade
   get time(): number { return this.ctx.time; }
-  get paused(): boolean { return this.ctx.offers.pending !== null; }
+  get paused(): boolean { return this.starters.length > 0 || this.ctx.offers.pending !== null; }
+
+  chooseStarter(id: string): boolean {
+    if (!this.starters.includes(id) || !spells.grantSpell(this.ctx, id, 1 + (this.config.research?.starter ?? 0))) return false;
+    this.starters = [];
+    this.refreshViews();
+    return true;
+  }
   get player(): PlayerState { return this.ctx.player; }
   get enemies(): EnemyStore { return this.ctx.enemies; }
   get pickups(): PickupStore { return this.ctx.pickups; }
+  environmentActive(index: number): boolean {
+    // 정적 지점은 소모되어도 배열 앞부분의 자리를 유지한다. 동적 지점만 뒤에서 정리된다.
+    const o = this.ctx.env.objs[index];
+    return !!o && !o.dynamic && o.alive && o.consumed <= 0;
+  }
   get fx(): readonly FxEntity[] { return this.ctx.fx.active; }
   get instability(): number { return this.ctx.progress.instability; }
   get sealsActivated(): number { return this.ctx.progress.sealsActivated; }
@@ -204,7 +246,6 @@ export class Sim implements SimApi {
   get stats(): RunStats { return this.ctx.stats; }
   get elementPool(): readonly ElementId[] { return offers.elementPool(this.ctx); }
   get collapseIn(): number { return OBJECTIVES_COLLAPSE_AT - this.ctx.time; }
-  useCatalyst(): boolean { return offers.useCatalyst(this.ctx); }
   setAutoCast(slot: number, on: boolean): void { spells.setAutoCast(this.ctx, slot, on); this.refreshViews(); }
   swapSlots(a: number, b: number): void { spells.swapSlots(this.ctx, a, b); this.refreshViews(); }
   // ---- stat preview (read-only; sim/statRows.ts)
@@ -224,7 +265,7 @@ export class Sim implements SimApi {
 
   step(raw: InputState): void {
     const ctx = this.ctx;
-    if (ctx.offers.pending !== null || ctx.progress.runOver) return;
+    if (this.paused || ctx.progress.runOver) return;
     // sanitise input (NaN -> 0, length <= 1)
     const inp = this.input;
     let mx = Number.isFinite(raw.moveX) ? raw.moveX : 0, mz = Number.isFinite(raw.moveZ) ? raw.moveZ : 0;
@@ -237,7 +278,7 @@ export class Sim implements SimApi {
     ci.hasAim = Number.isFinite(raw.targetX) && Number.isFinite(raw.targetZ);
     if (ci.hasAim) { ci.aimX = raw.targetX as number; ci.aimZ = raw.targetZ as number; }
     ci.legacy = raw.cast === undefined;
-    ci.held = ci.legacy ? 0 : ((raw.cast as number) | 0) & 31;
+    ci.held = ci.legacy ? 0 : ((raw.cast as number) | 0) & ((1 << spells.MAX_SPELL_SLOTS) - 1);
 
     ctx.events.beginStep();
     ctx.tick++;

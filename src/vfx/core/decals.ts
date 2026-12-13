@@ -9,6 +9,7 @@ import { VFX_COMMON } from './glsl';
 export const enum DecalType {
   Glow = 0, Sigil = 1, Scorch = 2, Frost = 3, Cracks = 4, TeleCircle = 5, TeleRing = 6, TeleRect = 7, TeleCone = 8,
   FireRing = 9, Puddle = 10, Shock = 11, Shadow = 12, GlowRing = 13, Wet = 14,
+  Cast = 15, Miasma = 16,
 }
 const ALPHA_TYPES = new Set<number>([DecalType.Scorch, DecalType.Frost, DecalType.TeleCircle, DecalType.TeleRing, DecalType.TeleRect, DecalType.TeleCone, DecalType.Shadow, DecalType.Wet]);
 export function decalIsAlpha(t: DecalType): boolean { return ALPHA_TYPES.has(t); }
@@ -50,7 +51,32 @@ const FRAG = /* glsl */ `
 ${VFX_COMMON}
 varying vec2 vL; varying vec4 vCol; varying vec4 vP; varying vec4 vT; varying vec3 vCol2; varying vec2 vW; varying vec2 vH;
 const float TAU = 6.2831853;
-float aaLine(float d, float w) { float fw = fwidth(d) * 1.2; return 1.0 - smoothstep(w, w + fw, abs(d)); }
+float aaLine(float d, float w) { float fw = max(0.0001, fwidth(d)); return 1.0 - smoothstep(w, w + fw, abs(d)); }
+float falloff(float d) { return exp(-d*d); }
+
+// 발밑의 별자리. 바깥 눈금과 안쪽 별이 반대로 돌면서 원소 문양이 잠깐 드러난다.
+vec3 castSeal(float r, float ang, float age, float element, vec3 light, vec3 accent) {
+  float open = 1.0 - pow(1.0 - smoothstep(0.0, 0.24, age), 2.0);
+  float d = r / (0.56 + 0.39*open + 0.05*age);
+  float n = 4.0 + mod(element, 5.0);
+  float turn = ang + 0.72*age;
+  float sector = TAU / n;
+  float a = mod(turn + sector*0.5,sector) - sector*0.5;
+  vec2 p = d*vec2(cos(a),abs(sin(a)));
+  float star = aaLine(p.x + p.y*1.36 - 0.745, 0.004) * smoothstep(0.36,0.46,d);
+  float cut = abs(p.x-0.835) + p.y*1.55;
+  float gem = aaLine(cut-0.107,0.007) + 0.74*(1.0-smoothstep(0.012,0.049,cut));
+  float ticks = 1.0 - smoothstep(0.02,0.16,abs(fract((ang-1.4*age)*n*6.0/TAU)-0.5));
+  float ring = aaLine(d-0.801,0.007) + 0.65*aaLine(d-0.9,0.004)
+             + ticks*(1.0-smoothstep(0.016,0.036,abs(d-0.851)));
+  float arc = smoothstep(-0.32,0.22,cos(turn*n+age*2.5));
+  float sweep = 0.63 + 0.37*cos(ang*2.0-age*7.0);
+  float dissolve = 1.0 - smoothstep(0.63,1.0,age + 0.08*sin(3.0*ang));
+  float shade = (0.52*star+0.7*ring+0.52*aaLine(d-0.5,0.008)*arc)*sweep;
+  float halo = falloff((d-0.8)*7.0);
+  return (light*(shade+0.103*halo) + accent*(gem + 0.55*ring*arc)) * dissolve
+       * (1.0-smoothstep(0.94,0.99,d)) * smoothstep(0.29,0.41,d);
+}
 void main() {
   float type = vT.x, cell = vT.y, seed = vT.z, t01 = vT.w;
   float r = length(vL);
@@ -79,7 +105,11 @@ void main() {
     float cr = texture2D(tNoise2, vW * 0.09 + seed * 0.7).b;
     float heat = vP.x * (1.0 - smoothstep(0.1, 0.75, e));
     vec3 ember = vCol2 * cr * heat * (0.6 + 0.4 * sin(t * 3.0 + n * 12.0));
-    rgb = vCol.rgb * a + ember;
+    float fissure = texture2D(tNoise2, vW * 0.205 + vec2(seed)).b;
+    float charcoal = smoothstep(0.37,0.71,texture2D(tNoise,vW*0.52+seed).g);
+    a *= 0.79+0.21*charcoal;
+    rgb = vCol.rgb * a * (0.8+0.38*charcoal) + ember
+        + vCol2*fissure*heat*0.58 + vec3(0.41,0.058,0.008)*cr*falloff((e-0.6)*7.0)*vP.x;
   } else if (type < 3.5) {                            // Frost creep (alpha + additive sparkle)
     float n = texture2D(tNoise, vW * 0.15 + seed).r;
     float e = r + (n - 0.5) * 0.4;
@@ -88,8 +118,12 @@ void main() {
     float cr = texture2D(tNoise2, vW * 0.22 + seed).b;
     float wo = texture2D(tNoise, vW * 0.35 + seed * 1.3).g;
     a = m * (0.12 + 0.6 * cr + 0.18 * wo) * 0.8;
-    float sp = pow(texture2D(tNoise, vW * 1.7 + floor(t * 6.0) * 0.13).g, 8.0) * 6.0;
-    rgb = vCol.rgb * a + vCol2 * (cr * 0.6 + sp) * m;
+    float sp = pow(texture2D(tNoise, vW*1.7).g, 7.0) * (1.5+1.5*sin(t*4.0+wo*31.0));
+    float split = abs(sin(3.0*ang + seed + 0.19*(wo-0.5)));
+    float vein = falloff(split*r*42.0) * smoothstep(0.05,0.32,r);
+    float tip = falloff((grow-e-0.105)*19.0);
+    a *= 0.72 + 0.28*wo;
+    rgb = vCol.rgb*a + vCol2*(cr*0.5 + sp + vein*(0.16+0.35*cr) + tip*wo*0.27)*m;
   } else if (type < 4.5) {                            // Glowing cracks
     float cr = texture2D(tNoise2, vW * 0.08 + seed).b;
     float m = (1.0 - smoothstep(vP.x - 0.25, vP.x, r)) * (1.0 - smoothstep(0.85, 1.0, r));
@@ -119,15 +153,18 @@ void main() {
       fill = 1.0 - smoothstep(vP.x - 0.03, vP.x, r);
       line = max(aaLine(r - 0.985, 0.012) * step(aa, hang), aaLine((aa - hang) * r, 0.015) * step(r, 1.0));
     }
-    float pulse = 0.85 + 0.15 * sin(t * 9.0);
-    // Readability over drama: a crisp outline carries the shape; the fill is faint so many overlapping telegraphs do not
-    // paint the ground solid red (late-game review 2026-12-10). The wind-up fill is the only part that gets denser.
-    float fa = inside * (0.045 + 0.2 * fill * pulse);
-    a = max(fa, line * 0.9);
-    rgb = vCol.rgb * (fa * 0.9 + line * 1.9);
+    // 위험 범위는 유지하고 실제 예고 진행률에 맞춘 가느다란 앞선을 더한다.
+    float progress = type < 5.5 || type > 7.5 ? r :
+      (type < 6.5 ? (1.0-r)/max(1.0-vP.z,0.01) : vL.y*0.5+0.5);
+    float edge = aaLine(progress-vP.x,0.007)*inside*smoothstep(0.02,0.14,vP.x);
+    float beat = smoothstep(0.7,1.0,vP.x);
+    float fa = inside*(0.041 + fill*(0.126+0.048*beat));
+    a = max(fa+edge*0.14, line*0.90);
+    rgb = vCol.rgb*(fa*0.93 + line*(1.6+0.49*beat) + edge*0.52)
+        + vec3(0.16,0.038,0.009)*edge*beat;
   } else if (type < 9.5) {                            // Fire ring (additive, flames run around the circle)
     float w = max(vP.z, 0.02), rc = 1.0 - w;
-    float band = exp(-pow((r - rc) / w, 2.0) * 2.0);
+    float band = falloff((r - rc) / w * 1.414);
     float au = ang / TAU;
     float n1 = texture2D(tNoise2, vec2(au * 6.0 + t * vP.w * 0.2 + seed, r * 1.2 - t * 0.9)).r;
     float n2 = texture2D(tNoise, vec2(au * 4.0 - t * 0.05 + seed, r * 0.8 - t * 0.5)).r;
@@ -137,33 +174,55 @@ void main() {
   } else if (type < 10.5) {                           // Puddle shimmer
     float c = texture2D(tNoise2, vW * 0.25 + vec2(t * 0.03, t * 0.02)).a;
     float c2 = texture2D(tNoise2, vW * 0.18 - vec2(t * 0.02, -t * 0.035)).a;
-    a = (1.0 - smoothstep(0.7, 1.0, r)) * (c * c2) * 1.5;
+    float flow = texture2D(tNoise, vW*0.24+seed).r;
+    float d = r + 0.19*(flow-0.5);
+    float ripple = falloff((d-0.78)*31.0)*(0.3+0.7*c2) + falloff((d-fract(t*0.61+seed)*0.8)*42.0)*0.28;
+    a = (1.0 - smoothstep(0.65,1.0,r)) * (c*c2*1.31 + ripple*0.47);
     rgb = vCol.rgb * a;
   } else if (type < 11.5) {                           // Shock ring (expands over life)
     float e = 1.0 - pow(1.0 - t01, 3.0);
     float rr = mix(vP.z, 1.0, e);
-    float th = vP.w * (1.0 - t01 * 0.6);
-    a = exp(-pow((r - rr) / max(th, 0.005), 2.0)) * (1.0 - t01);
-    rgb = vCol.rgb * a;
+    float th = max(vP.w * (1.0 - t01*0.6), 0.005);
+    float n = texture2D(tNoise, vW*0.59+seed).g;
+    float d = (r-rr)/th;
+    float crest = aaLine(r-rr,th*0.12);
+    float wake = falloff((d+1.67+0.65*n)*1.45)*smoothstep(0.24,0.68,n);
+    a = (0.69*falloff(d)+0.63*crest+0.39*wake)*(1.0-t01)*(1.0-smoothstep(0.99,1.0,r));
+    rgb = vCol.rgb*a;
   } else if (type < 12.5) {                           // Soft shadow / darkening
     a = (1.0 - smoothstep(0.15, 1.0, r));
     a *= a;
     rgb = vCol.rgb * a;
   } else if (type < 13.5) {                          // Glow ring
     float w = max(vP.z, 0.02);
-    a = exp(-pow((r - (1.0 - w)) / w, 2.0) * 2.0);
+    float d = (r - (1.0 - w))/w;
+    float breaks = 0.5 + 0.5*cos(ang*8.0 - t*1.53 + seed);
+    a = 0.53*falloff(d*1.26) + aaLine(r-1.0+w,w*0.093)*(0.46+0.38*breaks)
+      + 0.31*aaLine(r-1.0+w*1.91,w*0.042)*smoothstep(0.27,0.58,breaks);
     rgb = vCol.rgb * a;
-  } else {                                            // Wet patch (alpha): darkened ground + thin rim + drifting glint
+  } else if (type < 14.5) {                           // Wet patch
     float n = texture2D(tNoise, vW * 0.3 + seed * 3.7).r;
     float n2 = texture2D(tNoise, vW * 0.9 - seed * 1.3).g;
     float e = r + (n - 0.5) * 0.32 + (n2 - 0.5) * 0.06;
     float m = 1.0 - smoothstep(0.8, 0.95, e);
-    float rim = exp(-pow((e - 0.875) / 0.03, 2.0));
+    float rim = falloff((e - 0.875) / 0.03);
     float c = texture2D(tNoise2, vW * 0.22 + vec2(t * 0.025, t * 0.017)).a;
     float c2 = texture2D(tNoise2, vW * 0.17 - vec2(t * 0.018, -t * 0.03)).a;
     float gl = pow(c * c2, 1.5) * 2.5 * m * (1.0 - smoothstep(0.3, 1.0, e));
     a = m * 0.4 * vP.x;
     rgb = vCol.rgb * a + vCol2 * (gl + rim * 0.35 * m);
+  } else if (type < 15.5) {
+    rgb = castSeal(r,ang,t01,cell,vCol.rgb,vCol2);
+  } else {
+    // 지면을 타고 흐르는 독기. 독안개 아래쪽에서 증기가 끓어오르는 모양.
+    vec2 flow = vL*1.72 + vec2(seed,0.13*t);
+    float n = texture2D(tNoise,flow).r;
+    float fog = texture2D(tNoise,flow*1.46+0.22*n-vec2(0.093,0.25)*t).g;
+    float rim = r + 0.13*(n-0.5);
+    float streak = falloff((rim-0.82-0.11*fog)*28.0);
+    float vein = falloff((fog+0.18*n-0.63)*22.0);
+    float m = (1.0-smoothstep(0.81,1.0,r))*smoothstep(0.11,0.52,r);
+    rgb = vCol.rgb*m*(0.31*fog+0.64*vein*n+0.87*streak) + vCol2*streak*fog*m;
   }
   a *= vCol.a; rgb *= vCol.a;
   if (a < 0.002 && dot(rgb, rgb) < 1e-6) discard;
@@ -266,8 +325,14 @@ export class DecalPool {
   }
   flush(): void {
     if (this.dMax < 0) return;
-    this.buf.clearUpdateRanges();
-    this.buf.addUpdateRange(this.dMin * STRIDE, (this.dMax - this.dMin + 1) * STRIDE);
+    // GPU 업로드 전 재갱신 시 기존 삭제 구간과 새 변경 구간을 합친다.
+    const pending = this.buf.updateRanges[0];
+    const start = this.dMin * STRIDE, end = (this.dMax + 1) * STRIDE;
+    if (pending) {
+      const first = Math.min(pending.start, start);
+      pending.count = Math.max(pending.start + pending.count, end) - first;
+      pending.start = first;
+    } else this.buf.addUpdateRange(start, end - start);
     this.buf.needsUpdate = true; this.dMin = Infinity; this.dMax = -1;
   }
   clear(): void { for (const d of this.decals) if (d.active) this.free(d); this.timed.length = 0; }

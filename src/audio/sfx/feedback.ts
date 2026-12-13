@@ -43,37 +43,71 @@ export function feedbackRecipes(): Recipe[] {
       crackle(30, 3.5, 0.5, bp(1800, 0.7), { at: 0.2, fade: 1 }), bell(N(50), [1, 2.76, 5.4, 8.9], 0.4, E(4.5)), osc('sawtooth', 73.4, 55, 0.3, E(3.5, 0.3), { stack: [-15, 15], filter: lp(800, 150, 3.5) })] });
 
   // ---- reactions (each a distinct signature) ----
-  add({ id: 'rx.electrocute', dur: 1, stereo: true, vol: 0.75, send: 0.2, prio: 3, max: 3, gap: 0.06, group: 'reaction',
+  add({ id: 'rx.conductiveSurge', dur: 1, stereo: true, vol: 0.75, send: 0.2, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [crackle(500, 0.7, 0.8, hp(3000), { fade: 1 }), osc('sawtooth', 120, 90, 0.4, E(0.6, 0.005), { comb: { ms: 4.2, fb: 0.8 }, filter: lp(4000), trem: { rate: 30, depth: 0.8 } }),
       noise('white', 1, E(0.012, 0.0005), hp(3000), { shape: 6 }), bubbles(6, 0.3, 600, 1400, 0.3)] });
   add({ id: 'rx.steamBurst', dur: 1.5, stereo: true, vol: 0.8, send: 0.3, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [noise('white', 1, E(1.2, 0.008), hp(1800, 4500, 1)), thump(110, 40, 0.9, 0.35), noise('brown', 0.6, E(0.2, 0.003), lp(900)), bubbles(10, 0.4, 400, 1200, 0.3)] });
-  add({ id: 'rx.toxicBlast', dur: 1.4, stereo: true, vol: 0.8, send: 0.25, prio: 3, max: 3, gap: 0.06, group: 'reaction',
+  add({ id: 'rx.toxicDetonation', dur: 1.4, stereo: true, vol: 0.8, send: 0.25, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [noise('brown', 1, E(0.5, 0.003), lp(1200, 200, 0.5), { shape: 3 }), bubbles(30, 0.9, 140, 700, 0.6, { rise: 1.4, bd: 0.1 }), noise('white', 0.5, E(0.9, 0.02), bp(5000, 1)), thump(100, 38, 0.9, 0.4)] });
   add({ id: 'rx.shatter', dur: 1.3, stereo: true, vol: 0.8, send: 0.3, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [noise('white', 1, E(0.04, 0.0006), hp(2000), { shape: 5 }), grains(70, 0.7, 2000, 10000, 0.6, { gd: 0.02, fall: 1.2, spread: 0.8, wave: 'triangle' }),
       bell(980, [1, 1.47, 2.09, 2.56, 3.8], 0.4, E(1.1), { spread: 0.015 }), thump(130, 55, 0.6, 0.2)] });
-  add({ id: 'rx.purgeBurst', dur: 1.8, stereo: true, vol: 0.75, send: 0.45, prio: 3, max: 3, gap: 0.06, group: 'reaction',
+  add({ id: 'rx.purgingFlare', dur: 1.8, stereo: true, vol: 0.75, send: 0.45, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [whoosh(800, 8000, 0.5, 0.5, { color: 'white', rise: 0.7 }), bell(N(74), [1, 2, 3, 4], 0.4, E(1.4), { at: 0.32 }), bell(N(78), [1, 2, 3], 0.3, E(1.3), { at: 0.34 }),
       bell(N(81), [1, 2, 3], 0.3, E(1.2), { at: 0.36 }), grains(30, 1, 5000, 11000, 0.35, { at: 0.32, fall: 1 })] });
-  add({ id: 'rx.thermalShock', dur: 1.3, stereo: true, vol: 0.8, send: 0.3, prio: 3, max: 3, gap: 0.06, group: 'reaction',
+  add({ id: 'rx.thermalCrack', dur: 1.3, stereo: true, vol: 0.8, send: 0.3, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [noise('white', 0.9, E(0.8, 0.004), hp(2500, 6000, 0.6)), noise('white', 1, E(0.03, 0.0008), hp(2200), { shape: 5, at: 0.06 }),
       grains(30, 0.4, 2500, 9000, 0.5, { at: 0.06, gd: 0.02 }), thump(120, 42, 0.8, 0.35)] });
   add({ id: 'rx.flashFreeze', dur: 1.1, vol: 0.65, send: 0.3, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [crackle(260, 0.5, 0.6, hp(4500)), bell(2200, [1, 2.76, 5.4], 0.5, E(0.9)),osc('sine', 3300, 1400, 0.2, E(0.6, 0.005)), noise('white', 0.3, swell(0.2, 0.5), hp(7000))] });
-  add({ id: 'rx.slam', dur: 1.3, stereo: true, vol: 0.85, send: 0.25, prio: 3, max: 3, gap: 0.06, group: 'reaction',
+  add({ id: 'rx.gravitySlam', dur: 1.3, stereo: true, vol: 0.85, send: 0.25, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [noise('pink', 0.5, swell(0.12, 0.02), bp(2500, 1.5, 300, 0.12)), thump(95, 26, 1.2, 0.6, { at: 0.12 }), ...scaleLayers(pal.earth.impact(0.5), 0.6, 0.12)] });
   add({ id: 'rx.wildfire', dur: 1.2, stereo: true, vol: 0.7, send: 0.2, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [whoosh(400, 2600, 0.8, 0.7, { color: 'brown', q: 1 }), crackle(120, 1, 0.6, bp(3000, 1), { fade: 1 }), whoosh(900, 4000, 0.4, 0.5, { at: 0.1 })] });
+  // 연쇄 반응은 한 타격보다 또렷하되 긴 시전음과 겹치지 않게 짧은 원소 레이어를 쓴다.
+  const reaction = (id: string, dur: number, layers: Recipe['layers'], vol = 0.62, gap = 0.08): void =>
+    add({ id: 'rx.' + id, dur, layers, vol, gap, send: 0.2, prio: 3, max: 2, variants: 2, group: 'reaction' });
+  reaction('overload', 0.8, [
+    ...pal.lightning.hit(), thump(180, 42, 1, 0.35, { at: 0.04 }), crackle(180, 0.45, 0.6, bp(1700, 1), { fade: 1 })]);
+  reaction('crystalConduct', 0.72, [
+    ...pal.lightning.hit(), bell(1450, [1, 2.76, 5.4], 0.6, E(0.6), { at: 0.025 }), ...scaleLayers(pal.ice.hit(), 0.5, 0.1)]);
+  reaction('crushingSpire', 0.78, [
+    ...pal.earth.hit(), crackle(90, 0.35, 0.85, bp(970, 1), { fade: 1 }), thump(120, 33, 1, 0.55, { at: 0.09 })]);
+  reaction('mudRoot', 0.72, [
+    ...pal.water.hit(), bubbles(10, 0.32, 100, 380, 0.8), ...scaleLayers(pal.earth.hit(), 1.2, 0.13)]);
+  reaction('refraction', 0.87, [
+    ...pal.ice.hit(), ...[74, 81, 90].map((n, i) => bell(N(n), [1, 2, 3], 0.4, E(0.6), { at: 0.045 * i }))]);
+  reaction('curseDischarge', 0.86, [
+    ...pal.dark.hit(), fm(360, 1.41, 5, 0.45, E(0.6), { f1: 56 }), ...scaleLayers(pal.lightning.hit(), 1, 0.11)]);
+  reaction('windChill', 0.66, [
+    whoosh(800, 6000, 0.65, 0.42, { rise: 0.35 }), ...scaleLayers(pal.ice.status(), 0.7, 0.12)], 0.51);
+  reaction('corrosiveSpread', 0.82, [
+    ...pal.water.hit(), bubbles(17, 0.48, 200, 950, 0.55), noise('white', 0.35, swell(0.12, 0.55), hp(3800))]);
+  reaction('blight', 0.75, [
+    ...pal.poison.hit(), formant(88, 'u', 0.52, swell(0.07, 0.55), { stack: [-7, 7] }), ...scaleLayers(pal.dark.hit(), 0.7, 0.08)]);
+  reaction('magnetize', 0.8, [
+    ...pal.gravity.hit(), osc('triangle', 700, 85, 0.4, E(0.58), { trem: { rate: 22, depth: 0.8 } }), ...scaleLayers(pal.lightning.hit(), 0.65, 0.18)]);
+  reaction('evaporate', 0.38, [
+    ...pal.water.status(), noise('white', 0.4, E(0.28, 0.018), bp(2200, 1, 5600, 0.22))], 0.37, 0.18);
+  reaction('wardBreak', 0.9, [...pal.ice.hit(), bell(740, [1, 2.32, 4.25], 0.6, E(0.76)), thump(140, 55, 0.7, 0.34)]);
+  reaction('barrierBreak', 0.74, [...pal.light.hit(), grains(20, 0.4, 1700, 6500, 0.6, { fall: 1 })]);
   add({ id: 'rx.generic', dur: 1.1, stereo: true, vol: 0.7, send: 0.3, prio: 3, max: 3, gap: 0.06, group: 'reaction',
     layers: [thump(110, 40, 0.8, 0.3), noise('white', 0.6, E(0.4, 0.003), bp(2500, 0.8, 600, 0.4)), bell(N(86), [1, 2.76], 0.35, E(0.7))] });
 
   // ---- status apply (tiny) ----
-  for (const [st, el] of [['burn', 'fire'], ['wet', 'water'], ['freeze', 'ice'], ['shock', 'lightning'], ['poison', 'poison'], ['curse', 'dark'], ['stagger', 'earth'], ['pull', 'gravity'], ['purge', 'light'], ['airborne', 'wind']] as const) {
+  for (const [st, el] of [
+    ['burn', 'fire'], ['wet', 'water'], ['freeze', 'ice'], ['shock', 'lightning'], ['poison', 'poison'],
+    ['curse', 'dark'], ['stagger', 'earth'], ['pull', 'gravity'], ['purge', 'light'], ['airborne', 'wind'],
+    ['chill', 'ice'], ['crush', 'earth'], ['blackFlame', 'fire'], ['stasis', 'ice'], ['sunk', 'gravity'],
+    ['fear', 'dark'], ['grounded', 'earth'], ['tenacity', 'light'],
+  ] as const) {
     add({ id: `status.${st}`, dur: 0.35, vol: 0.3, prio: 1, max: 2, gap: 0.08, group: 'status', layers: pal[el].status() });
   }
 
   // ---- player ----
+  add({ id: 'player.castFail', dur: 0.28, vol: 0.38, send: 0.04, prio: 4, max: 1, gap: 0.24, variants: 2,
+    layers: [pluck(N(53), 0.5, E(0.12)), osc('triangle', N(51), N(45), 0.48, E(0.15), { at: 0.055, filter: lp(950) })] });
   add({ id: 'player.hurt', dur: 0.6, vol: 0.85, prio: 5, max: 2, gap: 0.12,
     layers: [thump(110, 45, 1, 0.25), noise('pink', 0.7, E(0.18, 0.002), lp(1400, 300, 0.18), { shape: 3 }), fm(200, 1.41, 4, 0.35, E(0.2), { f1: 90 })] });
   add({ id: 'player.heartbeat', dur: 0.7, vol: 0.7, prio: 4, max: 1, variants: 2,
@@ -102,8 +136,6 @@ export function feedbackRecipes(): Recipe[] {
     layers: [bell(2400, [1, 1.47, 2.09], 0.5, E(0.45), { spread: 0.01 }), noise('white', 0.4, E(0.015), hp(6000))] });
   add({ id: 'pickup.magnet', dur: 1.2, vol: 0.55, send: 0.3, prio: 3, max: 1,
     layers: [whoosh(400, 4000, 0.6, 1, { rise: 0.9 }), osc('sine', N(62), N(86), 0.2, swell(0.9, 0.2)), grains(25, 1, 3000, 8000, 0.3)] });
-  add({ id: 'pickup.catalyst', dur: 1.4, stereo: true, vol: 0.55, send: 0.4, prio: 3, max: 1,
-    layers: [bell(N(70), [1, 2, 3, 4.2], 0.4, E(1.2)), bell(N(77), [1, 2, 3], 0.35, E(1.1), { at: 0.06 }), formant(N(58), 'o', 0.2, swell(0.3, 1))] });
 
   // ---- progression ----
   const arp = (notes: number[], step: number, g: number, d: number, partials = [1, 2, 3, 4.2]) =>
@@ -161,6 +193,8 @@ export function feedbackRecipes(): Recipe[] {
     layers: [bell(N(62), [1, 2, 3, 4.2], 0.5, E(0.9)), osc('sine', N(50), undefined, 0.2, E(0.6, 0.02))] });
   add({ id: 'seal.pause', dur: 0.9, vol: 0.45, send: 0.3, prio: 3, max: 1,
     layers: [osc('sine', N(57), N(50), 0.4, E(0.7, 0.01)), noise('pink', 0.2, E(0.5), lp(800))] });
+  add({ id: 'seal.resume', dur: 0.8, vol: 0.45, send: 0.3, prio: 4, max: 1,
+    layers: [osc('sine', N(50), N(57), 0.4, E(0.62, 0.01)), bell(N(69), [1, 2], 0.26, E(0.52), { at: 0.12 })] });
   add({ id: 'seal.complete', dur: 3.6, stereo: true, vol: 0.9, send: 0.6, prio: 5, max: 1,
     layers: [thump(80, 30, 1, 1), noise('white', 0.4, E(1.5, 0.004), hp(3000, 9000, 1.5)), ...arp([50, 57, 62, 66, 69, 74], 0.04, 0.32, 3, [1, 2, 3, 4.2]),
       formant(N(62), 'a', 0.25, swell(0.3, 3), { stack: [-8, 0, 8] }), grains(60, 2.5, 3000, 11000, 0.3, { spread: 1, fall: 1 })] });
@@ -177,6 +211,9 @@ export function feedbackRecipes(): Recipe[] {
   add({ id: 'boss.defeat', dur: 5, stereo: true, vol: 1, send: 0.6, prio: 5, max: 1,
     layers: [thump(60, 20, 1, 2), noise('brown', 1, E(4, 0.05), lp(1200, 60, 4), { shape: 2 }), ...arp([58, 65, 70, 74, 77], 0.12, 0.3, 3.5).map((l) => ({ ...l, at: (l.at ?? 0) + 0.8 })),
       grains(80, 3.5, 2500, 11000, 0.3, { at: 0.5, spread: 1, fall: 1 })] });
+  add({ id: 'warn.surge', dur: 1.8, vol: 0.75, send: 0.35, prio: 5, max: 1,
+    layers: [thump(110, 42, 0.8, 0.48), thump(125, 48, 1, 0.5, { at: 0.36 }),
+      osc('sawtooth', N(45), N(50), 0.5, swell(0.44, 1), { filter: lp(720), stack: [-7, 7] })] });
   add({ id: 'warn.collapse', dur: 2.6, stereo: true, vol: 0.85, send: 0.4, prio: 5, max: 1,
     layers: [osc('sawtooth', N(38), undefined, 0.5, E(0.6, 0.15, 0.2), { stack: [-15, 15], filter: lp(700) }), osc('sawtooth', N(39), undefined, 0.5, E(0.6, 0.15, 0.2), { at: 1, stack: [-15, 15], filter: lp(700) }),
       noise('brown', 0.6, E(2.2, 0.3), lp(200), { trem: { rate: 6, depth: 0.6 } })] });
@@ -221,6 +258,10 @@ export function feedbackRecipes(): Recipe[] {
   add({ id: 'player.dashNova', dur: 0.9, stereo: true, vol: 0.6, send: 0.25, prio: 3, max: 1, gap: 0.1, layers: [whoosh(300, 3000, 0.7, 0.4, { rise: 0.3 }), thump(110, 45, 0.7, 0.3), ...scaleLayers(pal.fire.hit(), 0.5)] });
 
   // ---- UI ----
+  add({ id: 'ui.offer-legendary', dur: 1, bus: 'ui', vol: 0.42, send: 0.32, prio: 4, max: 1,
+    layers: [whoosh(300, 3400, 0.5, 0.35), ...arp([74, 81, 86], 0.09, 0.35, 0.7)] });
+  add({ id: 'ui.banish', dur: 0.45, bus: 'ui', vol: 0.35, send: 0.1, prio: 3, max: 1,
+    layers: [whoosh(3200, 260, 0.6, 0.3, { rise: 0.25 }), ...scaleLayers(pal.dark.hit(), 0.55, 0.08)] });
   add({ id: 'ui.hover', dur: 0.08, bus: 'ui', vol: 0.18, prio: 2, max: 2, gap: 0.03, variants: 3, layers: [osc('sine', 2300, 2100, 0.5, E(0.04, 0.001)), noise('white', 0.15, E(0.01), hp(8000))] });
   add({ id: 'ui.click', dur: 0.12, bus: 'ui', vol: 0.3, prio: 3, max: 2, gap: 0.03, variants: 3, layers: [noise('white', 0.6, E(0.012, 0.0005), bp(3500, 1.5)), osc('sine', 1400, 900, 0.4, E(0.05, 0.001))] });
   add({ id: 'ui.confirm', dur: 0.6, bus: 'ui', vol: 0.4, send: 0.2, prio: 4, max: 1, variants: 2, layers: [pluck(N(74), 0.6, E(0.4), 0.995, { bright: 0.7 }), pluck(N(81), 0.6, E(0.45), 0.995, { at: 0.07, bright: 0.7 }), bell(N(86), [1, 2], 0.2, E(0.3), { at: 0.07 })] });

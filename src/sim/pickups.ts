@@ -1,7 +1,7 @@
 // [W1] Pickups SoA (capacity 6144): magnet, attraction, collection, XP gem merging when crowded.
 //
 // value semantics per kind: Xp/XpBig = XP units; Heal = HP points (values ≤ 1 are treated as a fraction of max HP);
-// Shard = shards; Magnet = unused; Catalyst = catalysts granted (min 1).
+// Shard = shards; Magnet = unused.
 // Merging (deterministic, index order): above pickupMergeHard gems (or every pickupMergeInterval s above pickupMergeSoft)
 // idle XP gems farther than pickupMergeDistance from the player are folded per 4 m cell into the cell's first gem;
 // once per second idle XP gems older than 90 s and farther than 40 m are folded per 16 m cell.
@@ -9,7 +9,7 @@ import type { PickupStore } from './api';
 import { PickupKind } from './api';
 import type { SimCtx } from './ctx';
 import { BALANCE } from '../data/balance';
-import { WORLD_CELLS } from '../world/types';
+import { cellIndex, WORLD_CELLS } from '../world/types';
 import { groundY } from './worldQuery';
 import { addXp, healPlayer } from './player';
 
@@ -42,7 +42,7 @@ const isXp = (k: number) => k === PickupKind.Xp || k === PickupKind.XpBig;
 
 export function spawnPickup(ctx: SimCtx, kind: PickupKind, x: number, z: number, value: number): void {
   const s = ctx.pickups;
-  if (!(value > 0) && kind !== PickupKind.Magnet) value = kind === PickupKind.Catalyst ? 1 : 0;
+  if (!(value > 0) && kind !== PickupKind.Magnet) value = 0;
   if (s.count >= s.capacity) {
     if (isXp(kind)) { addToNearestGem(ctx, x, z, value); return; }
     // make room: aggressive merge of every idle XP gem, then retry once
@@ -52,6 +52,8 @@ export function spawnPickup(ctx: SimCtx, kind: PickupKind, x: number, z: number,
   const i = s.count++;
   s.kind[i] = kind; s.x[i] = x; s.z[i] = z; s.y[i] = groundY(ctx, x, z) + BALANCE.pickupHover;
   s.value[i] = value; s.age[i] = 0; s.attract[i] = 0; s.vx[i] = 0; s.vz[i] = 0; s.dead[i] = 0;
+  // 허공·장애물·고립된 섬의 보상은 흡수 반경 밖이라도 즉시 플레이어에게 날아간다.
+  if (!ctx.flow.reachable[cellIndex(ctx.world, x, z)]) s.attract[i] = 0.01;
   if (kind === PickupKind.Xp && value >= BALANCE.pickupBigValue) s.kind[i] = PickupKind.XpBig;
 }
 
@@ -167,7 +169,6 @@ function collectAt(ctx: SimCtx, i: number): void {
     case PickupKind.Heal: healPlayer(ctx, value <= 1 ? value * p.maxHp : value); break;
     case PickupKind.Shard: p.shards += value; break;
     case PickupKind.Magnet: vacuumXp(ctx); break;
-    case PickupKind.Catalyst: p.catalysts += Math.max(1, Math.round(value)); break;
   }
   if (kind !== PickupKind.Xp) ctx.events.push({ t: 'pickup', kind, value });
 }

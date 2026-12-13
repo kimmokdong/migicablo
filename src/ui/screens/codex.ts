@@ -1,42 +1,54 @@
-// Spell codex (base/evolution tree, 45-fusion triangle, legendaries), monster codex, records.
+// Spell codex (base/evolution tree, fusion triangle), monster codex, records.
 import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, enemyName, elementName, characterName, has } from '../../i18n/index';
 import { saveStore } from '../saveStore';
-import { ELEMENT_IDS, type ElementId } from '../../data/elements';
+import { ELEMENT_IDS, pairKey, type ElementId } from '../../data/elements';
+import { BASE_SPELL_BY_ELEMENT, EVOLUTIONS, FUSIONS, SPELLS } from '../../data/spells';
 import { ENEMY_TYPES } from '../../data/enemies';
-import { CHARACTERS } from '../../data/characters';
 import type { EnemyFamily } from '../../data/defs';
-import { spellIcon, elementIcon, fusionIcon, evolutionIcon, legendaryIcon, uiIcon, enemySilhouette, familyIcon, roleIcon } from '../icons';
-import { BASE_BY_ELEMENT, EVOLUTION_CHAIN, FUSIONS_45, LEGENDARIES, fusionFor, catalogEntry } from '../catalog';
+import { spellIcon, elementIcon, fusionIcon, evolutionIcon, uiIcon, enemySilhouette, familyIcon, roleIcon } from '../icons';
 import { backBtn, escBack, ledger } from './common';
 import type { ScreenFactory } from './types';
 import { reactionCodexView, installReactionTips } from '../reactionView';
+import { spellPreviewUrl } from '../art';
 
 type State = 'discovered' | 'hinted' | 'unknown';
 
-export const spellCodexScreen: ScreenFactory = (ctx) => {
+export const spellCodexScreen: ScreenFactory = (ctx, params) => {
   const codex = saveStore.codex;
   const mastered = new Set(codex.mastered);
-  const masteredEl = new Set(ELEMENT_IDS.filter((e) => mastered.has(BASE_BY_ELEMENT[e])));
+  const baseFor = (e: ElementId) => BASE_SPELL_BY_ELEMENT[e]!;
+  const masteredEl = new Set(ELEMENT_IDS.filter((e) => mastered.has(baseFor(e))));
   const known = (id: string) => (codex.spells[id] ?? 0) >= 2;
   const seen = (id: string) => (codex.spells[id] ?? 0) >= 1;
-  let total = 0, found = 0;
-  const count = (id: string) => { total++; if (known(id)) found++; };
+  // 실제로 표시한 마법만 발견 현황과 전체 수에 집계한다.
+  const bases: string[] = [], evolutions: string[] = [], fusions: string[] = [];
 
-  const detail = h('div', 'cx-detail plate ornate');
+  const detail = h('div', 'cx-detail-content scroll');
+  const plate = h('div', 'cx-detail cx-spell plate ornate', null, detail);
+  const video = h('video', '', { loop: true, playsinline: true, 'aria-hidden': true });
+  video.muted = true;
+  const preview = h('div', 'cx-preview', null, video);
+  const stop = () => {
+    if (!video.hasAttribute('src')) return;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    preview.remove();
+  };
   const showDetail = (id: string, state: State, hintEls: ElementId[] = []) => {
-    const cat = catalogEntry(id);
+    const cat = SPELLS[id];
+    stop();
     detail.replaceChildren();
+    detail.scrollTop = 0;
     if (!cat) return;
     const els = cat.elements;
     const c1 = elUi(els[0]), c2 = elUi(els[1] ?? els[0]);
     const big = state === 'discovered' ? iconFor(id) : (hintEls.length === 2 && cat.tier === 3 ? fusionIcon(hintEls[0], hintEls[1]) : uiIcon('question'));
     let recipe = '';
     if (cat.tier === 0) recipe = elementName(els[0]);
-    else if (cat.tier === 1) recipe = `${spellName(BASE_BY_ELEMENT[els[0]])} Lv5 →`;
-    else if (cat.tier === 2) recipe = `${spellName(EVOLUTION_CHAIN[els[0]][0])} →`;
-    else if (cat.tier === 3) recipe = state === 'unknown' ? t('codex.hint') : els.map((e) => (state === 'discovered' || hintEls.includes(e) ? spellName(BASE_BY_ELEMENT[e]) : '?')).join(' + ');
-    else recipe = state === 'discovered' ? els.map((e) => elementName(e)).join(' · ') : '? · ? · ?';
+    else if (cat.tier === 1) recipe = `${spellName(baseFor(els[0]))} Lv${SPELLS[baseFor(els[0])].maxLevel} →`;
+    else if (cat.tier === 3) recipe = state === 'unknown' ? t('codex.hint') : els.map((e) => (state === 'discovered' || hintEls.includes(e) ? spellName(baseFor(e)) : '?')).join(' + ');
     const desc = has(`spell.${id}.desc`) ? t(`spell.${id}.desc`) : has(`spell.${id}.lv1`) ? t(`spell.${id}.lv1`) : '';
     detail.append(
       h('div', `cx-detail-ico ${state}`, { style: `--c:${c1};--c2:${c2}`, html: big }),
@@ -53,6 +65,12 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
         h('div', 'cx-feat-h caption', { text: t('form.complete') }),
         ...[1, 2, 3].filter((n) => has(`spell.${id}.lv${n}`)).map((n) => h('div', 'cx-feat', { text: t(`spell.${id}.lv${n}`) }))) : null;
     if (feats) detail.append(feats);
+    const url = state === 'discovered' && spellPreviewUrl(id);
+    if (url) {
+      plate.append(preview);
+      video.src = url;
+      void video.play().catch(() => {});
+    }
   };
 
   const cell = (id: string, state: State, svg: string, cls: string, colorEls: ElementId[], hintEls: ElementId[] = [], label?: string) => {
@@ -66,19 +84,17 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
   // Base + evolution tree: one column per element.
   const tree = h('div', 'cx-tree');
   for (const e of ELEMENT_IDS) {
-    const base = BASE_BY_ELEMENT[e];
-    const [e2, e3] = EVOLUTION_CHAIN[e];
-    count(base); count(e2); count(e3);
+    const base = baseFor(e);
+    const evo = EVOLUTIONS.find(({ from }) => from === base)!.to;
+    bases.push(base);
+    evolutions.push(evo);
     const bs: State = known(base) ? 'discovered' : seen(base) ? 'hinted' : 'unknown';
-    const s2: State = known(e2) ? 'discovered' : mastered.has(base) ? 'hinted' : 'unknown';
-    const s3: State = known(e3) ? 'discovered' : known(e2) ? 'hinted' : 'unknown';
+    const es: State = known(evo) ? 'discovered' : mastered.has(base) ? 'hinted' : 'unknown';
     tree.append(h('div', 'cx-col', { style: `--c:${elUi(e)}` },
       h('span', 'cx-col-head', { html: elementIcon(e), title: elementName(e) }),
       cell(base, bs, bs === 'unknown' ? elementIcon(e) : bs === 'hinted' ? spellIcon(base, { svg: true }) : spellIcon(base), 'base', [e], [], bs === 'discovered' ? spellName(base) : '???'),
       h('span', 'cx-link'),
-      cell(e2, s2, s2 === 'discovered' ? spellIcon(e2) : evolutionIcon(e, 1), 'evo', [e]),
-      h('span', 'cx-link'),
-      cell(e3, s3, s3 === 'discovered' ? spellIcon(e3) : evolutionIcon(e, 2), 'apex', [e])));
+      cell(evo, es, es === 'discovered' ? spellIcon(evo) : evolutionIcon(e, 1), 'evo', [e], [], es === 'discovered' ? spellName(evo) : '???')));
   }
 
   // Fusion triangle: rows i, cols j < i.
@@ -90,8 +106,8 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
     matrix.append(h('span', 'cx-mx-head row', { style: `color:${elUi(ei)}`, html: elementIcon(ei), title: elementName(ei) }));
     ELEMENT_IDS.forEach((ej, j) => {
       if (j >= i) { matrix.append(h('span', j === i ? 'cx-mx-diag' : 'cx-mx-void')); return; }
-      const id = fusionFor(ej, ei)!;
-      count(id);
+      const id = FUSIONS[pairKey(ej, ei)].result;
+      fusions.push(id);
       const hint = [ej, ei].filter((e) => masteredEl.has(e));
       const st: State = known(id) ? 'discovered' : hint.length ? 'hinted' : 'unknown';
       // discovered: the same painted icon as HUD slots / cards (spellIcon falls back to the element-pair glyph without art)
@@ -100,17 +116,11 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
     });
   });
 
-  const legend = h('div', 'cx-legend-row');
-  for (const [id, els] of LEGENDARIES) {
-    count(id);
-    const st: State = known(id) ? 'discovered' : 'unknown';
-    legend.append(cell(id, st, st === 'discovered' ? legendaryIcon(els) : uiIcon('question'), 'legend', els));
-  }
-
-  const firstBase = BASE_BY_ELEMENT.fire;
+  const listed = [...bases, ...evolutions, ...fusions];
+  const total = listed.length, found = listed.filter(known).length;
+  const firstBase = bases[0];
   showDetail(firstBase, known(firstBase) ? 'discovered' : 'unknown');
   (tree.querySelector('.cx-cell') as HTMLElement)?.setAttribute('data-autofocus', '');
-  void FUSIONS_45;
 
   const prog = (label: string, ids: string[]) => {
     const n = ids.filter(known).length;
@@ -120,11 +130,9 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
   };
   const progress = h('div', 'cx-progress', null,
     h('div', 'section-title cx-gap', { text: t('codex.progress') }),
-    prog(t('codex.tier.0'), ELEMENT_IDS.map((e) => BASE_BY_ELEMENT[e])),
-    prog(t('codex.tier.1'), ELEMENT_IDS.map((e) => EVOLUTION_CHAIN[e][0])),
-    prog(t('codex.tier.2'), ELEMENT_IDS.map((e) => EVOLUTION_CHAIN[e][1])),
-    prog(t('codex.tier.3'), FUSIONS_45.map((f) => f[0])),
-    prog(t('codex.tier.4'), LEGENDARIES.map((l) => l[0])));
+    prog(t('codex.tier.0'), bases),
+    prog(t('codex.tier.1'), evolutions),
+    prog(t('codex.tier.3'), fusions));
   const key = h('div', 'cx-key', null,
     h('span', 'cx-key-i discovered', null, h('i'), t('codex.legend.discovered')),
     h('span', 'cx-key-i hinted', null, h('i'), t('codex.legend.hinted')),
@@ -133,8 +141,7 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
   // tabs: 마법 (the tree / fusions below) · 원소 반응 (recipe → result, discovered in any run)
   installReactionTips();
   const rx = reactionCodexView(codex.reactions ?? {});
-  const rxBody = h('div', 'cx-body rx-body hidden', null,
-    h('div', 'section-title', null, t('react.tab.reactions'), h('span', 'section-aside caption', { text: t('react.codexSub', { n: rx.found, total: rx.total }) })), rx.el);
+  const rxBody = h('div', 'cx-body rx-body hidden', null, rx.el);
   const sub = h('div', 'panel-sub', { text: t('codex.discovered', { n: found, total }) });
   const tabBtn = (label: string, which: 'spells' | 'reactions') => {
     const b = h('button', `cx-tab${which === 'spells' ? ' on' : ''}`, { type: 'button', 'data-nav': '', text: label });
@@ -145,15 +152,17 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
   const showTab = (which: 'spells' | 'reactions') => {
     spellBody.classList.toggle('hidden', which !== 'spells');
     rxBody.classList.toggle('hidden', which !== 'reactions');
+    if (which === 'reactions') video.pause();
+    else if (video.hasAttribute('src')) void video.play().catch(() => {});
     tabs.querySelectorAll('.cx-tab').forEach((b, i) => b.classList.toggle('on', (i === 0) === (which === 'spells')));
     sub.textContent = which === 'spells' ? t('codex.discovered', { n: found, total }) : t('react.codexSub', { n: rx.found, total: rx.total });
   };
   const spellBody = h('div', 'cx-body', null,
+    h('div', 'cx-catalog scroll', null,
       h('div', 'cx-left', null,
-        h('div', 'section-title', null, t('codex.base'), h('span', 'section-aside caption', { text: `→ ${t('codex.evolutions')} II · III` })), tree,
-        h('div', 'section-title cx-gap', { text: t('codex.legendary') }), legend, progress, key),
-      h('div', 'cx-mid', null, h('div', 'section-title', { text: t('codex.fusions') }), matrix),
-      detail);
+        h('div', 'section-title', { text: `${t('codex.base')} → ${t('codex.tier.1')}` }), tree, progress, key),
+      h('div', 'cx-mid', null, h('div', 'section-title', { text: `${t('codex.tier.3')} — ${fusions.length}` }), matrix)),
+    plate);
   const p = h('div', 'panel ornate cx-panel', null,
     h('div', 'panel-header', null,
       h('div', 'panel-title gold-text', { text: t('codex.spells') }),
@@ -161,8 +170,12 @@ export const spellCodexScreen: ScreenFactory = (ctx) => {
       h('div', 'divider')),
     spellBody, rxBody,
     h('div', 'panel-footer', null, backBtn(ctx)));
+  if (params?.tab === 'reactions') {
+    showTab('reactions');
+    tabs.lastElementChild?.setAttribute('data-autofocus', '');
+  }
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
-  return { el, onKey: escBack(ctx) };
+  return { el, onKey: escBack(ctx), dispose: stop };
 };
 
 function iconFor(id: string): string { return spellIcon(id); }
@@ -171,13 +184,14 @@ function iconFor(id: string): string { return spellIcon(id); }
 const FAMILIES: EnemyFamily[] = ['crystal', 'wisp', 'guardian', 'rift', 'construct', 'calamity'];
 export const monsterCodexScreen: ScreenFactory = (ctx) => {
   const kills = saveStore.codex.enemies;
-  const detail = h('div', 'cx-detail mx-detail plate ornate');
+  const detail = h('div', 'cx-detail-content scroll');
   let total = 0, found = 0;
   const show = (i: number) => {
     const d = ENEMY_TYPES[i];
     const k = kills[d.id] ?? 0;
     const knownE = k > 0;
     detail.replaceChildren();
+    detail.scrollTop = 0;
     const weak = (Object.entries(d.elementMul) as Array<[ElementId, number]>).filter(([, m]) => m > 1);
     const res = (Object.entries(d.elementMul) as Array<[ElementId, number]>).filter(([, m]) => m < 1);
     const els = (list: Array<[ElementId, number]>, cls: string, ico: string) => h('div', `mx-els ${cls}`, null,
@@ -222,7 +236,8 @@ export const monsterCodexScreen: ScreenFactory = (ctx) => {
   const p = h('div', 'panel ornate cx-panel mx-panel', null,
     h('div', 'panel-header', null, h('div', 'panel-title gold-text', { text: t('codex.monsters') }),
       h('div', 'panel-sub', { text: t('codex.discovered', { n: found, total }) }), h('div', 'divider')),
-    h('div', 'cx-body mx-body', null, h('div', 'mx-scroll scroll', null, cols), detail),
+    h('div', 'cx-body mx-body', null, h('div', 'mx-scroll scroll', null, cols),
+      h('div', 'cx-detail mx-detail plate ornate', null, detail)),
     h('div', 'panel-footer', null, backBtn(ctx)));
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
   return { el, onKey: escBack(ctx) };
@@ -234,21 +249,12 @@ export const recordsScreen: ScreenFactory = (ctx) => {
   const stat = (label: string, v: string, svg: string) => h('div', 'rec-stat', null,
     h('span', 'rec-stat-ico', { html: svg }), h('div', 'rec-stat-v display', { text: v }), h('div', 'caption', { text: label }));
   const unlocks = h('div', 'rec-unlocks');
-  const unlockedChars = new Set(m.unlockedCharacters);
-  for (const id of Object.keys(CHARACTERS)) {
-    const on = unlockedChars.has(id);
-    unlocks.append(h('div', `rec-unlock${on ? ' on' : ''}`, null,
-      h('span', 'rec-unlock-ico', { html: on ? uiIcon('check') : uiIcon('lock') }),
-      h('span', 'caption', { text: t('unlock.char') }),
-      h('span', 'rec-unlock-name', { text: characterName(id) }),
-      !on ? h('span', 'caption rec-unlock-hint', { text: t(`char.unlockHint.${id}`) }) : null));
-  }
   for (const d of [0, 1, 2]) {
     const on = m.unlockedDifficulties.includes(d);
     unlocks.append(h('div', `rec-unlock${on ? ' on' : ''}`, null,
       h('span', 'rec-unlock-ico', { html: on ? uiIcon('check') : uiIcon('lock') }),
       h('span', 'caption', { text: t('unlock.diff') }), h('span', 'rec-unlock-name', { text: t(`diff.${d}`) }),
-      !on ? h('span', 'caption rec-unlock-hint', { text: t('diff.locked') }) : null));
+      !on ? h('span', 'caption rec-unlock-hint', { text: t(d === 1 ? 'diff.trialLocked' : 'diff.locked') }) : null));
   }
   const hist = h('div', 'rec-history');
   if (!m.history.length) hist.append(h('div', 'caption', { text: t('records.empty') }));
@@ -268,8 +274,8 @@ export const recordsScreen: ScreenFactory = (ctx) => {
       stat(t('records.wins'), String(m.wins), uiIcon('star')),
       stat(t('records.bestTime'), m.bestWinTime ? fmtTime(m.bestWinTime) : '—', uiIcon('timer')),
       stat(t('records.kills'), fmtNum(m.totalKills), uiIcon('kills')),
-      stat(t('records.shards'), fmtNum(m.shards), uiIcon('shard'))),
-    h('div', 'rec-body', null,
+      stat('승률', m.runs ? Math.round(m.wins / m.runs * 100) + '%' : '—', uiIcon('seal'))),
+    h('div', 'rec-body scroll', null,
       h('div', 'rec-col', null, h('div', 'section-title', { text: t('records.unlocks') }), unlocks),
       h('div', 'rec-col', null, h('div', 'section-title', { text: t('records.history') }), hist)),
     h('div', 'panel-footer', null, backBtn(ctx)));

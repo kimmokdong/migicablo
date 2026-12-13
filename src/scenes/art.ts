@@ -4,6 +4,7 @@ import type { Engine } from '../render/engine';
 import { Terrain } from '../render/terrain';
 import { Assets } from '../render/assets';
 import { PropRenderer } from '../render/props';
+import { FieldDetails } from '../render/fieldDetails';
 import { Grass } from '../render/grass';
 import { EnemyRenderer, ENEMY_PACKS } from '../render/enemies';
 import { ENEMY_TYPES } from '../data/enemies';
@@ -27,6 +28,8 @@ export async function createArtScene(engine: Engine, params: URLSearchParams): P
   await Promise.all(['env_arch', 'env_nature', 'env_landmarks', ...ENEMY_PACKS, 'char_player'].map((p) => assets.loadPack(p)));
   const props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
   engine.scene.add(props.group);
+  const details = new FieldDetails(world);
+  props.group.add(details.group);
   const cloudSea = new CloudSea(engine.sky);
   engine.scene.add(cloudSea.group);
   const grass = new Grass(world, engine.q.grass);

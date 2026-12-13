@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
+import { MINERAL_GLSL, RELIEF_GLSL } from './mineral';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tileable PBR texture sets (public/assets/textures/<set>_{albedo,normal,orm}.png). Missing files fall back to flat 1×1.
@@ -33,6 +34,8 @@ export function texSet(name: string, fallbackAlbedo: [number, number, number] = 
 // ---------------------------------------------------------------------------------------------------------------
 export interface WorldMatOpts {
   set: string;                         // texture set name
+  albedo?: string;                     // 별도 색상 지도. 미세 요철과 거칠기는 원래 세트에서 가져온다.
+  relief?: number;                     // 색상 지도의 밝기 차이에 따른 추가 요철 (m)
   scale?: number;                      // texture repeats per metre
   tint?: THREE.ColorRepresentation;
   mapping?: 'world' | 'object' | 'uv'; // triplanar in world space (static props), object space (moving things) or plain UV (cloth)
@@ -70,7 +73,7 @@ vAAWorldPos = (aaM * vec4(transformed, 1.0)).xyz;
 vAAWorldNrm = normalize(mat3(aaM) * objectNormal);
 vAACol = aaColor; vAAUv = uv;
 `;
-// cloth sway before projection (uses uv.y as "distance from the pole": 0 fixed … 1 free)
+// GLB 전장 깃발과 테두리는 같은 UV 방향과 진폭을 사용한다.
 const VERT_WIND = /* glsl */ `
 #ifdef AA_WIND
 {
@@ -79,7 +82,13 @@ const VERT_WIND = /* glsl */ `
   #else
     vec3 wp0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
   #endif
-  float free = clamp(1.0 - uv.y, 0.0, 1.0); free *= free;
+  // GLB의 천은 위쪽 고정점이 v=0, 해진 끝이 v=1이다.
+  #ifdef AA_FIELD
+    float free = clamp(uv.y, 0.0, 1.0);
+  #else
+    float free = clamp(1.0 - uv.y, 0.0, 1.0);
+  #endif
+  free *= free;
   float ph = uTime * (1.6 + uWind.y * 2.2) + wp0.x * 0.35 + wp0.z * 0.27 + wp0.y * 0.9;
   float s = sin(ph) * 0.6 + sin(ph * 2.3 + 1.3) * 0.3 + sin(ph * 4.1) * 0.1;
   transformed += objectNormal * s * uWindAmp * free * (0.4 + uWind.y);
@@ -91,9 +100,11 @@ const FRAG_PARS = /* glsl */ `
 varying vec3 vAAWorldPos; varying vec3 vAAWorldNrm; varying vec3 vAAObjPos; varying vec3 vAAObjNrm; varying vec4 vAACol; varying vec2 vAAUv;
 uniform sampler2D tAlbedo, tNormalT, tOrm, tMoss;
 uniform float uTexScale, uUvScale, uRoughMul, uNormalStrength, uMoss, uWear, uAO, uMacro, uEmissiveI, uPulse, uTime, uWetness, uFrost, uEmissiveBoost;
-uniform vec3 uTint, uEmissiveC, uAmbientTint; uniform float uRim;
+uniform vec3 uTint, uEmissiveC, uAmbientTint; uniform float uRim, uRelief;
 ${NOISE_GLSL}
 ${FOG_GLSL}
+${RELIEF_GLSL}
+${MINERAL_GLSL}
 vec4 aaTri(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
 vec3 aaTriNormal(sampler2D t, vec3 p, vec3 w, vec3 n, float strength) {
   vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0, ty = texture2D(t, p.xz).xyz * 2.0 - 1.0, tz = texture2D(t, p.xy).xyz * 2.0 - 1.0;
@@ -121,19 +132,30 @@ if (!gl_FrontFacing) { aaWN = -aaWN; aaGeoN = -aaGeoN; }
 vec3 aaP = aaPos * uTexScale;
 vec3 aaW = aaGeoN * aaGeoN; aaW *= aaW; aaW /= (aaW.x + aaW.y + aaW.z);
 #ifdef AA_UV
-  vec4 aaAlb = texture2D(tAlbedo, vAAUv * uUvScale); vec4 aaOrm = texture2D(tOrm, vAAUv * uUvScale);
+  #ifdef AA_STANDARD
+    vec4 aaAlb = texture2D(tAlbedo, clamp(vec2(vAAUv.x, 1.0 - vAAUv.y), 0.002, 0.998));
+  #else
+    vec4 aaAlb = texture2D(tAlbedo, vAAUv * uUvScale);
+  #endif
+  vec4 aaOrm = texture2D(tOrm, vAAUv * uUvScale);
 #else
   vec4 aaAlb = aaTri(tAlbedo, aaP, aaW); vec4 aaOrm = aaTri(tOrm, aaP, aaW);
 #endif
 float aaMacroN = aaNoise3(vAAWorldPos * 0.31) * 0.6 + aaNoise3(vAAWorldPos * 0.07 + 5.0) * 0.4;
 vec3 aaCol = aaAlb.rgb * uTint * mix(1.0 - uMacro, 1.0 + uMacro * 0.8, aaMacroN);
 float aaVAO = vAACol.r, aaVWear = vAACol.g, aaVMoss = vAACol.b, aaVEmi = vAACol.a;
+#ifdef AA_FIELD
+  // 그늘에 쌓인 먼지와 홈의 산화층. 금속의 닳은 모서리는 밝게 남긴다.
+  float patina = (1.0 - aaVAO) * (1.0 - aaVWear * 0.75);
+  aaCol *= mix(vec3(1.0), vec3(0.41,0.38,0.36), patina);
+  aaCol += vec3(0.046,0.085,0.069) * aaOrm.b * patina;
+#endif
 aaCol = mix(aaCol, aaCol * 1.4 + 0.025, clamp(aaVWear * uWear, 0.0, 1.0));
 float aaMossMask = 0.0;
 #ifdef AA_MOSS
   float aaMn = aaNoise3(vAAWorldPos * 1.9) * 0.6 + aaNoise3(vAAWorldPos * 6.3) * 0.4;
   aaMossMask = smoothstep(0.42, 0.72, aaVMoss * uMoss + max(aaWN.y, 0.0) * 0.18 * uMoss + (aaMn - 0.5) * 0.5 - (aaAlb.r - 0.3) * 0.5);
-  vec3 aaMossCol = texture2D(tMoss, vAAWorldPos.xz * 0.37).rgb * vec3(0.8, 0.95, 0.7) * mix(0.75, 1.15, aaMn);
+  vec3 aaMossCol = texture2D(tMoss, vAAWorldPos.xz * 0.37 + vAAWorldPos.y * vec2(0.11, 0.19)).rgb * vec3(0.8, 0.95, 0.7) * mix(0.75, 1.15, aaMn);
   aaCol = mix(aaCol, aaMossCol, aaMossMask * 0.92);
 #endif
 // rain wetness: darker, glossier on up-facing surfaces
@@ -174,6 +196,12 @@ const FRAG_NORMAL = /* glsl */ `
   }
 #endif
 `;
+const FRAG_RELIEF = /* glsl */ `
+#ifdef AA_FIELD
+  float aaH = dot(aaAlb.rgb, vec3(0.28, 0.58, 0.14)) * uRelief;
+  normal = aaRelief(normal, -vViewPosition, aaH * (1.0 - aaWet * 0.42));
+#endif
+`;
 const FRAG_AO = /* glsl */ `
 float aaAO = mix(1.0, aaVAO, uAO) * mix(1.0, aaOrm.r, 0.85);
 reflectedLight.indirectDiffuse *= aaAO * uAmbientTint;
@@ -186,35 +214,42 @@ const FRAG_EMISSIVE = /* glsl */ `
   float aaFr = pow(1.0 - clamp(dot(aaWN, aaV), 0.0, 1.0), 2.6);
   float aaPul = 1.0 + uPulse * (sin(uTime * 1.7 + vAAWorldPos.x * 0.35 + vAAWorldPos.z * 0.29 + vAAObjPos.y * 1.3) * 0.5 + sin(uTime * 4.3 + vAAObjPos.y * 5.0) * 0.12);
   float aaE = 0.0;
+  vec3 aaEmission = uEmissiveC;
   #if defined(AA_EMI_MASK)
     aaE = aaVEmi;
   #elif defined(AA_EMI_FULL)
     aaE = 1.0 + aaFr * 0.8;
   #elif defined(AA_EMI_CRYSTAL)
-    vec3 rd = refract(-aaV, aaWN, 0.72);
-    float inner = aaNoise3(vAAObjPos * 2.6 + rd * 1.4); inner = inner * inner * inner * 3.2;
-    float veins = smoothstep(0.55, 0.9, aaNoise3(vAAObjPos * 7.0 - rd * 0.8));
-    aaE = 0.12 + inner * 0.9 + veins * 0.35 + aaFr * 1.5;
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35, 0.5);
+    #ifdef AA_FIELD
+      aaEmission = aaMineral(vAAObjPos, aaWN, aaV, uEmissiveC, aaFr, length(fwidth(vAAObjPos)));
+      aaE = 1.0;
+    #else
+      vec3 rd = refract(-aaV, aaWN, 0.72);
+      float inner = aaNoise3(vAAObjPos * 2.6 + rd * 1.4); inner = inner * inner * inner * 3.2;
+      float veins = smoothstep(0.55, 0.9, aaNoise3(vAAObjPos * 7.0 - rd * 0.8));
+      aaE = 0.12 + inner * 0.9 + veins * 0.35 + aaFr * 1.5;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35, 0.5);
+    #endif
   #elif defined(AA_EMI_VOID)
     float sw = aaNoise3(vAAObjPos * 3.0 + vec3(0.0, uTime * 0.35, 0.0));
     aaE = aaFr * 2.2 + smoothstep(0.62, 0.8, sw) * 1.4;
   #endif
-  totalEmissiveRadiance = uEmissiveC * uEmissiveI * aaE * aaPul * uEmissiveBoost + vec3(0.32, 0.75, 1.0) * uRim * aaFr * (0.68 + 0.32 * aaWN.y);
+  totalEmissiveRadiance = aaEmission * uEmissiveI * aaE * aaPul * uEmissiveBoost + vec3(0.32, 0.75, 1.0) * uRim * aaFr * (0.68 + 0.32 * aaWN.y);
 }
 `;
 const FRAG_FOG = /* glsl */ `gl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);`;
 
-export function makeWorldMaterial(o: WorldMatOpts): THREE.MeshStandardMaterial {
-  const set = texSet(o.set);
+export function makeWorldMaterial(o: WorldMatOpts, field = false): THREE.MeshStandardMaterial {
+  const albedo = tex(o.albedo ?? `${o.set}_albedo.png`, true, [120, 112, 122]);
   const moss = (o.moss ?? 0) > 0;
   const m = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: 1, metalness: o.metal ? 1 : 0, flatShading: !!o.flatShading, side: o.side ?? THREE.FrontSide,
+    color: 0xffffff, roughness: 1, metalness: o.metal ? (field ? 0.8 : 1) : 0, flatShading: !!o.flatShading, side: o.side ?? THREE.FrontSide,
     transparent: !!o.transparent, opacity: o.opacity ?? 1, envMapIntensity: 1,
   });
   const uniforms: Record<string, THREE.IUniform> = {
-    tAlbedo: { value: set.albedo }, tNormalT: { value: set.normal }, tOrm: { value: set.orm },
-    tMoss: { value: tex('grass_albedo.png', true, [70, 86, 44]) },
+    tAlbedo: { value: albedo }, tNormalT: { value: tex(`${o.set}_normal.png`, false, [128, 128, 255]) },
+    tOrm: { value: tex(`${o.set}_orm.png`, false, [255, 210, 0]) }, uRelief: { value: o.relief ?? 0 },
+    tMoss: { value: tex(field ? 'field_meadow.webp' : 'grass_albedo.png', true, [70, 86, 44]) },
     uTexScale: { value: o.scale ?? 1 / 3 }, uUvScale: { value: o.uvScale ?? 1 }, uTint: { value: new THREE.Color(o.tint ?? 0xffffff) },
     uRoughMul: { value: o.roughness ?? 1 }, uNormalStrength: { value: o.normalStrength ?? 1 }, uMoss: { value: o.moss ?? 0 }, uWear: { value: o.wear ?? 0.5 },
     uAO: { value: o.ao ?? 1 }, uMacro: { value: o.macro ?? 0.22 }, uEmissiveC: { value: new THREE.Color(o.emissive ?? 0x000000) },
@@ -223,6 +258,8 @@ export function makeWorldMaterial(o: WorldMatOpts): THREE.MeshStandardMaterial {
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };
   const defines: string[] = [];
+  if (field) defines.push('AA_FIELD');
+  if (o.albedo === 'sanctuary_standard.webp') defines.push('AA_STANDARD');
   const mapping = o.mapping ?? 'world';
   if (mapping === 'object') defines.push('AA_OBJECT_SPACE');
   if (mapping === 'uv') defines.push('AA_UV');
@@ -245,7 +282,7 @@ export function makeWorldMaterial(o: WorldMatOpts): THREE.MeshStandardMaterial {
       .replace('#include <map_fragment>', FRAG_MAP)
       .replace('#include <roughnessmap_fragment>', FRAG_ROUGH)
       .replace('#include <metalnessmap_fragment>', FRAG_METAL)
-      .replace('#include <normal_fragment_maps>', FRAG_NORMAL)
+      .replace('#include <normal_fragment_maps>', FRAG_NORMAL + FRAG_RELIEF)
       .replace('#include <aomap_fragment>', FRAG_AO)
       .replace('#include <emissivemap_fragment>', FRAG_EMISSIVE)
       .replace('#include <fog_fragment>', '#include <fog_fragment>\n' + FRAG_FOG);
@@ -277,18 +314,34 @@ const DEFS: Record<string, WorldMatOpts> = {
   M_Ethereal:    { set: 'crystal', scale: 1 / 1.5, tint: 0xbfe6ff, roughness: 0.35, emissive: 0x8fd0ff, emissiveIntensity: 3.0, emissiveMode: 'full', pulse: 0.4, mapping: 'object', macro: 0 },
 };
 
+// 전장의 색과 마모 강도는 거점과 플레이어가 이미 쓰는 재질과 분리한다.
+const FIELD: Record<string, Partial<WorldMatOpts>> = {
+  M_Stone:      { albedo: 'sanctuary_limestone.webp', scale: 0.47, tint: 0xb6adab, relief: 0.045, normalStrength: 0.65, wear: 0.85, moss: 0.83 },
+  M_StoneDark:  { albedo: 'field_crag.webp', scale: 0.21, tint: 0xaaa8b6, relief: 0.082, normalStrength: 0.42 },
+  // 원형 단과 기단은 이미 개별 돌로 조각돼 있어 사각 줄눈을 다시 투사하지 않는다.
+  M_StoneFloor: { set: 'stone', albedo: 'sanctuary_limestone.webp', scale: 0.37, tint: 0xa29da2, relief: 0.036, normalStrength: 0.56, wear: 0.65, moss: 0.48 },
+  M_Rock:       { albedo: 'field_crag.webp', scale: 0.105, tint: 0xe1d9d5, relief: 0.23, normalStrength: 0.5, wear: 0.54, moss: 0.74 },
+  M_Wood:       { albedo: 'sanctuary_walnut.webp', scale: 0.66, tint: 0xffead9, roughness: 0.71, relief: 0.028, normalStrength: 0.2 },
+  M_Bark:       { set: 'rock', albedo: 'field_crag.webp', scale: 0.57, tint: 0x9a754f, roughness: 1.1, relief: 0.024, moss: 0.4 },
+  M_Gold:       { tint: 0xffce8c, roughness: 0.78, wear: 0.48, macro: 0.14, relief: 0.006 },
+  M_Crystal:    { tint: 0x8250cb, emissive: 0x9549ff, emissiveIntensity: 1.46, pulse: 0.13, normalStrength: 0.24 },
+  M_CrystalCore:{ tint: 0x936ed1, emissiveMode: 'crystal', emissive: 0xc697ff, emissiveIntensity: 2.64, pulse: 0.18, normalStrength: 0.24, flatShading: true },
+  M_ClothRed:   { albedo: 'sanctuary_standard.webp', tint: 0xffefdd, wind: 0.19, roughness: 0.89, relief: 0.003 },
+  M_Braid:      { ...DEFS.M_Gold, mapping: 'uv', side: THREE.DoubleSide, wind: 0.19, uvScale: 3 },
+  M_Leaf:       { albedo: 'field_meadow.webp', tint: 0xbcdcb4, relief: 0.018 },
+};
 const lib = new Map<string, THREE.MeshStandardMaterial>();
 /** Shared material for a GLB material name. `variant` lets callers request e.g. object-space versions for moving props. */
-export function namedMaterial(name: string, variant: 'static' | 'moving' = 'static'): THREE.MeshStandardMaterial {
+export function namedMaterial(name: string, variant: 'static' | 'moving' | 'field' = 'static'): THREE.MeshStandardMaterial {
   const key = name + '|' + variant;
   let m = lib.get(key);
   if (!m) {
     const d = DEFS[name] ?? DEFS.M_Stone;
-    if (!DEFS[name]) console.warn('[materials] unknown material name', name);
-    const opts: WorldMatOpts = { ...d };
+    if (!DEFS[name] && !FIELD[name]) console.warn('[materials] unknown material name', name);
+    const opts: WorldMatOpts = variant === 'field' ? { ...d, ...FIELD[name] } : { ...d };
     if (variant === 'moving' && (opts.mapping ?? 'world') === 'world') { opts.mapping = 'object'; opts.moss = (opts.moss ?? 0) * 0.5; }
     if (variant === 'moving') { opts.rim = 1.25; if (!opts.emissiveMode && !opts.emissiveIntensity) opts.emissiveMode = 'mask'; }
-    m = makeWorldMaterial(opts);
+    m = makeWorldMaterial(opts, variant === 'field');
     m.name = name;
     lib.set(key, m);
   }

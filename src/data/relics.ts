@@ -9,7 +9,6 @@
 // | burnSpreadsOnDeath | relic emberHeart                   | W2 deaths.ts (killEnemy)          | burning enemy dies → its remaining Burn spreads to ≤ 3 alive enemies within 3 m (applyStatus, combat stream) |
 // | fastFreeze         | relic frostCrown                   | W3 statuses.ts (chill → freeze)   | Chill freezes at 0.7 accumulated instead of 1.0                         |
 // | dashNova           | relic dashBoots                    | W4 (done) offers.ts onDash hook   | dash start releases a 3 m fire nova: 12 base dmg (scaled by mods via hitEnemy), burst 'dashNova' |
-// | eliteCatalystUp    | relic catalystShard                | W2 deaths.ts (elite drops)        | non-guaranteed elite Catalyst drop odds ×1.5                            |
 // | echoCast           | relic twinCast                     | W3 spells/index.ts (updateSpells) | after a successful cast, 15% chance (combat stream) to cast the same spell once more immediately |
 // | fusionBoost        | relic fusionConvergence            | W3 combat.ts (hitEnemy)           | hits from tier 3–4 spells ×1.20 damage                                  |
 // | evolveBoost        | relic evolutionTome                | W3 combat.ts (hitEnemy)           | hits from tier 1–2 spells ×1.20 damage                                  |
@@ -47,7 +46,7 @@ export const RELICS: Record<string, RelicDef> = {
   balanceScales: relic('balanceScales', '균형의 저울', 0, { damage: 0.16, maxHp: -12 }),
   glassCannon: relic('glassCannon', '유리 대포', 2, { damage: 0.4 }),       // + max HP ×0.7 (RELIC_MAX_HP_MULTIPLIERS)
   pilgrimLantern: relic('pilgrimLantern', '순례자의 등불', 0, { pickupRadius: 0.28, xpGain: 0.12 }),
-  catalystShard: relic('catalystShard', '촉매 결정', 1, { rules: ['eliteCatalystUp'] }), // + 1 catalyst now
+  fatePrism: relic('fatePrism', '운명의 프리즘', 1, {}), // 다시 뽑기 +3
   twinCast: relic('twinCast', '이중 주문', 3, { rules: ['echoCast'] }),
   fusionConvergence: relic('fusionConvergence', '원소 수렴', 2, { rules: ['fusionBoost'] }),
   evolutionTome: relic('evolutionTome', '진화의 서', 2, { rules: ['evolveBoost'] }),
@@ -64,7 +63,7 @@ export const RELICS: Record<string, RelicDef> = {
 export const RELIC_MAX_HP_MULTIPLIERS: Partial<Record<string, number>> = { glassCannon: 0.7 };
 
 /** Resources awarded once on acquisition (mods.ts grantRelic). */
-export const RELIC_GRANTS: Partial<Record<string, { rerolls?: number; banishes?: number; catalysts?: number }>> = {
-  catalystShard: { catalysts: 1 },
+export const RELIC_GRANTS: Partial<Record<string, { rerolls?: number; banishes?: number }>> = {
+  fatePrism: { rerolls: 3 },
   wayfarerCompass: { rerolls: 1, banishes: 1 },
 };

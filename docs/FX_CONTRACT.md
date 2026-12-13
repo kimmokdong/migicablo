@@ -281,7 +281,7 @@ at 3). Max 6 alive (oldest retired). On end: burst `pillarBlast` (r2.5 Lv5, or r
 | 2 | 2 lines at ±20°, 7 spires | twin lines, dust bursts |
 | 3 | last spire → `stonePillar` 4 s | pillars with glowing ochre seams |
 | 4 | 3 lines (−25°, 0°, +25°) + aftershock (phase 3) at 50 % | second eruption with thrown debris |
-| 5 마스터 "대지의 이빨" | every 4th cast: radial star of 8 lines × 8 spires (10 m); pillars explode (`pillarBlast`) | radial crack-star decal, small camera-safe shake, deep rumble |
+| 5 마스터 "대지의 이빨" | 네 번째 시전마다 조준점을 중심으로 4방향 × 5개 송곳 추가 · 돌기둥 파괴 시 폭발 (`pillarBlast`) | 조준 방향을 따라 십자로 솟는 송곳 |
 
 ### 2.8 prismRay 프리즘 광선 (sweeping beam)
 **`prismRay`** (one per beam)
@@ -789,7 +789,7 @@ polylines (consecutive points connected); all "pairs" chains are independent seg
 - `chilled`: **1 while slowed by a frostCore contact (1.5 s, −15% speed), else 0** → frost overlay / HUD icon.
 - `alive=false` → death pose. `hp/maxHp/shield`, `level/xp/xpNext`, `spells[]` (SpellSlotView: id, elements, level,
   maxLevel, tier, mastered, cooldown, cooldownMax, damageDealt), `passives[]`, `relics[]`, `rerolls`, `banishes`,
-  `catalysts`, `shards` → HUD.
+  `shards` → HUD.
 
 ### 6.2 Pickups (`sim.pickups`, SoA, capacity 6144)
 | kind | value | Visual |
@@ -799,7 +799,6 @@ polylines (consecutive points connected); all "pairs" chains are independent seg
 | 2 `Heal` | ≤ 1 = fraction of max HP (0.2 from kills) | red/green heart-ish orb |
 | 3 `Shard` | shard count | gold shard |
 | 4 `Magnet` | — | magnet/vortex icon; pulls every gem |
-| 5 `Catalyst` | count | rare prismatic orb |
 `y` = ground + 0.3 (add your own bob). `age` since spawn (pop-in over ~0.2 s). `attract` 0..1: > 0 = being pulled
 (ramps to 1 in 0.25 s; accelerates to 25 m/s, vanishes 0.6 m from the player) → stretch/trail. Crowded distant gems
 merge silently (survivor's value grows, may switch 0 → 1). Indices are not stable — instance per frame.
@@ -908,7 +907,7 @@ Bulwark frontal shield: the internal flag is not exposed — draw it on `type ==
 | `announce.victory` | — | boss defeated |
 | `announce.relic` | id (relic id) | any relic acquired; UI shows `relic.<id>.name` + icon |
 | `announce.curse` | `{cost:'maxHp', percent:20}` or `{cost:'instability', amount:1}` | cursed-altar relic chosen |
-| `announce.crucibleEmpty` | — | crucible/catalyst used with nothing eligible |
+| `announce.crucibleEmpty` | — | crucible used with nothing eligible |
 
 ---
 
@@ -916,8 +915,7 @@ Bulwark frontal shield: the internal flag is not exposed — draw it on `type ==
 
 ### 8.1 `Offer`
 `{ id (monotonic), reason, cards[], canReroll, canBanish, canSkip }`. While `pendingOffer` is non-null the sim is paused.
-Calls: `chooseOffer(cardKey)`, `rerollOffer()`, `banishOffer(cardKey)`, `skipOffer()` (always allowed; heals 5 % max
-HP), `useCatalyst()` (spend a Catalyst → crucible-style offer; false if none / nothing eligible / offer open).
+Calls: `chooseOffer(cardKey)`, `rerollOffer()`, `banishOffer(cardKey)`, `skipOffer()` (봉인은 건너뛸 수 없고, 도가니는 소모나 회복 없이 취소한다. 나머지는 최대 체력의 5%를 회복한다.)
 Reroll ×2 and Banish ×2 per run (+1 each with relic wayfarerCompass) — shown by `player.rerolls/banishes`. Banish:
 that card id never appears again this run; only that card is redrawn (a banish that would empty the offer is refused).
 Queued POI offers open before pending level-ups.
@@ -928,13 +926,13 @@ Queued POI offers open before pending level-ups.
 | `chest` | chest / guardedChest POI | 75 %: 3 relics (guarded +1 rarity tier); 25 % (unguarded): 1 passive-upgrade card | yes |
 | `seal` | after a seal completes | 3 world-law cards (`kind: 'worldLaw'`, §9.12); `canSkip` false | no |
 | `altar` | altar POI (element) | ≤ 3 cards of that element (new spell / +1 level incl. evolved/fused containing it), else its evolve/fuse, else 1 passive | yes |
-| `crucible` | crucible POI or `useCatalyst()` | ALL eligible evolve/fuse/legendary cards | no |
+| `crucible` | crucible POI | ALL eligible evolve/fuse/legendary cards | no |
 | `cursedAltar` | cursed altar POI | 3 legendary-tier relics; every card shows the same `card.curse.*` cost line | yes |
 
 ### 8.2 `OfferCard` fields
 - `key` unique within the offer: `<kind>:<id>` (`newSpell:fireball`, `fuse:infernoTornado`, `relic:emberHeart`, `special:heal`).
 - `kind`: newSpell · spellLevel · newPassive · passiveLevel · evolve · fuse · legendary (tier-4 result; none in v1) · relic · special.
-- `id`: spell id (the RESULT for evolve/fuse), passive id, relic id, or special id (`heal`, `catalyst`, `shards`).
+- `id`: spell id (the RESULT for evolve/fuse), passive id, relic id, or special id (`heal`, `reroll`, `shards`).
 - `elements`: spell elements (fusions 2); `[]` for passive/relic/special.
 - `fromLevel → toLevel`: spellLevel n → n+1; newSpell 0 → 1; evolve = consumed spell's level → 1; fuse 0 → 1;
   passives n → n+1; relic 0 → 1; special 0 → 0.
@@ -959,12 +957,12 @@ text. UI: look up `key` in i18n and substitute `{k}`. Order: level/effect lines 
 | `bonus.<stat>` | `from`,`to` (passive level-up) or `to` (new passive / relic) | stat contribution. `<stat>` ∈ damage, cooldown, area, duration, projSpeed, projectiles, pierce, chains, critChance, critMul, statusPotency, statusDuration, reactionPotency, moveSpeed, maxHp, armor, regen, pickupRadius, dashCharges, dashCooldown, xpGain, shieldOnKill, lifesteal, ultCharge, offerCards, luck. Fractions are fractions (0.16 = +16 %); maxHp, projectiles, pierce, chains, dashCharges, offerCards, regen, shieldOnKill are flat. |
 | `bonus.elemDamage` | `element`,`to` | element-specific damage bonus (fraction) |
 | `bonus.maxHpMul` | `to` | persistent max-HP multiplier (glassCannon 0.7) |
-| `rule.<flag>` | — | gains a rule: burnSpreadsOnDeath, burnDuration, fastFreeze, longChill, longShock, dashNova, eliteCatalystUp, echoCast, fusionBoost, evolveBoost, wideReactions, levelVacuum |
-| `card.grant.rerolls` / `card.grant.banishes` / `card.grant.catalysts` | `amount` | one-shot resource on pickup |
+| `rule.<flag>` | — | gains a rule: burnSpreadsOnDeath, burnDuration, fastFreeze, longChill, longShock, dashNova, echoCast, fusionBoost, evolveBoost, wideReactions, levelVacuum |
+| `card.grant.rerolls` / `card.grant.banishes` | `amount` | one-shot resource on pickup |
 | `card.curse.maxHp` | `percent` | cursed-altar cost: −percent % max HP (persistent) |
 | `card.curse.instability` | `amount` | cursed-altar cost: +amount instability |
 | `card.special.heal` | `percent` | filler: heal percent % max HP |
-| `card.special.catalyst` | `amount` | filler: +amount Catalyst |
+| `card.special.reroll` | `amount` | filler: +amount reroll |
 | `card.special.shards` | `amount` | filler: +amount shards |
 
 ### 8.4 Synergy keys
@@ -994,7 +992,6 @@ EnemyStore type only so mock stores stay valid):
 | `PlayerState.chilled` | `number` | player slowed by a frostCore contact: 1 while active (−15% speed), else 0. |
 | `SimApi.elementPool` | `readonly ElementId[]` | this run's 7-element pool (세계의 마력), fixed at run start → briefing card / build screen. |
 | `SimApi.collapseIn` | `number` | seconds until Collapse (`1200 − time`; negative once running) → collapse/boss HUD timer. |
-| `SimApi.useCatalyst()` | `() => boolean` | spend one Catalyst to open the evolve/fuse choice (crucible-style offer); false if nothing eligible / no catalyst / offer open. |
 
 ### 9.1 Manual casting (control redesign 2026-12-11)
 
@@ -1033,8 +1030,8 @@ Changed spell semantics (same kinds, same fields):
 - `fireball` orbs no longer home: they fly straight toward the (range-clamped) aim point on a low arc (apex 0.7 m)
   and burst on the first enemy body touched or at the aim point. `n[0..1]`/`data[0..1]` = aim point; `targetIdx` unused.
 - `stoneSpires`: no more lines from the player. One big `stoneSpire` (radius = level radius 2.6–3.2) erupts at the
-  aim point after the telegraph, then a ring of 6–8 small `stoneSpire`s (radius 1) 0.08 s later; Lv5 star = 8 short
-  lines of small spires radiating from the impact. Pillar = the centre spire.
+  aim point after the telegraph, then a ring of 6–8 small `stoneSpire`s (radius 1) 0.08 s later. Every fourth cast
+  at Lv5 adds four lines along and perpendicular to the aim direction. Pillar = the centre spire.
 - New starter spell `emberBolt` (emberPilgrim's slot 0, 0 mana): uses `fxKind`/kind `fireball` with a small blast
   (r1.2–2.2) — the VFX can reuse the fireball visual at a smaller scale (`radius`). Not in the offer pool.
 - Bulwark (`EnemyStore.yaw` of a shielded bulwark) = its SHIELD direction: it turns toward the player at ≤ 1 rad/s and
@@ -1368,7 +1365,7 @@ phase 2 = ending (0.15 s fade). Taps: 자주 = short cooldown / mid mana, 가끔
 | blackFlame | 흑염 | tap × direction (자주) | mid 14→16 | blackFireball | blackFlameImpact, soulfireBurst, chain blackFlameLeap, status blackFlame |
 | blazingBile | 맹화 독액 | channel × direction | mid 16→18 /s | bileBreath, bileSpot, bileFuse, bileFire | bileIgnition |
 | abyssGate | 심연의 문 | sustained × point | mid 22→24 | *abyssGateA*, abyssGateB | abyssArrive, abyssGeyser, chain abyssTeleport |
-| crystalConductor | 결정 전도체 | rapid × direction | 0 | crystalShard, conductorPylon, conductorWeb | pylonPulse, pylonShatter |
+| crystalConductor | 결정 전도체 | rapid × direction | 3 | crystalShard, conductorPylon, conductorWeb | crystalImpact, pylonPlant, pylonPulse, pylonShatter · chain: crystalFeed |
 | stasisHex | 정지의 저주 | tap × point (가끔) | mid 20→22 | stasisBubble | stasisOpen, stasisRelease, stasisNova, status stasis |
 | auroraVeil | 오로라 장막 | sustained × direction | mid 22→24 | *auroraVeil*, auroraShard | auroraReflect, auroraRipple |
 | thunderDiscs | 뇌풍 원반 | tap × direction (자주) | low-mid 12→14 | thunderDisc | discSplit |
@@ -1408,11 +1405,19 @@ Layouts:
   teleports so far. **abyssGateB**: x,z (moves when re-chosen, every 1 s), radius 2; data[0] = choice (1 player zone,
   2 world hazard, 3 dense pack, 4 fallback). Chain **abyssTeleport** (A → arrival, per enemy); bursts **abyssArrive**
   (r1.5), **abyssGeyser** (r4 at B, F3 close).
-- **crystalShard**: projectile, y offset 1, radius 0.3, 26 m/s. **conductorPylon** (≤ 4 / 5): x,z, radius 0.6 (enemy-
-  only obstacle; the player passes), phase 1; data[0] = 1 in its last step when it shatters (F2). **conductorWeb** (one
-  per spell; follows the first pylon, y offset 1.5): data[0] = link count (≤ 5), data[1 + 4k .. 4 + 4k] = x0,z0,x1,z1
-  of link k (pylon ↔ pylon within 9 m, pylon → frozen node, F3 node ↔ node). Bursts **pylonPulse** (r3, every 2 s),
-  **pylonShatter** (r3).
+- **crystalShard** 투사체 높이 +1m, 판정 반경 0.3m, 속도 26m/s. `data[0]`은 일반 창 0, 네 번째 전도 결정 1.
+  전도 결정은 폭 2.1배, 길이 1.65배, 청록색 광휘와 굵은 궤적을 쓴다. `SpellSlotView.crystalCharge`는
+  0~3칸이며 3이면 다음 기본 발사 때 설치한다. 메아리는 충전을 바꾸지 않는다.
+  **crystalFeed**는 일반 명중 시 9m 이내 최단 거리 탑 끝에서 적까지 그리는 단일 `chain`이다.
+  `points = [x0,y0,z0,x1,y1,z1]`이며 절대 높이를 쓴다. power 0.4, 추가 타격 없음.
+- **conductorPylon** 최대 5개(마력 폭풍 7개). 반경 0.6m, phase 1, 만료 파열 시 `data[0] = 1`.
+  **conductorWeb**은 마법당 하나이며 첫 탑을 따른다(높이 +1.5m). `data[0]`은 연결 수,
+  `data[1 + 4k .. 4 + 4k] = x0,z0,x1,z1`은 k번째 양 끝점이다. 탑 쌍 10개(폭풍 21개),
+  빙결 적 → 탑 6개, 빙결 적 쌍 15개로 최대 31개(폭풍 42개). 전도망에만 169개 실수를 할당한다.
+  모든 피해선을 표시한다. 0.25초당 대상별 2줄(보스 1줄) 상한은 표시 수와 무관하다.
+- **burst** 명중 시 **crystalImpact**(반경은 실제 폭발 범위, dx,dz는 진행 방향), 설치 시 **pylonPlant**
+  (r3, 보정한 탑 위치의 낙뢰)는 연출 전용이며 power 0.4다. **pylonPulse**(r3, 2초마다),
+  **pylonShatter**(r3, 자연 만료 시)도 유지한다.
 - **stasisBubble**: x,z, radius (4 / 5), phase 1 holding → 2 released (0.4 s fade). Enemies in Stasis are public:
   `enemies.stasis` 0..1 (hold the animation frame, desaturate); `status` event `stasis`. Bursts **stasisOpen** (r),
   **stasisRelease** (per enemy, r1, power ∝ stored damage), **stasisNova** (r2.5, F2).
@@ -1557,7 +1562,7 @@ value with no modifier); `value` = effective now; `mods` = `StatMod { source, id
 difference: `op 'add'` = +amount (flat: "+1 projectile"), `'pct'` = +amount into an additive percentage pool (the row
 multiplies by 1 + Σ; reductions are negative; 0.12 = 12 %), `'mul'` = × amount. Sources: `character`, `passive` (with
 `level`), `relic`, `world` (ids `manaPhase`, `device`, `weather`), `spell` (id `pw`, the spell's own level factor),
-`curse` (cursed-altar max-HP multiplier), `grant` (one-shot rerolls / banishes / catalysts / shards). `capped` = a cap
+`curse` (cursed-altar max-HP multiplier), `grant` (one-shot rerolls / banishes / shards). `capped` = a cap
 clipped the modifiers. `primary` = headline row. `kind` (display hint, i18n fallback `statKind.<kind>`): damage · dps ·
 count · pierce · chains · radius · size · duration · interval · cooldown · mana · manaPerSec · speed · chance · status ·
 flag · percent · number. `unit`: '' · 's' · 'm' · 'm/s' · '/s' · '%' (fraction, show ×100) · 'x' (multiplier).
@@ -1589,8 +1594,8 @@ Rows, in order:
   spells at their current level; fuse: `losesRapid` (offers.ts `fuseLosesRapid`), `freesSlot`.
 - newPassive / passiveLevel / relic / special: `affected` = every owned spell whose rows change (before / after),
   `player = { before, after, changed }` (all player rows; `changed` = keys whose value changes). A relic in a cursed-altar
-  offer with the max-HP cost includes the curse; relic grants and special cards (heal / catalyst / shards) show in the
-  `hp` / `rerolls` / `banishes` / `catalysts` / `shards` rows.
+  offer with the max-HP cost includes the curse; relic grants and special cards (heal / reroll / shards) show in the
+  `hp` / `rerolls` / `banishes` / `shards` rows.
 Tested: for every card of several level-up, chest and crucible offers, `after` equals `spellStats` / `playerStats` after
 actually choosing the card.
 
@@ -1599,7 +1604,7 @@ actually choosing the card.
 `elemDamage.<element>` (only when non-zero), `maxHp`, `hp`, `regen` (/s, base = the difficulty's), `armor` (damage
 reduction, cap 50 %), `shield`, `maxShield`, `shieldOnKill`, `lifesteal`, `moveSpeed`, `dashCooldown`, `dashCharges`,
 `maxMana`, `manaRegen`, `manaCostReduction` (cap 50 %), `pickupRadius`, `xpGain`, `luck`, `offerCards`, `rerolls`,
-`banishes`, `catalysts`, `shards`, `autoSlots`, `rule.<flag>` (1 per owned rule flag — the relic / passive / character
+`banishes`, `shards`, `autoSlots`, `rule.<flag>` (1 per owned rule flag — the relic / passive / character
 traits listed in data/relics.ts, e.g. `rule.echoCast`, `rule.burnDuration`).
 
 **RunRecord** = `{ time, level, kills, damage, spells: SpellRecord[], other }`; `SpellRecord = { id, slot, level, tier,
@@ -1628,19 +1633,20 @@ Calling it never changes the sim or draws RNG (test: same hash and RNG with and 
 | field | meaning |
 |---|---|
 | `id, kind, x, y, z, element` | the POI (`element` = altar element, else null) |
-| `state` | `idle` · `channel` · `paused` · `done` (seal) · `used` (one-use object consumed) · `locked` / `open` / `boss` (core) |
-| `interactRadius` | centre distance at which interact works: seal 4; others = device footprint + 2.5 (`ctx.pois.foot`); `start` 0. **The HUD prompt must use this** |
-| `autoRadius` | centre distance at which it fires by itself when walked onto: chest / guardedChest / spring / tablet / resCrystal = footprint + 1.5; core (open) = max(4, footprint + 1.5); else 0 |
+| `state` | `idle` · `channel` · `paused` · `done` (seal) · `used` (one-use object consumed) · `locked` (수호자 생존 또는 중심 기관 잠김) · `open` / `boss` (core) |
+| `interactRadius` | 봉인 4m, 나머지는 장치 반경 + 2.5m, 중심 기관은 최소 4m, 시작 광장 0. HUD와 시뮬레이션 모두 `nearestPoiIndex`로 한 곳을 고른다. |
+| `autoRadius` | 항상 0. 모든 지점에서 상호작용 입력이 필요하다. |
+| `guardsLeft` | 처치해야 하는 수호자 수. 아직 등장하지 못한 수도 포함한다. `enemies.guardPoi[i]`는 담당 지점의 배열 인덱스 + 1이며 일반 적은 0이다. |
 | `ringRadius` | seal 9, else 0 |
 | `progress` | seal 0..1 (done = 1); one-use objects 1 once used, else 0 |
 | `secondsLeft` / `secondsTotal` | seal: 25 − channelled / 25; else 0 / 0 |
 | `usable` | interacting now would do something |
-| `reason` | i18n key suffix when `!usable`, else '': `poi.used`, `poi.sealActive` (channel / paused), `poi.sealDone`, `poi.coreLocked` (seals missing), `poi.coreBoss` (fight started / won), `poi.crucibleEmpty` (nothing to evolve or fuse), `poi.noInteract` (`start`) |
+| `reason` | i18n key suffix when `!usable`, else '': `poi.used`, `poi.guarded`, `poi.springFull`, `poi.sealActive` (channel / paused), `poi.sealDone`, `poi.coreLocked` (seals missing), `poi.coreBoss` (fight started / won), `poi.crucibleEmpty` (nothing to evolve or fuse), `poi.noInteract` (`start`) |
 
 **Empty crucible is not consumed.** Interact on a crucible with nothing to evolve or fuse leaves it `idle` (no `poi`
 event, no offer) and emits `announce.crucibleEmpty` at most once per `OBJECTIVES.crucibleEmptyNoticeEvery` (3 s), so
 holding the key does not spam. Its view shows `usable=false`, reason `poi.crucibleEmpty`, and flips to usable as soon as
-a recipe is available (owned-spell changes are picked up immediately); the next interact then opens the offer and uses it.
+a recipe is available (owned-spell changes are picked up immediately); the next interact opens the offer. Only a successful choice consumes the crucible and emits `poi:used`.
 
 **Seal transitions.** Every transition emits a `poi` event and a `seal` event in the same step:
 start → `poi:channel` + `seal:start`; leave the ring → `poi:paused` + `seal:pause`; re-enter → `poi:channel` +
@@ -1653,7 +1659,7 @@ rest of the run, so the VFX can draw the completed state permanently from the fx
 
 | kind | trigger | gives | unusable when |
 |---|---|---|---|
-| seal | interact ≤ 4 m (centre) | channel 25 s in the 9 m ring → seal offer, catalyst, instability +1, XP vacuum, core at the required count | started (channel / paused) or done |
+| seal | interact ≤ 4 m (centre) | channel 25 s in the 9 m ring → seal offer, instability +1, XP vacuum, core at the required count | started (channel / paused) or done |
 | chest, guardedChest | walk ≤ foot + 1.5 m, or interact ≤ foot + 2.5 m | chest offer (guarded: rarity +1; guards ambush within 18 m) | used |
 | spring | same as chest | heal 35 % max HP | used |
 | tablet | same as chest | XP burst 12 + lore announce | used |
@@ -1819,11 +1825,11 @@ mana list (the complete form's cost); `CAST_PROFILES[id].mana` for tier ≥ 1 is
 
 - `SimApi.growthOptions?(): GrowthOption[]` — one entry per owned slot, in slot order:
   `{ slot, spellId, evolve?: spellId, fuse?: { partnerSlot, result }[], blocked?: 'banished' | 'elementPool' }`.
-  It is computed from `masteryCandidates` — the very list the level-up (mastery guarantee + 35 % roll), crucible and
-  catalyst offers draw from — so it already applies mastery (base Lv5), "result not owned yet", banish and the run's
+  It is computed from `masteryCandidates` — the very list the level-up (mastery guarantee + 35 % roll), and crucible
+  offers draw from — so it already applies mastery (base Lv5), "result not owned yet", banish and the run's
   element pool. A fusion is listed on BOTH parents' entries. `blocked` marks a slot whose recipe option exists but is
   filtered (the result card is banished, or one of its elements is outside the pool); the option itself is then absent.
-  Read-only, no RNG. A crucible / catalyst offer shows exactly these options; a level-up offer shows a subset (the roll).
+  Read-only, no RNG. A crucible offer shows exactly these options; a level-up offer shows a subset (the roll).
 - Why the HUD saw "mastered tidalWave + chainLightning, no greatTsunami / stormDeluge": the run's 7-element pool lacked
   water (or lightning). In normal play a base spell outside the pool cannot be obtained (level-up and altar cards are
   pool-filtered; an altar outside the pool falls back to the resonant element), so this only arises with dev-granted
@@ -1872,6 +1878,15 @@ release bundle). Every hook is inert in a normal run: the flags / tables below a
   `dismissBoss()` (boss.ts `devDismissBoss`: the boss leaves without a kill / victory / runEnd, hostile fx are cleared,
   it can be summoned again). `spawnEnemy` opts gain `ward` (REACTIONS index + 1, 0 = none) and `innate` (0–3); absent
   = the normal rolls. `triggerBoss(x, z)` centres the fight at (x, z) instead of the core (`startBoss(ctx, at)`).
+- 마법 전시장 (`?scene=gallery`, `src/ui/gallery/`, 2026-12-13): `SimApi.dev.setDummies(v)` (`SimCtx.dev.dummies`:
+  in `updateEnemyAI` non-boss, non-allied enemies want zero velocity and cancel any wind-up — no chase, no attack, no
+  contact damage; knockback / pull / airborne still move them) and `setUndying(v)` (`SimCtx.dev.undying`: `killEnemy`
+  restores max HP instead of killing — except `noDrop` (dev `killAll`) and falls — so no kill event / drop / death
+  effect). `clearField()` removes every spell-owned effect and every dynamic world object (puddles, ice sheets,
+  clouds, burning ground) with its visual; static objects and POI effects stay — the gallery calls it before each
+  fresh pack so leftovers of an earlier demo cannot react. All optional and unused in a normal run. Read-only VFX query for the gallery: `VfxSystem.visualOf(t, kind)`
+  ('bespoke' | 'fallback' | 'none' for an fx kind or a burst / chain / reaction event kind) and
+  `fallbackDrawsNothing(kind)` (src/vfx/spells/fallback.ts).
 
 ### 9.12 World laws (2026-12-12)
 

@@ -15,7 +15,7 @@
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
-import { resolveEnemy, type EnemyRt } from '../../enemyStore';
+import { EF, resolveEnemy, type EnemyRt } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { statusColumns } from '../../statuses';
 import { queryCircle } from '../../spatial';
@@ -66,12 +66,17 @@ function pickTarget(ctx: SimCtx, f: FxRt): number {
   return best;
 }
 
+// 보스 한 마리에 여덟 마리의 공격과 표식 벼락이 집중된다. 주변 적에게 번지는 연쇄 피해는 유지한다.
+function focusedDamage(ctx: SimCtx, i: number, amount: number): number {
+  return ctx.enemies.flags[i] & EF.Boss ? amount * 0.5 : amount;
+}
+
 function storm(ctx: SimCtx, f: FxRt, i: number): void {
   const e = statusColumns(ctx.enemies);
   const p = f.params;
   e.ravenN[i] = 0;
   ctx.events.push({ t: 'burst', kind: 'ravenStorm', x: e.x[i], y: e.y[i] + 1, z: e.z[i], radius: 1.5, elements: f.elements, power: 1 });
-  Object.assign(S, fxSpec(f, p?.storm ?? 60));
+  Object.assign(S, fxSpec(f, focusedDamage(ctx, i, p?.storm ?? 60)));
   S.status = 'curse'; S.statusPower = 0.15; S.statusDur = 4; S.chain = true;
   hitEnemy(ctx, i, S);
   chainReset();
@@ -95,7 +100,7 @@ function storm(ctx: SimCtx, f: FxRt, i: number): void {
 function diveHit(ctx: SimCtx, f: FxRt, i: number): void {
   const e = statusColumns(ctx.enemies);
   ctx.events.push({ t: 'burst', kind: 'ravenDive', x: e.x[i], y: e.y[i] + 1, z: e.z[i], radius: 0.6, elements: f.elements, power: 0.6 });
-  Object.assign(S, fxSpec(f));
+  Object.assign(S, fxSpec(f, focusedDamage(ctx, i, f.dmg)));
   S.status = 'shock'; S.statusPower = 1; S.statusDur = 1.5; S.chain = true;
   // window of 2 s for the 3-hit Storm
   if (e.ravenW[i] < ctx.time - 2 || e.ravenT[i] <= 0) { e.ravenW[i] = ctx.time; e.ravenN[i] = 0; }

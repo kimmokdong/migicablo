@@ -17,10 +17,14 @@ export const DIRECTOR = {
   xpBase: 1.5, xpQuad: 0.095, xpMax: 11,
   rMin: 22, rMax: 30, forwardChance: 0.6, forwardHalfArc: 70 * Math.PI / 180, minMotion: 0.15, attempts: 10,
   recycleDistance: 60, waveFirst: 30, waveInterval: 30, waveStartSize: 6, waveSizePerMinute: 0.35,
+  surges: [{ at: 360, size: 12 }, { at: 660, size: 16 }], surgeWarning: 30,
   waveMaxSize: 12, waveHalfArc: Math.PI / 6,
   // combat v3: the first elite at 2:00 (was 5:00); every elite wears an elemental ward (REACTION_PARAMS.ward)
   eliteFirst: 120, eliteInterval: 52, eliteIntervalMin: 45, eliteIntervalMax: 60, eliteHp: 2.6, eliteScale: 1.25, eliteDamage: 1.14,
   eliteSecondMutationAt: 1, wardenAt: [540, 900], wardenSealSkipWindow: 240,
+  wardenHpPerSeal: 0.15, // 감시자는 불안정의 공통 10%에 봉인당 15%를 더한 뒤 아래 배율을 곱한다.
+  // 완료한 봉인 수 기준. 첫 봉인은 기존 체력을 유지하고 4개부터 추가 배율을 고정한다.
+  sealHp: { elite: [1, 1.125, 1.25, 1.375, 1.5], warden: [1, 1.25, 1.5, 1.75, 2] } as const,
   dominantWeight: 0.42, minorWeight: 0.16, mutationChance: 0.05, mutationChancePerInstability: 0.035,
   fallbackDominant: ['crystal', 'wisp'] as EnemyFamily[], fallbackMinor: ['rift'] as EnemyFamily[],
   instabilityStats: 0.1, instabilityBudget: 0.08,
@@ -35,11 +39,16 @@ export const DIRECTOR = {
   // bossHp: × Calamity max hp. bossInterval: × time between Calamity patterns. bossEnrage: × CALAMITY.enrageAfter (fourth pass: 순례 2 → 240 s). regen: player hp/s. opening: soft start — until `until` s at most `alive` enemies, the first pack at `firstPack` s,
   // and enemies spawned in it deal ×`damage` (lets a first-time player read the controls and learn to aim).
   difficulties: [
-    { hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.6, bossHp: 0.55, bossInterval: 1.3, bossEnrage: 2, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
+    { hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.2, bossHp: 0.75, bossInterval: 1.3, bossEnrage: 2, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
     { hp: 1.3, damage: 1.1, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, bossEnrage: 1, opening: null },
-    { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, bossEnrage: 1, opening: null },
+    { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1.1, bossInterval: 1, bossEnrage: 1, opening: null },
   ] as Array<{ hp: number; damage: number; budget: number; unlock: number; regen: number; bossHp: number; bossInterval: number; bossEnrage?: number; opening: { until: number; alive: number; firstPack: number; damage: number } | null }>,
 };
+export function sealHpMultiplier(kind: 'elite' | 'warden', completed: number): number {
+  const steps = DIRECTOR.sealHp[kind];
+  return steps[Math.min(completed, steps.length - 1)];
+}
+
 /** Hostile fx timing shared by AI / hostile.ts. */
 export const HOSTILE = {
   strikeFlash: 0.12,      // telegraph lifetime after the strike instant (phase 1)
@@ -49,15 +58,21 @@ export const HOSTILE = {
   playerChillSlow: 0.15, playerChillTime: 1.5,
 };
 export const LOOT = {
-  healChance: 0.025, healFraction: 0.2, catalystChance: 0.15, catalystGrowth: 0.15, catalystGuarantee: 240,
+  healChance: 0.025, healFraction: 0.2,
   eliteShards: 1, wardenShards: 3,
 };
 export const OBJECTIVES = {
-  interactRadius: 2.5, touchRadius: 1.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,
+  interactRadius: 2.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,
   sealTrickleEvery: 2.5, sealTrickleCount: 3, sealElites: 2, sealMinRange: 10, sealMaxRange: 15, healFraction: 0.35,
-  guardedChestGuards: 3, guardRange: 7, guardAmbushRange: 18, tabletXp: 12, resCrystalXp: 22, xpBurstGems: 4, resonanceSeconds: 20,
+  guardRange: 7, guardAmbushRange: 18, guardLeash: 24, tabletXp: 12, resCrystalXp: 22, xpBurstGems: 4, resonanceSeconds: 20,
   requiredSeals: 3, sealProgressEvery: 1, sealWardenRange: 6, crucibleEmptyNoticeEvery: 3,
 };
+// 봉인 해제 시점과 무관하게 난이도별 성장 속도를 유지한다.
+const XP_BY_DIFFICULTY = [1, 1.30, 1.55] as const;
+export function difficultyXpMultiplier(difficulty: 0 | 1 | 2): number {
+  return XP_BY_DIFFICULTY[difficulty];
+}
+
 export const CALAMITY = {
   wardHp: 0.15, wardSlots: 2, hpScaleTime: 1200, phaseTwoAt: 0.66, phaseThreeAt: 0.33,
   intro: 2.4, interval: [5.8, 4.8, 3.6], sweepWarn: 1.25, sweepLife: 2.5, sweepLength: 28,

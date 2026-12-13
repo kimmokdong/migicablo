@@ -233,6 +233,25 @@ def tube(path, radii, sides=5, cap=True):
     return bm
 
 
+def rib(rows, angle=0, center=(0, 0, 0)):
+    """방사형 석조 부벽. (바깥쪽 거리, 높이, 반너비, 두께 반경) 단면을 잇는다."""
+    bm = bmesh.new()
+    d = V((math.cos(angle), math.sin(angle), 0))
+    t = V((-d.y, d.x, 0))
+    rings = []
+    for r, z, w, h in rows:
+        o = V(center) + d * r + V((0, 0, z))
+        rings.append([bm.verts.new(o + d*(h*x) + t*(w*y)) for x, y in
+                      [(-1,-.65),(-.45,-1),(.48,-.87),(1,0),(.48,.87),(-.45,1),(-1,.65)]])
+    bm.faces.new(rings[0][::-1])
+    for a,b in zip(rings,rings[1:]):
+        for j in range(len(a)):
+            bm.faces.new([a[j-1],a[j],b[j],b[j-1]])
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    return bm
+
+
 def extrude_profile(profile, x0, x1):
     """Closed 2D profile [(y, z), ...] extruded along X from x0 to x1 (mouldings, cornices, lintels)."""
     bm = bmesh.new()
@@ -405,6 +424,16 @@ def crystal_prism(r, radius, length, tip=None, sides=6, irregular=0.18, taper=0.
         p = V((c * radii[k] * taper, s * radii[k] * taper, hz))
         pts.append(p); shoulder.append(p)
     skew = V((r.uniform(-1, 1), r.uniform(-1, 1), 0)) * radius * 0.35
+    large = radius >= .31
+    if large and not double:
+        # 결정의 끝이 한 점에 모이지 않도록 기울어진 쪼개짐면과 짧은 이차면을 만든다.
+        skew *= 1.38
+        for j, p in enumerate(shoulder):
+            phase = rot0 + TAU * j/sides
+            p.z += tip*(.17*math.sin(phase)-.09*math.cos(2*phase))
+            q = p*.53 + skew*.47
+            q.z = zs + tip*(.58+.29*math.sin(phase+.6))
+            pts.append(q)
     apex = V((0, 0, zs + tip)) + skew
     pts.append(apex)
     if double:
@@ -418,7 +447,8 @@ def crystal_prism(r, radius, length, tip=None, sides=6, irregular=0.18, taper=0.
         for f in bm.faces:
             if f.calc_center_median().z > zc:
                 f.material_index = 1
-    bevel(bm, radius * bevel_frac, 1, min_angle_deg=10)
+    # 가는 파편은 그대로 두고 굵은 결정에만 모서리를 한 번 더 깎아 반사광이 이어지게 한다.
+    bevel(bm, radius * bevel_frac * (1.42 if large else 1), 2 if large else 1, min_angle_deg=10)
     return bm
 
 
@@ -444,6 +474,28 @@ def crystal_cluster(r, height, base_r=None, n_sec=4, n_small=6, core=False, base
     for i in range(n_small):
         az = r.uniform(0, TAU)
         specs.append((R * r.uniform(0.18, 0.36), L * r.uniform(0.15, 0.38), r.uniform(30, max_tilt), az, R * r.uniform(1.2, 2.3), False))
+    # 인접한 결정은 같은 결을 공유한다. 큰 결정 사이에 자란 작은 결정은 기울기가 훨씬 작다.
+    if height > 1.45 and base:
+        _, _, _, facing, _, _ = specs[0]
+        growth = random.Random(int(10000*facing))
+        for j in range(1, n_sec+1):
+            rad, ln, tilt, az, off, ct = specs[j]
+            if j%3 == 1:
+                specs[j] = (rad*1.11, ln*1.19, tilt*.38, az, off*1.06, ct)
+            elif j%3 == 2:
+                specs[j] = (rad, ln*.79, min(max_tilt,tilt*1.33), az+.183, off*.94, ct)
+        for j in range(3 if height>3 else 1):
+            az = facing+1.94*j
+            specs.append((R*growth.uniform(.24,.42), L*growth.uniform(.39,.86),
+                          growth.uniform(6,16), az, R*.93, False))
+        # 단면이 부서져 보이는 모암. 결정 아래에 완전히 파묻히지 않게 바깥쪽을 높인다.
+        for j in range(7):
+            az = j*2.4 + facing
+            w = growth.uniform(.29,.61)*R
+            p = fracture_rock(growth, (w,w*.7,w*.83), n=16, cuts=2, chips=2, bevel_w=.054*w)
+            set_mat(p, base_mat_index)
+            xform(p, T((base_r*.8*math.cos(az),base_r*.8*math.sin(az),top*.54), (.3,-.1,az)))
+            merge_bm(bm,p)
     for (rad, ln, tilt, az, off, ct) in specs:
         p = crystal_prism(r, rad, ln, core_tip=ct)
         rot = Euler((math.radians(tilt), 0, 0)).to_matrix().to_4x4()

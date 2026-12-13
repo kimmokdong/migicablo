@@ -3,23 +3,23 @@
 // The settings screen stores only the changed actions (Settings.keys); everything else stays at the default.
 // Casting model v2 (2026-12-11): the ultimate action is gone. Saved maps that still hold an `ultimate` entry load fine —
 // keyMap() only reads the actions listed in ACTIONS, so the stale entry is ignored (and dropped at the next save).
-export type ActionId = 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'dash' | 'interact';
-export const ACTIONS: readonly ActionId[] = ['slot1', 'slot2', 'slot3', 'slot4', 'slot5', 'dash', 'interact'];
+export type ActionId = 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'dash' | 'interact';
+export const ACTIONS: readonly ActionId[] = ['slot1', 'slot2', 'slot3', 'slot4', 'dash', 'interact'];
 export const DEFAULT_KEYS: Readonly<Record<ActionId, string>> = {
-  slot1: 'Mouse0', slot2: 'Mouse2', slot3: 'KeyQ', slot4: 'KeyE', slot5: 'KeyR', dash: 'Space', interact: 'KeyG',
+  slot1: 'Mouse0', slot2: 'Mouse2', slot3: 'KeyQ', slot4: 'KeyE', dash: 'Space', interact: 'KeyG',
 };
 export type KeyMap = Record<ActionId, string>;
 
 /** Live bindings read by the game every frame. Rebuilt by setBindings(). */
 export const BIND = {
-  slots: ['Mouse0', 'Mouse2', 'KeyQ', 'KeyE', 'KeyR'],
+  slots: ['Mouse0', 'Mouse2', 'KeyQ', 'KeyE'],
   dash: ['Space'], interact: ['KeyG'],
-  autoToggle: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'],   // fixed
+  autoToggle: ['Digit1', 'Digit2', 'Digit3', 'Digit4'],   // fixed
 };
 
 /** Codes that cannot be bound: movement, auto-cast toggles, menu keys and anything the browser acts on. */
 const FIXED = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Escape', 'Tab', 'Enter', 'NumpadEnter',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Escape', 'Tab', 'Enter', 'NumpadEnter',
   'KeyZ', 'KeyX', 'KeyC']);   // Z / X / C = reroll / banish / skip on the level-up cards (a cast key there would spend them)
 export function bindable(code: string): boolean {
   if (!code || code === 'Unidentified' || FIXED.has(code)) return false;
@@ -52,7 +52,7 @@ export function keyDiff(m: KeyMap): Partial<Record<ActionId, string>> {
 }
 export function setBindings(saved?: Partial<Record<string, string>> | null): KeyMap {
   const m = keyMap(saved);
-  BIND.slots = [m.slot1, m.slot2, m.slot3, m.slot4, m.slot5];
+  BIND.slots = [m.slot1, m.slot2, m.slot3, m.slot4];
   BIND.dash = [m.dash]; BIND.interact = [m.interact];
   return m;
 }

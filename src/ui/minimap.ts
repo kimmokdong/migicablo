@@ -7,10 +7,12 @@ import type { SimApi, PoiView } from '../sim/api';
 import type { TipContent } from './tooltip';
 import { setTip } from './tooltip';
 import { t } from '../i18n/index';
+import { ARENA_COLORS, arenaEscorts, arenaHint, arenaMatches, arenaName, arenaWarden } from './sealGuide';
 import { poiViewsOf, poiEmblemImage, poiEmblem, poiName, poiGives, poiReason, poiStateLabel, kindColor } from './poiInfo';
 
 const EXPLORE_CELL = 4;          // metres per fog cell
-const REVEAL_R = 38;             // metres revealed around the player
+const REVEAL_R = 38;             // 지형을 밝히는 반경
+const REWARD_REVEAL_R = 26;      // 가까이 탐색한 보상만 아이콘으로 표시
 const VIEW_R = 72;               // metres from centre to the map edge
 
 export class Minimap {
@@ -101,21 +103,20 @@ export class Minimap {
   /** Fraction 0..1 of walkable land explored (presentation estimate). */
   get exploredPct(): number { return this.exploredCells / this.walkableFogCells; }
 
-  private explore(x: number, z: number, r: number): void {
+  private explore(x: number, z: number, r: number, poiRadius = r): void {
     const w = this.world; if (!w || !this.fogCtx) return;
     const half = (w.cells * w.cell) / 2;
     const fx0 = Math.floor((x + half - r) / EXPLORE_CELL), fx1 = Math.floor((x + half + r) / EXPLORE_CELL);
     const fz0 = Math.floor((z + half - r) / EXPLORE_CELL), fz1 = Math.floor((z + half + r) / EXPLORE_CELL);
     const r2 = (r / EXPLORE_CELL) ** 2;
     const cx = (x + half) / EXPLORE_CELL, cz = (z + half) / EXPLORE_CELL;
-    let changed = false;
     for (let fz = Math.max(0, fz0); fz <= Math.min(this.fogN - 1, fz1); fz++) {
       for (let fx = Math.max(0, fx0); fx <= Math.min(this.fogN - 1, fx1); fx++) {
         const dx = fx + 0.5 - cx, dz = fz + 0.5 - cz;
         if (dx * dx + dz * dz > r2) continue;
         const i = fz * this.fogN + fx;
         if (this.fogBits[i]) continue;
-        this.fogBits[i] = 1; changed = true;
+        this.fogBits[i] = 1;
         const ccx = Math.min(w.cells - 1, Math.floor(((fx + 0.5) * EXPLORE_CELL) / w.cell));
         const ccz = Math.min(w.cells - 1, Math.floor(((fz + 0.5) * EXPLORE_CELL) / w.cell));
         if (w.walk[ccz * w.cells + ccx] === 1) this.exploredCells++;
@@ -123,12 +124,11 @@ export class Minimap {
         this.fogCtx.fillRect(fx, fz, 1, 1);
       }
     }
-    if (changed) {
-      for (const p of w.pois) {
-        if (this.revealed.has(p.id)) continue;
-        const dx = p.x - x, dz = p.z - z;
-        if (dx * dx + dz * dz < r * r) this.revealed.add(p.id);
-      }
+    // 이미 지형이 드러난 곳에서도 보상 발견 거리 안에 들어올 수 있다.
+    for (const p of w.pois) {
+      if (this.revealed.has(p.id)) continue;
+      const dx = p.x - x, dz = p.z - z;
+      if (dx * dx + dz * dz <= poiRadius * poiRadius) this.revealed.add(p.id);
     }
   }
 
@@ -138,7 +138,7 @@ export class Minimap {
     this.acc += dt;
     const p = sim.player;
     this.sim = sim;
-    this.explore(p.x, p.z, REVEAL_R);
+    this.explore(p.x, p.z, REVEAL_R, REWARD_REVEAL_R);
     if (this.acc < 0.05 && this.px >= 0) return;
     this.acc = 0;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -195,6 +195,7 @@ export class Minimap {
     for (let k = 0; k < w.pois.length; k++) {
       const poi = w.pois[k], v = views[k];
       if (!v || !this.revealed.has(poi.id) || poi.kind === 'start') continue;
+      const accent = poi.arena ? ARENA_COLORS[poi.arena.kind] : undefined;
       let sx = R + (poi.x - p.x) * scale, sy = R + (poi.z - p.z) * scale;
       const dx = sx - R, dy = sy - R;
       const dist = Math.hypot(dx, dy);
@@ -203,11 +204,11 @@ export class Minimap {
         if (poi.kind !== 'seal' && poi.kind !== 'core') continue;
         const e2 = R - 7 * dpr;
         sx = R + (dx / dist) * e2; sy = R + (dy / dist) * e2;
-        this.drawEdgeMarker(c, v, sx, sy, Math.atan2(dy, dx), dpr, time);
+        this.drawEdgeMarker(c, v, sx, sy, Math.atan2(dy, dx), dpr, time, accent);
         nh = this.placeHit(nh, k, sx, sy, px, 9);
         continue;
       }
-      drawPoiMark(c, v.kind, markState(v), v.progress, sx, sy, iconPx, dpr, time);
+      drawPoiMark(c, v.kind, markState(v), v.progress, sx, sy, iconPx, dpr, time, accent);
       nh = this.placeHit(nh, k, sx, sy, px, 11);
     }
     for (let i = nh; i < this.hits.length; i++) if (this.hits[i].style.display !== 'none') this.hits[i].style.display = 'none';
@@ -233,12 +234,12 @@ export class Minimap {
     c.globalCompositeOperation = 'source-over';
   }
 
-  private drawEdgeMarker(c: CanvasRenderingContext2D, v: PoiView, x: number, y: number, ang: number, dpr: number, time: number): void {
+  private drawEdgeMarker(c: CanvasRenderingContext2D, v: PoiView, x: number, y: number, ang: number, dpr: number, time: number, accent?: string): void {
     const st = markState(v);
     c.save();
     c.translate(x, y); c.rotate(ang + Math.PI / 4);
     const s = (v.kind === 'core' ? 5 : 4) * dpr;
-    c.fillStyle = MARK_COL[st] ?? '#e8d4a0';
+    c.fillStyle = st === 'idle' && accent ? accent : MARK_COL[st] ?? '#e8d4a0';
     if (st === 'paused') c.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(time * 4));
     c.strokeStyle = '#1a1208'; c.lineWidth = 1.2 * dpr;
     c.shadowColor = 'rgba(255,210,120,0.7)'; c.shadowBlur = 4 * dpr;
@@ -270,13 +271,19 @@ export class Minimap {
     const ctx = { sim, world: w };
     const reason = poiReason(v, ctx);
     const body = [poiGives(v, ctx)];
+    const arena = w.pois[k].arena?.kind;
+    if (arena && v.state !== 'done') {
+      body.unshift(arenaHint(arena), t('arena.escorts', { names: arenaEscorts(arena) }), arenaWarden(arena));
+      const spells = arenaMatches(arena, sim);
+      if (spells) body.push(t('arena.match', { spells }));
+    }
     if (v.kind === 'seal' && (v.state === 'channel' || v.state === 'paused')) body.push(t('objective.time', { cur: Math.floor(v.secondsTotal - v.secondsLeft), total: Math.round(v.secondsTotal) }));
     const p = sim?.player;
     const d = p ? Math.round(Math.hypot(v.x - p.x, v.z - p.z)) : 0;
     return {
-      kicker: poiStateLabel(v), title: poiName(v.kind), icon: poiEmblem(v.kind), accent: kindColor(v.kind), body,
+      kicker: poiStateLabel(v), title: arena ? arenaName(arena) : poiName(v.kind), icon: poiEmblem(v.kind), accent: arena ? ARENA_COLORS[arena] : kindColor(v.kind), body,
       // the reason only where the body does not already say it (locked core: the body names the missing seals)
-      foot: [v.reason === 'poi.used' || v.reason === 'poi.crucibleEmpty' ? reason : '', p ? t('poi.distance', { n: d }) : ''].filter(Boolean).join(' · ') || undefined,
+      foot: [v.kind !== 'core' && v.kind !== 'seal' ? reason : '', p ? t('poi.distance', { n: d }) : ''].filter(Boolean).join(' · ') || undefined,
     };
   }
 }
@@ -284,7 +291,7 @@ export class Minimap {
 /** Mark state on the map (one word per visual). */
 export type MarkState = 'idle' | 'channel' | 'paused' | 'done' | 'used' | 'locked' | 'open' | 'boss' | 'empty';
 export function markState(v: Pick<PoiView, 'kind' | 'state' | 'usable'>): MarkState {
-  if (v.kind === 'crucible' && v.state === 'idle' && !v.usable) return 'empty';
+  if (v.state === 'idle' && !v.usable) return 'empty';
   return v.state;
 }
 const MARK_COL: Partial<Record<MarkState, string>> = {
@@ -292,7 +299,7 @@ const MARK_COL: Partial<Record<MarkState, string>> = {
 };
 
 /** Draw one object mark (emblem + state ring). Shared by the minimap and the legend so they always match. */
-export function drawPoiMark(c: CanvasRenderingContext2D, kind: string, st: MarkState, progress: number, x: number, y: number, s: number, dpr: number, time: number): void {
+export function drawPoiMark(c: CanvasRenderingContext2D, kind: string, st: MarkState, progress: number, x: number, y: number, s: number, dpr: number, time: number, accent?: string): void {
   const img = poiEmblemImage(kind);
   const ready = img.complete && img.naturalWidth > 0;
   const r = s * 0.62;
@@ -307,7 +314,7 @@ export function drawPoiMark(c: CanvasRenderingContext2D, kind: string, st: MarkS
     c.beginPath(); c.arc(x, y, r, a0 - Math.PI / 2, a1 - Math.PI / 2); c.stroke(); c.globalAlpha = 1;
   };
   if (kind === 'seal') {
-    if (st === 'idle') ring('#c9a45c', 1.2, 0, Math.PI * 2, 0.9);
+    if (st === 'idle') ring(accent ?? '#c9a45c', accent ? 2 : 1.2, 0, Math.PI * 2, 0.9);
     else if (st === 'channel' || st === 'paused') {
       ring('rgba(0,0,0,0.75)', 2.4);
       const col = st === 'channel' ? '#fff3c4' : '#ff9a52';
@@ -320,7 +327,8 @@ export function drawPoiMark(c: CanvasRenderingContext2D, kind: string, st: MarkS
     if (st === 'open') { c.shadowColor = '#ffb648'; c.shadowBlur = (6 + 4 * Math.sin(time * 4)) * dpr; ring('#ffb648', 2.2); c.shadowBlur = 0; }
     else if (st === 'boss') ring('#ff5d7a', 2.2);
     else ring('#9a8cb8', 1.2, 0, Math.PI * 2, 0.9);
-  } else if (st === 'empty') ring('#8e8372', 1, 0, Math.PI * 2, 0.8);
+  } else if (st === 'locked') ring('#ff956c', 1.6);
+  else if (st === 'empty') ring('#8e8372', 1, 0, Math.PI * 2, 0.8);
   else if (!dim) ring(kindColor(kind), 1, 0, Math.PI * 2, 0.7);
   // emblem
   if (ready) {

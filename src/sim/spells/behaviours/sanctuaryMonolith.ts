@@ -63,7 +63,7 @@ registerSpellFx('sanctuaryMonolith', (ctx, f) => {
   const p = f.params;
   f.power = envelope(f.age, f.life, 0.3, TOPPLE_T);
   if (f.phase === 2) return;
-  if (f.age >= f.n[0]) { f.phase = 2; if (p?.topple) topple(ctx, f); return; }
+  if (f.age >= f.n[0]) { f.phase = 2; f.data[0] = 0; if (p?.topple) topple(ctx, f); return; }
   const e = statusColumns(ctx.enemies);
   // monolith: enemy-only obstacle
   const m = queryCircle(ctx, f.x, f.z, 2.2, Q2);
@@ -74,7 +74,9 @@ registerSpellFx('sanctuaryMonolith', (ctx, f) => {
   }
   // player inside: heal + ward
   const pl = ctx.player;
-  if (Math.hypot(pl.x - f.x, pl.z - f.z) <= f.radius) {
+  const inside = Math.hypot(pl.x - f.x, pl.z - f.z) <= f.radius;
+  f.data[0] = inside ? 1 : 0;
+  if (inside) {
     pl.wardUntil = ctx.time + 0.1;
     f.n[2] += ctx.dt;
     if (f.n[2] >= 0.5) { f.n[2] -= 0.5; healPlayer(ctx, 1); }

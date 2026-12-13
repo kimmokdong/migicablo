@@ -8,7 +8,9 @@ import { makeArenaWorld } from '../src/world/testWorld';
 import type { SimEvent } from '../src/sim/api';
 import { hitEnemy, type HitSpec } from '../src/sim/combat';
 import { statusColumns, updateStatuses } from '../src/sim/statuses';
-import { breakWard, pickWard } from '../src/sim/reactions';
+import { breakWard, pickWard, fireReaction, reactionHitMul, R } from '../src/sim/reactions';
+import { grantPassive } from '../src/sim/mods';
+import { EF } from '../src/sim/enemyStore';
 import { REACTIONS, REACTION_PARAMS, REACTION_SCALE, STATUS } from '../src/data/reactions';
 import { WEATHER } from '../src/data/environment';
 import { readFileSync } from 'node:fs';
@@ -20,6 +22,16 @@ import { spellStats } from '../src/sim/statRows';
 function mk(seed: string, character = 'emberPilgrim'): Sim {
   return createSim({ seed, characterId: character, difficulty: 0, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true } });
 }
+test('반응 촉매는 원래 타격을 보존하고 반응으로 추가된 배율만 증폭한다', () => {
+  const { ctx } = mk('reaction-potency');
+  const base = reactionHitMul(ctx, R.crystalConduct);
+  assert.equal(base, REACTIONS[R.crystalConduct].hitMul);
+  for (let i = 0; i < 3; i++) assert.ok(grantPassive(ctx, 'reactionCatalyst'));
+  assert.equal(reactionHitMul(ctx, R.crystalConduct), 1 + 2 * (base - 1));
+  assert.equal(reactionHitMul(ctx, R.shatter), 1);
+  assert.equal(reactionHitMul(ctx, -1), 1);
+});
+
 /** n tough geodes in a tight row 6 m in front of the player. */
 function pack(sim: Sim, n: number): void {
   const p = sim.ctx.player;
@@ -45,7 +57,7 @@ test('crowd detonation: one lightning hit on a wet pack consumes every Wet and e
   assert.equal(sim.stats.reactionCounts.conductiveSurge, 1);
 });
 
-test('consume and re-prime: modifier reactions remove their status; per-target ICD is about 0.5 s', () => {
+test('consume and re-prime: modifier reactions remove their status; per-target cooldowns', () => {
   const sim = mk('v3b-consume');
   pack(sim, 2);
   const e = statusColumns(sim.ctx.enemies);
@@ -57,7 +69,153 @@ test('consume and re-prime: modifier reactions remove their status; per-target I
   hitEnemy(sim.ctx, 1, spec('poison'));                  // blight
   assert.equal(sim.stats.reactionCounts.blight, 1);
   assert.equal(e.curseT[1], 0, 'curse consumed');
-  for (const r of REACTIONS) assert.ok(r.icd <= 0.5, `${r.id} icd ${r.icd}`);
+  const longer: Record<string, number> = { toxicDetonation: 1, purgingFlare: 1, overload: 0.8, thermalCrack: 1.4, curseDischarge: 0.7 };
+  for (const r of REACTIONS) assert.equal(r.icd, longer[r.id] ?? 0.5, r.id);
+});
+
+test('열균열 재발동 간격과 연쇄 타격의 마나 중복 환급 방지', () => {
+  const sim = mk('rx-mana');
+  pack(sim, 2);
+  const e = statusColumns(sim.ctx.enemies);
+  sim.ctx.player.mana = 0;
+  const trigger = (i: number, reaction = false) => {
+    e.chillAmt[i] = 2; e.chillT[i] = 3;
+    hitEnemy(sim.ctx, i, spec('fire', { reaction, depth: reaction ? 1 : 0 }));
+    e.wetT[i] = 0; // 증발과 분리한다.
+  };
+  trigger(0);
+  trigger(1, true);
+  assert.equal(sim.stats.reactionCounts.thermalCrack, 2);
+  assert.equal(sim.ctx.player.mana, 1);
+  for (let k = 0; k < 60; k++) { sim.ctx.tick++; updateStatuses(sim.ctx); }
+  trigger(0);
+  assert.equal(sim.stats.reactionCounts.thermalCrack, 2);
+  for (let k = 0; k < 30; k++) { sim.ctx.tick++; updateStatuses(sim.ctx); }
+  trigger(0);
+  assert.equal(sim.stats.reactionCounts.thermalCrack, 3);
+});
+
+test('독 폭발은 최초·연쇄 대상에 중독을 남기고 즉시 다시 폭발하지 않는다', () => {
+  const sim = mk('rx-toxic');
+  pack(sim, 3);
+  const e = statusColumns(sim.ctx.enemies);
+  for (const i of [0, 1]) { e.poisonT[i] = 4; e.poisonN[i] = 10; }
+  hitEnemy(sim.ctx, 0, spec('fire'));
+  assert.equal(e.poisonN[2], 2, '주변 적은 중독 두 겹을 받는다');
+  hitEnemy(sim.ctx, 1, spec('fire'));
+  assert.equal(sim.stats.reactionCounts.toxicDetonation, 1);
+  for (const i of [0, 1]) {
+    assert.equal(e.poisonN[i], 7);
+    assert.equal(e.poisonT[i], 4);
+  }
+});
+
+test('독 폭발의 보스 배율은 최초·연쇄·주변 피해를 받는 대상에게만 적용된다', () => {
+  function detonate(boss: number) {
+    const sim = mk('rx-toxic-boss');
+    pack(sim, 4);
+    const e = statusColumns(sim.ctx.enemies);
+    if (boss >= 0) e.flags[boss] |= EF.Boss;
+    for (const i of [0, 1]) { e.poisonT[i] = 4; e.poisonN[i] = 6; }
+    sim.player.mana = 0;
+    fireReaction(sim.ctx, R.toxicDetonation, 0, spec('fire'), 100);
+    assert.equal(sim.player.mana, 4);
+    return [0, 1, 2, 3].map(i => e.maxHp[i] - e.hp[i]);
+  }
+  const base = detonate(-1);
+  assert.ok(base.every(d => d > 0));
+  for (const boss of [0, 1, 2]) {
+    const damage = detonate(boss);
+    for (const [i, d] of damage.entries()) {
+      assert.ok(Math.abs(d - base[i] * (i === boss ? 0.5 : 1)) < 0.1, `보스 ${boss}, 대상 ${i}`);
+    }
+  }
+});
+
+test('증기 폭발은 보스에게 45% 피해를 주고 대상당 마나 1을 환급한다', () => {
+  const sim = mk('rx-steam-boss');
+  pack(sim, 2);
+  const e = statusColumns(sim.ctx.enemies);
+  e.flags[1] |= EF.Boss;
+  e.burnT[0] = 2; e.burnDps[0] = 5;
+  sim.player.mana = 0;
+  fireReaction(sim.ctx, R.steamBurst, 0, spec('water'), 100);
+  const normal = e.maxHp[0] - e.hp[0], boss = e.maxHp[1] - e.hp[1];
+  assert.ok(normal > 0 && Math.abs(boss - normal * 0.45) < 0.1);
+  assert.equal(sim.player.mana, 2);
+});
+
+test('전파 대상이 없으면 중독과 연소를 유지하며 환급하지 않는다', () => {
+  const sim = mk('rx-alone');
+  pack(sim, 1);
+  const e = statusColumns(sim.ctx.enemies);
+  sim.ctx.player.mana = 0;
+  e.poisonT[0] = 4; e.poisonN[0] = 6;
+  hitEnemy(sim.ctx, 0, spec('water'));
+  assert.equal(e.poisonN[0], 6);
+  assert.equal(e.poisonT[0], 4);
+  e.burnT[0] = 2; e.burnDps[0] = 5;
+  hitEnemy(sim.ctx, 0, spec('wind'));
+  assert.equal(e.burnT[0], 2);
+  assert.equal(e.burnDps[0], 5);
+  assert.equal(sim.ctx.player.mana, 0);
+  assert.equal(reactionEvents(sim).length, 0);
+});
+
+test('한 겹인 중독도 부식 확산 후 원래 적과 젖은 적 모두에게 남는다', () => {
+  const sim = mk('rx-spread-one');
+  pack(sim, 2);
+  const e = statusColumns(sim.ctx.enemies);
+  e.poisonT[0] = 4; e.poisonN[0] = 1; e.wetT[1] = 3;
+  hitEnemy(sim.ctx, 0, spec('water'));
+  assert.deepEqual(Array.from(e.poisonN.slice(0, 2)), [1, 1]);
+  assert.equal(e.poisonT[0], 4);
+});
+
+test('빛으로 보호막을 깨면 추가 피해 60이 한 번만 적용된다', () => {
+  const sim = mk('rx-barrier');
+  pack(sim, 1);
+  const e = statusColumns(sim.ctx.enemies);
+  e.armor[0] = 0;
+  e.shield[0] = 20;
+  hitEnemy(sim.ctx, 0, spec('light'));
+  assert.equal(e.shield[0], 0);
+  assert.equal(e.maxHp[0] - e.hp[0], 60);
+  hitEnemy(sim.ctx, 0, spec('light'));
+  assert.equal(e.maxHp[0] - e.hp[0], 70);
+  assert.equal(sim.stats.reactionCounts.barrierBreak, 1);
+});
+
+test('역병은 발동 타격을 강화하고 효과가 지속되는 동안만 중독 피해를 2.5배로 만든다', () => {
+  const sim = mk('rx-blight');
+  pack(sim, 2);
+  const e = statusColumns(sim.ctx.enemies);
+  e.curseT[0] = 3; e.curseAmt[0] = 0;
+  for (const i of [0, 1]) hitEnemy(sim.ctx, i, spec('poison', { amount: 100, status: 'poison', statusPower: 3, statusDur: 5 }));
+  assert.ok(Math.abs((e.maxHp[0] - e.hp[0]) / (e.maxHp[1] - e.hp[1]) - 1.6) < 0.01);
+  const tick = () => {
+    const before = e.hp.slice(0, 2);
+    for (let k = 0; k < 60; k++) { sim.ctx.tick++; updateStatuses(sim.ctx); }
+    return [before[0] - e.hp[0], before[1] - e.hp[1]];
+  };
+  const [boosted, normal] = tick();
+  assert.ok(normal > 0 && Math.abs(boosted - 2.5 * normal) < 0.2);
+  tick(); tick();
+  const [expired, reference] = tick();
+  assert.ok(reference > 0 && Math.abs(expired - reference) < 0.2);
+});
+
+test('부식 확산은 원래 중독을 보존하고 젖은 적에게만 전파하며 냉풍은 습윤을 냉기 3겹으로 바꾼다', () => {
+  const sim = mk('rx-spread');
+  pack(sim, 3);
+  const e = statusColumns(sim.ctx.enemies);
+  e.poisonT[0] = 4; e.poisonN[0] = 6; e.wetT[1] = 3;
+  hitEnemy(sim.ctx, 0, spec('water'));
+  assert.deepEqual(Array.from(e.poisonN.slice(0, 3)), [6, 6, 0]);
+  assert.equal(e.poisonT[0], 4);
+  hitEnemy(sim.ctx, 1, spec('wind'));
+  assert.equal(e.wetT[1], 0);
+  assert.equal(e.chillAmt[1], 3);
 });
 
 test('new reactions: mudRoot (wet + earth), refraction (chill 2+ / freeze + light), curseDischarge (curse + lightning)', () => {

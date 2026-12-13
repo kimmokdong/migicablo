@@ -9,7 +9,6 @@ const LOOK: Array<[number, number, number, number]> = [
   [2.4, 0.35, 0.5, 0.26],   // Heal      — rose
   [2.6, 1.7, 0.35, 0.2],    // Shard     — gold
   [0.5, 2.4, 1.1, 0.3],     // Magnet    — green
-  [2.8, 2.5, 2.2, 0.34],    // Catalyst  — white-gold
 ];
 
 /** All pickups in one draw call: spinning, bobbing emissive gems with a soft ground glow sprite. */
@@ -24,7 +23,12 @@ export class PickupRenderer {
     this.iData = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4); this.iData.setUsage(THREE.DynamicDrawUsage);   // x, y, z, size
     this.iCol = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4); this.iCol.setUsage(THREE.DynamicDrawUsage);     // rgb, phase
     const uniforms = { uTime: GU.uTime, uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir };
-    const gem = new THREE.OctahedronGeometry(1, 0); gem.scale(0.62, 1, 0.62);
+    // 납작한 테이블과 거들, 깊은 파빌리온이 있는 육각 연마석. 면마다 반사가 다르게 보이게 한다.
+    const blank = new THREE.LatheGeometry([
+      new THREE.Vector2(0, -1), new THREE.Vector2(0.63, 0.04), new THREE.Vector2(0.64, 0.17),
+      new THREE.Vector2(0.29, 0.83), new THREE.Vector2(0, 0.89),
+    ], 6);
+    const gem = blank.toNonIndexed(); blank.dispose(); gem.computeVertexNormals();
     gem.setAttribute('iData', this.iData); gem.setAttribute('iCol', this.iCol);
     const gemMat = new THREE.ShaderMaterial({
       uniforms,
@@ -42,9 +46,11 @@ export class PickupRenderer {
         precision highp float; varying vec3 vN; varying vec3 vCol; varying vec3 vW; varying vec3 vV;
         ${FOG_GLSL}
         void main() {
-          vec3 n = normalize(vN); float fr = pow(1.0 - abs(dot(n, normalize(vV))), 1.6);
-          float facet = 0.55 + 0.45 * max(dot(n, normalize(vec3(0.3, 0.9, 0.2))), 0.0);
-          vec3 col = vCol * (0.55 * facet + fr * 1.6) + vec3(1.0) * fr * 0.6;
+          vec3 n = normalize(vN), eye = normalize(vV);
+          float fr = pow(max(0.0, 1.0 - abs(dot(n, eye))), 1.6);
+          float facet = 0.5 + 0.5 * max(dot(n, normalize(vec3(0.3, 0.9, 0.2))), 0.0);
+          float glint = pow(max(dot(reflect(-eye,n),uSunDir),0.0),12.0);
+          vec3 col = vCol * (0.55 * facet + fr * 1.55) + vec3(1.0) * (fr * 0.6 + glint * 1.45);
           gl_FragColor = vec4(aaFog(col, vW), 1.0);
         }`,
     });

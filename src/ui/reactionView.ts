@@ -2,14 +2,16 @@
 // reaction tooltip (also on element chips), the "가능한 반응" block of the 내 상태 panel, the reaction codex and the
 // results line. Facts come from reactionInfo.ts (derived from data); names reuse the combat pop-ups.
 import type { ElementId } from '../data/elements';
+import { REACTIONS } from '../data/reactions';
+import { MANA } from '../data/spells/cast';
 import { h, elUi } from './dom';
-import { t, spellName, elementName } from '../i18n/index';
+import { t, has, spellName, elementName } from '../i18n/index';
 import { spellIcon, elementIcon, uiIcon } from './icons';
 import { registerTip, setTip, type TipContent, type TipRow } from './tooltip';
 import { termStyle } from './glossary';
 import {
   REACTION_INFO, reactionInfo, reactionName, reactionDesc, statusNeedName, triggerName, spellReactions, pairReactions,
-  buildReactions, type PairReaction, type ReactStatus,
+  buildReactions, triggers, type PairReaction, type ReactStatus,
 } from './reactionInfo';
 
 /** Status id → the glossary term / colour used for it everywhere. */
@@ -27,11 +29,18 @@ export function reactionTip(id: string): TipContent | null {
   const r = reactionInfo(id);
   if (!r) return null;
   const el = r.element === 'heavy' ? 'earth' : r.element;
+  const rule = REACTIONS[r.rule];
+  const rows: TipRow[] = [
+    { label: t('react.primer'), value: statusNeedName(r.status), icon: needIcon(r.status) },
+    { label: t('react.trigger'), value: triggerName(r.element), icon: triggerIcon(r.element) },
+  ];
+  if (rule) rows.push({ label: t('react.cooldown'), value: t('react.reward', {
+    icd: rule.icd, mana: rule.manaPerEnemy ?? MANA.reactionPerEnemy,
+  }) });
   return {
     kicker: t('react.kicker'), title: reactionName(id), icon: triggerIcon(r.element), accent: elUi(el),
-    body: [reactionDesc(id)],
-    rows: [{ label: t('react.primer'), value: statusNeedName(r.status), icon: needIcon(r.status) },
-      { label: t('react.trigger'), value: triggerName(r.element), icon: triggerIcon(r.element) }],
+    body: [t(`reactionEffect.${id}`), reactionDesc(id)],
+    rows,
     // combat v3 §9.7: a spell never sets off a status only it applied (방벽 붕괴 needs no status)
     foot: r.status === 'shield' ? undefined : t('react.ownRule'),
   };
@@ -114,6 +123,40 @@ export function reactionRow(id: string, level: number | undefined, owned: Array<
   return row;
 }
 
+/** World-law card footer. A law is not a spell: its element is only the card's colour. What links it to the build is
+ *  the status it leaves on enemies, so the card says that status and the reactions it feeds; the ones an owned spell
+ *  can set off come first, in full colour. */
+export function lawReactionRows(leaves: readonly ReactStatus[], owned: Array<{ id: string; level: number }>): HTMLElement[] {
+  if (!leaves.length) return [];
+  const st = leaves[0];
+  const term = NEED_TERM[st];
+  const chip = h('span', 'law-st', { tabindex: '-1', style: `--rc:${termStyle(term ?? 'shield').color ?? 'var(--gold)'}` },
+    h('span', 'react-ico', { html: needIcon(st) }), h('span', null, { text: has(`status.${term}`) ? t(`status.${term}`) : statusNeedName(st) }));
+  if (term) chip.dataset.tip = `term:${term}`;
+  const out = [h('div', 'row law-leaves', null, h('span', 'lbl', { text: t('react.leaves') }), chip)];
+  const list = REACTION_INFO.filter((r) => leaves.includes(r.status))
+    .map((r) => ({ r, by: owned.find((o) => triggers(o.id, r))?.id }))
+    .sort((a, b) => +!a.by - +!b.by);
+  if (!list.length) return out;
+  const tip = (): TipContent => ({
+    kicker: t('react.kicker'), title: t('law.reactTitle'), body: [t('law.reactBody')],
+    rows: list.map(({ r, by }) => ({ label: reactionName(r.id), tip: `react:${r.id}`, icon: triggerIcon(r.element), cls: by ? 'hi' : undefined,
+      value: by ? spellName(by) : t('law.needElement', { element: triggerName(r.element) }) })),
+  });
+  const row = h('div', 'row react');
+  const lab = h('span', 'lbl tipped', { text: t('react.line'), tabindex: '-1' });
+  setTip(lab, tip);
+  row.append(lab);
+  list.slice(0, 2).forEach(({ r, by }, k) => {
+    row.append(h('span', `react-it${k ? ' r2' : ''}${by ? '' : ' far'}`, { tabindex: '-1', 'data-tip': `react:${r.id}`, style: `--rc:${elUi(r.element === 'heavy' ? 'earth' : r.element)}` },
+      h('span', 'react-ico', { html: by ? spellIcon(by) : triggerIcon(r.element) }), h('span', 'react-arrow', { text: '→' }), h('span', 'react-name', { text: reactionName(r.id) })));
+  });
+  if (list.length > 2) { const m = h('span', 'react-more num m2', { text: t('react.more', { n: list.length - 2 }), tabindex: '-1' }); setTip(m, tip); row.append(m); }
+  if (list.length > 1) { const m = h('span', 'react-more num m1', { text: t('react.more', { n: list.length - 1 }), tabindex: '-1' }); setTip(m, tip); row.append(m); }
+  out.push(row);
+  return out;
+}
+
 /** Reactions this card would ADD to the build (none the current build can already make). */
 export function newReactions(id: string, level: number | undefined, owned: Array<{ id: string; level: number }>, consumes: string[] = []): PairReaction[] {
   const before = crossReactions(owned);
@@ -155,7 +198,7 @@ const NEED_ELEMENT: Partial<Record<ReactStatus, ElementId>> = {
   airborne: 'wind', shock: 'lightning', groundedPull: 'gravity',
 };
 /** Reaction codex (layer 3): every reaction as recipe → result. Discovered (triggered in any run) entries show the
- *  recipe, name and sentence; undiscovered ones show "? + ?" with the two elements as a hint. */
+ *  recipe, name and short effect; undiscovered ones show "? + ?" with the two elements as a hint. */
 export function reactionCodexView(discovered: Record<string, number>): { el: HTMLElement; found: number; total: number } {
   const grid = h('div', 'rx-grid');
   let found = 0;
@@ -174,10 +217,12 @@ export function reactionCodexView(discovered: Record<string, number>): { el: HTM
       recipe.append(h('span', 'rx-em q', { html: uiIcon('question') }), h('span', 'rx-plus', { text: '+' }), h('span', 'rx-em q', { html: uiIcon('question') }));
     }
     const text = h('div', 'rx-text', null,
-      h('div', 'rx-name', { text: known ? reactionName(r.id) : t('react.unknown') }),
-      h('div', 'rx-sub', { text: known ? `${statusNeedName(r.status)} + ${triggerName(r.element)}` : t('react.codexHint', { a: needEl ? elementName(needEl) : statusNeedName(r.status), b: triggerName(r.element) }) }),
-      known ? h('div', 'rx-desc', { text: reactionDesc(r.id) }) : null,
-      known ? h('div', 'rx-count num', { text: t('react.count', { n }) }) : null);
+      h('div', 'rx-head', null,
+        h('span', 'rx-name', { text: known ? reactionName(r.id) : t('react.unknown') }),
+        known ? h('span', 'rx-sub', { text: t('react.recipe', { status: statusNeedName(r.status), trigger: triggerName(r.element) }) }) : null,
+        known ? h('span', 'rx-count num', { text: t('react.count', { n }) }) : null),
+      known ? h('div', 'rx-effect', { text: t(`reactionEffect.${r.id}`) })
+        : h('div', 'rx-sub', { text: t('react.codexHint', { a: needEl ? elementName(needEl) : statusNeedName(r.status), b: triggerName(r.element) }) }));
     card.append(recipe, text);
     if (known) card.dataset.tip = `react:${r.id}`;
     grid.append(card);

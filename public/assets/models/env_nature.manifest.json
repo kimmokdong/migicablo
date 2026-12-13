@@ -6,10 +6,10 @@
    "category": "rock",
    "size": [
     3.49,
-    1.47,
-    1.72
+    1.48,
+    2.06
    ],
-   "tris": 1662,
+   "tris": 2162,
    "collider": {
     "t": "circle",
     "r": 1.47,
@@ -24,11 +24,11 @@
    "name": "Boulder_B",
    "category": "rock",
    "size": [
-    1.05,
+    1.28,
     0.73,
     1.15
    ],
-   "tris": 1140,
+   "tris": 1640,
    "collider": {
     "t": "circle",
     "r": 0.48,
@@ -43,11 +43,11 @@
    "name": "Boulder_C",
    "category": "rock",
    "size": [
-    2.05,
+    2.31,
     1.38,
     1.47
    ],
-   "tris": 1478,
+   "tris": 1978,
    "collider": {
     "t": "circle",
     "r": 0.86,
@@ -62,11 +62,11 @@
    "name": "Boulder_D",
    "category": "rock",
    "size": [
-    0.61,
+    0.87,
     0.47,
     0.65
    ],
-   "tris": 596,
+   "tris": 726,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -79,9 +79,9 @@
    "size": [
     6.39,
     4.3,
-    3.7
+    4.03
    ],
-   "tris": 2884,
+   "tris": 3776,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -95,9 +95,9 @@
    "size": [
     4.61,
     2.9,
-    3.19
+    3.47
    ],
-   "tris": 1768,
+   "tris": 2736,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -111,9 +111,9 @@
    "size": [
     7.88,
     5.53,
-    5.29
+    5.49
    ],
-   "tris": 3138,
+   "tris": 3982,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -127,9 +127,9 @@
    "size": [
     5.7,
     2.88,
-    4.31
+    4.69
    ],
-   "tris": 2280,
+   "tris": 3142,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -143,9 +143,9 @@
    "size": [
     7.19,
     4.74,
-    3.06
+    3.43
    ],
-   "tris": 3722,
+   "tris": 4530,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -208,11 +208,11 @@
    "name": "Crystal_M_A",
    "category": "crystal",
    "size": [
-    1.62,
+    1.47,
     1.6,
     1.45
    ],
-   "tris": 1164,
+   "tris": 2114,
    "collider": {
     "t": "circle",
     "r": 0.68,
@@ -228,11 +228,11 @@
    "name": "Crystal_M_B",
    "category": "crystal",
    "size": [
-    2.13,
-    2.2,
-    1.72
+    2.08,
+    2.28,
+    1.93
    ],
-   "tris": 1008,
+   "tris": 2116,
    "collider": {
     "t": "circle",
     "r": 0.89,
@@ -248,11 +248,11 @@
    "name": "Crystal_M_C",
    "category": "crystal",
    "size": [
-    2.22,
-    2.6,
+    2.15,
+    2.67,
     2.51
    ],
-   "tris": 1312,
+   "tris": 2494,
    "collider": {
     "t": "circle",
     "r": 1.05,
@@ -269,10 +269,10 @@
    "category": "crystal",
    "size": [
     4.52,
-    4.4,
-    3.38
+    4.56,
+    3.42
    ],
-   "tris": 1454,
+   "tris": 3708,
    "collider": {
     "t": "circle",
     "r": 1.9,
@@ -290,10 +290,10 @@
    "category": "crystal",
    "size": [
     4.59,
-    6.17,
-    5.13
+    6.33,
+    5.17
    ],
-   "tris": 1624,
+   "tris": 4066,
    "collider": {
     "t": "circle",
     "r": 2.16,
@@ -311,10 +311,10 @@
    "category": "crystal",
    "size": [
     3.33,
-    2.93,
+    2.97,
     3.24
    ],
-   "tris": 580,
+   "tris": 728,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -488,7 +488,7 @@
     30.19,
     36.87
    ],
-   "tris": 8076,
+   "tris": 12238,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -500,11 +500,11 @@
    "name": "IslandUnder_B",
    "category": "islandUnder",
    "size": [
-    36.58,
+    36.78,
     25.48,
     39.11
    ],
-   "tris": 9662,
+   "tris": 15762,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -516,11 +516,11 @@
    "name": "IslandUnder_C",
    "category": "islandUnder",
    "size": [
-    40.3,
+    40.47,
     34.71,
     34.94
    ],
-   "tris": 6906,
+   "tris": 9252,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -614,11 +614,11 @@
    "name": "Roots_A",
    "category": "vine",
    "size": [
-    2.44,
-    3.92,
-    1.09
+    1.54,
+    4.18,
+    2.24
    ],
-   "tris": 812,
+   "tris": 1456,
    "collider": null,
    "blocksCamera": false,
    "tags": [

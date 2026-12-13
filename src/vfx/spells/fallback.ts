@@ -19,6 +19,8 @@ type Arch = 'projectile' | 'beam' | 'zone' | 'none';
 const NONE = /^(chainEcho|contact|special|relic|stoneSpires|frostLances|galeBlades|miasma|weatherShift|supportLink)$/;
 const BEAM = /(beam|ray|tether|link)$/i;
 const PROJ = /(bolt|shard|vial|blade|spear|meteor|fragment|lance|wraith|debris|missile|orb)/i;
+/** Read-only (spell gallery): the fallback draws nothing for this fx kind (its look comes from events / other visuals). */
+export function fallbackDrawsNothing(kind: string): boolean { return NONE.test(kind); }
 function archetype(s: FxState): Arch {
   if (NONE.test(s.kind)) return 'none';
   if (BEAM.test(s.kind) && s.length > 0.5) return 'beam';

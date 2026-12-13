@@ -16,7 +16,7 @@ import { ENEMY_INDEX } from '../data/enemies';
 import type { SimCtx } from './ctx';
 import { groundY } from './worldQuery';
 import { EnemyState } from './api';
-import { enemyColumns, pickEnemyType, spawnEnemyNear, spawnEnemyOfType } from './director';
+import { bossInstability, enemyColumns, pickEnemyType, spawnEnemyNear, spawnEnemyOfType } from './director';
 import { DYING_TIME, EF, resolveEnemy } from './enemyStore';
 import { clearHostileFx, DK_BOSS, FU_FRAGMENT, FU_RING, FU_SWEEP, spawnTelegraph } from './hostile';
 
@@ -70,7 +70,7 @@ export function startBoss(ctx: SimCtx, at?: { x: number; z: number }): void {
   e.hp[i] = e.lastHp[i] = e.maxHp[i];
   b.active = true; b.enemyId = e.id[i]; b.hint = i; b.phase = 1; b.cycle = 0;
   b.introT = CALAMITY.intro; b.patternT = CALAMITY.intro + 1; b.summonT = 0;
-  b.dmgMul = D.difficulties[ctx.cfg.difficulty].damage * (1 + p.instability * CALAMITY.instabilityDamage);
+  b.dmgMul = D.difficulties[ctx.cfg.difficulty].damage * (1 + bossInstability(p) * CALAMITY.instabilityDamage);
   p.bossActive = true;
   ctx.stats.timeline.push({ time: ctx.time, type: 'boss', id: 'shatteredGuardian' });
   ctx.events.push({ t: 'boss', stage: 'intro', phase: 1 });

@@ -333,30 +333,48 @@ def seal_device():
         P = V((math.cos(a) * 4.25, math.sin(a) * 4.25, 0.25))
         lean = math.radians(-11)
         M = Matrix.Translation(P) @ Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(-lean, 4, "Y")
-        base = frustum(r, 1.0, 0.85, 0.5, chips=2, bevel_w=0.04)
-        body = frustum(r, 0.72, 0.46, 3.3, chips=4, bevel_w=0.035)
-        xform(body, Matrix.Translation(V((0, 0, 0.45))))
-        merge_bm(base, body)
-        xform(base, M)
-        merge_bm(stone, base)
-        for (zz, w) in ((1.1, 0.72), (3.0, 0.53)):
-            g = frustum(r, w + 0.08, w + 0.05, 0.14, chips=0, bevel_w=0.015)
-            xform(g, M @ Matrix.Translation(V((0, 0, zz))))
-            merge_bm(gold, g)
-        # inward-facing rune slot
-        rs = box((0.06, 0.16, 1.4), (-0.33, 0, 2.2), (0, math.radians(2.5), 0))
-        xform(rs, M)
-        merge_bm(rune, rs)
+        # 하부는 넓게 벌어지고, 중간의 오목한 홈을 지나 상단에서 수정을 감싼다.
+        def mount(target, mesh):
+            xform(mesh,M)
+            merge_bm(target,mesh)
+        mount(stone,nt.lathe([(0,-.118),(.515,-.118),(.567,.083),(.567,.246),(.455,.421),
+            (.436,.61),(.363,.92),(.306,1.512),(.269,2.412),(.271,2.963),(.314,3.29),
+            (.354,3.513),(.31,3.719),(0,3.719)], 24, rmod=lambda t,j: 1+.077*math.cos(t*4)))
+        for radius,h in [(.527,.293),(.35,1.061),(.308,3.128),(.389,3.552)]:
+            mount(gold,nt.lathe([(radius-.069,h-.094),(radius+.039,h-.051),
+                  (radius+.05,h+.015),(radius+.027,h+.063),(radius-.061,h+.08)],
+                  20,caps=False,rmod=lambda t,j:1+.06*math.cos(4*t)))
+        for j in range(4):
+            angle = TAU*(j+.5)/4
+            mount(stone,nt.rib([(.384,.23,.201,.161),(.471,.522,.176,.223),
+                (.426,.756,.15,.182),(.348,1.14,.128,.129),(.304,1.85,.087,.083),
+                (.26,2.62,.076,.067),(.305,3.112,.115,.108),(.41,3.473,.139,.119),
+                (.436,3.684,.103,.082),(.369,3.947,.021,.031)],angle))
+            mount(gold,nt.rib([(.353,3.344,.024,.037),(.367,3.596,.095,.086),
+                 (.323,3.814,.094,.082),(.273,4.046,.061,.057),(.235,4.271,.009,.019)],angle+.786))
+        for j in (0,2):
+            mount(rune,nt.rib([(.362,1.186,.01,.034),(.342,1.457,.073,.042),
+                  (.295,2.34,.062,.035),(.282,2.835,.047,.037),(.294,3.04,.008,.025)],j*math.pi/2))
         # crystal tip (cradled by a gold collar)
         cp = nt.crystal_prism(r, 0.24, 0.7, tip=0.55, core_tip=True)
         xform(cp, M @ Matrix.Translation(V((0, 0, 3.7))))
         merge_bm(crys, cp)
-        col = frustum(r, 0.6, 0.5, 0.2, chips=0, bevel_w=0.02)
-        xform(col, M @ Matrix.Translation(V((0, 0, 3.72))))
-        merge_bm(gold, col)
+        mount(gold,nt.lathe([(.139,3.573),(.31,3.611),(.334,3.702),(.314,3.788),
+                            (.238,3.824),(.118,3.707)],20,closed_profile=True))
+    for radius, z in ((4.90,0.273), (4.21,0.278), (4.19,0.553), (2.81,0.858), (1.98,0.858)):
+        merge_bm(gold, nt.lathe(nt.rect_profile(radius-0.023, radius+0.023, z-0.034, z+0.014, 0.008), 72, closed_profile=True))
+    for i in range(16):
+        a = TAU * i / 16
+        merge_bm(gold, bbox_bevel((0.21, 0.21, 0.04), (2.41 * math.cos(a), 2.41 * math.sin(a), 0.866),
+                                   (0, 0, a + math.pi/4), 0.012))
     # central pedestal (the mechanism floats above it)
-    ped = nt.lathe([(0, 0.84), (1.0, 0.84), (1.0, 1.05), (0.75, 1.15), (0.6, 1.5), (0.8, 1.62), (0.8, 1.72), (0, 1.72)], 16)
+    ped = nt.lathe([(0,.84),(.931,.84),(1.014,.913),(1.014,1.01),(.948,1.071),
+        (.818,1.101),(.747,1.175),(.636,1.367),(.614,1.463),(.657,1.532),
+        (.797,1.621),(.824,1.722),(0,1.722)],32)
     merge_bm(stone, ped)
+    for j in range(8):
+        merge_bm(stone,nt.rib([(.814,.977,.095,.137),(.883,1.083,.15,.136),
+              (.789,1.237,.102,.128),(.717,1.424,.051,.092),(.787,1.585,.078,.061)], TAU*j/8))
     merge_bm(rune, glyph_ring(r, 0.55, 0.3, 1.72, cell=0.25, h=0.02, depth=0.04))
     merge_bm(gold, nt.lathe(nt.rect_profile(0.78, 0.84, 1.58, 1.74, 0.0), 24, closed_profile=True))
     k.add(stone, "M_Stone", smooth=30)
@@ -433,14 +451,23 @@ def core_engine():
         a = TAU * i / ncl + TAU / 12
         P = V((math.cos(a) * 6.1, math.sin(a) * 6.1, 0.55))
         M = Matrix.Translation(P) @ Matrix.Rotation(a, 4, "Z")
-        cl = frustum(r, 1.3, 0.8, 3.2, chips=3, bevel_w=0.05)
-        xform(cl, M @ Matrix.Rotation(math.radians(-14), 4, "Y"))
-        merge_bm(dark, cl)
-        for zz in (1.0, 2.6):
-            m2 = bbox_bevel((1.25 - zz * 0.12, 1.25 - zz * 0.12, 0.26), (0, 0, 0), (0, 0, 0), 0.03)
-            xform(m2, M @ Matrix.Rotation(math.radians(-14), 4, "Y") @ Matrix.Translation(V((0, 0, zz))))
-            merge_bm(metal, m2)
-        hook = nt.lathe(nt.rect_profile(0.18, 0.3, -0.06, 0.06, 0.0), 6, closed_profile=True)
+        lean = M @ Matrix.Rotation(math.radians(-14),4,"Y")
+        cl = nt.lathe([(0,-.17),(.753,-.17),(.761,.423),(.674,.824),(.64,1.123),
+              (.529,1.673),(.465,2.109),(.457,2.494),(.534,2.781),(.512,3.016),(.356,3.217),
+              (0,3.217)],16,rmod=lambda t,j:1+.083*math.cos(4*t))
+        xform(cl,lean)
+        merge_bm(dark,cl)
+        for j in range(4):
+            brace = nt.rib([(.64,.307,.229,.246),(.695,.63,.238,.226),(.529,1.245,.166,.185),
+                  (.467,1.911,.103,.146),(.492,2.396,.134,.141),(.61,2.9,.183,.164),
+                  (.568,3.225,.131,.104),(.426,3.453,.024,.034)],TAU*(j+.5)/4)
+            xform(brace,lean)
+            merge_bm(dark,brace)
+        for zz,rad in [(1,.726),(2.647,.593)]:
+            band = nt.lathe(nt.rect_profile(rad-.174,rad,zz-.112,zz+.112,.032),16,closed_profile=True)
+            xform(band,lean)
+            merge_bm(metal,band)
+        hook = nt.lathe(nt.rect_profile(.176,.321,-.078,.078,.024),16,closed_profile=True)
         top = M @ Matrix.Rotation(math.radians(-14), 4, "Y") @ V((0, 0, 3.3))
         xform(hook, Matrix.Translation(top) @ Matrix.Rotation(math.pi / 2, 4, "X") @ Matrix.Rotation(a, 4, "Y"))
         merge_bm(metal, hook)
@@ -520,7 +547,10 @@ def chest(name, seed, s=1.0, guarded=False):
     for sx in (-1, 1):
         for sy in (-1, 1):
             merge_bm(gold, bbox_bevel((0.12 * s, 0.12 * s, Hb + 0.04 * s), (sx * (W / 2 - 0.03 * s), sy * (Dp / 2 - 0.03 * s), 0.14 * s + Hb / 2), w=0.015 * s))
-            merge_bm(gold, frustum(r, 0.2 * s, 0.14 * s, 0.14 * s, chips=0, bevel_w=0.01) if False else bbox_bevel((0.2 * s, 0.2 * s, 0.1 * s), (sx * (W / 2 + 0.0), sy * (Dp / 2 + 0.0), 0.05 * s), w=0.02 * s))
+            foot = nt.lathe([(0,0),(.112,0),(.124,.039),(.102,.076),
+                             (.084,.097),(.093,.143),(.074,.164),(0,.164)],12)
+            xform(foot,T((sx*W/2,sy*Dp/2,0)) @ Matrix.Scale(s,4))
+            merge_bm(gold,foot)
     merge_bm(gold, bbox_bevel((W + 0.04 * s, Dp + 0.04 * s, 0.06 * s), (0, 0, zt - 0.04 * s), w=0.015 * s))
     merge_bm(gold, bbox_bevel((W + 0.04 * s, Dp + 0.04 * s, 0.05 * s), (0, 0, 0.17 * s), w=0.015 * s))
     # front panel: gold frame with rune glyph rows + lock plate
@@ -544,7 +574,18 @@ def chest(name, seed, s=1.0, guarded=False):
             merge_bm(crys, c)
         k.add(crys, ["M_Crystal", "M_CrystalCore"])
         merge_bm(rune, glyph_rows(r, W * 0.9, 0.06 * s, 1, -Dp / 2 - 0.08 * s, 0.04 * s, cell=0.1 * s, depth=0.02))
-    k.add(stone, "M_Stone", smooth=30)
+    # 모서리 장석과 같은 메시 안에 못과 양쪽 손잡이를 넣는다.
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for zh in (0.25, 0.46, 0.67):
+                merge_bm(gold, bbox_bevel((0.048*s, 0.04*s, 0.048*s),
+                         (sx * (W/2 - 0.03*s), sy * (Dp/2 + 0.035*s), zh*s), (0, math.pi/4, 0), 0.009*s))
+            merge_bm(gold, bbox_bevel((0.13*s, 0.064*s, 0.10*s), (sx * (W/2 + 0.054*s), sy * 0.146*s, 0.46*s), w=0.014*s))
+        handle = [V((sx*(.703+dx),dy,z))*s for dx,dy,z in
+                  [(0,-.151,.469),(.077,-.168,.43),(.105,-.144,.335),
+                   (.119,-.077,.285),(.115,.075,.285),(.099,.144,.335),(.073,.168,.43),(0,.151,.469)]]
+        merge_bm(gold,nt.tube(handle,[s*w for w in (.035,.033,.03,.037,.037,.03,.033,.035)],8))
+    k.add(stone, "M_Wood", smooth=30)
     k.add(dark, "M_StoneDark", smooth=30)
     k.add(gold, "M_Gold", smooth=30)
     k.add(rune, "M_Rune")
@@ -552,10 +593,10 @@ def chest(name, seed, s=1.0, guarded=False):
     ob = k.build()
     finalize(ob, seed=seed, ao_dist=0.6)
     # lid: barrel vault, origin on the back hinge line
-    kl = nt.Kit("ChestLid" if not guarded else "ChestLid")
+    kl = nt.Kit("ChestLid")
     lid_h = 0.3 * s
     prof = [(0, 0)]
-    n = 8
+    n = 20
     for i in range(n, -1, -1):   # back (y=0) -> front (y=-Dp)
         ang = math.pi * i / n
         prof.append((-Dp * 0.5 - Dp * 0.5 * math.cos(ang), lid_h * math.sin(ang) + 0.04 * s))
@@ -564,14 +605,27 @@ def chest(name, seed, s=1.0, guarded=False):
     prof = [(y + 0.0, z) for (y, z) in prof]
     lid = nt.extrude_profile(prof, -W / 2 - 0.02 * s, W / 2 + 0.02 * s)
     nt.bevel(lid, 0.02 * s, 1, min_angle_deg=50)
-    kl.add(lid, "M_Stone", smooth=40)
+    kl.add(lid, "M_Wood", smooth=40)
     lg = bmesh.new()
     for x in ((-W * 0.36, 0.0, W * 0.36) if guarded else (-W * 0.3, W * 0.3)):
+        for i in range(1, 8):
+            ang = math.pi * i / 8
+            center = (x, -Dp * 0.5 - (Dp * 0.5 + 0.029*s)*math.cos(ang), (lid_h + 0.035*s)*math.sin(ang) + 0.045*s)
+            merge_bm(lg, bbox_bevel((0.045*s, 0.04*s, 0.045*s), center, (-ang, 0, 0), 0.011*s))
         bp = [(0.02 * s, 0)] + [(-Dp * 0.5 - (Dp * 0.5 + 0.02 * s) * math.cos(math.pi * i / n), (lid_h + 0.025 * s) * math.sin(math.pi * i / n) + 0.045 * s) for i in range(n, -1, -1)] + [(-Dp - 0.02 * s, 0)]
         band = nt.extrude_profile(bp, x - 0.05 * s, x + 0.05 * s)
         merge_bm(lg, band)
     merge_bm(lg, bbox_bevel((W + 0.06 * s, 0.05 * s, 0.07 * s), (0, -Dp - 0.01 * s, 0.03 * s), w=0.012))
     merge_bm(lg, bbox_bevel((0.16 * s, 0.05 * s, 0.16 * s), (0, -Dp - 0.03 * s, 0.03 * s), (0, math.pi / 4, 0), 0.01))
+    # 양끝의 곡면 테두리와 활 모양 손잡이. 경첩의 회전축은 그대로 둔다.
+    for sign in (-1,1):
+        band = nt.extrude_profile([(y,z+.012*s) for y,z in prof],-.043*s,.043*s)
+        xform(band, T((sign*(W/2-.019*s),0,0)))
+        nt.bevel(band,.009*s,1,min_angle_deg=50)
+        merge_bm(lg,band)
+    grip = [V((x,-.41,z))*s for x,z in [(-.25,.321),(-.245,.382),(-.184,.453),
+               (-.101,.476),(.101,.476),(.184,.453),(.245,.382),(.25,.321)]]
+    merge_bm(lg,nt.tube(grip,[s*w for w in (.047,.033,.025,.037,.037,.025,.033,.047)],8))
     kl.add(lg, "M_Gold", smooth=35)
     if guarded:
         lr = glyph_rows(r, W * 0.5, 0.08 * s, 1, 0, 0, cell=0.09 * s, depth=0.02)

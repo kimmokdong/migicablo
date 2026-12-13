@@ -122,6 +122,10 @@ def shard(part, mat, base, direction, length, radius, sides=6, tip=0.3, taper=0.
         rings.append(ring_pts(sh + d * length * tip * 0.18, d, [r * taper * 0.78 for r in radii], a0, hint, 1.0, flat))
     u, w = basis(d, hint)
     tp = b + d * length + (u * rng.uniform(-1, 1) + w * rng.uniform(-1, 1) * flat) * radius * tip_offset
+    # 큰 결정의 모서리만 좁게 깎는다. 작은 파편의 삼각형 수와 난수 순서는 유지한다.
+    if mat == "M_Crystal" and radius >= 0.105 and chamfer:
+        rings = [[p.lerp(row[(j + neighbor) % sides], 0.075)
+                  for j, p in enumerate(row) for neighbor in (-1, 1)] for row in rings]
     mats = [mat] * (len(rings) - 1)
     if mat_tip:
         mats[-1] = mat_tip
@@ -337,6 +341,25 @@ def make_root(eid):
     root.empty_display_size = 0.5
     bpy.context.scene.collection.objects.link(root)
     return root
+
+
+def sun_seal(part, center, forward, radius):
+    """성역의 별 문장. 외륜과 여덟 개의 양각 살은 각 관절에 붙여 내보낸다."""
+    c, n, r = Vector(center), Vector(forward).normalized(), radius
+    u = n.cross(Vector((0, 0, 1))).normalized()
+    v = u.cross(n)
+    band(part, "M_Metal", c - n * (r * 0.12), n, r * 0.54, r * 0.98, r * 0.28, segs=16)
+    band(part, "M_Gold", c, n, r, r * 0.095, r * 0.12, segs=24)
+    for j in range(8):
+        a = j * TAU / 8
+        d = u * math.cos(a) + v * math.sin(a)
+        side = n.cross(d)
+        tail = c + n * (0.025 * r)
+        mid = tail + d * (0.29 * r)
+        loft(part, "M_Gold", [[mid + side * (0.115 * r), mid + n * (0.16 * r),
+                              mid - side * (0.115 * r), mid - n * (0.05 * r)]],
+             tip_start=tail, tip_end=tail + d * (r * (0.95 if j % 2 == 0 else 0.64)))
+    gem(part, "M_Crystal", c + n * (r * 0.12), r * 0.27, subdiv=1)
 
 
 def finish(part, root, pivot, motion="none", axis=(0, 0, 1), amp=0.0, speed=0.0, phase=0.0, attack=None,

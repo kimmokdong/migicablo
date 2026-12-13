@@ -71,8 +71,7 @@ test('M4: fusions that eat a rapid parent carry the 연사형 소실 rule', () =
   assert.equal(fuseLosesRapid(['fireball', 'galeBlades'], 'infernoTornado', ['fireball', 'galeBlades', 'tidalWave']), true);
   // the fuse card of a rapid-eating fusion lists the rapid parent in `consumes` (what the card UI checks)
   const sim = mk('m4-rapidcard', [{ id: 'fireball', level: 5 }, { id: 'frostLances', level: 5 }]);
-  sim.ctx.player.catalysts = 1;
-  assert.ok(sim.useCatalyst());
+  sim.dev.forceOffer('levelUp');
   const card = sim.pendingOffer!.cards.find(c => c.kind === 'fuse' && c.id === 'thermalShock');
   assert.ok(card && fuseLosesRapid(card.consumes!, card.id));
 });

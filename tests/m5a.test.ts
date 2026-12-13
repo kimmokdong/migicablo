@@ -47,12 +47,33 @@ test('plagueFlood: the flood spreads cell by cell (capped), wets and poisons wad
   const ids = [0, 1, 2].map(q => spawn(sim, p.x + q - 1, p.z + 8));
   const hold = () => ids.forEach((id, q) => { tank(sim, id); const k = idx(sim, id); sim.enemies.x[k] = p.x + q - 1; sim.enemies.z[k] = p.z + 8; });
   run(sim, inp(0), 60, hold);
-  run(sim, inp(2, p.x, p.z + 8), 60 * 5, hold);
+  const start = run(sim, inp(2, p.x, p.z + 8), 60 * 5, hold);
   const cells = sim.fx.filter(f => f.kind === 'floodCell');
   assert.ok(cells.length >= 8 && cells.length <= SPELLS.plagueFlood.levels[0].cells + 4, `${cells.length} cells`);
   assert.ok(sim.ctx.env.objs.filter(o => o.alive && o.kind === 'puddle' && o.dynamic).length >= cells.length, 'cells are puddles');
   const e = statusColumns(sim.ctx.enemies);
   assert.ok(ids.some(id => { const i = idx(sim, id); return i >= 0 && e.poisonN[i] > 0 && e.wetT[i] > 0; }), 'wet + poisoned');
+  const tail = run(sim, inp(0), 60 * 3, hold);
+  assert.equal(burst([...start, ...tail], 'floodRise'), 1);
+  assert.ok(!sim.fx.some(f => f.kind === 'plagueFlood'));
+  assert.ok(sim.fx.some(f => f.kind === 'floodCell' && f.phase === 3), '물이 빠진 자리에 독성 진흙이 남음');
+  assert.ok(ids.some(id => e.slowT[idx(sim, id)] > 0), '잔류 진흙의 둔화');
+  run(sim, inp(0), 60 * 2, hold);
+  assert.ok(!sim.fx.some(f => f.kind === 'floodCell'));
+});
+
+test('역병의 홍수에서 여럿이 동시에 쓰러져도 추가 수역은 네 칸까지 생긴다', () => {
+  const sim = mk('flood-propagation', 'plagueFlood', 1);
+  const { x, z } = sim.ctx.player;
+  run(sim, inp(0), 60);
+  for (let i = 0; i < 8; i++) {
+    const id = spawn(sim, x + i * 0.1, z + 7);
+    sim.enemies.hp[idx(sim, id)] = 1;
+  }
+  run(sim, inp(2, x, z + 7), 2);
+  run(sim, inp(0), 60);
+  const source = sim.ctx.fx.active.find(f => f.alive && f.kind === 'plagueFlood');
+  assert.equal(source?.n[4], SPELLS.plagueFlood.levels[0].deathCells);
 });
 
 test('magmaEruption: vents erupt and lob bombs; lava pools cool into capped basalt mounds', () => {
@@ -96,6 +117,10 @@ test('artificialSun: planets orbit the player, rays hit the strongest, a flare e
     assert.equal(sim.fx.filter(f => f.kind === 'sunPlanet').length, n, `F${lv} planets`);
     assert.ok(chain(ev, 'solarRay') >= 8, 'rays');
     assert.equal(burst(ev, 'solarFlare'), 1, 'one flare in 7 s');
+    const final = run(sim, inp(0), 60 * 7.5, () => ids.forEach(id => tank(sim, id)));
+    assert.equal(burst(final, 'solarFlare'), 1);
+    assert.equal(sim.fx.filter(f => f.kind === 'sunCorona').length, 1, '두 번째 섬광 후 종료 시 코로나 형성');
+    assert.ok(!sim.fx.some(f => f.kind === 'artificialSun'));
   }
 });
 

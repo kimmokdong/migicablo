@@ -22,7 +22,7 @@ import { applyPull, applyStatus } from '../../statuses';
 import { queryCapsule, queryCircle } from '../../spatial';
 import { RESONANCE } from '../../../data/environment';
 import { resonanceFactor, weatherMul, worldReaction } from '../../environment';
-import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
+import { CAST, splitPower, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
 
 const THROW_T = 0.5, IMPLODE_T = 0.3, REPULSE_DELAY = 0.4, REPULSE_T = 0.3;
 const DEBRIS_RANGE = 6, DEBRIS_SPEED = 16, DEBRIS_PIERCE = 2;
@@ -68,6 +68,7 @@ export const gravityWell: SpellBehaviour = {
         else { const s = k % 2 ? 1 : -1; x = t.x + t.dz * SECOND_MIN * s; z = t.z - t.dx * SECOND_MIN * s; }
       }
       const f = spawnSpellFx(ctx, slot, {
+        splitPower: splitPower(ctx, k, n, 0.4),
         kind: 'gravityWell', x: pl.x, y: 1.2, z: pl.z, radius: r, life: THROW_T + life + tail, dmg: p.dmg, phase: 0,
       });
       if (!f) continue;

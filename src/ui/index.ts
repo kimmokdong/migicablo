@@ -17,6 +17,7 @@ import { installTheme, setUiScale } from './theme';
 import { h, prefersReducedMotion } from './dom';
 import { setLang, t } from '../i18n/index';
 import { saveStore } from './saveStore';
+import { awardRun } from './progression';
 import { Hud } from './hud';
 import { OfferView } from './offer';
 import { installTooltip, type Tooltip } from './tooltip';
@@ -98,7 +99,7 @@ export class GameUI {
     catch (err) { console.error(err); if (id !== 'error') this.showError(err); return; }
     screen.el.dataset.screen = id;
     // pause: the map legend (what every minimap mark means) under the menu
-    if (id === 'pause' && this.run) screen.el.querySelector('.pause-left')?.append(legendPanel(this.run.world));
+    if (id === 'pause' && this.run) screen.el.querySelector('.pause-left')?.append(legendPanel(this.run.world, this.run.sim));
     this.stack.push({ id, screen, params });
     this.screensLayer.append(screen.el);
     this.refreshHud();
@@ -149,6 +150,7 @@ export class GameUI {
     this.refreshHud();
   }
   unbindRun(): void {
+    if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
     this.flushCodex();
     this.run = null;
     setStatApi(null);
@@ -233,15 +235,17 @@ export class GameUI {
     const run = this.run; if (!run) return;
     this.flushCodex();
     const s = run.sim.stats;
-    const shards = s.sealsActivated * 10 + (victory ? 60 : 0) + Math.floor(s.kills / 150) + Math.floor(s.time / 120);
-    this.end = {
-      victory, seed: run.world.seed, stats: s, player: run.sim.player, world: run.world, elementPool: run.elementPool,
-      shardsEarned: shards, characterId: run.characterId, difficulty: run.difficulty,
-    };
     saveStore.updateMeta(m => {
-      m.runs++; m.shards += shards; m.totalKills += s.kills; m.lastSeed = run.world.seed;
+      const result = awardRun(m, {
+        victory, difficulty: run.difficulty, seals: s.sealsActivated, kills: s.kills, seconds: s.time,
+        collected: run.sim.player.shards, hasIce: run.sim.player.spells.some(v => v.elements.includes('ice')),
+      });
+      this.end = {
+        victory, seed: run.world.seed, stats: s, player: run.sim.player, world: run.world, elementPool: run.elementPool,
+        shardsEarned: result.shards, unlocked: result.unlocked, characterId: run.characterId, difficulty: run.difficulty,
+      };
+      m.runs++; m.totalKills += s.kills; m.lastSeed = run.world.seed;
       if (victory) { m.wins++; if (!m.bestWinTime || s.time < m.bestWinTime) m.bestWinTime = s.time; }
-      if (victory && run.difficulty >= 1 && !m.unlockedDifficulties.includes(2)) m.unlockedDifficulties.push(2);
       m.history.unshift({ seed: run.world.seed, characterId: run.characterId, difficulty: run.difficulty, victory, time: s.time, level: s.level, kills: s.kills, date: Date.now() });
       if (m.history.length > HISTORY_CAP) m.history.length = HISTORY_CAP;
     });
@@ -283,6 +287,7 @@ export class GameUI {
     if (top) {
       if (typing && e.key !== 'Escape' && e.key !== 'Enter') return;
       if (top.screen.onKey?.(e)) { e.preventDefault(); return; }
+      if (top.id === 'sanctuary') return;
       if (arrow && !typing) { this.moveFocus(top.screen.el, e.key); e.preventDefault(); return; }
       if (e.key === 'Escape') { e.preventDefault(); this.back(); }
       return;
@@ -331,7 +336,7 @@ export class GameUI {
     const pressed = gp.buttons.map(b => b.pressed);
     const edge = (i: number) => pressed[i] && !this.pad.prev[i];
     const fire = (key: string, code = key) => this.handleKey(new KeyboardEvent('keydown', { key, code }));
-    const menuOpen = this.stack.length > 0 || this.offer.isOpen;
+    const menuOpen = (this.stack.length > 0 && this.screen !== 'sanctuary') || this.offer.isOpen;
     if (menuOpen) {
       if (edge(0)) (document.activeElement as HTMLElement | null)?.click();
       if (edge(1)) fire('Escape');

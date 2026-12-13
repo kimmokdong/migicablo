@@ -50,7 +50,7 @@ export class LightningBolt {
     const fo = life * 0.45;
     this.main = this.ribbons.alloc(priority);
     this.main.play(now, life, 0, fo);
-    this.main.width = st.width; this.main.halo = st.halo; this.main.core = st.core; this.main.coreWidth = 0.42;
+    this.main.width = st.width; this.main.halo = st.halo; this.main.core = st.core; this.main.coreWidth = 0.323;
     this.main.tex = RibbonTex.Electric; this.main.noise = 0.6; this.main.uvScale = 1.2; this.main.scroll = 2; this.main.seed = this.rng.next();
     this.main.tipSoft = 0.04;
     if (st.outer[0] + st.outer[1] + st.outer[2] > 0) {
@@ -94,7 +94,7 @@ export class LightningBolt {
     const dx = this.bx - this.ax, dy = this.by - this.ay, dz = this.bz - this.az, len = Math.hypot(dx, dy, dz) || 1;
     for (let i = 0; i < n; i++) {
       const t = i / segs;
-      p[i * 3] = this.ax + dx * t; p[i * 3 + 1] = this.ay + dy * t + Math.sin(t * Math.PI) * st.arch; p[i * 3 + 2] = this.az + dz * t;
+      p[i * 3] = this.ax + dx * t; p[i * 3 + 1] = this.ay + dy * t; p[i * 3 + 2] = this.az + dz * t;
     }
     // midpoint displacement: displace mid of each interval at decreasing amplitude (3D random, perpendicular-ish)
     let amp = len * st.roughness;
@@ -107,10 +107,12 @@ export class LightningBolt {
       }
       amp *= 0.55;
     }
+    // 중점 분할 뒤에 아치를 더해야 시작점과 끝점 사이의 높이가 덮어써지지 않는다.
+    for (let i = 1; i < segs; i++) p[i*3+1] += Math.sin(i*Math.PI/segs)*st.arch;
     if (this.main) {
       this.main.setPoints(p, n);
       this.main.seed = R.next();
-      for (let i = 0; i < n; i++) this.main.pw[i] = 0.75 + R.next() * 0.5;
+      for (let i = 0; i < n; i++) this.main.pw[i] = (1.18-0.36*i/segs)*(0.74+R.next()*0.47);
       this.main.commit();
     }
     if (this.outer) { this.outer.setPoints(p, n); this.outer.commit(); }

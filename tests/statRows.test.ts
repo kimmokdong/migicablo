@@ -43,6 +43,20 @@ test('scaling table is generated from the behaviour sources and up to date', () 
   assert.equal(norm(readFileSync(SCALING_FILE, 'utf8')), norm(generateScaling()), 'run: npx tsx tools/sim/genSpellScaling.ts');
 });
 
+test('대해일·독전류·역병의 홍수는 거리, 피해 배율, 중첩, 시간을 구분한다', () => {
+  const sim = mk('spell-units', []);
+  const stat = (id: string, key: string) => sim.spellStats!(id, 1)!.rows.find(r => r.key === key);
+  assert.equal(stat('tidalWave', 'backwash'), undefined);
+  assert.equal(stat('greatTsunami', 'backwash')?.unit, 'm');
+  assert.equal(stat('greatTsunami', 'backDmg')?.unit, 'x');
+  assert.equal(stat('toxicCurrent', 'chargeStacks')?.kind, 'count');
+  assert.equal(stat('toxicCurrent', 'overload')?.unit, 's');
+  assert.equal(stat('toxicCurrent', 'perStack')?.unit, '%');
+  assert.equal(stat('toxicCurrent', 'perStack')?.value, 0.16);
+  assert.equal(stat('plagueFlood', 'residue')?.unit, 's');
+  assert.equal(stat('plagueFlood', 'deathCells')?.kind, 'count');
+});
+
 test('projectile (fireball): count and radius rows equal the fireballs a cast spawns, without and with modifiers', () => {
   for (const extra of [false, true]) {
     const sim = mk('st-fb', [{ id: 'fireball', level: 3 }]);

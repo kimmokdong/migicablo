@@ -43,22 +43,27 @@ void main() {
   float n = vn(vW * 0.9) * 0.65 + vn(vW * 2.3 + 7.0) * 0.35;
   float e = r + (n - 0.5) * 0.45;
   float m = 1.0 - smoothstep(0.5, 0.92, e);                 // flat-topped body
-  float rim = exp(-pow((e - 0.8) / 0.07, 2.0)) * (1.0 - smoothstep(0.92, 1.0, r));
+  float rimDist = (e - 0.8) / 0.054;
+  float rim = exp(-rimDist*rimDist)*(1.0-smoothstep(0.88,1.0,r));
   vec3 rgb; float a;
   int ty = int(vType + 0.5);
   if (ty == 0) {                       // wet: dark water + slow glints + a thin bright rim
     float g = pow(vn(vW * 3.0 + vec2(t * 0.35, -t * 0.25)) * vn(vW * 2.2 - vec2(t * 0.2, t * 0.3)), 2.0) * 2.4;
     a = m * 0.55; rgb = vec3(0.01, 0.03, 0.07) * a + vec3(0.18, 0.45, 0.85) * (g * m * 0.5 + rim * 0.35);
   } else if (ty == 1) {                // chill / frozen: pale frost crust with sparkles
-    float sp = pow(vn(vW * 9.0 + floor(t * 5.0) * 3.1), 8.0) * 5.0;
-    a = m * 0.5; rgb = vec3(0.55, 0.72, 0.88) * a + vec3(0.5, 0.8, 1.2) * (sp * m * 0.6 + rim * 0.3);
+    float sp = pow(vn(vW*9.0),7.0)*(1.8+1.7*sin(3.8*t+19.0*n));
+    float facet = abs(sin(atan(vL.y,vL.x)*3.0+vSeed*4.0)+0.18*(n-0.5));
+    float spine = (1.0-smoothstep(0.008,0.085,facet*r))*smoothstep(0.17,0.47,r);
+    a = m*0.35; rgb = vec3(0.29,0.53,0.75)*a + vec3(0.43,0.83,1.2)*(sp*m*0.54+rim*0.18+spine*m*0.51);
   } else if (ty == 2) {                // burn: scorched ground with glowing embers
     float em = smoothstep(0.62, 0.8, vn(vW * 2.6 + vec2(0.0, t * 0.6))) * (0.65 + 0.35 * sin(t * 7.0 + n * 20.0));
     a = m * 0.42; rgb = vec3(0.06, 0.02, 0.0) * a + vec3(1.2, 0.36, 0.05) * (em * m * 0.9 + rim * 0.35 + m * 0.08);
   } else if (ty == 3) {                // shock: a violet charge that flickers
-    float fk = 0.5 + 0.5 * step(0.45, fract(t * 9.0 + vSeed * 7.0));
-    float ln = 1.0 - smoothstep(0.0, 0.05, abs(vn(vW * 2.0 + t * 1.5) - 0.5));
-    a = m * 0.2; rgb = vec3(0.03, 0.02, 0.08) * a + vec3(0.5, 0.42, 1.3) * (ln * m * 0.8 + rim * 0.4 + m * 0.1) * fk;
+    float flick = floor(t*11.0+vSeed*1.67);
+    float arc = vL.x + (vn(vW*3.38+flick)-0.5)*0.53;
+    float ln = 1.0-smoothstep(0.006,0.04+0.48*fwidth(vL.x),abs(arc));
+    a = m*0.22;
+    rgb = vec3(0.039,0.025,0.125)*a + vec3(0.39,0.39,1.48)*(ln*m*0.75+rim*(0.16+0.1*sin(t*5.0+vSeed*8.0+vL.x*6.0))+0.042*m);
   } else if (ty == 4) {                // poison: green slick with bubbles
     float b = smoothstep(0.78, 0.86, vn(vW * 4.0 + vec2(0.0, t * 0.4)));
     a = m * 0.5; rgb = vec3(0.12, 0.3, 0.01) * a + vec3(0.45, 0.95, 0.1) * (b * m * 0.6 + rim * 0.3);

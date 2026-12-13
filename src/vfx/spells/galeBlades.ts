@@ -13,6 +13,7 @@
 // around the player: a faint mint eye-wall ring at ~1.3 m with slow motes and nothing inside it.
 //   'stormBlade' (new): thrown blade, x,z position (y 1), dx,dz flight, 14 m/s, radius 0.5, ~0.65 s. A THIN mint crescent
 //   (smaller and slimmer than a galeBlade) with a short trail; 6–8 at once, so no lights and no particles per frame.
+import { sculpt, place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -86,7 +87,18 @@ const EYE_MOTE: PSpec = {
 };
 const STORM_BLADE: SurfacePreset = { ...BLADE, intensity: 1.2, erode: [-0.05, 0.3, 0.04, 0.15] };
 
+// 안쪽은 낮게 스치는 칼날, 폭풍의 눈은 외곽을 타고 치솟는 역방향 기류.
+const JETSTREAM = strands(5, 30, 1.24, [0.13,0.63,0.55], [0.79,1.7,1.46], (i,u,w,p) => {
+  const a = i*TAU/5 + 1.76*u, bell = Math.sin(Math.PI*u);
+  polar(p,a,0.96-0.31*u+w*0.042*bell,0.1+0.48*bell+0.05*w);
+});
+const EYE_WALL = strands(8, 36, 0.81, [0.11,0.57,0.37], [0.52,1.56,1.48], (i,u,w,p) => {
+  const a = i*TAU/8-2.46*u, h = u*u*(0.82+0.22*Math.sin(i*4));
+  polar(p,a,0.54+0.43*u+0.03*w,0.07+h+0.087*w*Math.sin(Math.PI*u));
+});
+
 export class GaleStormVisual extends EntityVisual {
+  private jetstream!: MeshFx;
   private ring!: MeshFx; private glow!: Decal; private gring!: Decal; private lamp!: VLight;
   private arcs: Ribbon[] = []; private arcR: number[] = []; private arcH: number[] = []; private arcPh: number[] = []; private arcSpan: number[] = []; private arcW: number[] = [];
   private lv = 0; private fade = 1; private spin = 0;
@@ -96,6 +108,7 @@ export class GaleStormVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.5;
     this.eye = s.spellId === 'eyeOfStorm';
+    this.jetstream = this.threadMesh(this.eye ? EYE_WALL : JETSTREAM, 1);
     this.lv = this.eye ? 1 : clamp01((s.level - 1) / 4); this.fade = 1; this.spin = s.dataLen > 0 ? s.data[0] : 0;
     this.ring = this.mesh(Geo.beam(48, 6), RING, 'alpha');   // alpha: the teal film also reads over bright ground
     this.ring.seed = this.rng.next() * 10;
@@ -111,7 +124,7 @@ export class GaleStormVisual extends EntityVisual {
       r.tex = RibbonTex.Wind; r.noise = 0.8; r.scroll = 2.5; r.uvScale = 0.6; r.seed = this.rng.next(); r.tipSoft = 0.1;
       r.halo = [0.3, 0.8, 0.6]; r.core = [0.65, 1.0, 0.9]; r.coreWidth = 0.25; r.taper0 = 1; r.taper1 = 0.1;
       this.arcs.push(r);
-      this.arcR.push(this.eye ? this.rng.range(0.72, 1.04) : this.rng.range(0.6, 1.02)); this.arcH.push(this.rng.range(0.25, 1.7)); this.arcPh.push((i / n) * TAU + this.rng.sym(0.4));
+      this.arcR.push(this.eye ? this.rng.range(0.81, 1.03) : this.rng.range(0.6, 1.02)); this.arcH.push(this.rng.range(0.25, this.eye ? 2.75 : 1.22)); this.arcPh.push((i / n) * TAU + this.rng.sym(0.4));
       this.arcSpan.push(this.rng.range(1.2, 2.2)); this.arcW.push(this.rng.range(0.09, 0.17));
     }
     STORMS.push(this);
@@ -136,11 +149,12 @@ export class GaleStormVisual extends EntityVisual {
     this.ring.mesh.scale.set(R * 0.97 * grow, H, R * 0.97 * grow);
     this.ring.mesh.rotation.set(0, -this.spin * 0.25, 0);
     this.ring.alpha = 0.75 * pw;
+    place(this.jetstream, s.x, gy+0.09, s.z, R*grow, this.eye ? H*1.72 : H, this.spin*(this.eye ? 0.65 : -0.72), pw*0.82);
     const gr = this.gring; gr.x = s.x; gr.z = s.z; gr.size(R * grow); gr.alpha = 0.6 * pw; gr.commit();
     const gl = this.glow; gl.x = s.x; gl.z = s.z; gl.size(R * 1.1 * grow); gl.alpha = 0.5 * pw; gl.commit();
     this.lamp.set(s.x, gy + 1.2, s.z); this.lamp.intensity = 7 * pw;
     const er = this.eyeRing;
-    if (er) { er.x = s.x; er.z = s.z; er.size(EYE_R * grow); er.alpha = (0.32 + 0.08 * Math.sin(this.age * 3)) * pw; er.commit(); }
+    if (er) { er.x = s.x; er.z = s.z; er.size(EYE_R * grow); er.alpha = (0.54 + 0.14 * Math.sin(this.age * 3)) * pw; er.commit(); }
     // wind arcs: heads lead in the spin direction (the blades' orbit angle increases)
     const spin = this.spin;
     for (let i = 0; i < this.arcs.length; i++) {
@@ -184,7 +198,7 @@ export class GaleBladeVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.3;
     this.lv = clamp01((s.level - 1) / 4); this.fade = 1;
-    this.blade = this.mesh(Geo.crescent(2.2, 0.34, 32, 3), BLADE, 'add');
+    this.blade = this.mesh(sculpt(Geo.crescent(2.2, 0.37, 38, 6), 'scythe'), BLADE, 'add');
     this.blade.seed = this.rng.next() * 10;
     const t = this.trail = this.ribbon(1);
     t.tex = RibbonTex.Wind; t.noise = 0.5; t.scroll = 3; t.uvScale = 0.8; t.seed = this.rng.next();
@@ -216,11 +230,11 @@ export class StormBladeVisual extends EntityVisual {
   private blade!: MeshFx; private trail!: Ribbon; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.15; this.fade = 1;
-    this.blade = this.mesh(Geo.crescent(2.0, 0.2, 24, 3), STORM_BLADE, 'add');
+    this.blade = this.mesh(sculpt(Geo.crescent(2.0, 0.25, 32, 5), 'squall'), STORM_BLADE, 'add');
     this.blade.seed = this.rng.next() * 10;
     const t = this.trail = this.ribbon(2);
     t.tex = RibbonTex.Wind; t.noise = 0.4; t.scroll = 3; t.uvScale = 0.8; t.seed = this.rng.next();
-    t.halo = [0.4, 0.85, 0.7]; t.core = [0.8, 1.1, 1.0]; t.coreWidth = 0.3; t.taper0 = 1; t.taper1 = 0; t.width = 0.12;
+    t.halo = [0.4, 0.85, 0.7]; t.core = [0.8, 1.1, 1.0]; t.coreWidth = 0.3; t.taper0 = 1; t.taper1 = 0; t.width = 0.23;
     this.pose(s);
   }
   protected onUpdate(s: FxState): void { this.pose(s); }
@@ -244,7 +258,7 @@ export class CycloneVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.6; this.fade = 1;
     this.H = 4 + 0.6 * s.radius;
-    this.funnel = this.mesh(Geo.vortex(0.22, 1, 1.5, 0, 40, 24), FUNNEL, 'alpha');
+    this.funnel = this.mesh(sculpt(Geo.vortex(0.22, 1, 1.5, 0, 40, 24), 'current'), FUNNEL, 'alpha');
     this.skin = this.mesh(Geo.vortex(0.25, 1, 1.4, 0, 40, 24), FUNNEL_DUST, 'alpha', 2);
     this.funnel.seed = this.rng.next() * 10; this.skin.seed = this.rng.next() * 10;
     this.gring = this.decal(DecalType.GlowRing); this.gring.p2 = 0.04; this.gring.color = [0.45, 0.85, 0.7]; this.gring.fadeIn = 0.2;

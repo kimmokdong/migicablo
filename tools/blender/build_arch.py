@@ -11,6 +11,7 @@ import bpy, bmesh
 from mathutils import Vector, Matrix
 import aa_common as aa
 import aa_arch as ar
+from aa_nature import rib
 from aa_arch import Kit, stone, place, xform, set_mi, mi_by_normal, bm_box, bm_lathe, rot_matrix
 
 T0 = time.time()
@@ -116,6 +117,22 @@ def pillar_base(kit, rng, r0, x=0.0, y=0.0, z=0.0, big=2.15, lseg=20, tiers=2):
     place(bm, (x, y, 0))
     ar.warp(bm, 0.012, 1.0, seed=rng.random() * 9)
     kit.add(bm)
+    # 아래쪽 몰딩에는 가는 황동 띠 두 줄. 부러진 기둥과 쓰러진 기둥도 같은 단면을 공유한다.
+    for radius, h in ((r0 + 0.27, 0.077), (r0 + 0.11, 0.268)):
+        bead = bm_lathe([(radius-0.021, zb+h-0.027), (radius+0.018, zb+h-0.016),
+                         (radius+0.018, zb+h+0.016), (radius-0.021, zb+h+0.027)],
+                        max(lseg,24), cap_bottom=False, cap_top=False)
+        set_mi(bead, kit.mi("M_Gold"))
+        kit.add(place(bead, (x,y,0)))
+    # 돌로 깎은 아칸서스 장식. 기둥이 파손되면 이 받침도 함께 절단된다.
+    for j in range(8):
+        f = r0 * (1.38 if j%2 else .91)
+        leaf = rib([(r0+.134,.107,.136,.095),(r0+.123,.197,.163,.096),
+                    (r0+.062,.37,.156,.097),(r0+.018,.29+f*.48,.112,.079),
+                    (r0+.059,.29+f*.81,.067,.062),(r0+.121,.29+f,.009,.014)],
+                   j*PI/4,(x,y,zb))
+        set_mi(leaf, s)
+        kit.add(leaf)
     return zb + 0.33
 
 
@@ -132,6 +149,12 @@ def pillar_capital(kit, rng, R, zt, x=0.0, y=0.0, gold=True, abacus_w=None, lseg
     ech = bm_lathe(prof, lseg)
     set_mi(ech, s)
     parts.append(kit.add(place(ech, (x, y, 0))))
+    for j in range(8):
+        brace = rib([(R-.018,-.485,.023,.049),(R+.028,-.236,.096,.077),
+                     (R+.064,.068,.131,.117),(R+.269,.26,.162,.135),
+                     (R+.413,.354,.178,.109),(R+.46,.491,.182,.097)], j*PI/4, (x,y,zt))
+        set_mi(brace, s)
+        parts.append(kit.add(brace))
     L = 2 * R + 0.62
     for sx in (-1, 1):  # ionic bolsters, the spiral faces read as volutes from the front
         vp = [(0.0, -L / 2 - 0.02), (0.1, -L / 2 - 0.02), (0.13, -L / 2 - 0.05), (0.2, -L / 2), (0.25, -L / 2 + 0.06),
@@ -356,6 +379,15 @@ def build_arch(name, seed, variant):
             x, y, zz, yaw = placements[i]
             xform(bm, M_at(x, y, zz, rz=yaw, ry=a - PI / 2 + 0.25) @ Matrix.Translation(-mid))
         ar.rubble(kit, rng, (4.2, -1.5, 0), 2.2, 9, size=(0.25, 0.6))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for offset in (-0.52, 0.52):
+                h = 1.32 if variant == "B" and sx > 0 else 3.46
+                kit.add(stone((0.082, 0.095, h), (sx * px + offset, sy * d/2, 0.82 + h/2),
+                              rng, kit.mi("M_Gold"), chips=None, bev=0.018, micro=False))
+            for z in (1.05, 1.45, 1.85):
+                kit.add(stone((0.19, 0.083, 0.19), (sx * px, sy * d/2, z), rng, kit.mi("M_Gold"),
+                              rot=(0, PI/4, 0), chips=None, bev=0.022, micro=False))
     ob = kit.finalize(moss=0.5)
     register(ob, "arch", colliders=cols, tags=["tall", "gate"], extras={"clearSpan": span, "clearHeight": round(spring + r_in, 2)})
     return ob
@@ -756,6 +788,18 @@ def build_obelisk(name, seed, variant):
             hwz = b0 + (b1 - b0) * (z - z0) / (z1 - z0)
             o = R @ Vector((0, -hwz + 0.045, z))
             ar.glyph(kit, rn, o, right, up, 0.36, rng, stroke=0.05, thick=0.03)
+    for j in range(4):
+        angle = (j+.5)*PI/2
+        buttress = rib([(.761,.686,.227,.263),(.784,.865,.224,.258),
+                        (.704,1.062,.19,.208),(.667,1.267,.144,.168),
+                        (.633,1.683,.115,.127),(.617,2.388,.016,.04)],angle)
+        set_mi(buttress,sd)
+        kit.add(buttress)
+        if variant == "A":
+            horn = rib([(.446,4.557,.023,.056),(.479,4.933,.113,.108),
+                        (.527,5.202,.122,.129),(.558,5.443,.08,.071),(.531,5.71,.009,.018)],angle)
+            set_mi(horn,gd)
+            kit.add(horn)
     if variant == "A":
         pyr = bm_lathe([(b1 * 1.414 + 0.03, z1 - 0.02), (b1 * 1.414 + 0.05, z1 + 0.06), (b1 * 1.414 - 0.02, z1 + 0.1), (0.0, z1 + 0.75)], 4, phase=PI / 4)
         set_mi(pyr, gd)
@@ -798,7 +842,11 @@ def build_brazier(name, seed):
     kit.add(bowl)
     for k in range(4):  # rim lugs / small claws
         a = k * PI / 2 + PI / 4
-        kit.add(stone((0.16, 0.14, 0.18), (math.cos(a) * 0.73, math.sin(a) * 0.73, 1.6), rng, gd, rot=(0, 0, a), chips=None, bev=0.03, micro=False))
+        claw = rib([(.236,1.167,.05,.062),(.466,1.257,.104,.081),
+                    (.656,1.409,.109,.084),(.751,1.604,.085,.066),
+                    (.73,1.73,.054,.044),(.647,1.844,.013,.021)],a)
+        set_mi(claw,gd)
+        kit.add(claw)
     for k in range(9):  # coals + a few hot embers
         a = rng.uniform(0, 2 * PI); r = rng.uniform(0, 0.38)
         mi = rn if k % 3 == 0 else sd

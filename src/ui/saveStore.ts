@@ -2,14 +2,17 @@
 // Bump SAVE_VERSION and add a step to MIGRATIONS when a shape changes. Corrupt data falls back to defaults.
 import { DEFAULT_SETTINGS, type CodexSave, type MetaSave, type Settings } from './types';
 import { DEFAULT_CHARACTER } from '../data/characters';
+import { researchLevels } from '../data/research';
+import { workshopState } from '../data/ornaments';
 
 const NS = 'arcane-ascension:v1';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 4;
 
 interface SaveFile { version: number; settings: Settings; meta: MetaSave; codex: CodexSave; }
 
 const defaultMeta = (): MetaSave => ({
-  shards: 0, unlockedCharacters: [DEFAULT_CHARACTER], unlockedDifficulties: [0, 1], runs: 0, wins: 0, bestWinTime: 0,
+  workshop: workshopState(),
+  shards: 0, research: {}, unlockedCharacters: [DEFAULT_CHARACTER], unlockedDifficulties: [0], runs: 0, wins: 0, bestWinTime: 0,
   totalKills: 0, history: [], lastSeed: null,
 });
 const defaultCodex = (): CodexSave => ({ spells: {}, mastered: [], enemies: {}, reactions: {} });
@@ -18,6 +21,15 @@ const defaults = (): SaveFile => ({ version: SAVE_VERSION, settings: { ...DEFAUL
 /** version n → n+1 transforms (index = from-version). */
 const MIGRATIONS: Array<(d: any) => any> = [
   (d) => d,   // 0 → 1: pre-release blobs had no version field
+  (d) => ({ ...d, version: 2, meta: { unlockedDifficulties: [0, 1], ...d.meta, research: {} } }),
+  // 2 → 3. 폐지된 촉매 정제 연구 비용을 한 번만 환급한다.
+  (d) => {
+    const { catalyst, ...research } = d.meta?.research ?? {};
+    const refund = catalyst === 1 ? 55 : 0;
+    const shards = (Number.isFinite(d.meta?.shards) ? d.meta.shards : 0) + refund;
+    return { ...d, version: 3, meta: { ...d.meta, research, shards } };
+  },
+  (d) => ({ ...d, version: 4, meta: { ...d.meta, workshop: workshopState() } }),
 ];
 
 function storage(): Storage | null {
@@ -37,20 +49,24 @@ class SaveStore {
     try {
       let d = JSON.parse(raw);
       let v = typeof d.version === 'number' ? d.version : 0;
+      const oldVersion = v;
       while (v < SAVE_VERSION && MIGRATIONS[v]) d = MIGRATIONS[v++](d);
       const base = defaults();
       this.data = {
         version: SAVE_VERSION,
         settings: { ...base.settings, ...(d.settings ?? {}) },
-        meta: { ...base.meta, ...(d.meta ?? {}) },
+        meta: { ...base.meta, ...(d.meta ?? {}), research: researchLevels(d.meta?.research), workshop: workshopState(d.meta?.workshop) },
         codex: { ...base.codex, ...(d.codex ?? {}) },
       };
+      if (oldVersion < SAVE_VERSION && v === SAVE_VERSION) this.save();
     } catch {
       this.data = defaults();
     }
   }
+  /** Dev (spell gallery): keep every change in memory only, so a test run never touches the player's save. */
+  readOnly = false;
   private save(): void {
-    try { storage()?.setItem(NS, JSON.stringify(this.data)); } catch { /* quota / private mode: keep in memory */ }
+    if (!this.readOnly) try { storage()?.setItem(NS, JSON.stringify(this.data)); } catch { /* quota / private mode: keep in memory */ }
     for (const l of this.listeners) l();
   }
   onChange(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }

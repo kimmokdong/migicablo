@@ -128,9 +128,9 @@ test('blazingBile: the breath coats, ignitions chain after the spray; no own Tox
   assert.ok(ids.every(id => e.volatileT[idx(sim, id)] > 0 && e.poisonN[idx(sim, id)] > 0), 'coated: Volatile + Poison');
   ev = ev.concat(run(sim, inp(0), 80, hold));
   assert.ok(burst(ev, 'bileIgnition') >= ids.length, `${burst(ev, 'bileIgnition')} ignitions`);
-  // its own ignitions never detonate its Poison (exclusion); the complete form's TOXIC SMOKE is a world cloud whose Poison
-  // is shared, so at most a world fire pool may set one off (world interaction, not the spell's own detonation)
-  assert.ok(reaction(ev, 'toxicDetonation') <= 1, `${reaction(ev, 'toxicDetonation')} toxic detonations`);
+  // 독 연기와 불 장판에서 생기는 환경 반응은 여러 번 발생할 수 있다. 마법 자체의 발동만 금지한다.
+  assert.ok(sim.stats.reactionsBySpell);
+  assert.equal(sim.stats.reactionsBySpell.blazingBile?.toxicDetonation ?? 0, 0);
   assert.ok(sim.fx.some(f => f.kind === 'bileFire') || sim.fx.some(f => f.kind === 'bileSpot') || burst(ev, 'bileIgnition') > 0);
 });
 
@@ -148,6 +148,16 @@ test('abyssGate: non-elites touching Gate A come out of Gate B far away; elites 
   const far = ids.filter(id => Math.hypot(sim.enemies.x[idx(sim, id)] - ax, sim.enemies.z[idx(sim, id)] - az) >= 5).length;
   assert.ok(far >= 2, `${far} enemies moved away from A`);
   assert.ok(Math.hypot(sim.enemies.x[idx(sim, el)] - ax, sim.enemies.z[idx(sim, el)] - az) < 5, 'elite not teleported');
+  const a = sim.fx.find(f => f.kind === 'abyssGateA')!;
+  const b = sim.fx.find(f => f.kind === 'abyssGateB')!;
+  const x = b.x, z = b.z;
+  assert.ok(Math.hypot(a.data[1] - x, a.data[2] - z) < 0.001);
+  assert.ok(b.data[1] > 0 && b.data[1] <= 1, '통과한 적 수에 따라 출구의 수압이 올라감');
+  const tail = run(sim, inp(0), 60 * 3.2);
+  const geysers = tail.filter(e => e.t === 'burst' && e.kind === 'abyssGeyser');
+  assert.equal(geysers.length, 1);
+  const g = geysers[0];
+  assert.ok(g.t === 'burst' && Math.hypot(g.x - x, g.z - z) < 0.001, '표시한 출구에서 분출');
 });
 
 test('crystalConductor: rapid small-cost shots plant capped pylons away from the player; pylons link into a fence', () => {
@@ -155,13 +165,14 @@ test('crystalConductor: rapid small-cost shots plant capped pylons away from the
   const p = sim.ctx.player;
   run(sim, inp(0), 30);
   const m0 = sim.ctx.player.mana;
-  run(sim, inp(2, p.x - 3, p.z + 8), 60);
-  run(sim, inp(2, p.x + 3, p.z + 8), 60);
-  run(sim, inp(2, p.x, p.z - 8), 60);
+  // 네 번째와 여덟 번째 창이 각각 사거리 끝에 도착할 때까지 기다린다.
+  run(sim, inp(2, p.x - 3, p.z + 8), 108);
+  run(sim, inp(2, p.x + 3, p.z + 8), 108);
+  assert.ok(sim.ctx.player.mana < m0, 'combat v3: a rapid shot costs a little mana');
+  run(sim, inp(0), 30);
   const pyl = sim.fx.filter(f => f.kind === 'conductorPylon');
   assert.ok(pyl.length >= 2 && pyl.length <= SPELLS.crystalConductor.levels[0].pylons, `${pyl.length} pylons`);
   assert.ok(pyl.every(f => Math.hypot(f.x - p.x, f.z - p.z) >= 2), 'never on the player');
-  assert.ok(sim.ctx.player.mana < m0, 'combat v3: a rapid shot costs a little mana');
   const web = sim.fx.find(f => f.kind === 'conductorWeb');
   assert.ok(web && web.data[0] >= 1, 'fence links');
   // an enemy walking through a fence gets hurt and chilled

@@ -1,11 +1,13 @@
 // World validation — runs on the public WorldData (walk grid + colliders + props + POIs + graph). Every rule returns
 // machine-readable issues so generateWorld() can repair locally, re-roll a stage or re-roll the world.
 // Rules (docs/WORLD_GENERATION.md §Validation): reach, poi-clear, start-clear, combat, link-width, choke, spawn,
-// seal-dist, early-reward, seal-variety, poi-count, overlap, ground, camera, islands, budget.
-import { Walk, heightAt, type PropInstance, type WorldData } from './types';
+// seal-dist, early-reward, seal-variety, poi-count, poi-spacing, overlap, ground, camera, islands, budget.
+import { SEAL_ARENAS, Walk, heightAt, type PropInstance, type WorldData } from './types';
 import { spec } from './generator/catalogue';
 import { distanceTransform, flood, geodesic, nearestCell, passableMask, colliderMask } from './generator/grid';
 import { dcos, dsin } from './generator/dmath';
+import { rollRewardCounts, type RewardKind } from './generator/rolls';
+import { FIRST_CHEST, isMajorReward, REWARD_GAP } from './generator/pois';
 
 export interface ValidationIssue { rule: string; detail: string; poi?: number; link?: number; prop?: number; node?: number; hard: boolean }
 export interface ValidationMetrics {
@@ -21,7 +23,7 @@ export const RULES = {
   // chamfer clearance at the corridor centre (cell-centre distance; a free band of W cells reads ≈ (W + 1) / 2):
   // 2.5 ⇒ ≥ 5 m corridors; bridges 1.3 ⇒ the 3.5 m deck between the rails (thin rail boxes discretise conservatively)
   linkClearGround: 2.5, linkClearBridge: 1.3,
-  sealNearest: [60, 110] as [number, number], sealFarthest: 180, earlyReward: 40,
+  sealNearest: [60, 110] as [number, number], sealFarthest: 180, earlyReward: FIRST_CHEST.max,
   occlusionMax: 0.08, occlusionDist: 6, tallH: 3,
   maxProps: 2500, maxColliders: 1500, area: [18000, 45000] as [number, number],
   spawnRing: [22, 30] as [number, number],
@@ -60,8 +62,21 @@ export function validateWorld(w: WorldData): ValidationReport {
   };
   const startClear = startCell >= 0 ? dt[startCell] : 0;
   if (startClear < RULES.startClear) hard('start-clear', `start clearance ${startClear.toFixed(1)} m`);
-  // seal rings: ≥ 80 % of the ring disc passable
+  // 자동 보정으로 바위나 수정이 없어졌다면 장식을 다시 배치한다.
+  const arenas = w.pois.filter(p => p.kind === 'seal');
+  if (!SEAL_ARENAS.every(kind => arenas.some(p => p.arena?.kind === kind))) hard('seal-variety', 'missing arena');
   for (const p of w.pois) if (p.kind === 'seal') {
+    const kind = p.arena?.kind;
+    const near = (q: { x: number; z: number }) => (p.x - q.x) ** 2 + (p.z - q.z) ** 2 < 81;
+    if (kind === 'pass' && w.props.filter(q => q.module === 'Boulder_C' && near(q)).length < 6)
+      hard('seal-variety', 'incomplete pass', { poi: p.id });
+    if (kind === 'prism' || kind === 'flood') {
+      const objects = w.envObjects.filter(o => o.kind === (kind === 'prism' ? 'crystal' : 'puddle') && near(o));
+      if (objects.length < (kind === 'prism' ? 3 : 4) || objects.some(o =>
+        w.walk[Math.floor(o.z + half) * n + Math.floor(o.x + half)] !== Walk.Open ||
+        (kind === 'prism' && !w.props.some(q => q.module === 'Crystal_M_B' && q.x === o.x && q.z === o.z))))
+        hard('seal-variety', 'missing reaction site', { poi: p.id });
+    }
     let tot = 0, ok = 0;
     for (let dz = -9; dz <= 9; dz++) for (let dx = -9; dx <= 9; dx++) {
       if (dx * dx + dz * dz > 81) continue;
@@ -124,15 +139,31 @@ export function validateWorld(w: WorldData): ValidationReport {
   let maxNode = 0;
   for (const nd of nodes) if (!nd.tags.includes('start') && !nd.tags.includes('core') && !nd.tags.includes('secret') && nd.radius >= 10) maxNode = Math.max(maxNode, poiDist(nd.x, nd.z, 8) === Infinity ? 0 : poiDist(nd.x, nd.z, 8));
   if (maxNode >= RULES.sealFarthest + 10 && farthest < RULES.sealFarthest) hard('seal-dist', `farthest seal ${farthest.toFixed(0)} m (a landmark lies ${maxNode.toFixed(0)} m away)`);
-  const early = Math.min(...w.pois.filter((p) => p.kind === 'chest' || p.kind === 'altar').map((p) => poiDist(p.x, p.z, 3)), Infinity);
-  if (early > RULES.earlyReward) hard('early-reward', `first chest/altar ${early.toFixed(0)} m from start`);
+  const rewards = w.pois.filter((p): p is typeof p & { kind: RewardKind } => p.kind in REWARD_GAP);
+  const early = Math.min(...rewards.filter(p => p.kind === 'chest').map(p => poiDist(p.x, p.z, 3)));
+  const nearby = rewards.filter(p => start && (p.x - start.x) ** 2 + (p.z - start.z) ** 2 <= FIRST_CHEST.max ** 2);
+  if (nearby.length !== 1 || nearby[0].kind !== 'chest' || early < FIRST_CHEST.min || early > RULES.earlyReward)
+    hard('early-reward', `first chest ${early.toFixed(1)} m from start, ${nearby.length} nearby rewards`);
+  const occupied = new Set<number>();
+  for (const [i, p] of rewards.entries()) {
+    if (isMajorReward(p.kind)) {
+      if (occupied.has(p.nodeId)) hard('poi-spacing', `multiple major rewards at node ${p.nodeId}`);
+      occupied.add(p.nodeId);
+    }
+    for (let j = 0; j < i; j++) {
+      const q = rewards[j], gap = Math.min(REWARD_GAP[p.kind], REWARD_GAP[q.kind]);
+      if ((p.x - q.x) ** 2 + (p.z - q.z) ** 2 < gap ** 2) hard('poi-spacing', `${p.kind} #${p.id} and ${q.kind} #${q.id} within ${gap} m`);
+    }
+  }
   const sealKinds = new Set(sealNodes.map((i) => nodes[i]?.kind)), sealIsl = new Set(sealNodes.map((i) => nodes[i]?.island));
   if (sealKinds.size < 2 && sealIsl.size < 2) hard('seal-variety', 'seals on one terrain type and one island');
+  const elements = new Set(rewards.filter(p => p.kind === 'altar').map(p => p.element));
+  if (elements.size !== 2 || elements.has(undefined)) hard('poi-count', 'expected two different altar elements');
   const count = (k: string) => w.pois.filter((p) => p.kind === k).length;
   if (count('core') !== 1) hard('poi-count', 'core missing');
-  if (count('chest') + count('guardedChest') < 6) soft('poi-count', `${count('chest') + count('guardedChest')} chests`);
-  if (count('altar') < 3) soft('poi-count', `${count('altar')} altars`);
-  if (count('crucible') < 1) soft('poi-count', 'no crucible');
+  for (const [kind, expected] of Object.entries(rollRewardCounts(w.seed))) {
+    if (count(kind) !== expected) hard('poi-count', `${count(kind)} ${kind}, expected ${expected}`);
+  }
   // ---- spawn feasibility -------------------------------------------------------------------------------------------------
   let spawnFail = 0;
   const spawnOk = (x: number, z: number) => {

@@ -3,7 +3,7 @@
 // (earth + light), graveGrasp 무덤의 손아귀 (earth + dark).
 // Same rules as parts 1–2: alpha-blended saturated cores for the bright map, additive glow on top, sustained looks dim.
 //
-// dune [G]: a sand mound (alpha dome with wind-ripple streaks) rising out of the ground, sand trickling off; darker mud
+// dune [G]: a crescent ridge with a long windward slope and a steep slip face; darker mud
 //   dunes; crackling sparks when it absorbed a bolt. duneGust: a 40° sand blast (alpha sand + wind streaks). duneWake
 //   anchor: a sand swirl at the player's feet that flares on each volley. sandstorm (F3): a sand ring around the player.
 // mirageDecoy (ALLY): a translucent golden robed copy (cone robe, head, hood, arms; alpha gold + additive rim) that wavers
@@ -21,7 +21,9 @@
 //   curl), dragging under (sinks); a dark grave stain under it. graveGrasp anchor: a faint dark stain at the cursor.
 //   handRise: dirt burst; dragUnder: dirt implode + dark puff; graveExecute: violet flash + soul wisp.
 
+import { sculpt, place as placeFlow, strands, polar } from '../core/sculpt';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -38,12 +40,42 @@ const em = new Emitter();
 type C3 = [number, number, number];
 const EUL = new THREE.Euler();
 let BOX: THREE.BufferGeometry | null = null;
-function boxGeo(): THREE.BufferGeometry { if (!BOX) { BOX = new THREE.BoxGeometry(1, 1, 1); BOX.computeBoundingSphere(); } return BOX; }
+function boxGeo(): THREE.BufferGeometry { if (!BOX) { BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.07); BOX.computeBoundingSphere(); } return BOX; }
 
 // =================================================================================================== duneWake
+// 휘어진 능선에서 모래가 바람을 등진 쪽으로 흘러내린다. 바람이 불어오는 면에만 잔물결을 만든다.
+const duneShapes: THREE.BufferGeometry[] = [];
+function duneRidge(variant: number): THREE.BufferGeometry {
+  if (duneShapes[variant]) return duneShapes[variant];
+  const p: number[] = [], uv: number[] = [], idx: number[] = [];
+  const nx = 26, nz = 22, band = 16;
+  for (let i = 0; i <= nx; i++) {
+    const x = 2 * i / nx - 1, w = Math.sqrt(Math.max(0, 1 - x*x));
+    const crest = -0.05 + 0.32*x*x + 0.085 * Math.sin(4*x + variant*2);
+    const peak = Math.pow(1 - x*x, 1.34) * (1 + 0.12*Math.sin(5*x + variant));
+    for (let j = 0; j <= nz; j++) {
+      const u = j < band ? j/band - 1 : (j-band)/(nz-band);
+      const z = crest + (u < 0 ? 1.07 : 0.7) * u * (0.66 + 0.34*w);
+      const wave = Math.sin(36*u + 2*x + Math.sin(x*6)) * 0.006 * Math.sin(-u*Math.PI);
+      const y = peak * (u < 0 ? Math.pow(1 + u, 1.36) + wave : Math.pow(1-u, 1.23));
+      p.push(x, y - 0.045, z);
+      uv.push(i / nx, j / nz);
+      if (i < nx && j < nz) {
+        const a = i*(nz+1) + j, b = a + nz + 1;
+        idx.push(a,a+1,b,b,a+1,b+1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p,3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return duneShapes[variant] = g;
+}
 const SAND: SurfacePreset = {
-  ramp: RAMP.neutral, rampLo: 0.5, rampHi: 0.8, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1, tint: [1.12, 0.96, 0.7],
-  noiseA: [8, 1.2, 0.3, 0], chanA: 'streaks', noiseB: [3, 3, 0, 0], chanB: 'perlin', mix: 0.35, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.2, -0.5, 0, 0], side: 'front',
+  ramp: RAMP.neutral, rampLo: 0.51, rampHi: 0.83, rampGain: 0.96, tint: [1.3, 0.86, 0.4], solid: 0.065,
+  noiseA: [4, 5, 0, -0.04], chanA: 'perlin', noiseB: [29, 29, 0.02, 0], chanB: 'perlin', mix: 0.29,
+  distort: 0.08, erode: [-0.3, 0.1, 0.01, 0], heatV: [0.56, 1.14], side: 'front',
 };
 const MUD_DUNE: SurfacePreset = { ...SAND, rampLo: 0.18, rampHi: 0.4, tint: [0.95, 0.85, 0.75] };
 const SAND_DUST: PSpec = {
@@ -54,21 +86,46 @@ const SAND_GRAIN: PSpec = { blend: 'alpha', life: [0.4, 0.7], size: [0.05, 0.09]
 const WIND_STREAK: PSpec = { life: [0.3, 0.5], size: [0.5, 0.8], sprite: SPR.wind_streak_2, orient: Orient.Stretch, stretch: 0.07, ramp: RAMP.wind, ramp0: [0.75, 0.9], ramp1: 0.6, intensity: [1.2, 1.5], fadeIn: 0.1, fadeOut: 0.5, priority: 2 };
 const SAND_BLAST: PSpec = { ...SAND_DUST, speed: [6, 10], drag: 2, life: [0.5, 0.8], size: [0.7, 1.1], sizeEnd: 2.2 };
 const SPARK: PSpec = { life: [0.2, 0.35], size: [0.05, 0.09], speed: [1.5, 4], drag: 2, sprite: SPR.spark_core, orient: Orient.Stretch, stretch: 0.03, ramp: RAMP.lightning, ramp0: [0.85, 1], ramp1: 0.7, intensity: [2, 2.6], fadeOut: 0.6, priority: 2 };
+const SPINDRIFT = strands(5, 26, 1.5, [0.53,0.25,0.08], [1.7,1.22,0.51], (i,u,w,p) => {
+  const x = (i-2)*0.39+0.11*Math.sin(4*u+i);
+  p.set(x+0.049*w, 0.83-0.28*x*x+Math.sin(u*Math.PI)*0.48-u*u*0.74+0.074*w, 0.15*x*x-u*(0.87+0.12*i));
+});
+
 class DuneVisual extends EntityVisual {
+  private spindrift!: MeshFx;
   private body!: MeshFx; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.6; this.fade = 1;
     const mud = s.dataLen > 1 && s.data[1] > 0.5;
-    this.body = this.mesh(Geo.dome(18, 6), mud ? MUD_DUNE : SAND, 'alpha', 1); this.body.seed = this.rng.next() * 10;
+    this.body = this.mesh(duneRidge(s.id % 3), mud ? MUD_DUNE : SAND, 'alpha', 1);
+    this.body.seed = this.rng.next() * 10;
+    this.spindrift = this.threadMesh(SPINDRIFT, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z), R = Math.max(0.6, s.radius), rise = easeOut(this.age / 0.4) * (0.35 + 0.65 * this.fade);
-    const yaw = Math.atan2(s.dx || 0.3, s.dz || 1);
-    place(this.body, s.x, gy - 0.05, s.z, yaw, R * 1.05, R * 0.95 * rise + 0.01, R * 0.85); this.body.alpha = this.fade;
+    const yaw = Math.atan2(s.dx, s.dz) + 0.11 * Math.sin(s.id * 4.1);
+    const kick = s.data[3], gather = s.phase === 2;
+    const height = R * (0.51 + 0.09*Math.sin(s.id * 2.7) + kick * 0.57) * rise;
+    place(this.body, s.x, gy + (gather ? 0.5 : 0), s.z, yaw, R * 1.57, height + 0.01, R * 1.2);
+    this.body.alpha = this.fade * (gather ? 0.5 : 1);
+    placeFlow(this.spindrift, s.x, gy+(gather ? 0.5 : 0), s.z, R, height+0.01, yaw, this.fade*rise*(0.47+kick));
     if (dt <= 0 || this.ending) return;
-    em.reset(); em.groundY = gy; em.at(s.x, gy + R * 0.4 * rise, s.z); sys.particles.disc(SAND_GRAIN, 6 * dt, em, R * 0.6);
+    em.reset(); em.groundY = gy;
+    const side = this.rng.sym(0.68), across = side * R * 1.57, along = (-0.05 + 0.32*side*side) * R;
+    const sn = Math.sin(yaw), c = Math.cos(yaw);
+    em.at(s.x + c*across + sn*along, gy + height*(1 - side*side), s.z - sn*across + c*along);
+    em.vx = sn * 1.65; em.vz = c * 1.65; em.vy = 0.42;
+    sys.particles.point(SAND_GRAIN, 13 * dt, em);
+    if (!s.data[1]) {
+      em.size = 0.93;
+      sys.particles.point(SAND_DUST, 4.2 * dt, em);
+    }
+    if (gather || kick > 0.15) {
+      em.vy = gather ? 2.5 : 1.2; em.size = 1.3;
+      sys.particles.disc(SAND_DUST, (gather ? 14 : 8 * kick) * dt, em, R * 0.46);
+    }
     if (s.dataLen > 2 && s.data[2] > 0.5 && this.rng.next() < dt * 8) sys.particles.sphere(SPARK, 4, em, R * 0.5, 0.5);
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
@@ -87,12 +144,32 @@ class DuneWakeVisual extends EntityVisual {
 }
 class SandstormVisual extends EntityVisual {
   private fade = 1;
-  protected onInit(): void { this.endDuration = 0.5; this.fade = 1; }
+  private spirals: Ribbon[] = [];
+  protected onInit(): void {
+    this.endDuration = 0.5; this.fade = 1; this.spirals.length = 0;
+    for (let i = 0; i < 3; i++) {
+      const r = this.ribbon(1, 'alpha');
+      r.tex = RibbonTex.Wind; r.noise = 0.76; r.scroll = 3; r.uvScale = 0.45;
+      r.halo = [0.48, 0.24, 0.07]; r.core = [1.03, 0.71, 0.33]; r.coreWidth = 0.37;
+      r.width = 0.43; r.seed = this.rng.next(); this.spirals.push(r);
+    }
+  }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     if (dt <= 0) return;
     const gy = this.sys.ground(s.x, s.z), R = Math.max(2, s.radius); em.reset(); em.groundY = gy; em.at(s.x, gy + 0.3, s.z);
     this.sys.particles.orbit(SAND_DUST, 30 * dt * this.fade, em, R * 0.5, R, [2, 3], [-0.2, 0.2], [0.2, 0.6], 0, 1.5);
+    const rise = Math.min(1, this.age * 4);
+    for (let k = 0; k < this.spirals.length; k++) {
+      const strand = this.spirals[k];
+      for (let i = 0; i <= 18; i++) {
+        const u = i / 18, a = this.age * 3.4 + (k / 3 - u * 0.68) * Math.PI * 2;
+        const r = R * (0.96 - u * 0.57) * rise;
+        strand.setPoint(i, s.x + Math.cos(a) * r, gy + 0.23 + u * 2.15 * rise, s.z + Math.sin(a) * r);
+        strand.pw[i] = Math.sin(u * Math.PI);
+      }
+      strand.n = 19; strand.alpha = 0.84 * this.fade * rise; strand.commit();
+    }
     this.sys.particles.orbit(WIND_STREAK, 20 * dt * this.fade, em, R * 0.4, R, [3, 4], [0, 0], [0, 0.2], 0.3, 1.5);
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - t; this.pose(s, dt); }
@@ -120,30 +197,38 @@ const GOLD_DUST: PSpec = { ...SAND_DUST, ramp: RAMP.light, ramp0: [0.55, 0.68], 
 const MP = [0, 0, 0, 0, 0.46, 1.3, 0.46, 1, 0, 1.18, 0, 0.26, 0.34, 0.22, 1, 0, 1.58, 0.02, 0.16, 0.17, 0.16, 0, 0, 1.52, -0.03, 0.22, 0.5, 0.22,
   1, -0.3, 1.08, 0.04, 0.09, 0.32, 0.09, 1, 0.34, 1.12, 0.12, 0.09, 0.3, 0.09, 2, 0.46, 1.0, 0.16, 0.05, 2.0, 0.05, 1, 0.46, 2.05, 0.16, 0.13, 0.13, 0.13];
 const NM = 8, MS = 1.25;
+const REFRACTION = strands(4, 32, 0.69, [0.75,0.47,0.13], [1.83,1.52,0.64], (i,u,w,p) => {
+  const r = 0.58-0.23*u+0.1*Math.sin(11*u+i);
+  polar(p, i*TAU/4+u*3.2, r+0.06*w, u+0.03*w);
+});
+
 class MirageDecoyVisual extends EntityVisual {
+  private refraction!: MeshFx;
   private parts: MeshFx[] = []; private rims: MeshFx[] = []; private hazeFx!: DistortFx; private back!: Ribbon; private fill!: Ribbon; private fade = 1; private prevFl = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.4; this.fade = 1; this.parts.length = this.rims.length = 0; this.prevFl = 0;
     for (let i = 0; i < NM; i++) {
-      const g = MP[i * 7] === 0 ? Geo.cone(16, 4) : MP[i * 7] === 2 ? boxGeo() : Geo.sphere(14, 10);
+      const g = MP[i * 7] === 0 ? sculpt(Geo.cone(36, 12), i === 0 ? 'robe' : 'hat') : MP[i * 7] === 2 ? boxGeo() : Geo.sphere(14, 10);
       const m = this.mesh(g, GOLD_GHOST, 'alpha', 1); m.seed = this.rng.next() * 10; this.parts.push(m);
       const r = this.mesh(g, GOLD_RIM, 'add', 2); r.seed = m.seed; this.rims.push(r);
     }
     this.hazeFx = this.haze(s.x, s.y + 1, s.z, 1.1, 1.6, 0.02, 3);
     this.back = this.ribbon(1, 'alpha'); this.fill = this.ribbon(1, 'alpha'); allyBarInit(this.back, this.fill);
+    this.refraction = this.threadMesh(REFRACTION, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z), fl = s.dataLen > 1 ? clamp01(s.data[1]) : 0, rise = easeOut(this.age / 0.35) * this.fade;
-    const yaw = Math.atan2(s.dx || 0, s.dz || 1), c = Math.cos(yaw), sn = Math.sin(yaw), t = this.age;
+    const yaw = Math.atan2(s.dx, s.dz), c = Math.cos(yaw), sn = Math.sin(yaw), t = this.age;
     const waver = Math.sin(t * 7) * 0.06 + Math.sin(t * 17.3) * 0.02, jit = 1 + 0.05 * Math.sin(t * 13.7);
+    placeFlow(this.refraction, s.x, gy, s.z, MS*jit, MS*2.1*rise, yaw+t, rise*(0.72+fl));
     for (let i = 0; i < NM; i++) {
       const o = i * 7, lx = (MP[o + 1] + waver * MP[o + 2]) * MS, ly = MP[o + 2] * MS, lz = MP[o + 3] * MS;
       const m = this.parts[i].mesh, r = this.rims[i].mesh;
       m.position.set(s.x + lx * c + lz * sn, gy + ly * rise, s.z - lx * sn + lz * c); m.rotation.set(0, yaw, waver * 0.5, 'YXZ');
       m.scale.set(MP[o + 4] * jit * MS, MP[o + 5] * rise / jit * MS + 0.001, MP[o + 6] * jit * MS);
-      r.position.copy(m.position); r.rotation.copy(m.rotation); r.scale.copy(m.scale).multiplyScalar(1.06);
+      r.position.copy(m.position); r.position.x += c*waver*2; r.position.z -= sn*waver*2; r.rotation.copy(m.rotation); r.scale.copy(m.scale).multiplyScalar(1.06);
       this.parts[i].alpha = (0.85 + 0.15 * fl) * this.fade * (0.88 + 0.12 * Math.sin(t * 5 + i)); this.rims[i].alpha = (0.7 + 0.3 * fl) * this.fade;
     }
     this.hazeFx.at(s.x, gy + 1.1, s.z); this.hazeFx.u.uSize.value.set(1.1, 1.6); this.hazeFx.u.uStrength.value = 0.02 * this.fade;
@@ -165,6 +250,12 @@ function decoyFlash(sys: VfxSystem, x: number, z: number, k: number): void {
 function mirageGust(sys: VfxSystem, x: number, z: number, dx: number, dz: number, r: number): void {
   const gy = sys.ground(x, z), l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
   em.reset(); em.groundY = gy; em.at(x + ux * 0.5, gy + 0.9, z + uz * 0.5); em.vx = ux * r; em.vz = uz * r;
+  em.size = 1.5; em.life = 1.25;
+  for (const side of [-1, 1]) {
+    em.at(x - uz * side * 0.45, gy + 0.55, z + ux * side * 0.45);
+    sys.particles.cone(GOLD_WIND, 6, em, ux, 0.12, uz, 0.18, 0.24);
+  }
+  em.size = em.life = 1;
   sys.particles.cone(GOLD_WIND, 16, em, ux, 0.05, uz, 0.5, 0.3); sys.particles.cone(GOLD_DUST, 8, em, ux, 0.05, uz, 0.5, 0.3); sys.particles.cone(GOLD_MOTE, 14, em, ux, 0.1, uz, 0.5, 0.3);
   em.vx = em.vz = 0;
 }
@@ -187,13 +278,20 @@ const GALE_STREAKS: SurfacePreset = { ramp: RAMP.dark, rampLo: 0.7, rampHi: 0.95
 const WRAITH: PSpec = { blend: 'alpha', life: [0.5, 0.8], size: [0.8, 1.2], sizeEnd: 1.6, sprite: SPR.smoke_wisp, orient: Orient.Stretch, stretch: 0.12, ramp: RAMP.dark, ramp0: [0.25, 0.4], ramp1: 0.1, rampTex: 0.5, intensity: 1, alpha: [0.7, 0.85], fadeIn: 0.05, fadeOut: 0.5, priority: 2 };
 const WRAITH_GLOW: PSpec = { ...WRAITH, blend: undefined, ramp0: [0.8, 0.92], ramp1: 0.6, intensity: [1.3, 1.6], alpha: undefined, size: [0.6, 0.9], priority: 3 };
 const VIOLET_PUFF: PSpec = { ...SAND_DUST, ramp: RAMP.dark, ramp0: [0.25, 0.4], ramp1: 0.1, alpha: [0.5, 0.65] };
+const ECHOES = strands(7, 24, 1.67, [0.32,0.21,0.68], [0.76,1.42,1.75], (i,u,w,p) => {
+  const dx = (i-3)/3, h = Math.sin(13*u+i);
+  p.set(u*(0.89*dx+0.09*h+0.035*w), 0.52+0.3*h+0.11*w, u*(1-0.19*dx*dx));
+});
+
 class WailingGaleVisual extends EntityVisual {
+  private echoes!: MeshFx;
   private fan!: MeshFx; private streaks!: MeshFx; private fade = 1;
   protected onInit(s: FxState): void {
-    this.endDuration = 0.3; this.fade = 1;
+    this.endDuration = 0.52; this.fade = 1;
     const ha = Math.round(Math.max(0.2, s.length) * 100) / 100;
-    this.fan = this.mesh(Geo.fan(ha, 0.08, 20, 6), GALE_FAN, 'alpha', 1); this.streaks = this.mesh(Geo.fan(ha, 0.08, 20, 6), GALE_STREAKS, 'add', 2);
+    this.fan = this.mesh(sculpt(Geo.fan(ha, 0.08, 40, 16), 'wail'), GALE_FAN, 'alpha', 1); this.streaks = this.mesh(sculpt(Geo.fan(ha, 0.08, 40, 16), 'wail'), GALE_STREAKS, 'add', 2);
     this.fan.seed = this.rng.next() * 10; this.streaks.seed = this.rng.next() * 10;
+    this.echoes = this.threadMesh(ECHOES, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -202,9 +300,10 @@ class WailingGaleVisual extends EntityVisual {
     const fl = s.dataLen > 0 ? clamp01(s.data[0]) : 0, R = Math.max(2, s.radius) * (0.4 + 0.6 * easeOut(this.age / 0.25 + (back ? 1 : 0))), pw = (0.35 + 0.65 * fl) * this.fade;
     place(this.fan, s.x, gy + 0.6, s.z, ry, R, 1, R); place(this.streaks, s.x, gy + 0.62, s.z, ry, R, 1, R);
     this.fan.alpha = pw; this.streaks.alpha = pw;
+    placeFlow(this.echoes, s.x, gy+0.26, s.z, R*Math.sin(Math.min(1.57,Math.max(0.2,s.length))), 1.58, ry, pw, R);
     if (dt <= 0 || this.ending) return;
     const ha = Math.max(0.2, s.length), n = Math.round((10 + 50 * fl) * dt + this.rng.next());
-    em.reset(); em.groundY = gy;
+    em.reset(); em.groundY = gy; em.life = 1.4; em.size = 1.15;
     for (let i = 0; i < n; i++) {
       const a = base + this.rng.range(-ha, ha), d = this.rng.range(0.5, 2), x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d, sp = this.rng.range(8, 13);
       em.at(x, gy + this.rng.range(0.5, 1.6), z);
@@ -239,7 +338,13 @@ function groundLine(r: Ribbon, sys: VfxSystem, ax: number, az: number, bx: numbe
   r.n = n;
 }
 const CW = 1.3;     // half-width of the drawn tunnel (enemies are pulled onto the axis)
+const HELIX = strands(4, 40, -1.1, [0.21,0.27,0.58], [0.8,1.65,1.92], (i,u,w,p) => {
+  const a = i*TAU/4 + u*8.5, r = 0.94-0.55*Math.sin(u*Math.PI)+w*0.065;
+  p.set(r*Math.cos(a), 0.88+0.76*r*Math.sin(a)+0.09*w, u);
+});
+
 class VacuumCorridorVisual extends EntityVisual {
+  private helix!: MeshFx;
   private floor!: Ribbon; private edgeL!: Ribbon; private edgeR!: Ribbon; private front!: Ribbon; private frontA!: Ribbon; private trail!: Ribbon;
   private ring!: MeshFx; private dark!: MeshFx; private lensFx!: DistortFx; private fade = 1;
   private edge(r: Ribbon): void { r.facing = Facing.Ground; r.tex = RibbonTex.Wind; r.noise = 0.5; r.scroll = -2; r.uvScale = 0.3; r.seed = this.rng.next(); r.halo = EDGE_H; r.core = EDGE_C; r.coreWidth = 0.35; r.taper0 = 0.3; r.taper1 = 0.6; }
@@ -251,6 +356,7 @@ class VacuumCorridorVisual extends EntityVisual {
     const fr = this.front = this.ribbon(1, 'add'); fr.facing = Facing.Ground; fr.tex = RibbonTex.Plain; fr.halo = FRONT_H; fr.core = FRONT_C; fr.coreWidth = 0.4; fr.taper0 = 0.6; fr.taper1 = 0.6;
     const tr = this.trail = this.ribbon(1, 'add'); tr.facing = Facing.Ground; tr.tex = RibbonTex.Wind; tr.noise = 0.7; tr.scroll = 6; tr.uvScale = 0.25; tr.seed = this.rng.next(); tr.halo = LOWP_H; tr.core = FRONT_C; tr.coreWidth = 0.3; tr.taper0 = 1; tr.taper1 = 0.1;
     this.ring = this.mesh(Geo.torus(0.14, 40, 8), BOOM_RING, 'add', 1); this.dark = this.mesh(Geo.torus(0.2, 40, 8), BOOM_DARK, 'alpha', 1);
+    this.helix = this.threadMesh(HELIX, 2);
     this.lensFx = this.lens(s.x, s.y, s.z, 1, 0, 0, 1);
     this.pose(s, 0);
   }
@@ -261,9 +367,11 @@ class VacuumCorridorVisual extends EntityVisual {
     const f = this.floor; groundLine(f, sys, s.x, s.z, ex, ez, 10, 0.04); f.width = CW * 2; f.alpha = (pull ? 0.45 : 0.3) * pw; f.commit();
     const squeeze = pull ? 1 - 0.25 * easeOut(this.age / 1.2) : 1;
     const ew = CW * squeeze;
+    placeFlow(this.helix, s.x, sys.ground(s.x,s.z)+0.11, s.z, ew, 1.15, Math.atan2(ux,uz), pw*grow, Lg);
+    this.helix.u.uFilament.value.w = pull ? -1.1 : 2.3;
     groundLine(this.edgeL, sys, s.x + px * ew, s.z + pz * ew, ex + px * ew, ez + pz * ew, 10, 0.06);
     groundLine(this.edgeR, sys, s.x - px * ew, s.z - pz * ew, ex - px * ew, ez - pz * ew, 10, 0.06);
-    this.edgeL.width = this.edgeR.width = 0.42; this.edgeL.alpha = this.edgeR.alpha = 0.95 * pw; this.edgeL.commit(); this.edgeR.commit();
+    this.edgeL.width = this.edgeR.width = pull ? 0.19 : 0.48; this.edgeL.alpha = this.edgeR.alpha = (pull ? 0.58 : 0.93) * pw; this.edgeL.commit(); this.edgeR.commit();
     // boom: shock front across the corridor + a bright trail behind it + an upright ring
     const d = s.dataLen > 0 ? s.data[0] : 0, fx = s.x + ux * d, fz = s.z + uz * d, gy = sys.ground(fx, fz), on = pull ? 0 : pw * (d < L + 0.5 ? 1 : 0.3);
     const fw = CW + 0.8;
@@ -276,7 +384,7 @@ class VacuumCorridorVisual extends EntityVisual {
     this.ring.alpha = on; this.dark.alpha = on * 0.9;
     this.lensFx.at(fx, gy + 1.1, fz); this.lensFx.u.uSize.value.set(2.6, 2.6); this.lensFx.u.uStrength.value = 0.06 * on;
     if (dt <= 0 || this.ending) return;
-    em.reset();
+    em.reset(); em.size = pull ? 1.62 : 1;
     if (pull) {
       // air streaming in from both sides, perpendicular to the axis
       const n = Math.round(170 * dt + this.rng.next());
@@ -355,7 +463,15 @@ function runeGeo(): THREE.BufferGeometry {
 const RUNE_GLOW: SurfacePreset = { ramp: RAMP.light, rampLo: 0.62, rampHi: 0.85, rampGain: 1.4, intensity: 1.7, tint: [1.2, 0.85, 0.4], mix: 0, side: 'double' };
 const RUNE_CUT: SurfacePreset = { ramp: RAMP.light, rampLo: 0.45, rampHi: 0.6, rampGain: 1.1, intensity: 1, alpha: 1, dark: 0.5, tint: [1.2, 0.75, 0.25], mix: 0, side: 'double' };
 function slabPose(m: MeshFx, x: number, y: number, z: number, sx: number, sy: number, sz: number): void { m.mesh.quaternion.setFromEuler(EUL); m.mesh.position.set(x, y, z); m.mesh.scale.set(sx, sy, sz); }
+// 8개의 첨두 아치가 석비와 함께 솟고 무너진다.
+const VAULT = strands(8, 32, 0.42, [0.74,0.39,0.09], [1.98,1.56,0.61], (i,u,w,p) => {
+  const d = 1-Math.abs(u*2-1), h = Math.sin(d*1.14);
+  const a = (i+0.5-0.5*Math.sign(0.5-u)*(1-d*d))*TAU/8;
+  polar(p, a+w*0.016, Math.sqrt(1-h*h)+w*0.009, h+0.015*w);
+});
+
 class MonolithVisual extends EntityVisual {
+  private vault!: MeshFx;
   private stone!: MeshFx; private runes!: MeshFx; private runesA!: MeshFx; private dome!: MeshFx; private domeA!: MeshFx; private ring!: Decal; private sigil!: Decal; private fade = 1; private topple = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.6; this.fade = 1; this.topple = 0;
@@ -364,6 +480,7 @@ class MonolithVisual extends EntityVisual {
     this.stone.seed = this.runes.seed = this.runesA.seed = this.rng.next() * 10;
     this.ring = this.decal(DecalType.GlowRing); this.ring.p2 = 0.05; this.ring.color = [1.3, 1.0, 0.4]; this.ring.fadeIn = 0.3;
     this.sigil = this.decal(DecalType.Sigil); this.sigil.cell = 0; this.sigil.color = [1.2, 0.95, 0.4]; this.sigil.fadeIn = 0.4; this.sigil.p0 = 1;
+    this.vault = this.threadMesh(VAULT, 1);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -376,11 +493,12 @@ class MonolithVisual extends EntityVisual {
     const py = gy + hy - (1 - rise) * H * 0.5;
     slabPose(this.stone, s.x + fx * hx, py, s.z + fz * hx, 1.1, H * rise + 0.001, 0.75); slabPose(this.runesA, s.x + fx * hx, py, s.z + fz * hx, 1.1, H * rise + 0.001, 0.75); slabPose(this.runes, s.x + fx * hx, py, s.z + fz * hx, 1.1, H * rise + 0.001, 0.75);
     const live = this.fade * (1 - this.topple * 0.6);
-    this.stone.alpha = this.fade; this.runesA.alpha = this.fade; this.runes.alpha = (0.8 + 0.2 * Math.sin(this.age * 3)) * live;
-    place(this.domeA, s.x, gy, s.z, 0, R, R * 0.6 * rise + 0.01, R); this.domeA.alpha = 0.75 * live;
-    place(this.dome, s.x, gy, s.z, 0, R * 1.01, R * 0.6 * rise + 0.01, R * 1.01); this.dome.alpha = 0.9 * live;
+    this.stone.alpha = this.fade; this.runesA.alpha = this.fade; this.runes.alpha = (s.data[0] ? 1.22 + 0.16 * Math.sin(this.age * 5) : 0.24) * live;
+    place(this.domeA, s.x, gy, s.z, 0, R, R * 0.6 * rise + 0.01, R); this.domeA.alpha = 0.5 * live;
+    place(this.dome, s.x, gy, s.z, 0, R * 1.01, R * 0.6 * rise + 0.01, R * 1.01); this.dome.alpha = 0.55 * live;
+    placeFlow(this.vault, s.x, gy, s.z, R, R*0.61*rise+0.01, this.age*0.09, live*rise);
     const g = this.ring; g.x = s.x; g.z = s.z; g.size(R); g.alpha = 0.6 * live; g.commit();
-    const sg = this.sigil; sg.x = s.x; sg.z = s.z; sg.size(R * 0.55); sg.rot = this.age * 0.2; sg.alpha = 0.5 * live; sg.commit();
+    const sg = this.sigil; sg.x = s.x; sg.z = s.z; sg.size(R * 0.55); sg.rot = this.age * 0.2; sg.alpha = (s.data[0] ? 0.66 : 0.27) * live; sg.commit();
     if (dt <= 0 || this.ending || this.topple > 0) return;
     // motes rising along the sanctuary edge (where hostile bolts fizzle)
     const a = this.rng.next() * TAU, ex = s.x + Math.cos(a) * R, ez = s.z + Math.sin(a) * R;
@@ -412,7 +530,7 @@ function monolithSlam(sys: VfxSystem, x: number, z: number, dx: number, dz: numb
 }
 
 // =================================================================================================== graveGrasp
-const GRAVE_STONE: SurfacePreset = { ...STONE, rampLo: 0.28, rampHi: 0.5, tint: [0.78, 0.68, 0.98], noiseA: [1.5, 2, 0, 0], fresnel: [1.8, 0.6, 0, 0] };
+const GRAVE_STONE: SurfacePreset = { ...STONE, rampLo: 0.35, rampHi: 0.62, tint: [0.78, 0.68, 0.98], noiseA: [1.5, 2, 0, 0], fresnel: [1.8, 0.6, 0, 0] };
 const GRAVE_GLOW: SurfacePreset = { ramp: RAMP.dark, rampLo: 0.75, rampHi: 0.98, rampGain: 1.5, intensity: 1.8, noiseA: [2.5, 2.5, 0, 0.3], chanA: 'cracks', mix: 0, erode: [0.22, 0.1, 0.02, 0], side: 'front' };
 const SOUL: PSpec = { life: [0.6, 0.9], size: [0.5, 0.7], sizeEnd: 0.9, speed: [1.5, 2.5], gravity: -1, sprite: SPR.smoke_wisp, ramp: RAMP.dark, ramp0: [0.8, 0.92], ramp1: 0.6, intensity: [1.4, 1.8], fadeIn: 0.1, fadeOut: 0.5, priority: 2 };
 const GRAVE_PUFF: PSpec = { ...SAND_DUST, ramp: RAMP.earth, ramp0: [0.2, 0.32], ramp1: 0.15, alpha: [0.55, 0.7] };
@@ -430,10 +548,10 @@ class GraveHandVisual extends EntityVisual {
     this.endDuration = 0.3; this.fade = 1; this.sinkT = 0; this.fingers.length = 0; this.gy = this.sys.ground(s.x, s.z);
     // face the hand toward the player so the fingers are seen closing
     const f = this.sys.focus; this.yaw = Math.atan2(f.x - s.x, f.z - s.z) + Math.PI + this.rng.sym(0.5);
-    const sd = this.rng.next() * 10, sph = Geo.sphere(12, 8);
+    const sd = this.rng.next() * 10, sph = sculpt(Geo.sphere(18, 12), 'basalt'), digit = sculpt(Geo.sphere(16, 16), 'finger');
     this.arm = this.mesh(sph, GRAVE_STONE, 'alpha', 1); this.palm = this.mesh(boxGeo(), GRAVE_STONE, 'alpha', 1);
-    for (let i = 0; i < 4; i++) { const m = this.mesh(sph, GRAVE_STONE, 'alpha', 1); m.seed = sd + i; this.fingers.push(m); }
-    this.thumb = this.mesh(sph, GRAVE_STONE, 'alpha', 1);
+    for (let i = 0; i < 4; i++) { const m = this.mesh(digit, GRAVE_STONE, 'alpha', 1); m.seed = sd + i; this.fingers.push(m); }
+    this.thumb = this.mesh(digit, GRAVE_STONE, 'alpha', 1);
     this.glow = this.mesh(boxGeo(), GRAVE_GLOW, 'add', 2);
     this.arm.seed = this.palm.seed = this.thumb.seed = this.glow.seed = sd;
     this.stain = this.decal(DecalType.Shadow); this.stain.color = [0.06, 0.03, 0.07]; this.stain.fadeIn = 0.1;
@@ -448,12 +566,12 @@ class GraveHandVisual extends EntityVisual {
     m.alpha = this.fade;
   }
   private pose(s: FxState, dt: number): void {
-    const R = 1.9 * Math.max(0.6, s.radius) / 1.2, ph = s.phase;
+    const R = (1.55 + 0.62 * s.seed) * Math.max(0.6, s.radius) / 1.2, ph = s.phase;
     if (ph >= 2) this.sinkT = Math.min(1, this.sinkT + dt / 0.3);
     const up = ph === 0 ? easeOut(this.age / 0.4) : 1;
     // fingers open while rising, snap shut on the hold, stay clenched while dragging
     const grip = ph === 0 ? -0.25 * up : Math.min(1, 0.3 + (this.age - 0.4) / 0.18);
-    const yOff = (up - 1) * 1.2 * R - easeOut(this.sinkT) * 0.9 * R - (1 - this.fade) * 0.5 * R;
+    const yOff = 0.24 * s.seed * up + (up - 1) * 1.2 * R - easeOut(this.sinkT) * 0.9 * R - (1 - this.fade) * 0.5 * R;
     const back = -0.32 * R;            // palm sits behind the enemy, fingers reach over it
     EUL.set(0.12, this.yaw, 0, 'YXZ');
     this.put(this.arm, s, 0, 0.05 * R, back - 0.05 * R, 0.2 * R, 0.45 * R, 0.17 * R, yOff);
@@ -461,7 +579,9 @@ class GraveHandVisual extends EntityVisual {
     this.put(this.palm, s, 0, 0.42 * R, back, 0.56 * R, 0.4 * R, 0.17 * R, yOff);
     this.put(this.glow, s, 0, 0.42 * R, back + 0.01 * R, 0.58 * R, 0.42 * R, 0.19 * R, yOff); this.glow.alpha = 0.9 * this.fade;
     for (let i = 0; i < 4; i++) {
-      const o = i * 4, kx = FG[o] * R, ky = FG[o + 1] * R, len = FG[o + 2] * R, curl = 0.15 + 1.25 * grip, splay = FG[o + 3] * (1 - 0.6 * Math.max(0, grip));
+      const o = i * 4, kx = FG[o] * R, ky = FG[o + 1] * R, len = FG[o + 2] * R;
+      const bend = grip < 0 ? grip : smooth(0.09*(3-i), 1, grip);
+      const curl = 0.11+(1.12+0.065*i)*bend, splay = FG[o + 3]*(1-0.68*Math.max(0,bend));
       EUL.set(curl, this.yaw, splay, 'YXZ'); Q4.setFromEuler(EUL);
       // centre = knuckle + rotated (0, len/2, 0) — computed in the hand frame by rotating with the local part only
       V3.set(0, len * 0.5, 0).applyEuler(EUL.set(curl, 0, splay, 'YXZ'));

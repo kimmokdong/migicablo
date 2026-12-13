@@ -84,13 +84,17 @@ registerSpellFx('stasisBubble', (ctx, f) => {
     if (!o.alive || !o.hostile || o.kind !== 'enemyBolt' || Math.hypot(o.x - f.x, o.z - f.z) > f.radius) continue;
     if (holding) { o.vx = 0; o.vz = 0; o.life = o.age + 0.2; } else ctx.fx.kill(o);
   }
+  // 빙결 돔의 균열은 경과 시간 대신 실제로 저장된 피해를 따른다.
+  let stored = 0;
   // per-enemy releases (elites end early)
   for (let k = 0; k < f.hitN && k < f.hitIds.length; k++) {
     if (f.hitTimes[k] !== 0) continue;
     const i = resolveEnemy(e, f.hitIds[k], -1);
     if (i < 0 || e.state[i] !== EnemyState.Alive) { f.hitTimes[k] = 1; continue; }
     if (e.stasisT[i] <= ctx.dt + 1e-6 || f.age >= f.n[0]) { f.hitTimes[k] = 1; release(ctx, f, i); }
+    else stored += e.stasisDmg[i];
   }
+  f.data[0] = stored / (stored + Math.max(1, f.dmg * Math.max(1, f.hitN) * 3));
   if (!holding) return;
   if (f.age >= f.n[0]) { f.phase = 2; return; }
   // hex tick (stored by Stasis)

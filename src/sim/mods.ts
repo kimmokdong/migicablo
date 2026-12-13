@@ -1,10 +1,11 @@
 // [W4] Modifier aggregation from character + passives + relics; passive/relic ownership.
 import { BALANCE } from '../data/balance';
+import { researchLevels } from '../data/research';
 import { MANA } from '../data/spells/cast';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
 import type { ModPatch } from '../data/defs';
 import { ELEMENT_IDS, ELEMENTS } from '../data/elements';
-import { MAX_PASSIVE_SLOTS, PASSIVES } from '../data/passives';
+import { MAX_PASSIVE_SLOTS, PASSIVES, passiveCap } from '../data/passives';
 import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
 import type { SimCtx, Mods } from './ctx';
 
@@ -27,7 +28,7 @@ export function createMods(): Mods {
 }
 
 /** Who contributes to the modifiers (stat preview breakdown): the character, each passive at its level, each relic. */
-export interface ModSource { source: 'character' | 'passive' | 'relic'; id: string; level?: number; patch: ModPatch }
+export interface ModSource { source: 'character' | 'research' | 'passive' | 'relic'; id: string; level?: number; patch: ModPatch }
 /** What modifiers are computed from (the owned passives / relics, or a hypothetical set for a card preview). */
 export interface ModLoadout {
   passives: ReadonlyArray<{ id: string; level: number }>;
@@ -38,6 +39,14 @@ export interface ModLoadout {
 export function modSources(ctx: Pick<SimCtx, 'cfg'>, lo: ModLoadout): ModSource[] {
   const ch = runCharacter(ctx);
   const out: ModSource[] = [{ source: 'character', id: ch.id, patch: ch.patch }];
+  if (ctx.cfg.research) {
+    const r = researchLevels(ctx.cfg.research);
+    out.push({ source: 'research', id: 'memory', patch: {
+      maxHp: ch.baseHp * r.health / 10, damage: r.damage / 20, moveSpeed: r.move * 0.04,
+      maxMana: r.mana * 10, manaRegen: MANA.regen * r.regen / 20, cooldown: r.cooldown * 0.04,
+      xpGain: r.experience / 20, pickupRadius: r.pickup * 0.15,
+    } });
+  }
   for (const { id, level } of lo.passives) out.push({ source: 'passive', id, level, patch: PASSIVES[id].levels[level - 1] });
   for (const { id } of lo.relics) out.push({ source: 'relic', id, patch: RELICS[id].patch });
   return out;
@@ -116,7 +125,7 @@ export function grantPassive(ctx: SimCtx, id: string): boolean {
   const { passives } = ctx.offers;
   const owned = passives.find(p => p.id === id);
   if (owned) {
-    if (owned.level === PASSIVES[id].maxLevel) return false;
+    if (owned.level >= passiveCap(id, ctx.cfg.difficulty)) return false;
     owned.level++;
   } else {
     if (passives.length >= MAX_PASSIVE_SLOTS) return false;
@@ -134,7 +143,6 @@ export function grantRelic(ctx: SimCtx, id: string): boolean {
   if (grant) {
     ctx.player.rerolls += grant.rerolls ?? 0;
     ctx.player.banishes += grant.banishes ?? 0;
-    ctx.player.catalysts += grant.catalysts ?? 0;
   }
   recomputeMods(ctx);
   ctx.stats?.timeline.push({ time: ctx.time, type: 'relic', id });

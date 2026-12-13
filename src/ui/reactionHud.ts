@@ -31,7 +31,8 @@ import {
 import { elementEmblem, statusEmblem } from './elementArt';
 import './rx.css';
 
-const SCAN = 0.15, HOLD = 0.6, SLOTS = 5;
+import { MAX_SPELL_SLOTS as SLOTS } from '../data/balance';
+const SCAN = 0.15, HOLD = 0.6;
 const MERGE_T = 0.6, MERGE_R2 = 10 * 10, LABEL_LIFE = 1.15, LABELS = 8;
 const FEED_MAX = 4, FEED_MERGE = 3, FEED_LIFE = 4.5;
 const LEARN_T = 6;
@@ -69,7 +70,7 @@ export class ReactionHud {
   private aimW = 0;
   private flush = false;                   // a reaction just fired: rescan now, drop cues that no longer match (no HOLD)
   private supCache = new Map<string, number>();   // `${spell}|${level}|${rule}` → bit 1 leaves the status, bit 2 sets it off
-  /** key labels of the five slots (the HUD's, follows rebinding) */
+  /** key labels of the four slots (the HUD's, follows rebinding) */
   keys: string[] = [];
   private tmp = { x: 0, y: 0, visible: false }; private ta = { x: 0, y: 0, visible: false }; private tb = { x: 0, y: 0, visible: false };
   private aw = { x: 0, z: 0 };

@@ -125,7 +125,7 @@ export const BASE_SPELLS: SpellDef[] = [
 
   // 1.7 stoneSpires — lines of eruptions [G], heavy, Stagger. count per line · lines [+N] · fan (between lines) ·
   // spacing 1.2 · start 1.5 · radius 1 · delay 0.06 · pillar: last spire stays (s; obstacle r0.8, 3 hits, max 6) ·
-  // aftershock: line re-erupts 0.5 s later at that fraction · starEvery: radial star of 8 lines (10 m) every Nth cast ·
+  // aftershock: line re-erupts 0.5 s later at that fraction · starEvery: 4-way cross at the aim point every Nth cast ·
   // pillarBlast: expiring pillars explode r2.5 (abs, Stagger).
   spell('stoneSpires', '대지 송곳', ['earth'], 0, 'aim', 10, ['stagger'], rows(
     { cd: 1.8, dmg: 34, count: 6, lines: 1, fan: 0, spacing: 1.2, start: 1.5, radius: 1, delay: 0.06 },

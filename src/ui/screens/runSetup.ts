@@ -1,11 +1,12 @@
 // Character select → difficulty → run briefing.
-import { h, elUi } from '../dom';
-import { t, has, characterName, spellName, elementName } from '../../i18n/index';
-import { CAST_PROFILES } from '../../data/spells/index';
+import { h, elUi, fmtTime } from '../dom';
+import { t, characterName, elementName } from '../../i18n/index';
 import { saveStore } from '../saveStore';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../../data/characters';
-import { ELEMENT_IDS, type ElementId } from '../../data/elements';
-import { portraitSvg, spellIcon, elementIcon, uiIcon, timeIcon, weatherIcon, familyIcon } from '../icons';
+import { ELEMENT_IDS } from '../../data/elements';
+import { difficultyXpMultiplier } from '../../data/director';
+import { portraitSvg, elementIcon, uiIcon, timeIcon, weatherIcon, familyIcon } from '../icons';
+import { terrainObjects } from '../starterNotes';
 import { navBtn, backBtn, escBack, icon } from './common';
 import type { ScreenFactory } from './types';
 import { weatherText } from '../glossary';
@@ -23,7 +24,7 @@ export const characterScreen: ScreenFactory = (ctx) => {
   let sel = Math.max(0, slots.findIndex((s) => s.id === ctx.pending.characterId && s.unlocked));
 
   const portrait = h('div', 'char-portrait');
-  const info = h('div', 'char-info');
+  const info = h('div', 'char-info scroll');
   const next = navBtn(t('common.next'), () => {
     const s = slots[sel];
     if (!s.unlocked) return;
@@ -52,6 +53,7 @@ export const characterScreen: ScreenFactory = (ctx) => {
     portrait.className = `char-portrait${s.unlocked ? '' : ' locked'}`;
     portrait.innerHTML = `<div class="char-halo"></div>${portraitSvg(s.known ? s.id : 'unknown')}`;
     info.replaceChildren();
+    info.scrollTop = 0;
     const def = CHARACTERS[s.id];
     if (!def) {
       info.append(h('div', 'char-name display gold-text', { text: t('char.unknownName') }),
@@ -67,9 +69,7 @@ export const characterScreen: ScreenFactory = (ctx) => {
       h('div', 'char-lore', { text: t(`character.${s.id}.lore`) }),
       h('div', 'divider'),
       feature(t('char.trait'), uiIcon('star'), t(`character.${s.id}.trait`)),
-      // the start spell is the element's ordinary base spell (casting model v2): name · input model · aim · cost
-      feature(t('char.startSpell'), spellIcon(def.startSpell), `${spellName(def.startSpell)} — ${castSummary(def.startSpell)}`, c,
-        has(`spell.${def.startSpell}.desc`) ? t(`spell.${def.startSpell}.desc`) : undefined),
+      feature(t('char.startSpell'), uiIcon('eye'), t('char.chooseStarter', { n: saveStore.meta.research.choice ? 4 : 3 }), c),
       h('div', 'char-stats', null,
         statBar(t('char.hp'), def.baseHp, 80, 120),
         statBar(t('char.speed'), def.moveSpeed, 5.5, 7.5)),
@@ -82,12 +82,6 @@ export const characterScreen: ScreenFactory = (ctx) => {
       h('span', 'char-feature-ico', { html: svg, style: color ? `color:${color}` : undefined }),
       h('div', null, null, h('div', 'caption', { text: label }), h('div', 'char-feature-text', { text }),
         sub ? h('div', 'caption char-feature-sub', { text: sub }) : null));
-  }
-  function castSummary(id: string): string {
-    const p = CAST_PROFILES[id]; if (!p) return '';
-    const mana = Math.round(p.mana[0] ?? 0);
-    const cost = mana <= 0 ? t('cast.free') : p.input === 'channel' ? t('cast.manaPerSec', { n: mana }) : t('cast.mana', { n: mana });
-    return `${t(`input.${p.input}`)} · ${t(`aim.${p.aim}`)} · ${cost}`;
   }
   function statBar(label: string, v: number, lo: number, hi: number): HTMLElement {
     const f = Math.max(0.08, Math.min(1, (v - lo) / (hi - lo)));
@@ -109,7 +103,7 @@ export const characterScreen: ScreenFactory = (ctx) => {
 const NUMERALS = ['I', 'II', 'III'];
 export const difficultyScreen: ScreenFactory = (ctx) => {
   const allowed = new Set(saveStore.meta.unlockedDifficulties);
-  let sel = ctx.pending.difficulty;
+  let sel = allowed.has(ctx.pending.difficulty) ? ctx.pending.difficulty : 0;
   const start = navBtn(t('common.start'), () => {
     if (!allowed.has(sel) && sel !== 0) return;
     ctx.pending.difficulty = sel;
@@ -125,7 +119,8 @@ export const difficultyScreen: ScreenFactory = (ctx) => {
       h('span', 'diff-num latin', { text: NUMERALS[d] }),
       h('span', 'diff-sigil', { html: d === 2 ? uiIcon('instability') : d === 1 ? uiIcon('seal') : uiIcon('star') }),
       h('span', 'diff-name display', { text: t(`diff.${d}`) }),
-      h('span', 'diff-desc', { text: locked ? t('diff.locked') : t(`diff.${d}.desc`) }),
+      h('span', 'diff-desc', { text: locked ? t(d === 1 ? 'diff.trialLocked' : 'diff.locked') : t(`diff.${d}.desc`) }),
+      !locked ? h('span', 'diff-desc gold-text', { text: t('diff.xp', { rate: difficultyXpMultiplier(d).toFixed(2) }) }) : null,
       locked ? h('span', 'diff-lock', { html: uiIcon('lock') }) : null);
     const pick = () => { if (locked) return; sel = d; banners.forEach((x, i) => x.classList.toggle('selected', i === sel)); };
     b.addEventListener('focus', pick);
@@ -174,6 +169,7 @@ export const briefingScreen: ScreenFactory = (ctx) => {
     h('span', 'brief-fam', null, h('span', 'brief-fam-ico', { html: familyIcon(f, { small: true }) }), h('span', null, { text: t(`family.${f}`) }))));
 
   const calName = t(`calamity.${w.calamity.type}`);
+  const objects = terrainObjects(w).slice(0, 3);
   const left = h('div', 'brief-col', null,
     h('div', 'section-title', { text: t('brief.environment') }),
     row(t('brief.terrain'), uiIcon('eye'), terrain || '—'),
@@ -182,7 +178,8 @@ export const briefingScreen: ScreenFactory = (ctx) => {
     row(t('brief.weather'), weatherIcon(env.weather), `${t(`weather.${env.weather}`)}${weatherText(env.weather).head ? ` · ${weatherText(env.weather).head}` : ''}`, weatherText(env.weather).desc),
     // the same facts as the in-run glossary (term.res.*): a short headline + the rule as the sim runs it
     row(t('brief.resonance'), elementIcon(env.resonance), `${elementName(env.resonance)} · ${t(`resonance.${env.resonance}`)}`, t(`term.res.${env.resonance}`), elUi(env.resonance)),
-    env.shift?.weather ? row(t('brief.shift'), weatherIcon(env.shift.weather), `${t(`weather.${env.shift.weather}`)}`, env.shift.atSeal ? `봉인 ${env.shift.atSeal}개 가동 후` : undefined) : null,
+    env.shift?.weather ? row(t('brief.shift'), weatherIcon(env.shift.weather), t(`weather.${env.shift.weather}`),
+      env.shift.atSeal ? t('brief.afterSeals', { n: env.shift.atSeal }) : env.shift.atTime ? t('brief.afterTime', { time: fmtTime(env.shift.atTime) }) : undefined) : null,
   );
   const right = h('div', 'brief-col', null,
     h('div', 'section-title', { text: t('brief.pool') }),
@@ -193,6 +190,8 @@ export const briefingScreen: ScreenFactory = (ctx) => {
     h('div', 'section-title', { text: t('brief.ecology') }),
     h('div', 'caption', { text: t('brief.dominant') }), fam(w.ecology.dominant, 'dom'),
     h('div', 'caption brief-gap', { text: t('brief.minor') }), fam(w.ecology.minor, 'minor'),
+    objects.length ? h('div', 'section-title brief-gap2', { text: t('brief.objects') }) : null,
+    objects.length ? h('div', 'brief-objects', { text: objects.map(kind => t(`brief.${kind}`)).join(' · ') }) : null,
     h('div', 'section-title brief-gap2', { text: t('brief.calamity') }),
     h('div', 'brief-calamity', null,
       h('span', 'brief-cal-ico', { html: uiIcon('core') }),
@@ -201,7 +200,7 @@ export const briefingScreen: ScreenFactory = (ctx) => {
         h('div', 'brief-cal-aspect', null, h('span', 'caption', { text: '속성 ' }), h('span', 'brief-unknown', { text: '?' })),
         h('div', 'brief-row-sub', { text: t('brief.calamityHidden') }))),
   );
-  const btn = navBtn(t('brief.begin'), () => { ctx.sound('confirm'); ctx.hooks.onBriefingDone?.(); }, 'btn btn-primary btn-l', { 'data-autofocus': '' });
+  const btn = navBtn(t('brief.begin'), () => { ctx.sound('confirm'); ctx.nav.show('starter', {}, true); }, 'btn btn-primary btn-l', { 'data-autofocus': '' });
   const card = h('div', 'panel ornate brief-card rise', null,
     h('div', 'panel-header', null,
       h('div', 'caption latin brief-kicker', { text: 'Observation' }),
@@ -213,5 +212,10 @@ export const briefingScreen: ScreenFactory = (ctx) => {
       h('div', 'brief-partial', null, h('span', 'brief-partial-ico', { html: uiIcon('question') }), h('span', null, { text: t('brief.partial') })),
       btn));
   el.append(card);
-  return { el };
+  // 브리핑을 취소하면 마법 없이 전투에 진입하지 않도록 성역으로 돌아간다.
+  return { el, onKey(e) {
+    if (e.key !== 'Escape') return false;
+    if (!e.repeat) ctx.hooks.onQuitToTitle?.();
+    return true;
+  } };
 };

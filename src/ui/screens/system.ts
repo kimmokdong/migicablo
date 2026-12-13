@@ -35,6 +35,7 @@ export const loadingScreen: ScreenFactory = (_ctx, params) => {
   return {
     el,
     update(dt) { tipT += dt; if (tipT > 6) { tipT = 0; tipIdx++; setTip(); } },
+    onKey: () => true,
     dispose() { if (progressFill === fill) { progressFill = null; progressLabel = null; } },
   };
 };

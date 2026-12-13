@@ -31,9 +31,21 @@ CLOUD_HOOK.fn = (ctx: SimCtx, f: FxRt, buf: Int32Array, n: number) => {
   if (f.n[6] === 1 && !p.sporeChain) return;                 // Lv1: burst clouds do not spore
   const e = statusColumns(ctx.enemies);
   const until = ctx.time + (p.sporeDur ?? 4);
+  // 새 감염과 사망으로 생긴 구름의 첫 전파만 표시한다. 한 번에 포자 다섯 개까지.
+  const burst = f.n[6] === 1 && f.data[3] === 0;
+  let points: number[] | undefined;
   for (let j = 0; j < n; j++) {
     const i = buf[j];
-    if (e.state[i] === EnemyState.Alive && e.sporeT[i] < until) e.sporeT[i] = until;
+    if (e.state[i] !== EnemyState.Alive) continue;
+    if ((burst || e.sporeT[i] <= ctx.time) && (!points || points.length < 18)) {
+      points ??= [f.x, gy(ctx, f.x, f.z) + (burst ? 1.2 : 0.35), f.z];
+      points.push(e.x[i], e.y[i] + 1.35, e.z[i]);
+    }
+    e.sporeT[i] = Math.max(e.sporeT[i], until);
+  }
+  if (points) {
+    ctx.events.push({ t: 'chain', kind: 'sporeDrift', points, elements: f.elements, power: burst ? 1.25 : 1 });
+    f.data[3] = 1;
   }
 };
 

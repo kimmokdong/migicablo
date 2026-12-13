@@ -13,13 +13,28 @@ import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { hitEnemy, type HitSpec } from '../../combat';
-import { queryCircle } from '../../spatial';
+import { queryCircle, queryCapsule } from '../../spatial';
+import { EF } from '../../enemyStore';
 import { fxCanHit } from '../../fx';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, hitCapsule, spawnSpellFx, spawnChildFx, rot, V, Q, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
+import { CAST, fxSpec, spawnSpellFx, spawnChildFx, rot, V, Q, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
 
 const OUT_SPEED = 14, BACK_SPEED = 16, ORBIT_R = 3, ORBIT_T = 1;
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
+// 같은 보스에 겹치는 전류는 0.2초당 두 줄까지. 원반의 왕복 타격과 다른 적은 그대로 둔다.
+const arcBudget = new WeakMap<SimCtx, { tick: number; hits: number }>();
+function bossArcAllowed(ctx: SimCtx): boolean {
+  let window = arcBudget.get(ctx);
+  if (!window) {
+    window = { tick: ctx.tick, hits: 0 };
+    arcBudget.set(ctx, window);
+  }
+  if (ctx.tick - window.tick >= Math.round(0.2 / ctx.dt)) {
+    window.tick = ctx.tick;
+    window.hits = 0;
+  }
+  return ++window.hits <= 2;
+}
 
 export const thunderDiscs: SpellBehaviour = {
   kind: 'thunderDiscs',
@@ -103,6 +118,12 @@ registerSpellFx('thunderDisc', (ctx, f) => {
     if (Math.hypot(o.x - f.x, o.z - f.z) > f.data[1]) continue;
     Object.assign(S, fxSpec(f, f.params?.arcDmg ?? 12));
     S.noCrit = true; S.chain = true; S.status = 'shock'; S.statusPower = 1; S.statusDur = 1.5;
-    hitCapsule(ctx, f.x, f.z, o.x, o.z, 0.4, S, null);
+    const n = queryCapsule(ctx, f.x, f.z, o.x, o.z, 0.4, Q);
+    for (let j = 0; j < n; j++) {
+      const i = Q[j];
+      if (ctx.enemies.state[i] !== EnemyState.Alive) continue;
+      if ((ctx.enemies.flags[i] & EF.Boss) && !bossArcAllowed(ctx)) continue;
+      hitEnemy(ctx, i, S);
+    }
   }
 });

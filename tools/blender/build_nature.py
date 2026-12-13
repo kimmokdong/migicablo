@@ -41,6 +41,16 @@ def boulder(name, seed, size, extra=0, split=None):
         nt.cut(other, (0, 0, 0), -n, jag=min(size) * 0.06, r=r)
         xform(other, T((n.x * 0.22, n.y * 0.22, 0.0), (0.1, -0.12, 0)))
         merge_bm(bm, other)
+    # 평행한 층리와 쪼개진 가장자리. 바위마다 퇴적 방향과 두께를 다르게 한다.
+    axis = r.uniform(0, TAU)
+    for i in range(3 if extra else 1):
+        f = .64-.121*i
+        slab = nt.fracture_rock(r, (size[0]*f,size[1]*f*.76,size[2]*.243),
+              n=26, cuts=3, chips=3, bevel_w=.043*min(size))
+        offset = .66-.133*i
+        xform(slab,T((math.cos(axis)*size[0]*offset,math.sin(axis)*size[1]*offset,
+              size[2]*(-.227+.24*i)), (.146, .223-.05*i, axis)))
+        merge_bm(bm,slab)
     nt.to_ground(bm, embed=size[2] * 0.08)
     k.add(bm, "M_Rock", smooth=20)
     ob = k.build()
@@ -50,8 +60,10 @@ def boulder(name, seed, size, extra=0, split=None):
 
 B = [boulder("Boulder_A", 11, (1.5, 1.2, 0.95), extra=2), boulder("Boulder_B", 12, (0.75, 0.55, 0.5), extra=1),
      boulder("Boulder_C", 13, (1.1, 0.9, 1.0), extra=1, split=(1, 0.3, 0.15)), boulder("Boulder_D", 14, (0.45, 0.38, 0.32))]
-for b in B:
-    add(b, "rock", collider="circle" if b.dimensions.z > 0.7 else None, tags=["boulder"])
+# 층리 돌출부는 통행 판정에서 제외한다.
+for b, footprint in zip(B, [(1.47,1.4),(.48,.69),(.86,1.29),None]):
+    col = {"t":"circle","r":footprint[0],"h":footprint[1]} if footprint else None
+    add(b, "rock", collider=col, tags=["boulder"])
 
 
 # ============================================================================================ cliff chunks
@@ -98,6 +110,14 @@ def cliff(name, seed, width, depth, hang):
         b2 = nt.fracture_rock(r, (s, s * 0.8, s * 0.6), n=30, cuts=4, chips=4, micro=4, flat_bottom=-s * 0.4, bevel_seg=2)
         xform(b2, T((r.uniform(-0.6, 0.6) * width / 2, -hy * r.uniform(0.4, 0.7), s * 0.2), (0, 0, r.uniform(0, 6))))
         merge_bm(bm, b2)
+    # 절벽 기둥 여러 개를 가로지르는 얇은 바위턱
+    for i in range(3):
+        x = width * (-.25+.21*i)
+        for j in range(2):
+            ledge = nt.fracture_rock(r,(width*r.uniform(.18,.27),.77-.14*j,.29-.065*j),
+                      n=24,cuts=3,chips=3,bevel_w=.041)
+            xform(ledge,T((x,-hy+.27-.144*j,-.53-i*.34-j*.43),(.12,.09,-.071*i)))
+            merge_bm(bm,ledge)
     mn, mx = nt.bm_bounds(bm)
     xform(bm, Matrix.Translation(V((-(mn.x + mx.x) / 2, 0, 0))))
     # clamp anything poking above the top plane / behind the back plane
@@ -137,10 +157,15 @@ CM = [crystal("Crystal_M_A", 53, 1.7, 4, 6, core=True), crystal("Crystal_M_B", 5
 CL = [crystal("Crystal_L_A", 56, 4.8, 5, 8, core=True, frac=0.15), crystal("Crystal_L_B", 57, 6.6, 6, 9, core=True, frac=0.13, tilt=50)]
 for o in CS:
     add(o, "crystal", collider=None, tags=["crystal", "emissive", "small"])
-for o in CM:
-    add(o, "crystal", collider="circle", tags=["crystal", "emissive"])
-for o in CL:
-    add(o, "crystal", collider="circle", tags=["crystal", "emissive", "tall"])
+# 원래 판정 크기를 유지해 결정의 모따기나 연마가 맵 생성과 통행에 영향을 주지 않도록 한다.
+CRYSTAL_COLLIDERS = {
+    "Crystal_M_A": (0.68, 1.55), "Crystal_M_B": (0.89, 2.13), "Crystal_M_C": (1.05, 2.51),
+    "Crystal_L_A": (1.90, 4.26), "Crystal_L_B": (2.16, 5.97),
+}
+for o in CM + CL:
+    radius, height = CRYSTAL_COLLIDERS[o.name]
+    add(o, "crystal", collider={"t": "circle", "r": radius, "h": height},
+        tags=["crystal", "emissive"] + (["tall"] if o in CL else []))
 
 
 def crystal_float(name, seed, length, sats):
@@ -521,18 +546,23 @@ def roots(name, seed):
     r = random.Random(seed)
     k = nt.Kit(name)
     bm = bmesh.new()
-    for i in range(7):
-        x = r.uniform(-1.6, 1.6)
-        L = r.uniform(1.5, 4.0)
-        n = 10
-        path = [V((x, 0.4, 0.05)), V((x, -0.1, 0.0))]
-        cx, cy = x, -0.15
+    # 절벽 윗면에서 절단면이 보이지 않도록 땅속에서 시작해 비탈의 바깥쪽으로 휘어진다.
+    for i in range(4):
+        x = r.uniform(-1.25, 1.25)
+        L, n = r.uniform(1.65, 4.2), 13
+        path = [V((x + 0.24, 0.56, -0.51)), V((x + 0.1, 0.18, -0.32)), V((x, -0.47, -0.20))]
+        cx, cy = x, -0.66
         for j in range(1, n + 1):
-            cx += r.uniform(-0.18, 0.18); cy += r.uniform(-0.12, 0.04)
-            path.append(V((cx, cy, -L * j / n)))
-        rad0 = r.uniform(0.05, 0.11)
-        tb = nt.tube(path, [rad0 * (1 - 0.85 * j / len(path)) + 0.008 for j in range(len(path))], sides=5)
-        merge_bm(bm, tb)
+            cx += r.uniform(-0.13, 0.13); cy += r.uniform(-0.11, 0.024)
+            path.append(V((cx, cy - 0.28 * math.sin(j/n * math.pi), -0.17 - L * j / n)))
+        rad0 = r.uniform(0.073, 0.14)
+        sizes = [rad0 * (1 - j / (len(path)-1)) ** 1.15 + 0.005 for j in range(len(path))]
+        merge_bm(bm, nt.tube(path, sizes, sides=8))
+        for branch in (3, r.randint(6,10)):
+            start = path[branch]
+            side = r.choice((-1, 1))
+            shoot = [start + V((side * t * 0.12, -0.056*t, -0.036*t*t)) for t in range(6)]
+            merge_bm(bm, nt.tube(shoot, [sizes[branch]*0.6*(1-j/5)+0.004 for j in range(6)], sides=5))
     k.add(bm, "M_Wood", smooth=60)
     ob = k.build()
     nt.finalize(ob, seed=seed, moss=0.5, ground_ao=False, ao_dist=0.5)

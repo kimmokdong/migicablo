@@ -12,6 +12,7 @@
 //   burst 'emDischarge': ONE strong flash — bright core flare, radial ground bolts, violet-white shock ring, scorch star,
 //   screen shock, short strong light.
 //   Magnetar (phase 3): the core swells a little, a gravitational lens and violet "iron filing" streaks drawn inward.
+import { place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -64,18 +65,28 @@ const SPARK: PSpec = {
   ramp: RAMP.lightning, ramp0: [0.85, 0.95], ramp1: 0.7, intensity: [3, 4.5], fadeOut: 0.6, ground: true, priority: 1,
 };
 
+const FLUX = strands(7, 38, 1.47, [0.31,0.72,2.33], [1.2,0.13,1.45], (i,u,w,p)=>{
+  const meridian = Math.PI*u, r = Math.sin(meridian)*(1.08+0.042*w);
+  polar(p,i*TAU/7+0.28*Math.sin(meridian*2)+w*0.04,r,Math.cos(meridian)*(0.69+0.09*w));
+});
+
 export class EmSingularityVisual extends EntityVisual {
+  private flux!: MeshFx;
   private core!: MeshFx; private rim!: MeshFx; private f0!: MeshFx; private f1!: MeshFx;
   private shadow!: Decal; private ring!: Decal; private lamp!: VLight; private lensFx!: DistortFx;
+  private poles: MeshFx[] = [];
   private arcT = 0; private fade = 1; private spin = 0; private mag = 0;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.3; this.arcT = 0; this.fade = 1; this.spin = this.rng.next() * TAU; this.mag = 0;
     this.core = this.mesh(Geo.sphere(24, 16), CORE, 'alpha');
     this.rim = this.mesh(Geo.sphere(24, 16), RIM);
+    this.poles.length = 0;
+    for (let j = 0; j < 4; j++) this.poles.push(this.mesh(Geo.shard(0.26, 5, 0.48), RIM, 'add', 2));
     this.f0 = this.mesh(Geo.torus(0.035, 48, 6), FIELD, 'add', 2);
     this.f1 = this.mesh(Geo.torus(0.035, 48, 6), FIELD, 'add', 2);
     this.rim.seed = this.rng.next() * 10; this.f0.seed = this.rng.next() * 10; this.f1.seed = this.rng.next() * 10;
+    this.flux = this.threadMesh(FLUX, 1);
     this.shadow = this.decal(DecalType.Shadow); this.shadow.color = [0.01, 0.0, 0.02]; this.shadow.fadeIn = 0.2;
     this.ring = this.decal(DecalType.GlowRing); this.ring.p2 = 0.025; this.ring.color = [0.45, 0.18, 0.95]; this.ring.fadeIn = 0.25;
     this.lamp = this.light(s.x, s.y, s.z, 0.6, 0.35, 1, 0, 6, 0.15, 2);
@@ -88,15 +99,26 @@ export class EmSingularityVisual extends EntityVisual {
     const yank = s.phase === 2 ? 1 : 0, magT = s.phase === 3 ? 1 : 0, flash = s.dataLen > 1 ? s.data[1] : 0;
     this.mag += (magT - this.mag) * Math.min(1, dt * 4);
     const grow = easeOut(t / 0.25);
-    const cr = (0.32 + 0.12 * this.mag - 0.08 * yank) * grow * (0.4 + 0.6 * pw);
-    this.core.mesh.position.set(s.x, s.y, s.z); this.core.mesh.scale.setScalar(cr * 0.9 + 0.001);
-    this.rim.mesh.position.set(s.x, s.y, s.z); this.rim.mesh.scale.setScalar(cr + 0.001);
+    const charge = Math.min(1, s.data[0] / 8);
+    const cr = (0.5 + 0.14 * charge + 0.14 * this.mag - 0.2 * yank) * grow * (0.4 + 0.6 * pw);
+    const height = s.y + 0.9 * grow;
+    for (let j = 0; j < 4; j++) {
+      const a = t * 1.3 + j * TAU / 4, pole = this.poles[j];
+      const d = (1.55 + 1.3 * charge) * (1 - 0.72 * yank) * grow;
+      pole.mesh.position.set(s.x + Math.sin(a) * d, height + Math.sin(2 * a) * 0.45, s.z + Math.cos(a) * d);
+      pole.mesh.rotation.set(0.24, a, t * 2);
+      pole.mesh.scale.setScalar(0.83 + 0.45 * charge);
+      pole.alpha = pw * (1 - this.mag); pole.intensity = 2 + 1.2 * yank;
+    }
+    this.core.mesh.position.set(s.x, height, s.z); this.core.mesh.scale.setScalar(cr * 0.9 + 0.001);
+    this.rim.mesh.position.set(s.x, height, s.z); this.rim.mesh.scale.setScalar(cr + 0.001);
     this.rim.intensity = 1.6 * (1 + 0.8 * yank + 1.5 * flash); this.rim.alpha = pw;
     this.spin += dt * (2.5 + 4 * yank);
     const fr = cr * 2.6;
-    this.f0.mesh.position.set(s.x, s.y, s.z); this.f0.mesh.scale.setScalar(fr); this.f0.mesh.rotation.set(1.1, this.spin, 0.3);
-    this.f1.mesh.position.set(s.x, s.y, s.z); this.f1.mesh.scale.setScalar(fr * 1.25); this.f1.mesh.rotation.set(-0.7, -this.spin * 0.8, 1.2);
-    this.f0.alpha = 0.7 * pw; this.f1.alpha = 0.5 * pw;
+    this.f0.mesh.position.set(s.x, height, s.z); this.f0.mesh.scale.setScalar(fr); this.f0.mesh.rotation.set(1.1, this.spin, 0.3);
+    this.f1.mesh.position.set(s.x, height, s.z); this.f1.mesh.scale.setScalar(fr * 1.25); this.f1.mesh.rotation.set(-0.7, -this.spin * 0.8, 1.2);
+    this.f0.alpha = 0.43 * pw; this.f1.alpha = 0.5 * pw;
+    place(this.flux, s.x,height,s.z,fr*(1.24+charge*0.41-yank*0.65),fr,this.spin+t*1.8,pw*(0.52+charge*0.31+flash));
     const sh = this.shadow; sh.x = s.x; sh.z = s.z; sh.size(1.4 + this.mag); sh.alpha = 0.7 * pw; sh.commit();
     const rg = this.ring; rg.x = s.x; rg.z = s.z; rg.size(Math.max(1, s.length)); rg.alpha = (0.35 + 0.4 * yank) * pw; rg.commit();
     this.lamp.set(s.x, s.y, s.z); this.lamp.intensity = (8 + 10 * yank + 6 * this.mag) * pw;
@@ -129,7 +151,7 @@ function tether(sys: VfxSystem, p: number[], power: number): void {
     if (r.slot >= 0) {
       r.play(now, 0.3, 0.04, 0.1);
       r.tex = RibbonTex.Electric; r.noise = 0.9; r.scroll = 7; r.uvScale = 0.8; r.seed = sys.rng.next();
-      r.halo = TETHER_HALO; r.core = TETHER_CORE; r.coreWidth = 0.35; r.width = 0.045 + 0.02 * power; r.taper0 = 1; r.taper1 = 1;
+      r.halo = TETHER_HALO; r.core = TETHER_CORE; r.coreWidth = 0.35; r.width = 0.074 + 0.035 * power; r.taper0 = 1; r.taper1 = 1;
       r.setPoint(0, ax, ay, az); r.setPoint(1, bx, by, bz); r.n = 2; r.commit(); r.pool.autoFree(r);
     }
     // reel-in spark: enemy end → anchor

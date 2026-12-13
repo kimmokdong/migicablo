@@ -43,7 +43,13 @@ export type Collider =
   | { t: 'box'; x: number; z: number; hx: number; hz: number; rot: number; h: number };
 
 export type PoiKind = 'start' | 'seal' | 'core' | 'chest' | 'guardedChest' | 'altar' | 'crucible' | 'cursedAltar' | 'spring' | 'tablet' | 'resCrystal';
-export interface Poi { id: number; kind: PoiKind; x: number; y: number; z: number; rotY: number; nodeId: number; element?: ElementId; data?: Record<string, number | string>; }
+export const SEAL_ARENAS = ['plaza', 'rift', 'flood', 'prism', 'pass'] as const;
+export type SealArena = typeof SEAL_ARENAS[number];
+export interface Poi {
+  id: number; kind: PoiKind; x: number; y: number; z: number; rotY: number; nodeId: number;
+  element?: ElementId; data?: Record<string, number | string>;
+  arena?: { kind: SealArena; yaw: number };
+}
 
 export type EnvObjectKind = 'puddle' | 'crystal' | 'heatVent' | 'sporePod' | 'rubble' | 'brazier' | 'dryBrush' | 'manaConduit';
 export interface EnvObject { id: number; kind: EnvObjectKind; x: number; y: number; z: number; r: number; tags: number /* EnvTag mask */; nodeId: number; }

@@ -81,7 +81,7 @@
 .pt-ico svg { width: 100%; height: 100%; }
 
 /* slots */
-.pt-slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.6rem; }
+.pt-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.6rem; }
 .pt-slot {
   display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.6rem 0.5rem 0.55rem; cursor: pointer;
   background: var(--plate-soft); box-shadow: inset 0 0 0 1px rgba(212, 176, 106, 0.2); text-align: center; min-width: 0;

@@ -83,7 +83,8 @@ export const PALETTES: Record<ElementId, Palette> = {
   ice: {
     castDur: 0.6, impactDur: 1.6,
     cast: (s) => [
-      bell(1800 * P(s), [1, 2.76, 5.4, 8.93], 0.55, E(0.5 * D(s), 0.002)),
+      // 32 kHz 렌더에서 피치 변형을 포함해 최상단 배음이 16 kHz 이내에 머물도록 한다.
+      bell(1800 * P(s), [1, 2.76, 5.4, 7.8], 0.55, E(0.5 * D(s), 0.002)),
       noise('white', 0.4, E(0.3 * D(s), 0.04), hp(6200)),
       grains(10, 0.24 * D(s), 3000 * P(s), 7600, 0.45, { gd: 0.025 }),
     ],

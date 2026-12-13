@@ -71,13 +71,13 @@ export function backBtn(ctx: ScreenCtx): HTMLButtonElement {
   const b = h('button', 'btn btn-s back-btn', { 'data-nav': '', type: 'button' });
   b.innerHTML = `<span class="key">Esc</span>`;
   b.append(t('common.back'));
-  b.addEventListener('click', () => { ctx.sound('back'); ctx.nav.back(); });
+  b.addEventListener('click', () => ctx.nav.back());
   return b;
 }
 export function escBack(ctx: ScreenCtx) {
   return (e: KeyboardEvent): boolean => {
     const typing = e.target instanceof HTMLInputElement;
-    if (e.key === 'Escape' || (e.key === 'Backspace' && !typing)) { ctx.sound('back'); ctx.nav.back(); return true; }
+    if (e.key === 'Escape' || (e.key === 'Backspace' && !typing)) { ctx.nav.back(); return true; }
     return false;
   };
 }

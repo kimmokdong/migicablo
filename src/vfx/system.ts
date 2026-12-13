@@ -3,6 +3,7 @@
 //   vfx.setFocus(player.x, player.y, player.z);  vfx.sync(sim.fx, sim.drainEvents());  vfx.update(dt);
 import * as THREE from 'three';
 import type { FxEntity, SimEvent, EnemyStore } from '../sim/api';
+import { sporePods } from './spells/miasma';
 import type { Engine } from '../render/engine';
 import { initVfxTextures, VU } from './core/textures';
 import { Particles } from './core/particles';
@@ -144,6 +145,12 @@ export class VfxSystem {
   setFallback(factory: () => EntityVisual): void { this.fallback = factory; }
   private fallback: (() => EntityVisual) | null = null;
   listKinds(): string[] { return [...this.factories.keys()]; }
+  /** Read-only (spell gallery): which visual a kind gets. fx = FxEntity kind; burst / chain / reaction = event kind.
+   *  'bespoke' = registered for exactly this kind · 'fallback' = the shared '*' / fallback visual · 'none' = nothing. */
+  visualOf(t: 'fx' | 'burst' | 'chain' | 'reaction', kind: string): 'bespoke' | 'fallback' | 'none' {
+    if (t === 'fx') return this.factories.has(kind) ? 'bespoke' : this.fallback ? 'fallback' : 'none';
+    return this.handlers.has(`${t}:${kind}`) ? 'bespoke' : this.handlers.has(`${t}:*`) ? 'fallback' : 'none';
+  }
 
   /** Acquire a one-shot visual; set its public fields, then call start(). */
   oneShot<T extends OneShotVisual = OneShotVisual>(kind: string): T | null {
@@ -224,6 +231,7 @@ export class VfxSystem {
     // status marks follow the store handed to the last sync (cleared when sync stops being called, e.g. on the title)
     const es = this.enemyAge++ <= 2 ? this.enemyStore : null;
     this.marks.update(es);
+    if (es) sporePods(this, dt);
     this.bands.update(es, this.groundFn, dt);
     // the world on screen (WorldView publishes it on scene.userData.world): a new world resets the POI beacons
     const w = (this.engine.scene.userData.world as WorldData | undefined) ?? null;

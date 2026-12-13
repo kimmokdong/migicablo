@@ -7,6 +7,7 @@
 // burst draws the break), so the end phase is a 0.12 s fade.
 // Burst `glacierShatter` — x,y = statue chest, z, radius = shard range: flash, ice chunks flung outward, snow, mist puff,
 // frost patch, pale shock ring, light pulse, small shake.
+import { sculpt } from '../core/sculpt';
 import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -37,7 +38,7 @@ export class GlacierStatueVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.12;
     this.gen = s.dataLen > 0 ? s.data[0] : 0;
-    const geo = Geo.sphere(7, 5);   // low-poly → faceted silhouette
+    const geo = sculpt(Geo.sphere(15, 10), 'frost');
     this.shell = this.mesh(geo, SHELL, 'alpha'); this.shell.seed = this.rng.next() * 9;
     this.rim = this.mesh(geo, RIM, 'add', 2); this.rim.seed = this.shell.seed;
     const r0 = this.rng.next() * 6.28;
@@ -53,7 +54,7 @@ export class GlacierStatueVisual extends EntityVisual {
     const a = k * (this.gen > 0 ? 0.8 : 1);
     this.shell.mesh.position.set(s.x, gy + r * 0.85, s.z); this.shell.mesh.scale.set(sc * 1.02, sc * 1.25, sc * 1.02);
     this.rim.mesh.position.copy(this.shell.mesh.position); this.rim.mesh.scale.set(sc * 1.05, sc * 1.28, sc * 1.05);
-    this.shell.alpha = 0.62 * a; this.rim.alpha = a * (0.85 + 0.15 * Math.sin(this.age * 3 + s.seed * 5));
+    this.shell.alpha = 0.74 * a; this.rim.alpha = a * (0.85 + 0.15 * Math.sin(this.age * 3 + s.seed * 5));
     const f = this.frost; f.x = s.x; f.z = s.z; f.size(r * 1.7); f.p0 = Math.min(1, 0.3 + this.age * 2.5); f.alpha = 0.8 * a; f.commit();
     const g = this.ring; g.x = s.x; g.z = s.z; g.size(r * 1.25); g.alpha = 0.7 * a; g.commit();
     if (dt <= 0 || k < 1) return;

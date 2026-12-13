@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Assets } from './assets';
 import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
 import { tex } from './materials';
+import { MINERAL_GLSL, RELIEF_GLSL } from './mineral';
 import type { EnemyStore } from '../sim/api';
 import { ELEMENT_IDS, ELEMENTS } from '../data/elements';
 
@@ -15,14 +16,14 @@ const ATTACK: Record<string, number> = { none: 0, swing: 1, lunge: 2, flare: 3 }
 interface Surf { tint: [number, number, number]; rough: number; metal: number; mode: number; emis: [number, number, number]; }
 // mode: 0 none, 1 full emissive, 2 crystal (fresnel + inner glow), 3 void
 const SURF: Record<string, Surf> = {
-  M_Crystal:     { tint: [0.36, 0.17, 0.80], rough: 0.22, metal: 0, mode: 2, emis: [0.40, 0.16, 0.95] },
-  M_CrystalCore: { tint: [1.0, 0.85, 0.7], rough: 0.3, metal: 0, mode: 1, emis: [5.5, 2.4, 0.9] },
-  M_Rune:        { tint: [0.3, 0.2, 0.15], rough: 0.5, metal: 0, mode: 1, emis: [3.6, 1.7, 0.6] },
+  M_Crystal:     { tint: [0.17, 0.055, 0.48], rough: 0.17, metal: 0.15, mode: 2, emis: [0.52, 0.16, 1.45] },
+  M_CrystalCore: { tint: [0.80, 0.33, 0.08], rough: 0.21, metal: 0.16, mode: 1, emis: [4.5, 1.8, 0.45] },
+  M_Rune:        { tint: [0.3, 0.2, 0.15], rough: 0.42, metal: 0, mode: 1, emis: [2.7, 1.1, 0.26] },
   M_StoneDark:   { tint: [0.15, 0.14, 0.19], rough: 0.86, metal: 0, mode: 0, emis: [0, 0, 0] },
   M_Stone:       { tint: [0.27, 0.25, 0.30], rough: 0.85, metal: 0, mode: 0, emis: [0, 0, 0] },
   M_Rock:        { tint: [0.28, 0.25, 0.30], rough: 0.92, metal: 0, mode: 0, emis: [0, 0, 0] },
-  M_Gold:        { tint: [1.0, 0.74, 0.40], rough: 0.38, metal: 1, mode: 0, emis: [0, 0, 0] },
-  M_Metal:       { tint: [0.34, 0.35, 0.42], rough: 0.48, metal: 1, mode: 0, emis: [0, 0, 0] },
+  M_Gold:        { tint: [1.0, 0.57, 0.19], rough: 0.32, metal: 0.76, mode: 0, emis: [0, 0, 0] },
+  M_Metal:       { tint: [0.16, 0.20, 0.29], rough: 0.36, metal: 0.84, mode: 0, emis: [0, 0, 0] },
   M_Ethereal:    { tint: [0.65, 0.85, 1.0], rough: 0.3, metal: 0, mode: 1, emis: [0.3, 0.75, 1.25] },
   M_Void:        { tint: [0.03, 0.02, 0.05], rough: 0.38, metal: 0, mode: 3, emis: [0.62, 0.14, 1.25] },
 };
@@ -73,7 +74,8 @@ void aaAnimate(inout vec3 p, inout vec3 n) {
 function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const uniforms: Record<string, THREE.IUniform> = {
-    ...u, tDetail: { value: tex('stone_albedo.png', true, [128, 128, 128]) }, uTime: GU.uTime, uEmissiveBoost: GU.uEmissiveBoost,
+    ...u, tDetail: { value: tex('field_obsidian.webp', true, [46, 47, 58]) },
+    tCut: { value: tex('field_crag.webp', true, [118, 115, 112]) }, uTime: GU.uTime, uEmissiveBoost: GU.uEmissiveBoost,
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };
   m.customProgramCacheKey = () => 'aaEnemy';
@@ -81,8 +83,8 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${ANIM_PARS}
-        attribute vec3 aTint; attribute vec4 aSurf; attribute vec3 aEmis;
-        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
+        attribute vec4 aTint; attribute vec4 aSurf; attribute vec3 aEmis;
+        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec4 vTint; varying vec4 vSurf; varying vec3 vEmis;
         varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack; varying vec3 vReact;
         uniform vec3 uReactCol[${REACT_COLS}];
         ${U8_GLSL}`)
@@ -101,21 +103,31 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         vAAWorldPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec3 vTint; varying vec4 vSurf; varying vec3 vEmis;
+        varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec4 vTint; varying vec4 vSurf; varying vec3 vEmis;
         varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack; varying vec3 vReact;
         ${U8_GLSL}
-        uniform sampler2D tDetail; uniform float uTime, uEmissiveBoost; uniform vec4 uDim;
-        ${NOISE_GLSL}\n${FOG_GLSL}`)
+        uniform sampler2D tDetail, tCut; uniform float uTime, uEmissiveBoost; uniform vec4 uDim;
+        ${NOISE_GLSL}\n${FOG_GLSL}\n${RELIEF_GLSL}\n${MINERAL_GLSL}`)
       .replace('#include <map_fragment>', `
         // iFx.y is packed: > 0 death dissolve (dying enemies are never blind), < 0 = -blind
         float aaDis = max(vFx.y, 0.0), aaBlind = max(-vFx.y, 0.0), aaSpore = vStatus2.w;
         float aaDn = aaNoise3(vObj * 3.2 + vSeed * 17.0) * 0.7 + aaNoise3(vObj * 9.0) * 0.3;
         if (aaDis > 0.001 && aaDn < aaDis * 1.15 - 0.08) discard;
         vec3 aaON = normalize(vObjN); vec3 aaBW = pow(abs(aaON), vec3(4.0)); aaBW /= (aaBW.x + aaBW.y + aaBW.z);
-        vec3 aaOP = vObj * 0.55;
-        float aaDet = (texture2D(tDetail, aaOP.zy).r * aaBW.x + texture2D(tDetail, aaOP.xz).r * aaBW.y + texture2D(tDetail, aaOP.xy).r * aaBW.z);
+        // 정지 자세 기준의 삼면 투사. 관절이 움직여도 광맥이 외피를 따라간다.
+        vec3 aaOP = vObj * (0.32 + uDim.z * 0.52) + vec3(vSeed * 0.57);
+        vec3 mineral = texture2D(tDetail, aaOP.zy).rgb * aaBW.x + texture2D(tDetail, aaOP.xz).rgb * aaBW.y + texture2D(tDetail, aaOP.xy).rgb * aaBW.z;
+        vec3 cutP = aaOP * 0.56;
+        float grit = texture2D(tCut, cutP.zy).g * aaBW.x + texture2D(tCut, cutP.xz).g * aaBW.y + texture2D(tCut, cutP.xy).g * aaBW.z;
+        float vein = smoothstep(0.01, 0.145, mineral.r - mineral.b * 0.72);
+        float grain = clamp(sqrt(mineral.g) * 3.2 + grit * 1.2, 0.12, 1.36);
+        float edgeWear = vTint.a * smoothstep(0.06, 0.32, grit);
+        float casing = 1.0 - step(0.5, vSurf.z);
         bool aaCry = vSurf.z > 1.5 && vSurf.z < 2.5;
-        vec3 aaCol = vTint * (aaCry ? 1.0 : mix(0.55, 1.5, aaDet));
+        vec3 aaCol = vTint.rgb * mix(0.65 + grain * 0.46, 0.22 + grain * 0.95, casing * (1.0 - vSurf.y));
+        aaCol += casing * vec3(0.24,0.205,0.16) * edgeWear * 0.55;
+        aaCol = mix(aaCol, vec3(0.95, 0.49, 0.12), vein * casing * (1.0 - vSurf.y));
+        float relief = (grit * 0.048 + grain * 0.006 - vein * 0.005) * casing * (1.0 - 0.72 * vSurf.y);
         // elemental mutation tint recolours crystals/cores
         if (vSurf.z > 0.5) aaCol = mix(aaCol, vITint.rgb * (0.4 + 0.6 * dot(aaCol, vec3(0.333))), vITint.a);
         // ---- element statuses (combat v3): whole-body looks that read on a CROWD from the gameplay camera — the albedo
@@ -175,15 +187,14 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         float aaVeilEdge = 0.5 + 0.09 * (aaNoise3(vec3(vObj.x * 2.5 * uDim.z, uTime * 0.3, vObj.z * 2.5 * uDim.z) + vSeed * 9.0) - 0.5) * 2.0;
         float aaVeil = aaBlind * smoothstep(aaVeilEdge - 0.05, aaVeilEdge + 0.04, aaHt);
         aaCol = mix(aaCol, vec3(0.045, 0.03, 0.075) + aaCol * 0.15, aaVeil * 0.92);
-        // spore: a few discrete pustules (one jittered dot per 3D cell, ~half the cells), dark olive base ring + lime core
-        vec3 aaSc = vObj * (3.6 * uDim.z); vec3 aaCell = floor(aaSc);
+        // 포자낭은 보랏빛 균사 위에 맺힌 주황색 알갱이로 일반 중독과 구분한다.
+        vec3 aaSc = vObj * (2.65 * uDim.z); vec3 aaCell = floor(aaSc);
         float aaPh = fract(sin(dot(aaCell, vec3(12.9898, 78.233, 37.719)) + vSeed * 3.1) * 43758.5453);
-        vec3 aaJit = vec3(fract(aaPh * 7.13), fract(aaPh * 13.7), fract(aaPh * 29.3)) * 0.32 + 0.34;
-        float aaDd = length(fract(aaSc) - aaJit), aaHas = aaSpore * step(aaPh, 0.55);
-        float aaPus = aaHas * (1.0 - smoothstep(0.2, 0.24, aaDd));
-        float aaPusRing = aaHas * (1.0 - smoothstep(0.24, 0.31, aaDd)) - aaPus;
-        aaCol = mix(aaCol, vec3(0.10, 0.13, 0.03), max(aaPusRing, 0.0) * 0.75);
-        aaCol = mix(aaCol, vec3(0.50, 0.78, 0.12), aaPus * 0.85);
+        vec3 aaJit = vec3(fract(aaPh * 7.13), fract(aaPh * 13.7), fract(aaPh * 29.3)) * 0.24 + 0.38;
+        float aaDd = length(fract(aaSc) - aaJit);
+        float aaPus = aaSpore * (1.0 - smoothstep(0.22, 0.32, aaDd));
+        aaCol = mix(aaCol, vec3(0.18, 0.035, 0.24), aaSpore * (0.36 + 0.54 * (1.0 - smoothstep(0.35, 0.45, aaDd))));
+        aaCol = mix(aaCol, vec3(0.97, 0.48, 0.055), aaPus);
         // ---- fusion statuses (M5b / M5c), unpacked from the flat varying
         vec3 aaP1 = aaU8(vPack.x), aaP2 = aaU8(vPack.y), aaP3 = aaU8(vPack.z);
         float aaStasis = aaP1.x, aaBF = aaP1.y, aaHex = aaP1.z, aaRoot = aaP2.x, aaFear = aaP2.y, aaCorr = aaP2.z, aaIrr = aaP3.x, aaDaz = aaP3.y;
@@ -224,18 +235,24 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         // hit flash: a brief brightness lift that keeps albedo and shading (iFx.x is the render-side flash, see sync)
         diffuseColor.rgb *= aaCol * (1.0 + vFx.x * 0.35);
         diffuseColor.rgb += vReact * 0.05;   // reaction glow: the body takes the reaction's colour for a beat`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = vSurf.x; roughnessFactor = mix(roughnessFactor, 0.3, aaWet * 0.9); roughnessFactor = mix(roughnessFactor, 0.28, aaRootB * 0.8); roughnessFactor = mix(roughnessFactor, 0.1, aaFrozen * 0.9); roughnessFactor = mix(roughnessFactor, 0.95, aaBurn * 0.5 * (1.0 - aaWet)); roughnessFactor = clamp(roughnessFactor, 0.04, 1.0);`)
-      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vSurf.y * (1.0 - vFx.z);`)
+      .replace('#include <roughnessmap_fragment>', `
+        float roughnessFactor = mix(vSurf.x, 0.25, casing * clamp(vein + edgeWear * 0.5 + 0.14 * grain, 0.0, 1.0));
+        roughnessFactor = mix(roughnessFactor, 0.3, aaWet * 0.9);
+        roughnessFactor = mix(roughnessFactor, 0.28, aaRootB * 0.8);
+        roughnessFactor = mix(roughnessFactor, 0.1, aaFrozen * 0.9);
+        roughnessFactor = mix(roughnessFactor, 0.95, aaBurn * 0.5 * (1.0 - aaWet));`)
+      .replace('#include <normal_fragment_maps>', 'normal = aaRelief(normal, -vViewPosition, relief * (1.0 - aaFrozen));')
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = max(vSurf.y, vein * casing * 0.61) * (1.0 - vFx.z);`)
       .replace('#include <aomap_fragment>', `float aaAO = vSurf.w; reflectedLight.indirectDiffuse *= aaAO; reflectedLight.indirectSpecular *= aaAO; reflectedLight.directDiffuse *= mix(1.0, aaAO, 0.35);`)
       .replace('#include <emissivemap_fragment>', `
         {
           vec3 wn = inverseTransformDirection(normal, viewMatrix); vec3 V = normalize(cameraPosition - vAAWorldPos);
           float fr = pow(1.0 - clamp(dot(wn, V), 0.0, 1.0), 2.4);
           vec3 em = vEmis; if (vSurf.z > 0.5) em = mix(em, vITint.rgb * dot(em, vec3(0.4)), vITint.a);
-          float e = 0.0;
-          if (vSurf.z > 2.5) { e = fr * fr * 1.6 + smoothstep(0.62, 0.8, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.4, 0.0))) * 1.5; }
-          else if (vSurf.z > 1.5) { vec3 rd = refract(-V, wn, 0.72); float inner = aaNoise3(vObj * 3.4 + rd * 1.3); e = 0.18 + inner * inner * inner * 3.0 + fr * 1.4; }
-          else if (vSurf.z > 0.5) { e = 1.0 + 0.25 * sin(uTime * 3.1 + vSeed * 40.0) + fr; }
+          float e = 0.0, mineralPixel = length(fwidth(aaOP)) * 2.2;
+          if (vSurf.z > 2.5) { e = fr * fr * 1.45 + vein * 0.8 + smoothstep(0.56, 0.88, aaNoise3(vObj * 3.0 + vec3(0.0, uTime * 0.4, 0.0))) * (0.46 + grain); }
+          else if (aaCry) { em = aaMineral(aaOP * 2.2, wn, V, em, fr, mineralPixel); e = 1.0; }
+          else if (vSurf.z > 0.5) { e = (0.91 + 0.17 * sin(uTime * 3.1 + vSeed * 40.0)) * (0.52 + 0.56 * grain + fr); }
           vec3 rad = em * e * uEmissiveBoost * (1.0 - vFx.z * 0.7) * (1.0 - 0.8 * aaBlind) * (1.0 - 0.55 * aaStasis) * (1.0 - 0.5 * aaBFm);   // blind / stasis / black-flame tongues dim the cores
           // readable cool rim on every enemy (muted under the blind veil)
           rad += vec3(0.20, 0.16, 0.42) * fr * 0.55 * (1.0 - 0.6 * aaVeil) * (1.0 - 0.7 * aaBFm) * (1.0 - 0.7 * vStatus.z);   // poison: the green carries the rim
@@ -281,8 +298,7 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
           rad += (sr * (fr * 1.3 + fr * fr * 0.6) + sd) * (1.0 - 0.65 * aaVeil);   // the blind hood swallows status glow
           // blind: thin violet seam along the veil's lower edge
           rad += vec3(0.38, 0.12, 0.62) * aaBlind * (smoothstep(aaVeilEdge - 0.06, aaVeilEdge - 0.01, aaHt) - smoothstep(aaVeilEdge - 0.01, aaVeilEdge + 0.04, aaHt)) * 0.9;
-          // spore: pustule cores pulse lime (each at its own phase) — the "kill me" marker, bright but small
-          rad += vec3(0.75, 1.5, 0.12) * aaPus * (0.5 + 0.5 * sin(uTime * 4.2 + aaPh * 40.0)) * 1.3;
+          rad += vec3(1.6, 0.83, 0.055) * aaPus * (0.88 + 0.38 * sin(uTime * 4.2 + aaPh * 40.0));
           // ---- fusion statuses (restrained: small bright edges / marks; the albedo carries the read). Summed into fe and
           // capped, so a stack of them stays a few marks instead of a glowing body
           vec3 fe = vec3(0.0);
@@ -440,7 +456,8 @@ export class EnemyRenderer {
           for (let i = 0; i < p.count; i++) {
             v.fromBufferAttribute(p, i).applyMatrix4(m4); pos.push(v.x, v.y - hoverShift, v.z);
             v.fromBufferAttribute(n, i).applyMatrix3(nrmM).normalize(); nor.push(v.x, v.y, v.z);
-            part.push(pi); tint.push(...sf.tint); emis.push(...sf.emis);
+            // 네 번째 색 채널을 활용해 기존 16개 버텍스 속성 이내에서 마모 마스크를 전달한다.
+            part.push(pi); tint.push(...sf.tint, c?.getY(i) ?? 0); emis.push(...sf.emis);
             const ao = c ? Math.pow(Math.max(0, c.getX(i)), 1 / 2.2) : 1;
             surf.push(sf.rough, sf.metal, sf.mode, 0.35 + 0.65 * ao);
           }
@@ -456,7 +473,7 @@ export class EnemyRenderer {
       if (!(yMax > yMin)) { yMin = 0; yMax = 1; }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-      geo.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 3));
+      geo.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); geo.setAttribute('aTint', new THREE.Float32BufferAttribute(tint, 4));
       geo.setAttribute('aSurf', new THREE.Float32BufferAttribute(surf, 4)); geo.setAttribute('aEmis', new THREE.Float32BufferAttribute(emis, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
       geo.setIndex(idx);
@@ -493,8 +510,9 @@ export class EnemyRenderer {
       // sunk: the sim value jumps to 1 when the enemy falls in and fades to 0 over its last 0.2 s; the renderer moves toward
       // it at most 1 / SINK_TIME per second, so the drop takes ~0.2 s and the pop back up is never instant
       const sTarget = sunk ? sunk[i] : 0, sv0 = sinkV[fk], sStep = fdt / SINK_TIME;
-      const sv = sTarget > sv0 ? Math.min(sTarget, sv0 + sStep) : Math.max(sTarget, sv0 - sStep);
-      sinkV[fk] = sv;
+      const pit = sTarget > sv0 ? Math.min(sTarget, sv0 + sStep) : Math.max(sTarget, sv0 - sStep);
+      sinkV[fk] = pit;
+      const sv = Math.max(pit, e.graveDepth?.[i] ?? 0);
       const im = t.mesh.instanceMatrix.array as Float32Array; const o = k * 16;
       // fully under → zero scale (hidden, casts no shadow); fear → a fast small shake on the CPU (shadow follows)
       const hide = sv > 0.97;

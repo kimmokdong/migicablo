@@ -6,7 +6,7 @@ import type { SimApi, StatRow, StatMod, SpellStats, SpellLevelTable } from '../s
 import { t, has, passiveName, relicName, characterName } from '../i18n/index';
 import type { TipContent, TipRow } from './tooltip';
 
-type StatQueries = Pick<SimApi, 'spellStats' | 'spellLevelTable' | 'previewCard' | 'playerStats' | 'runRecord'> & { readonly elementPool?: SimApi['elementPool'] };
+type StatQueries = Pick<SimApi, 'spellStats' | 'spellLevelTable' | 'previewCard' | 'playerStats' | 'runRecord'> & { readonly config?: SimApi['config']; readonly elementPool?: SimApi['elementPool'] };
 let api: StatQueries | null = null;
 /** GameUI sets the live sim (or null) every frame; the queries are read-only. */
 export function setStatApi(a: StatQueries | null): void { api = a; }

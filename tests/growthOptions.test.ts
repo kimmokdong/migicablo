@@ -29,9 +29,9 @@ test('growthOptions agrees with the crucible cards (every evolve / fuse option t
       for (const f of o.fuse ?? []) want.add(`fuse:${f.result}`);
       if (o.blocked) { blocked++; assert.ok(o.blocked === 'elementPool' || o.blocked === 'banished'); }
     }
-    (sim as unknown as { ctx: { player: { catalysts: number } } }).ctx.player.catalysts = 1;
-    const opened = sim.useCatalyst();
-    assert.equal(opened, want.size > 0, `seed ${n}: catalyst opens iff growthOptions has an option`);
+    sim.dev.forceOffer('crucible');
+    const opened = !!sim.pendingOffer;
+    assert.equal(opened, want.size > 0, `seed ${n}: crucible opens iff growthOptions has an option`);
     if (!opened) continue;
     const got = new Set(sim.pendingOffer!.cards.map(c => `${c.kind === 'evolve' ? 'evolve' : 'fuse'}:${c.id}`));
     assert.deepEqual([...got].sort(), [...want].sort(), `seed ${n} (${ids.join(', ')}; pool ${sim.elementPool.join(',')})`);
@@ -65,8 +65,7 @@ test('fuse spellChange carries the result slot and the removed slot (later slots
     if (!o) continue;
     const f = o.fuse![0];
     const before = sim.player.spells.map(s => s.id);
-    (sim as unknown as { ctx: { player: { catalysts: number } } }).ctx.player.catalysts = 1;
-    assert.ok(sim.useCatalyst());
+    sim.dev.forceOffer('crucible');
     const card = sim.pendingOffer!.cards.find(c => c.id === f.result)!;
     sim.drainEvents();
     sim.chooseOffer(card.key);
@@ -97,7 +96,32 @@ test('dpsSustained: every non-control spell has the reference row; it scales wit
   }
 });
 
-test('fourth pass: a newly eligible fusion is in the very next level-up offer, beside a newly eligible evolution', () => {
+test('융합을 미루면 다시 뽑기에 등장할 수 있고, 제외하면 다시 나오지 않는다', () => {
+  const sim = mk('reroll-fusion', ['fireball', 'frostLances']);
+  sim.ctx.offers.pool = ['fire', 'ice'];
+  sim.dev.forceOffer('levelUp');
+  const first = sim.pendingOffer!.cards.find(c => c.kind === 'fuse');
+  assert.ok(first);
+  sim.ctx.player.rerolls = 30;
+  let appeared = false, missed = false;
+  for (let i = 0; i < 20; i++) {
+    sim.rerollOffer();
+    if (sim.pendingOffer!.cards.some(c => c.id === first.id)) {
+      appeared = true;
+      if (missed) break;
+    } else missed = true;
+  }
+  assert.ok(appeared && missed);
+  assert.ok(sim.pendingOffer!.cards.some(c => c.id === first.id));
+  sim.banishOffer(first.key);
+  sim.rerollOffer();
+  assert.ok(!sim.pendingOffer!.cards.some(c => c.id === first.id));
+  sim.skipOffer();
+  sim.dev.forceOffer('crucible');
+  assert.ok(sim.pendingOffer!.cards.every(c => c.kind === 'evolve'));
+});
+
+test('두 기본 마법을 마스터한 다음 레벨업에 융합과 진화를 함께 제시하고 한 번만 선택한다', () => {
   let checked = 0;
   for (let n = 0; n < 30 && checked < 8; n++) {
     const sim = mk(`gfz${n}`, ['fireball', 'tidalWave']);
@@ -106,8 +130,12 @@ test('fourth pass: a newly eligible fusion is in the very next level-up offer, b
     if (!fuse.length) continue;
     sim.dev.forceOffer('levelUp');
     const cards = sim.pendingOffer!.cards;
-    assert.ok(fuse.some(id => cards.some(c => c.id === id && (c.kind === 'fuse' || c.kind === 'legendary'))), `seed ${n}: fuse card shown`);
+    const fusion = cards.find(c => fuse.includes(c.id) && (c.kind === 'fuse' || c.kind === 'legendary'));
+    assert.ok(fusion);
     if (evolve.length) assert.ok(cards.some(c => c.kind === 'evolve'), `seed ${n}: an evolve card still shown`);
+    sim.chooseOffer(fusion.key);
+    assert.equal(sim.pendingOffer, null);
+    assert.deepEqual(sim.player.spells.map(s => s.id), [fusion.id]);
     checked++;
   }
   assert.ok(checked >= 4, `checked ${checked}`);

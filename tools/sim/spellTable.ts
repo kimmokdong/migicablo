@@ -26,7 +26,7 @@
 import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createSim, type Sim } from '../../src/sim/sim';
-import { EnemyState, HitFlag, type InputState } from '../../src/sim/api';
+import { EnemyState, HitFlag, type InputState, type SimEvent } from '../../src/sim/api';
 import { makeArenaWorld } from '../../src/world/testWorld';
 import { SPELLS, SPELL_IDS, CAST_PROFILES, EVOLUTIONS, FUSIONS, BASE_SPELL_BY_ELEMENT, spellMakesHeavy } from '../../src/data/spells';
 import { REACTIONS, REACTION_PRIMERS } from '../../src/data/reactions';
@@ -71,7 +71,11 @@ export interface ArenaOut {
   hp: number; kills: number; spent: number; aliveAvg: number; casts: number; dmg: number; rxDmg: number; rxMana: number;
   disabled: number; slowed: number; taken: number; seconds: number; failMana?: number; failInvalid?: number; rxKinds?: Record<string, number>;
 }
-interface ArenaOpts { spells: Array<{ id: string; level: number }>; hold: string[]; pack: Pack; move: 'kite' | 'still'; mana: 'unl' | 'regen'; seed: string; seconds?: number; hpMul?: number; real?: boolean }
+interface ArenaOpts {
+  spells: Array<{ id: string; level: number }>; hold: string[]; pack: Pack; move: 'kite' | 'still'; mana: 'unl' | 'regen';
+  seed: string; seconds?: number; hpMul?: number; real?: boolean;
+  observe?: (sim: Sim, events: readonly SimEvent[]) => void;
+}
 /** Enemy toughness (× max HP) so the pack is not emptied faster than it arrives: with minute-5 HP a strong Lv5 / evolved
  *  / fused spell killed the topped-up pack as fast as it walked in, so stronger spells measured the SAME (supply cap,
  *  loophole found 2026-12-12). Env SV_HP overrides. Reported per run as aliveAvg.
@@ -116,7 +120,7 @@ export function arena(o: ArenaOpts): ArenaOut {
           sim.dev.spawnEnemy(ELITES[wave++ % ELITES.length], gx + jx, gz + jz, { elite: 1 });
           (e as unknown as { ward: Uint8Array }).ward[e.count - 1] = 0;          // neutral elite (no ward)
         } else sim.dev.spawnEnemy(WAVE[wave++ % WAVE.length], gx + jx, gz + jz);
-        const j = e.count - 1, m = o.real ? 1 : o.hpMul ?? HP_MUL;
+        const j = e.count - 1, m = o.hpMul ?? (o.real ? 1 : HP_MUL);
         e.maxHp[j] *= m; e.hp[j] *= m;
       }
     }
@@ -152,7 +156,9 @@ export function arena(o: ArenaOpts): ArenaOut {
       if (i >= 0 && i < e.count && e.state[i] === EnemyState.Alive) { const d = snapHp[s] - e.hp[i]; if (d > 0) out.hp += d; }
       else { out.hp += snapHp[s]; out.kills++; }
     }
-    for (const ev of sim.drainEvents()) {
+    const events = sim.drainEvents();
+    o.observe?.(sim, events);
+    for (const ev of events) {
       if (ev.t === 'hit') { out.dmg += ev.amount; if (ev.flags & HitFlag.Reaction) out.rxDmg += ev.amount; }
       else if (ev.t === 'cast' && o.hold.includes(ev.spellId)) out.casts++;
       else if (ev.t === 'reaction') { const rk = (out.rxKinds ??= {}); rk[ev.kind] = (rk[ev.kind] ?? 0) + (ev.count ?? 1); }

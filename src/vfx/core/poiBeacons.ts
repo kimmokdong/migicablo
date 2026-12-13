@@ -196,11 +196,11 @@ export class PoiBeacons {
    *  halo + desaturated emblem, no pillar); they light up again as soon as they become usable. */
   setViews(views: readonly PoiView[]): void {
     for (let i = 0; i < views.length; i++) {
-      const v = views[i]; if (v.kind !== 'crucible' && v.kind !== 'core') continue;
+      const v = views[i]; if (v.kind === 'seal' || v.kind === 'start') continue;
       const k = this.idIndex.get(v.id); if (k === undefined) continue;
       const cur = this.state[k];
       if (cur === S_USED || cur === S_BUSY || (v.kind === 'core' && cur === S_OPEN)) continue;
-      const dim = !v.usable && (v.reason === 'poi.crucibleEmpty' || v.reason === 'poi.coreLocked');
+      const dim = v.state === 'locked' || v.reason === 'poi.crucibleEmpty';
       const s = dim ? S_LOCKED : v.kind === 'core' ? (v.usable ? S_OPEN : cur) : S_IDLE;
       if (s !== cur) { this.state[k] = s; this.dirty = true; }
     }

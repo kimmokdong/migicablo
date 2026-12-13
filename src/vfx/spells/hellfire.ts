@@ -6,6 +6,8 @@
 // (additive, hellfire ramp) + dim glow + a fire ring that runs around the rim so the edge reads as "do not stand here" ·
 // PARTICLES low licking flames spread over the disc (alpha-blended, mostly below knee height), rising embers, thin smoke ·
 // SCREEN heat shimmer · LIGHT one dim flickering light. Eruption flag → a short flare (the burst itself is the explosion).
+import { place, strands, polar } from '../core/sculpt';
+import type { MeshFx } from '../core/meshfx';
 import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
 import { RAMP, SPR, SPRG } from '../core/textures';
 import { Orient, type PSpec } from '../core/particles';
@@ -30,13 +32,21 @@ const SMOKE: PSpec = {
 };
 const FLARE_FLAME: PSpec = { ...LICK, life: [0.4, 0.7], size: [0.9, 1.5], speed: [1.5, 3.5], alpha: [0.75, 0.95], priority: 1 };
 
+// 균열을 따라 번갈아 솟고 안으로 휘는 지옥불.
+const CALDERA = strands(13,20,1.65,[2.1,0.15,0.018],[1.24,0.034,0.012],(i,u,w,p)=>{
+  const a = i*6.283185/13+0.39*u+0.089*w*(1-u), h = 0.52+0.41*Math.sin(5*i);
+  polar(p,a,0.72+0.15*Math.sin(4*u+i)+0.065*w*(1-u),h*u);
+});
+
 export class HellfirePitVisual extends EntityVisual {
+  private caldera!: MeshFx;
   private scorch!: Decal; private cracks!: Decal; private glow!: Decal; private ring!: Decal; private lamp!: VLight; private heat!: DistortFx;
   private erupted = false;
 
   protected onInit(s: FxState): void {
     this.endDuration = 0.6; this.erupted = false;
     const R = s.radius, seed = this.rng.next();
+    this.caldera = this.threadMesh(CALDERA, 2);
     const sc = this.scorch = this.decal(DecalType.Scorch); sc.x = s.x; sc.z = s.z; sc.size(R * 1.12); sc.rot = this.rng.next() * 6.28;
     sc.color = [0.05, 0.02, 0.012]; sc.color2 = [1.3, 0.16, 0.02]; sc.seed = seed; sc.fadeIn = 0.15;
     const cr = this.cracks = this.decal(DecalType.Cracks); cr.x = s.x; cr.z = s.z; cr.size(R); cr.cell = RAMP.hellfire; cr.color = [0.9, 0.55, 0.4];
@@ -57,9 +67,10 @@ export class HellfirePitVisual extends EntityVisual {
     const sys = this.sys, R = s.radius, pw = clamp01(s.power) * k;
     const flick = 0.85 + 0.15 * Math.sin(this.age * 11 + s.seed * 7) * Math.sin(this.age * 4.3);
     this.scorch.p0 = 0.6 + 0.4 * pw; this.scorch.alpha = 0.55 * pw; this.scorch.commit();
-    this.cracks.p0 = 0.35 + 0.65 * Math.min(1, this.age / 0.4); this.cracks.alpha = 0.75 * pw * flick; this.cracks.commit();
+    this.cracks.p0 = 0.35 + 0.65 * Math.min(1, this.age / 0.4); this.cracks.alpha = (this.erupted ? 0.95 : 0.68) * pw * flick; this.cracks.commit();
     this.glow.alpha = 0.6 * pw * flick; this.glow.commit();
     this.ring.alpha = 0.7 * pw; this.ring.commit();
+    place(this.caldera, s.x,this.sys.ground(s.x,s.z)+0.09,s.z,R,R*(this.erupted ? 1.51 : 0.95)*flick,-this.age*0.33,pw*flick);
     this.lamp.intensity = 3.5 * pw * flick;
     this.heat.u.uStrength.value = 0.01 * pw;
     if (dt <= 0 || pw < 0.05) return;

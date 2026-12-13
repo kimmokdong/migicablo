@@ -1,29 +1,26 @@
 // [W2] POIs: start, chests, altars, crucible, cursed altar, spring, tablet, resonance crystal, seals (channel), core.
 //
-// Interaction: the nearest usable POI within OBJECTIVES.interactRadius (2.5 m) is used on an `input.interact` edge.
-// Auto-trigger (keeps bots simple): chest / guardedChest / spring / tablet / resCrystal fire when the player is within
-// OBJECTIVES.touchRadius (1.5 m). Altar / crucible / cursedAltar need interact (an empty crucible is not
-// consumed: rate-limited announce.crucibleEmpty, stays idle and usable later). Both distances are measured from the
-// device edge (POI footprint). Seals start only on interact within sealStartRadius (4 m, centre). Every state change emits
+// 모든 탐험 지점은 상호작용 입력 한 번에 한 곳만 사용한다. 접근하면 수호자만 나타난다.
+// 봉인은 원 안에 있는 동안 진행된다. 상태 변경은 아래 이벤트로 전달한다.
 // `{t:'poi', poi: Poi.id, state}` with state ∈ 'used' | 'channel' | 'paused' | 'done' | 'open' | 'boss'.
 // poiViews() (fillPoiViews below) is the read-only presentation view of all of this (§9.4).
 //   chest        → queueOffer('chest', {poi}); guardedChest → same (W4: rarity +1 when world.pois[poi].kind === 'guardedChest');
-//                  its elite guard pack spawns on the first update near the chest (skipped with dev.noSpawn).
 //   altar        → queueOffer('altar', {element: poi.element, poi}); crucible → queueOffer('crucible', {poi});
 //   cursedAltar  → queueOffer('cursedAltar', {poi}) (W4 applies the cost). All one use.
-//   spring       → heal OBJECTIVES.healFraction × maxHp once.
+//   spring       → 최대 생명력과 최대 마나의 같은 비율만큼 회복. 둘 다 가득 차면 보존.
 //   tablet       → XP burst + announce 'announce.tabletLore' {poi}.
-//   resCrystal   → destroyed on touch: XP burst + progress.resonanceBoostT = 20 + burst 'resCrystalShatter'.
+//   resCrystal   → XP burst + progress.resonanceBoostT = 20 + burst 'resCrystalShatter'.
 // Seals: started by interact (no touch start), then channel OBJECTIVES.sealSeconds while the player is within sealRadius (pause outside, never reset); start spawns
-// the seal wave (warden + elites of a dominant family + trickle, all EF.Seal). Done → sealsActivated++, instability +1,
-// catalyst +1, vacuumXp, queueOffer('seal'), announce 'announce.sealInsight'. Optional seals (beyond sealsRequired)
+// the seal wave (warden + arena escorts + reinforcements, all EF.Seal). Done → sealsActivated++, instability +1,
+// vacuumXp, queueOffer('seal'), announce 'announce.sealInsight'. Optional seals (beyond sealsRequired)
 // also remove a ward (progress.wardsRemoved++, announce 'announce.wardRemoved'). Core opens at sealsRequired seals.
-// Core: entering coreRadius (or interact) while open → startBoss.
+// Core: interact while open → startBoss.
 
 import { OBJECTIVES } from '../data/director';
 import { ENEMY_INDEX } from '../data/enemies';
-import type { EnemyFamily } from '../data/defs';
-import { PickupKind, type InputState, type PoiView } from './api';
+import { sealEnemy } from './sealEnemies';
+import { MutationFlag, type EnemyFamily } from '../data/defs';
+import { nearestPoiIndex, PickupKind, type InputState, type PoiView } from './api';
 import { startBoss } from './boss';
 import type { SimCtx } from './ctx';
 import { pickEnemyType, spawnEnemyNear, enemyColumns } from './director';
@@ -31,9 +28,17 @@ import { EF } from './enemyStore';
 import type { FxRt } from './fx';
 import { masteryCandidates, queueOffer } from './offers';
 import { spawnPickup, vacuumXp } from './pickups';
-import { healPlayer } from './player';
+import { gainMana, healPlayer } from './player';
 import { DIRECTOR as D } from '../data/director';
-import type { Poi } from '../world/types';
+import type { Poi, PoiKind } from '../world/types';
+
+type GuardRole = 'normal' | 'elite' | 'cursedWarden';
+const GUARDS: Partial<Record<PoiKind, readonly GuardRole[]>> = {
+  guardedChest: ['elite', 'normal', 'normal'],
+  altar: ['normal', 'normal', 'normal'],
+  crucible: ['elite', 'elite'],
+  cursedAltar: ['cursedWarden'],
+};
 
 export const PS_IDLE = 0, PS_USED = 1, PS_CHANNEL = 2, PS_PAUSED = 3, PS_DONE = 4, PS_OPEN = 5, PS_BOSS = 6, PS_LOCKED = 7;
 
@@ -47,9 +52,11 @@ export interface PoiRt {
   fxId: Int32Array;
   started: boolean;                    // first update ran (guards, visuals)
   coreIdx: number;                     // index of the core POI or −1
-  guarded: Uint8Array;                 // guarded chest pack already spawned
+  rift?: Poi;
+  guardSpawned: Uint8Array;            // 실제 생성에 성공한 수
+  guardKills: Uint8Array;              // 해당 지점의 수호자 처치 수
   /** Device footprint per POI (m): outer radius of the colliders standing on it (generated worlds: core engine 6.8,
-   *  crucible 4, spring 2.1 …). Touch / interact distances are measured from this edge, not the centre — otherwise a
+   *  crucible 4, spring 2.1 …). Interaction distances are measured from this edge, not the centre — otherwise a
    *  device bigger than the radius can never be reached (the core could not be entered on generated worlds). */
   foot: Float32Array;
   /** sim time of the last 'announce.crucibleEmpty' (rate limit: one per OBJECTIVES.crucibleEmptyNoticeEvery s) */
@@ -70,12 +77,6 @@ function footprints(ctx: SimCtx): Float32Array {
   }
   return out;
 }
-/** Squared distance from the player to a POI's device edge (0 inside). */
-function edge2(foot: number, d2: number): number {
-  if (foot <= 0) return d2;
-  const e = Math.max(0, Math.sqrt(d2) - foot);
-  return e * e;
-}
 
 export function createPois(ctx: SimCtx): PoiRt {
   const n = ctx.world.pois.length;
@@ -83,8 +84,10 @@ export function createPois(ctx: SimCtx): PoiRt {
   for (let k = 0; k < n; k++) if (ctx.world.pois[k].kind === 'core') { core = k; break; }
   return {
     count: n, state: new Uint8Array(n), progress: new Float32Array(n), trickleT: new Float32Array(n),
-    lastTick: new Int32Array(n), fx: new Array<FxRt | null>(n).fill(null), fxId: new Int32Array(n), started: false, coreIdx: core, guarded: new Uint8Array(n),
+    lastTick: new Int32Array(n), fx: new Array<FxRt | null>(n).fill(null), fxId: new Int32Array(n), started: false, coreIdx: core,
+    guardSpawned: new Uint8Array(n), guardKills: new Uint8Array(n),
     foot: footprints(ctx), crucibleEmptyAt: -Infinity,
+    rift: ctx.world.pois.find(p => p.arena?.kind === 'rift'),
   };
 }
 
@@ -129,45 +132,79 @@ function xpBurst(ctx: SimCtx, poi: Poi, total: number): void {
   }
 }
 
-/** Guarded-chest packs ambush: they spawn around the chest when the player first comes within guardAmbushRange
- *  (so a chest near the start never sends elites at a player who has not chosen to go there). */
+function guardsLeft(ctx: SimCtx, k: number): number {
+  const s = ctx.pois;
+  // 개발용 생성 중지 모드에서도 이미 나온 수호자는 처치해야 한다.
+  const total = ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn ? s.guardSpawned[k] : GUARDS[ctx.world.pois[k].kind]?.length ?? 0;
+  return total - s.guardKills[k];
+}
+
 function spawnGuards(ctx: SimCtx): void {
   if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn) return;
   const pois = ctx.world.pois, rng = ctx.rng.poi, s = ctx.pois;
-  const px = ctx.player.x, pz = ctx.player.z, r2 = OBJECTIVES.guardAmbushRange ** 2;
   for (let k = 0; k < pois.length; k++) {
-    if (pois[k].kind !== 'guardedChest' || s.guarded[k]) continue;
-    const dx = pois[k].x - px, dz = pois[k].z - pz;
-    if (dx * dx + dz * dz > r2) continue;
-    s.guarded[k] = 1;
+    const poi = pois[k], pack = GUARDS[poi.kind];
+    if (!pack || s.state[k] !== PS_IDLE || s.guardSpawned[k] >= pack.length) continue;
+    const dx = poi.x - ctx.player.x, dz = poi.z - ctx.player.z;
+    if (dx * dx + dz * dz > OBJECTIVES.guardAmbushRange ** 2) continue;
     const fam = dominantFamily(ctx);
-    for (let g = 0; g < OBJECTIVES.guardedChestGuards; g++) {
-      const type = pickEnemyType(ctx, rng, fam, 300);
-      if (type < 0) continue;
-      spawnEnemyNear(ctx, rng, type, pois[k].x, pois[k].z, 3, OBJECTIVES.guardRange, { elite: g === 0 ? 1 : 0 });
+    for (let g = s.guardSpawned[k]; g < pack.length; g++) {
+      const role = pack[g], cursed = role === 'cursedWarden';
+      let type = cursed ? ENEMY_INDEX.warden : pickEnemyType(ctx, rng, fam, 300);
+      // 순례 초반에는 주력 계열 전체가 아직 해금되지 않을 수 있다.
+      if (type < 0) type = pickEnemyType(ctx, rng, undefined, 300);
+      if (type < 0) type = ENEMY_INDEX.shardling;
+      const opts = cursed ? { elite: 2, mutation: MutationFlag.corrosiveHull } : { elite: role === 'elite' ? 1 : 0 };
+      const i = spawnEnemyNear(ctx, rng, type, poi.x, poi.z, 3, OBJECTIVES.guardRange, opts);
+      if (i < 0) break;   // 적 상한 또는 지형 문제로 실패한 자리부터 다음 검사 때 재시도한다.
+      ctx.enemies.guardPoi[i] = k + 1;
+      s.guardSpawned[k]++;
     }
   }
+}
+
+// 첫 무리와 증원 모두 같은 지형 축을 따른다. 동시 공격 수와 생성 간격은 그대로 둔다.
+function sealSpawn(ctx: SimCtx, poi: Poi, type: number, elite: number, wave: number, slot: number): number {
+  const arena = poi.arena;
+  let yaw: number | undefined;
+  if (arena) {
+    const { kind } = arena;
+    const step = Math.PI / 2;
+    yaw = arena.yaw;
+    switch (kind) {
+      case 'plaza': yaw += (slot + wave) * step; break; // 비는 방향이 매번 바뀐다
+      case 'pass': yaw += (wave % 2) * Math.PI; break;
+      case 'flood': yaw += wave * step; break;
+      case 'prism': yaw += (wave + slot) * 2 * Math.PI / 3; break;
+      case 'rift': yaw += (slot + wave) % 2 ? 0.82 : -0.82; break;
+    }
+  }
+  return spawnEnemyNear(ctx, ctx.rng.poi, type, poi.x, poi.z, OBJECTIVES.sealMinRange, OBJECTIVES.sealMaxRange, { elite, flags: EF.Seal }, yaw);
 }
 
 function startSealWave(ctx: SimCtx, k: number): void {
   if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn) return;
   const poi = ctx.world.pois[k], rng = ctx.rng.poi;
-  const w = spawnEnemyNear(ctx, rng, ENEMY_INDEX.warden, poi.x, poi.z, OBJECTIVES.sealMinRange, OBJECTIVES.sealMaxRange, { elite: 2, flags: EF.Seal });
-  if (w >= 0) ctx.director.lastSealWardenAt = ctx.time;
-  const fam = dominantFamily(ctx);
+  const w = sealSpawn(ctx, poi, ENEMY_INDEX.warden, 2, 0, 0);
+  if (w >= 0) {
+    ctx.director.lastSealWardenAt = ctx.time;
+    enemyColumns(ctx.enemies).sealPoi[w] = k + 1;
+  }
+  const fam = poi.arena ? undefined : dominantFamily(ctx);
   for (let g = 0; g < OBJECTIVES.sealElites; g++) {
-    const type = pickEnemyType(ctx, rng, fam, Math.max(ctx.time, 240));
-    if (type >= 0) spawnEnemyNear(ctx, rng, type, poi.x, poi.z, OBJECTIVES.sealMinRange, OBJECTIVES.sealMaxRange, { elite: 1, flags: EF.Seal });
+    const type = poi.arena ? sealEnemy(ctx, poi.arena.kind, 0, g) : pickEnemyType(ctx, rng, fam, 240);
+    if (type >= 0) sealSpawn(ctx, poi, type, 1, 0, g + 1);
   }
 }
 
 function sealTrickle(ctx: SimCtx, k: number): void {
   if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn) return;
   const poi = ctx.world.pois[k], rng = ctx.rng.poi;
-  const fam = dominantFamily(ctx);
+  const fam = poi.arena ? undefined : dominantFamily(ctx);
+  const wave = Math.round(ctx.pois.progress[k] / OBJECTIVES.sealTrickleEvery);
   for (let g = 0; g < OBJECTIVES.sealTrickleCount; g++) {
-    const type = pickEnemyType(ctx, rng, fam);
-    if (type >= 0) spawnEnemyNear(ctx, rng, type, poi.x, poi.z, OBJECTIVES.sealMinRange, OBJECTIVES.sealMaxRange, { flags: EF.Seal });
+    const type = poi.arena ? sealEnemy(ctx, poi.arena.kind, wave, g) : pickEnemyType(ctx, rng, fam);
+    if (type >= 0) sealSpawn(ctx, poi, type, 0, wave, g);
   }
 }
 
@@ -178,7 +215,6 @@ function completeSeal(ctx: SimCtx, k: number): void {
   ctx.stats.sealsActivated = p.sealsActivated;
   ctx.stats.timeline.push({ time: ctx.time, type: 'seal', id: String(poi.id) });
   p.instability++;
-  ctx.player.catalysts++;
   vacuumXp(ctx);
   queueOffer(ctx, 'seal', { poi: poi.id });
   ctx.events.push({ t: 'seal', poi: poi.id, stage: 'done', count: p.sealsActivated });
@@ -226,9 +262,13 @@ function useOnce(ctx: SimCtx, k: number): void {
         }
         return;
       }
-      queueOffer(ctx, 'crucible', { poi: poi.id }); break;
+      queueOffer(ctx, 'crucible', { poi: poi.id, onChosen: () => setState(ctx, k, PS_USED, 'used') });
+      return;
     case 'cursedAltar': queueOffer(ctx, 'cursedAltar', { poi: poi.id }); break;
-    case 'spring': healPlayer(ctx, ctx.player.maxHp * OBJECTIVES.healFraction); break;
+    case 'spring':
+      healPlayer(ctx, ctx.player.maxHp * OBJECTIVES.healFraction);
+      gainMana(ctx, ctx.player.maxMana * OBJECTIVES.healFraction);
+      break;
     case 'tablet':
       xpBurst(ctx, poi, OBJECTIVES.tabletXp);
       ctx.events.push({ t: 'announce', key: 'announce.tabletLore', params: { poi: poi.id } });
@@ -243,9 +283,6 @@ function useOnce(ctx: SimCtx, k: number): void {
   setState(ctx, k, PS_USED, 'used');
 }
 
-const AUTO = new Set(['chest', 'guardedChest', 'spring', 'tablet', 'resCrystal']);
-const ONCE = new Set(['chest', 'guardedChest', 'altar', 'crucible', 'cursedAltar', 'spring', 'tablet', 'resCrystal']);
-
 export function updatePois(ctx: SimCtx, input: InputState): void {
   const s = ctx.pois, pois = ctx.world.pois, p = ctx.progress;
   if (p.resonanceBoostT > 0) p.resonanceBoostT = Math.max(0, p.resonanceBoostT - ctx.dt);
@@ -254,29 +291,22 @@ export function updatePois(ctx: SimCtx, input: InputState): void {
     enemyColumns(ctx.enemies);
     for (let k = 0; k < s.count; k++) if (pois[k].kind === 'seal') ensureVisual(ctx, k, 'sealField', OBJECTIVES.sealRadius);
   }
-  if ((ctx.tick & 15) === 0) spawnGuards(ctx);
   if (p.runOver || !ctx.player.alive) return;
+  if (ctx.tick === 1 || (ctx.tick & 15) === 0 || input.interact) spawnGuards(ctx);
   const px = ctx.player.x, pz = ctx.player.z;
-  const ir2 = OBJECTIVES.interactRadius ** 2, tr2 = OBJECTIVES.touchRadius ** 2;
-  let best = -1, bestD = Infinity;
-
+  // 봉인과 보상 범위가 겹치더라도 화면에 안내된 지점 하나만 선택한다.
+  const views = input.interact ? fillPoiViews(ctx) : null;
+  const best = views ? nearestPoiIndex(views, px, pz) : -1;
   for (let k = 0; k < s.count; k++) {
-    const poi = pois[k], st = s.state[k];
-    const dx = poi.x - px, dz = poi.z - pz, d2 = dx * dx + dz * dz;
-    if (poi.kind === 'seal') { updateSeal(ctx, k, d2, input.interact); continue; }
-    const e2 = edge2(s.foot[k], d2);
-    if (poi.kind === 'core') {
-      if (p.coreOpen && st === PS_OPEN && !p.bossActive && !p.bossDefeated && (d2 <= OBJECTIVES.coreRadius ** 2 || e2 <= tr2)) enterCore(ctx, k);
-      else if (st === PS_OPEN && e2 <= ir2 && e2 < bestD) { best = k; bestD = e2; }
-      continue;
-    }
-    if (st !== PS_IDLE || !ONCE.has(poi.kind)) continue;
-    if (AUTO.has(poi.kind) && e2 <= tr2) { useOnce(ctx, k); continue; }
-    if (e2 <= ir2 && e2 < bestD) { best = k; bestD = e2; }
+    const poi = pois[k];
+    if (poi.kind !== 'seal') continue;
+    const dx = poi.x - px, dz = poi.z - pz;
+    updateSeal(ctx, k, dx * dx + dz * dz, best === k);
   }
-  if (input.interact && best >= 0) {
-    if (pois[best].kind === 'core') { if (p.coreOpen && !p.bossActive && !p.bossDefeated) enterCore(ctx, best); }
-    else useOnce(ctx, best);
+  if (views && best >= 0 && pois[best].kind !== 'seal') {
+    const v = views[best];
+    if (v.kind === 'core' && v.usable) enterCore(ctx, best);
+    else if (v.usable || v.reason === 'poi.crucibleEmpty') useOnce(ctx, best);
   }
   // keep the core gate visual in sync with the boss
   if (s.coreIdx >= 0) {
@@ -367,7 +397,7 @@ export function fillPoiViews(ctx: SimCtx): readonly PoiView[] {
     v.id = poi.id; v.kind = poi.kind; v.x = poi.x; v.y = poi.y; v.z = poi.z; v.element = poi.element ?? null;
     v.ringRadius = 0; v.progress = 0; v.secondsLeft = 0; v.secondsTotal = 0; v.autoRadius = 0;
     v.interactRadius = foot + O.interactRadius;
-    v.usable = false; v.reason = '';
+    v.usable = false; v.reason = ''; v.guardsLeft = 0;
     switch (poi.kind) {
       case 'seal': {
         v.interactRadius = O.sealStartRadius; v.ringRadius = O.sealRadius; v.secondsTotal = O.sealSeconds;
@@ -380,7 +410,7 @@ export function fillPoiViews(ctx: SimCtx): readonly PoiView[] {
         break;
       }
       case 'core':
-        v.autoRadius = Math.max(O.coreRadius, foot + O.touchRadius);
+        v.interactRadius = Math.max(O.coreRadius, v.interactRadius);
         if (st === PS_BOSS || p.bossActive || p.bossDefeated) { v.state = 'boss'; v.reason = 'poi.coreBoss'; }
         else if (st === PS_OPEN && p.coreOpen) { v.state = 'open'; v.usable = true; }
         else { v.state = 'locked'; v.reason = 'poi.coreLocked'; }
@@ -389,11 +419,13 @@ export function fillPoiViews(ctx: SimCtx): readonly PoiView[] {
         v.interactRadius = 0; v.state = 'idle'; v.reason = 'poi.noInteract';
         break;
       default:
-        if (AUTO.has(poi.kind)) v.autoRadius = foot + O.touchRadius;
         if (st !== PS_IDLE) { v.state = 'used'; v.progress = 1; v.reason = 'poi.used'; }
         else {
           v.state = 'idle';
-          if (poi.kind === 'crucible' && !crucibleUsable(ctx, cache)) v.reason = 'poi.crucibleEmpty';
+          v.guardsLeft = guardsLeft(ctx, k);
+          if (v.guardsLeft > 0) { v.state = 'locked'; v.reason = 'poi.guarded'; }
+          else if (poi.kind === 'spring' && ctx.player.hp >= ctx.player.maxHp && ctx.player.mana >= ctx.player.maxMana) v.reason = 'poi.springFull';
+          else if (poi.kind === 'crucible' && !crucibleUsable(ctx, cache)) v.reason = 'poi.crucibleEmpty';
           else v.usable = true;
         }
     }
@@ -401,5 +433,9 @@ export function fillPoiViews(ctx: SimCtx): readonly PoiView[] {
   return VIEWS;
 }
 
-/** No hooks needed (seal kill counting is not required for completion). */
-export function installPoiHooks(_ctx: SimCtx): void {}
+export function installPoiHooks(ctx: SimCtx): void {
+  ctx.hooks.onKill.push((sim, i) => {
+    const k = sim.enemies.guardPoi[i] - 1;
+    if (k >= 0) sim.pois.guardKills[k]++;
+  });
+}

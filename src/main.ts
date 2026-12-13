@@ -31,6 +31,8 @@ async function boot(): Promise<void> {
       case 'audio': { const { createAudioLab } = await import('./scenes/audioLab'); scene = await createAudioLab(params); break; }
       case 'world': { const { createWorldPreview } = await import('./scenes/worldPreview'); scene = await createWorldPreview(engine, params); break; }
       case 'art': { const { createArtScene } = await import('./scenes/art'); scene = await createArtScene(engine, params); break; }
+      // 마법 전시장 (spell & reaction gallery): a real run on the arena driven by src/ui/gallery (dev / QA only)
+      case 'gallery': { const { createGameScene } = await import('./scenes/game'); scene = await createGameScene(engine, params, { gallery: true }); break; }
     }
   }
   if (!scene) { const { createGameScene } = await import('./scenes/game'); scene = await createGameScene(engine, params); }

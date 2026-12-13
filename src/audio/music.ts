@@ -82,7 +82,7 @@ export class Music {
     this.out = c.createGain(); this.out.gain.value = 0;
     this.tone = c.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 16000;
     this.send = c.createGain(); this.send.gain.value = 0.35;
-    this.out.connect(this.tone); this.tone.connect(engine.musicBus); this.tone.connect(this.send); this.send.connect(engine.hallIn);
+    this.out.connect(this.tone); this.tone.connect(engine.musicBus); this.tone.connect(this.send); this.send.connect(engine.musicHall);
     for (const n of LAYERS) { const g = c.createGain(); g.gain.value = 0; g.connect(this.out); this.layer[n] = g; }
     // drone: 2 detuned saws + sine sub through a slow low-pass
     this.droneLp = c.createBiquadFilter(); this.droneLp.type = 'lowpass'; this.droneLp.frequency.value = 420; this.droneLp.Q.value = 0.9;

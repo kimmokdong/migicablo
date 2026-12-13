@@ -3,7 +3,7 @@
 // Casting model v2 (2026-12-11): there is no ultimate (원소 폭주 removed); ultCharge / ultActive stay 0.
 import { playerSlowMul } from './enemyAI';
 import { MANA } from '../data/spells/cast';
-import { DIRECTOR } from '../data/director';
+import { DIRECTOR, difficultyXpMultiplier } from '../data/director';
 import type { SimCtx, PlayerRt, Vec2 } from './ctx';
 import type { InputState, ManaSource } from './api';
 import type { ElementId } from '../data/elements';
@@ -44,11 +44,12 @@ export function createPlayer(ctx: SimCtx, ch: CharacterDef): PlayerRt {
     castPulse: 0,
     aimX: 0, aimZ: 1,
     spells: [], passives: [], relics: [],
-    rerolls: 0, banishes: 0, catalysts: 0, shards: 0,
+    rerolls: 0, banishes: 0, shards: 0,
     baseMaxHp: hp, baseMoveSpeed: speed, moveSpeed: speed,
     pickupRadius: BALANCE.pickupRadius, armor: BALANCE.playerArmor,
     dashCharges: 1, dashChargesMax: 1,
     dashT: 0, dashDirX: 0, dashDirZ: 1,
+    pushT: 0, pushVx: 0, pushVz: 0,
     contactInvT: 0, pendingLevelUps: 0, regenAcc: 0,
     lastSafeX: x, lastSafeZ: z, damageTaken: 0, standingStillT: 0,
     spellViews: [], passiveViews: [], relicViews: [],
@@ -177,6 +178,14 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
     p.dashing = 0;
   }
 
+  // 절벽 충격파도 보행과 같은 벽과 가장자리 판정을 따른다. 대시로 밀림을 끊을 수 있다.
+  if (p.dashing) p.pushT = 0;
+  if (p.pushT > 0) {
+    const step = Math.min(dt, p.pushT);
+    moveCircle(ctx, p.x, p.z, p.pushVx * step, p.pushVz * step, r, false, false, false, tmpA);
+    p.x = tmpA.x; p.z = tmpA.z; p.pushT -= step;
+  }
+
   // ---- safety: never stand in Void/Blocked (e.g. after a dev teleport)
   if (walkAt(ctx.world, p.x, p.z) === Walk.Open) { p.lastSafeX = p.x; p.lastSafeZ = p.z; }
   else {
@@ -210,13 +219,15 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
 }
 
 /** Apply damage to the player. Returns true if damage was taken (false: dash i-frames / invuln / dev invincible). */
-export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | undefined, srcX: number, srcZ: number, kind: 'contact' | 'projectile' | 'zone' | 'boss'): boolean {
+export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | undefined, srcX: number, srcZ: number, kind: 'contact' | 'projectile' | 'zone' | 'boss',
+  owner = -1, source = 'unknown', attack: string = kind): boolean {
   const p = P(ctx.player);
   if (!p.alive || !(amount > 0)) return false;
   if (ctx.dev.invincible || p.invuln > 0 || p.dashT > 0) return false;
   const armor = Math.min(BALANCE.maxArmor, Math.max(0, BALANCE.playerArmor + ctx.mods.armor));
   const dmg = amount * (1 - armor) * ((p.wardUntil ?? 0) > ctx.time ? 0.8 : 1);   // M5c Sanctuary: −20 %
   const absorbed = Math.min(p.shield, dmg);
+  ctx.hooks.onDamageProbe?.(ctx, Math.min(p.hp, dmg - absorbed), kind, owner, source, attack);
   p.shield -= absorbed;
   p.hp -= dmg - absorbed;
   p.damageTaken += dmg;
@@ -233,7 +244,6 @@ export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | u
     ctx.progress.victory = false;
     if (!p.runEndSent) { p.runEndSent = true; ctx.events.push({ t: 'runEnd', victory: false }); }
   }
-  void kind;
   return true;
 }
 
@@ -252,11 +262,11 @@ export function addShield(ctx: SimCtx, amount: number): void {
   p.shield = Math.min(p.maxHp * BALANCE.maxShieldFraction, p.shield + amount);
 }
 
-/** Add XP (after xpGain mods); increments player.pendingLevelUps as thresholds pass. */
+/** 수집 시점의 난이도·봉인 배율을 적용한다. 연구, 각인, 유물의 합산 보너스와는 곱연산이다. */
 export function addXp(ctx: SimCtx, amount: number): void {
   const p = ctx.player;
   if (!p.alive || !(amount > 0)) return;
-  p.xp += amount * (1 + ctx.mods.xpGain);
+  p.xp += amount * difficultyXpMultiplier(ctx.cfg.difficulty) * (1 + ctx.mods.xpGain);
   let guard = 0;
   while (p.xp >= p.xpNext && guard++ < 100) {
     p.xp -= p.xpNext;

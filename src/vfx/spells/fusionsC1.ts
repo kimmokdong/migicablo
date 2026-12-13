@@ -10,7 +10,7 @@
 // waterspout: a tall spinning water column (vortex mesh, alpha water + additive foam; a venom-green twin cross-fades in
 //   when data[1] = toxic), wet base, splash ring, droplets flung off the top; collapses on phase 2. spoutSlam: big splash,
 //   wet decal, ring; spoutBounce: smaller.
-// mudGolem / mudling (ALLY): a bulky mud body built from lumpy spheres (legs, torso, head, arms) with a friendly
+// mudGolem / mudling (ALLY): a jointed clay figure with stone shoulder plates and a friendly
 //   warm-blue fresnel outline and glowing blue eyes, a walking bob, arms raised before each slam with a mud fan telegraph,
 //   a taunt ripple, and a small HP bar (shared allyBar). mudPrint / mudPit: wet mud decals (pit bubbles). golemSlam: mud
 //   splash cone; golemRise / golemCollapse: mud bursts.
@@ -23,6 +23,7 @@
 //   rimeTrail [G]: a frost streak with a green venom smear. crystallize: an ice crown growing on the target.
 //   skimPass: chips + green splash; crystalBurst: shards, green cloud, ring.
 
+import { sculpt, place as placeFlow, strands, polar } from '../core/sculpt';
 import * as THREE from 'three';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
@@ -121,7 +122,7 @@ class FrozenWaveVisual extends EntityVisual {
   private body!: MeshFx; private foam!: MeshFx;
   protected onInit(s: FxState): void {
     this.endDuration = 0.25;
-    const g = arcStripGeo(Math.max(0.15, s.length) * 1.02);
+    const g = sculpt(arcStripGeo(Math.max(0.15, s.length) * 1.02), 'floe');
     this.body = this.mesh(g, WAVE, 'alpha', 1); this.foam = this.mesh(g, WAVE_FOAM, 'add', 2);
     this.body.seed = this.rng.next() * 10; this.foam.seed = this.rng.next() * 10;
     this.pose(s, 0);
@@ -149,7 +150,7 @@ class IceSheetVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.6; this.fade = 1;
     const ha = Math.round(Math.max(0.15, s.length) * 100) / 100;
-    this.sheet = this.mesh(Geo.fan(ha, 0.06, 24, 6), ICE_SHEET, 'alpha', 2); this.gloss = this.mesh(Geo.fan(ha, 0.06, 24, 6), ICE_GLOSS, 'add', 2);
+    this.sheet = this.mesh(sculpt(Geo.fan(ha, 0.06, 42, 12), 'iceShelf'), ICE_SHEET, 'alpha', 2); this.gloss = this.mesh(sculpt(Geo.fan(ha, 0.06, 42, 12), 'iceShelf'), ICE_GLOSS, 'add', 2);
     this.sheet.seed = this.rng.next() * 10; this.gloss.seed = this.rng.next() * 10;
     this.pose(s, 0);
   }
@@ -158,7 +159,7 @@ class IceSheetVisual extends EntityVisual {
     const sys = this.sys, gy = sys.ground(s.x, s.z), base = Math.atan2(s.dz, s.dx), ry = Math.PI / 2 - base, reach = Math.max(1, s.radius);
     const R = reach * smooth(0, 1, this.age / 0.8) + 0.01;          // frozen right behind the 0.8 s wave
     place(this.sheet, s.x, gy + 0.04, s.z, ry, R, 1, R); place(this.gloss, s.x, gy + 0.05, s.z, ry, R, 1, R);
-    this.sheet.alpha = 0.8 * this.fade; this.gloss.alpha = 0.9 * this.fade;
+    this.sheet.alpha = 0.51 * this.fade; this.gloss.alpha = 0.68 * this.fade;
     if (dt <= 0 || this.ending) return;
     const ha = Math.max(0.15, s.length), a = base + this.rng.range(-ha, ha), d = R * Math.sqrt(this.rng.next()), x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d;
     em.reset(); em.groundY = gy; em.at(x, gy + 0.1, z); sys.particles.point(GLINT, 10 * dt, em);
@@ -199,17 +200,24 @@ const SPOUT_MIST: PSpec = {
 const BIG_SPLASH: PSpec = { ...SPRAY, size: [0.7, 1.2], sizeEnd: 2, life: [0.5, 0.8], speed: [3, 7], gravity: 9 };
 const TOX_SPLASH: PSpec = { ...BIG_SPLASH, ramp: RAMP.venomTide, ramp0: [0.5, 0.75] };
 const WET_TINT: C3 = [0.03, 0.05, 0.08], WET_GLINT: C3 = [0.35, 0.55, 0.8];
+const OCEAN = strands(6, 48, 1.2, [0.18,0.62,0.85], [1.35,2.3,2.5], (i,u,w,p) => {
+  const swell = Math.sin(10*u+i)*0.065, r = 0.39+0.65*u*u+swell+0.026*w;
+  polar(p, i*TAU/6+u*8.2, r, u*(0.88+0.025*i)+0.028*w);
+});
+
 class WaterspoutVisual extends EntityVisual {
+  private ocean!: MeshFx;
   private col!: MeshFx; private foam!: MeshFx; private tox!: MeshFx; private wet!: Decal; private ring!: Decal; private lamp!: VLight; private fade = 1; private toxK = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.4; this.fade = 1; this.toxK = 0;
-    this.col = this.mesh(Geo.vortex(0.4, 1, 1.3, 0.05, 40, 28), SPOUT, 'alpha', 1);
-    this.tox = this.mesh(Geo.vortex(0.4, 1, 1.3, 0.05, 40, 28), SPOUT_TOX, 'alpha', 1);
-    this.foam = this.mesh(Geo.vortex(0.42, 1, 1.3, 0.05, 40, 28), SPOUT_FOAM, 'add', 2);
+    this.col = this.mesh(sculpt(Geo.vortex(0.4, 1, 1.3, 0.05, 40, 28), 'current'), SPOUT, 'alpha', 1);
+    this.tox = this.mesh(sculpt(Geo.vortex(0.4, 1, 1.3, 0.05, 40, 28), 'current'), SPOUT_TOX, 'alpha', 1);
+    this.foam = this.mesh(sculpt(Geo.vortex(0.42, 1, 1.3, 0.05, 40, 28), 'current'), SPOUT_FOAM, 'add', 2);
     this.col.seed = this.rng.next() * 10; this.foam.seed = this.rng.next() * 10; this.tox.seed = this.col.seed;
     this.wet = this.decal(DecalType.Wet); this.wet.color = WET_TINT; this.wet.color2 = WET_GLINT; this.wet.seed = this.rng.next() * 10; this.wet.fadeIn = 0.3;
     this.ring = this.decal(DecalType.GlowRing); this.ring.p2 = 0.05; this.ring.color = [0.4, 0.75, 1.2]; this.ring.fadeIn = 0.2;
     this.lamp = this.light(s.x, s.y + 2, s.z, 0.4, 0.7, 1, 0, 8, 0.2, 1);
+    this.ocean = this.threadMesh(OCEAN, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -220,15 +228,16 @@ class WaterspoutVisual extends EntityVisual {
     const top = R * 0.75, spin = this.age * 3.2;
     const hh = H * rise + 0.01; place(this.col, s.x, gy, s.z, -spin, top, hh, top); place(this.tox, s.x, gy, s.z, -spin, top, hh, top); place(this.foam, s.x, gy, s.z, -spin * 1.3, top, hh, top);
     this.col.alpha = (1 - this.toxK) * this.fade; this.tox.alpha = this.toxK * this.fade; this.foam.alpha = 0.8 * this.fade;
+    placeFlow(this.ocean, s.x, gy+0.07, s.z, top, hh, -spin, this.fade*(0.83-0.36*this.toxK));
     const w = this.wet; w.x = s.x; w.z = s.z; w.size(R * 1.15); w.p0 = 1.6; w.alpha = this.fade; w.commit();
     const g = this.ring; g.x = s.x; g.z = s.z; g.size(R); g.color[1] = lerp(0.75, 0.9, this.toxK); g.color[2] = lerp(1.2, 0.35, this.toxK); g.alpha = 0.45 * this.fade; g.commit();
     this.lamp.set(s.x, gy + 2, s.z); this.lamp.intensity = 5 * rise;
     if (dt <= 0 || this.ending) return;
     const P = sys.particles, splash = this.toxK > 0.5 ? TOX_SPLASH : SPRAY;
     em.reset(); em.groundY = gy; em.at(s.x, gy + 0.2, s.z);
-    P.orbit(splash, 18 * dt, em, R * 0.4, R * 0.8, [3, 5], [0.5, 1.5], [1.5, 3], 0, 0.3);
+    P.orbit(splash, 18 * dt, em, R * 0.4, R * 0.8, [3, 5], [0.5, 1.5], [2.6, 4.8], 0, 0.3);
     P.orbit(SPOUT_MIST, 5 * dt, em, R * 0.5, R * 0.9, [2, 3], [0.2, 0.6], [0.5, 1.5], 0, 1.5);
-    em.at(s.x, gy + H * rise * 0.95, s.z); P.ring(DROP, Math.round(40 * dt + this.rng.next()), em, top * 0.9, 1.5, 0.6, 1, 0.3);
+    em.at(s.x, gy + H * rise * 0.95, s.z); P.ring(DROP, Math.round(40 * dt + this.rng.next()), em, top * 0.9, 0.85, collapse < 1 ? -1.1 : 0.28, 0.42, 0.3);
   }
   protected override onEndUpdate(s: FxState, dt: number, t: number): void { this.fade = 1 - smooth(0, 1, t); this.pose(s, dt); }
 }
@@ -243,13 +252,13 @@ function spoutSlam(sys: VfxSystem, x: number, z: number, r: number, big: boolean
 
 // =================================================================================================== mudGolem (ally)
 const MUD: SurfacePreset = {
-  ramp: RAMP.neutral, rampLo: 0.2, rampHi: 0.5, rampGain: 1.1, intensity: 1.0, alpha: 1, dark: 1, tint: [0.95, 0.66, 0.42],
-  noiseA: [3, 3, 0.05, -0.1], chanA: 'worley', noiseB: [6, 6, 0, -0.2], chanB: 'perlin', mix: 0.5, erode: [-0.5, 0.1, 0.01, 0],
-  fresnel: [2.2, 0.7, 0, 0], displace: [0.07, 2.5, 0.4], side: 'front',
+  ramp: RAMP.neutral, rampLo: 0.39, rampHi: 0.69, rampGain: 0.84, intensity: 1.14, solid: 0.33, tint: [1.16, 0.69, 0.4],
+  noiseA: [3, 3, 0.01, -0.05], chanA: 'worley', noiseB: [9, 8, 0, -0.05], chanB: 'perlin', mix: 0.47, erode: [-0.24, 0.1, 0.01, 0],
+  fresnel: [2.2, 0.32, 0, 0], side: 'front',
 };
 const MUD_STONE: SurfacePreset = {
-  ramp: RAMP.neutral, rampLo: 0.42, rampHi: 0.68, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1, tint: [0.92, 0.92, 0.9],
-  noiseA: [4, 4, 0, 0], chanA: 'cracks', mix: 0, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, 0.3, 0, 0], side: 'front',
+  ...MUD, rampLo: 0.46, rampHi: 0.74, solid: 0.15, tint: [0.98, 0.8, 0.62],
+  noiseA: [1.6, 1.6, 0, 0], chanA: 'cracks', mix: 0.4,
 };
 const MUD_FAN: SurfacePreset = {
   ramp: RAMP.earth, rampLo: 0.15, rampHi: 0.35, intensity: 1.0, alpha: 0.5, dark: 0.8, noiseA: [3, 2, 0, -1.5], chanA: 'perlin', mix: 0,
@@ -264,68 +273,154 @@ const MUD_DRIP: PSpec = { ...MUD_BLOB, size: [0.08, 0.15], speed: [0, 0.4], grav
 const TAUNT: PSpec = { life: [0.9, 1.0], size: [1, 1], sizeEnd: 12, sprite: SPR.shockwave_thin, orient: Orient.Ground, ramp: RAMP.water, ramp0: 0.85, ramp1: 0.7, intensity: 0.6, fadeIn: 0.05, fadeOut: 0.8, priority: 3 };
 const BUBBLE: PSpec = { blend: 'alpha', life: [0.5, 0.9], size: [0.12, 0.25], sizeEnd: 0.35, speed: [0, 0.2], gravity: -0.3, sprite: SPR.bubble, ramp: RAMP.earth, ramp0: [0.35, 0.5], ramp1: 0.3, rampTex: 0.6, intensity: 1, alpha: [0.8, 0.9], fadeOut: 0.3, priority: 3 };
 const MUD_TINT: C3 = [0.09, 0.06, 0.035], MUD_GLINT: C3 = [0.32, 0.24, 0.16];
-// parts: [lx, ly, lz, sx, sy, sz] in units of R — legs ×2, torso (hunched chest), belly, head (low, forward), upper arms ×2,
-// fists ×2, embedded stones ×3
+// 다리, 가슴, 복부, 머리, 팔, 주먹, 어깨와 등의 암판. 한 부위에 딸린 작은 돌은 한 번에 그린다.
 const PARTS = [
-  -0.32, 0.28, 0, 0.26, 0.34, 0.28,   0.32, 0.28, 0, 0.26, 0.34, 0.28,
-  0, 1.0, 0, 0.74, 0.6, 0.56,         0, 0.62, 0.03, 0.52, 0.38, 0.46,      0, 1.5, 0.24, 0.27, 0.25, 0.26,
-  -0.8, 1.02, 0.06, 0.24, 0.44, 0.26, 0.8, 1.02, 0.06, 0.24, 0.44, 0.26,
-  -0.94, 0.46, 0.16, 0.31, 0.3, 0.31, 0.94, 0.46, 0.16, 0.31, 0.3, 0.31,
-  0.34, 1.18, 0.44, 0.13, 0.11, 0.1,  -0.26, 0.82, 0.42, 0.11, 0.1, 0.09,  -0.5, 1.28, 0.3, 0.1, 0.09, 0.09,
+  -0.34,0.35,0, 0.29,0.42,0.31,      0.34,0.35,0, 0.29,0.42,0.31,
+  0,1.12,0, 0.82,0.56,0.52,          0,0.71,0, 0.51,0.44,0.42,
+  0,1.56,0.32, 0.32,0.32,0.31,
+  -0.74,1.32,0, 0.29,0.48,0.31,     0.74,1.32,0, 0.29,0.48,0.31,
+  -0.99,0.51,0.32, 0.36,0.38,0.4,   0.99,0.51,0.32, 0.36,0.38,0.4,
+  -0.75,1.39,0, 0.44,0.34,0.42,     0.75,1.39,0, 0.44,0.34,0.42,
+  0,1.33,-0.37, 0.54,0.35,0.26,
 ];
-const NP = 12, NP_MINI = 9, HEAD = 4;
+const NP = PARTS.length / 6, NP_MINI = 9, HEAD = 4;
+const golemShapes: THREE.BufferGeometry[] = [];
+const DOWN = new THREE.Vector3(0, -1, 0), ARM = new THREE.Vector3();
+function golemPart(i: number): THREE.BufferGeometry {
+  if (golemShapes[i]) return golemShapes[i];
+  const positions: number[] = [], uv: number[] = [];
+  function lump(x: number, y: number, z: number, w: number, h: number, d: number, tilt = 0, detail = 0): void {
+    const stone = new THREE.IcosahedronGeometry(1, detail), v = stone.getAttribute('position'), tex = stone.getAttribute('uv');
+    const c = Math.cos(tilt), sn = Math.sin(tilt);
+    for (let k = 0; k < v.count; k++) {
+      const a = v.getX(k), b = v.getY(k), f = v.getZ(k);
+      const grain = 1 + 0.105 * Math.sin(5*a + 4*b + i) * Math.cos(6*f - 3*b);
+      const dx = a * w * grain * (i === 2 ? 1 + b*0.36 : 1), dy = b * h * grain;
+      positions.push(x + c*dx - sn*dy, y + sn*dx + c*dy, z + f*d*grain);
+      uv.push(tex.getX(k), tex.getY(k));
+    }
+    stone.dispose();
+  }
+  lump(0,0,0, 1,1,1, 0,1);
+  if (i < 2) {
+    lump(0,-0.59,0.23, 1.08,0.45,1.22, 0,1);
+    lump(0,0.16,0.72, 0.81,0.62,0.58);
+  } else if (i === HEAD) {
+    for (const side of [-1,1]) lump(side*0.47,0.32,0.75, 0.63,0.25,0.54, side*0.28);
+    lump(0,-0.5,0.57, 0.84,0.51,0.68);
+  } else if (i === 7 || i === 8) {
+    for (let j = -1; j <= 1; j++) lump(j*0.48,-0.24,0.68, 0.37,0.68,0.44, j*0.12);
+    lump(i === 7 ? 0.68 : -0.68,0.16,0.35, 0.5,0.54,0.44);
+  } else if (i === 11) {
+    // 후면에서도 드러나는 등판과 층진 퇴적암.
+    for (let k = -1; k <= 1; k++) lump(0.13*k, k*0.51, -0.68, 1-0.14*Math.abs(k), 0.37, 0.71, -0.12*k, 1);
+  } else if (i >= 9) {
+    const side = i === 9 ? -1 : 1;
+    lump(side*0.46,-0.17,-0.32, 0.8,0.62,0.98, -side*0.28);
+    lump(-side*0.21,0.64,-0.24, 0.7,0.62,0.88, -side*0.32);
+    lump(-side*0.33,0.15,0.52, 0.75,0.65,0.7, -side*0.21);
+    lump(side*0.94,0.44,-0.35, 0.47,0.93,0.63, -side*0.61,1);
+    lump(side*0.65,0.23,0.47, 0.53,0.51,0.56, -side*0.33);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+  return golemShapes[i] = g;
+}
+// 쪼개진 흉갑 틈의 물줄기가 강타를 준비하면서 밝아진다.
+const SEAMS = strands(12, 20, 0.73, [0.08,0.67,0.86], [0.37,2.1,1.85], (i,u,w,p) => {
+  const a = i*TAU/6+0.38+0.14*Math.sin(11*u+i), r = 0.12+0.82*u;
+  p.set(0.82*r*Math.cos(a)-w*0.037*Math.sin(a), 0.56*r*Math.sin(a)+w*0.037*Math.cos(a), 0.55*Math.sqrt(1-r*r));
+  if (i >= 6) {
+    const side = i%2 ? 1 : -1, t = 0.1+Math.floor((i-6)/2)*0.22;
+    p.set(side*(0.31+0.87*u+0.06*Math.sin(16*u)), t+0.22*Math.sin(3.2*u)+w*0.049, -0.98+0.83*u+0.039*w);
+  }
+});
+
 class MudGolemVisual extends EntityVisual {
+  private seams!: MeshFx;
   private parts: MeshFx[] = []; private rims: MeshFx[] = []; private fan!: MeshFx; private back!: Ribbon; private fill!: Ribbon;
-  private fade = 1; private lastFlash = 0; private sinceSlam = 0; private tauntT = 0; private small = false;
+  private fade = 1; private tauntT = 0; private small = false;
   constructor(private readonly mini = false) { super(); }
   protected onInit(s: FxState): void {
-    this.endDuration = 0.35; this.fade = 1; this.lastFlash = 0; this.sinceSlam = 0; this.tauntT = 0.3; this.small = this.mini;
+    this.endDuration = 0.35; this.fade = 1; this.tauntT = 0.3; this.small = this.mini;
     this.parts.length = this.rims.length = 0;
     const np = this.mini ? NP_MINI : NP;
     for (let i = 0; i < np; i++) {
-      const m = this.mesh(i >= 9 ? Geo.sphere(8, 6) : Geo.sphere(16, 12), i >= 9 ? MUD_STONE : MUD, 'alpha', 1); m.seed = this.rng.next() * 10; this.parts.push(m);
-      if (i === 2) { const r = this.mesh(Geo.sphere(16, 12), ALLY_RIM, 'add', 2); r.seed = m.seed; this.rims.push(r); }
+      const m = this.mesh(golemPart(i), i >= 9 || i === HEAD ? MUD_STONE : MUD, 'alpha', 1);
+      m.seed = this.rng.next() * 10; this.parts.push(m);
+      if (i === 2) {
+        const r = this.mesh(golemPart(2), ALLY_RIM, 'add', 2);
+        r.seed = m.seed; this.rims.push(r);
+      }
     }
     this.fan = this.mesh(Geo.fan(Math.PI / 4, 0.15, 16, 4), MUD_FAN, 'alpha', 2);
+    this.seams = this.threadMesh(SEAMS, 2);
     this.back = this.ribbon(1, 'alpha'); this.fill = this.ribbon(1, 'alpha'); allyBarInit(this.back, this.fill);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
-    const sys = this.sys, gy = sys.ground(s.x, s.z), R = Math.max(0.5, s.radius) * 1.45, rise = easeOut(this.age / 0.5) * this.fade;
-    const yaw = Math.atan2(s.dx || 0, s.dz || 1), c = Math.cos(yaw), sn = Math.sin(yaw);
+    const sys = this.sys, gy = sys.ground(s.x, s.z), R = Math.max(0.5, s.radius) * 1.77, rise = easeOut(this.age / 0.5) * this.fade;
+    const yaw = Math.atan2(s.dx, s.dz), c = Math.cos(yaw), sn = Math.sin(yaw);
     const flash = s.dataLen > 2 ? clamp01(s.data[2]) : 0;
-    if (flash > this.lastFlash + 0.3) this.sinceSlam = 0;
-    this.lastFlash = flash; this.sinceSlam += dt;
-    const wind = smooth(0.95, 1.45, this.sinceSlam);                 // arms rise in the last half second before the next slam
-    const strike = flash;                                             // arms down and forward during the slam flash
-    const walk = Math.sin(this.age * 7), bob = Math.abs(walk) * 0.04 * R;
-    for (let i = 0; i < this.parts.length; i++) {
+    const prep = s.data[3] || 0, down = smooth(0.69, 1, prep);
+    const wind = smooth(0, 0.64, prep) * (1 - down);
+    const strike = flash, reach = Math.max(strike, down);
+    const walk = Math.sin(this.age * 6) * clamp01(Math.hypot(s.vx, s.vz) / 3);
+    const bob = (Math.abs(walk)*0.06 + Math.sin(this.age*2.3)*0.018 - 0.12*reach) * R;
+    placeFlow(this.seams, s.x, gy+(1.12*R+bob)*rise-(1-rise)*R*0.6, s.z, R, R*rise, yaw, rise*(0.64+wind+strike));
+    // 먼저 주먹의 위치를 정한 다음 어깨에서 손목 방향으로 팔을 맞춘다.
+    for (let i = this.parts.length - 1; i >= 0; i--) {
       const o = i * 6; let lx = PARTS[o] * R, ly = PARTS[o + 1] * R, lz = PARTS[o + 2] * R;
       const sx = PARTS[o + 3] * R, sy = PARTS[o + 4] * R, sz = PARTS[o + 5] * R;
-      let rx = 0;
-      if (i < 2) { lz += (i === 0 ? walk : -walk) * 0.12 * R; }
-      else { ly += bob; }
-      if (i === 5 || i === 6) { ly += wind * 0.45 * R - strike * 0.1 * R; lz += strike * 0.25 * R; rx = -wind * 2.2 + strike * 1.0; }
-      if (i === 7 || i === 8) { ly += wind * 1.25 * R - strike * 0.25 * R; lz += wind * 0.05 * R + strike * 0.7 * R; lx *= 1 - 0.25 * wind; }
+      if (i < 2) {
+        const step = i === 0 ? walk : -walk;
+        lz += step * 0.16 * R; ly += Math.max(0, step) * R * 0.09;
+      } else ly += bob;
+      if (i === 7 || i === 8) {
+        ly += (wind * 1.46 - reach * 0.07) * R;
+        lz += (0.48 * Math.sin(Math.PI * wind) + 0.24 * wind + reach * 0.74) * R;
+        lx *= 1 - 0.22 * wind;
+      }
       const wx = s.x + lx * c + lz * sn, wz = s.z - lx * sn + lz * c, wy = gy + ly * rise - (1 - rise) * R * 0.6;
-      const m = this.parts[i].mesh; m.position.set(wx, wy, wz); m.rotation.set(rx, yaw, 0, 'YXZ'); m.scale.set(sx * rise + 0.001, sy * rise + 0.001, sz * rise + 0.001);
+      const m = this.parts[i].mesh;
+      m.position.set(wx, wy, wz); m.rotation.set(0, yaw, 0, 'YXZ');
+      m.scale.set(sx * rise + 0.001, sy * rise + 0.001, sz * rise + 0.001);
+      if (i === 5 || i === 6) {
+        ARM.copy(this.parts[i + 2].mesh.position).sub(m.position);
+        m.position.addScaledVector(ARM, 0.5); m.scale.y = ARM.length() * 0.66 + 0.001;
+        if (ARM.lengthSq() > 0) m.quaternion.setFromUnitVectors(DOWN, ARM.normalize());
+      }
       this.parts[i].alpha = this.fade;
-      if (i === 2) { const r = this.rims[0].mesh; r.position.copy(m.position); r.rotation.copy(m.rotation); r.scale.set(sx * 1.06 * rise + 0.001, sy * 1.06 * rise + 0.001, sz * 1.06 * rise + 0.001); this.rims[0].alpha = (0.7 + 0.3 * flash) * this.fade; }
+      if (i === 2) {
+        const rim = this.rims[0];
+        rim.mesh.position.copy(m.position); rim.mesh.rotation.copy(m.rotation);
+        rim.mesh.scale.copy(m.scale).multiplyScalar(1.04);
+        rim.alpha = (0.43 + 0.57 * flash) * this.fade;
+      }
     }
     // slam telegraph: a mud fan toward the facing during the wind-up
     const f = this.fan.mesh; f.position.set(s.x, gy + 0.05, s.z); f.rotation.set(0, yaw, 0, 'XYZ'); const fr = 4 * (this.small ? 0.6 : 1); f.scale.set(fr, 1, fr);
-    this.fan.alpha = Math.max(wind * 0.8, strike) * this.fade;
+    this.fan.alpha = Math.max(wind * 0.8, reach) * this.fade;
     const hp = s.dataLen > 0 ? s.data[0] : 1, head = gy + (PARTS[HEAD * 6 + 1] + 0.75) * R * rise;
     allyBarPose(this.back, this.fill, s.x, head, s.z, this.small ? 0.7 : 1.1, hp, rise * (this.ending ? 0 : 1));
     if (dt <= 0 || this.ending) return;
     // eyes: two warm-blue points on the head front
     em.reset(); em.groundY = gy;
     for (let k = -1; k <= 1; k += 2) {
-      const lx = k * 0.11 * R, ly = (PARTS[HEAD * 6 + 1] + 0.04) * R + bob, lz = (PARTS[HEAD * 6 + 2] + 0.24) * R;
-      em.at(s.x + lx * c + lz * sn, gy + ly * rise, s.z - lx * sn + lz * c); em.size = this.small ? 0.7 : 1; sys.particles.point(EYE, 1, em);
+      const lx = k * 0.13 * R, ly = (PARTS[HEAD * 6 + 1] + 0.04) * R + bob, lz = (PARTS[HEAD * 6 + 2] + 0.33) * R;
+      em.at(s.x + lx * c + lz * sn, gy + ly * rise, s.z - lx * sn + lz * c); em.size = this.small ? 1.2 : 2.1; sys.particles.point(EYE, 1, em);
     }
-    em.size = 1; em.at(s.x, gy + R * 0.9, s.z); sys.particles.sphere(MUD_DRIP, 9 * dt, em, R * 0.6, 0);
+    em.size = this.small ? 1.1 : 2.15;
+    for (let hand = 7; hand <= 8; hand++) {
+      const pos = this.parts[hand].mesh.position;
+      em.at(pos.x, pos.y, pos.z);
+      sys.particles.sphere(DROP, (5 + 27 * strike) * dt, em, R * 0.15, 0.3);
+      sys.particles.sphere(MUD_DRIP, 6 * dt, em, R * 0.1);
+    }
+    em.at(s.x, gy + 0.12, s.z);
+    if (strike > 0.2) sys.particles.ring(DROP, 75 * strike * dt, em, R * 0.68, 1, 1.3);
     this.tauntT -= dt;
     if (this.tauntT <= 0 && !this.small) { this.tauntT = 2; em.at(s.x, gy + 0.06, s.z); sys.particles.point(TAUNT, 1, em); }
   }
@@ -376,17 +471,34 @@ const RB: ReadonlyArray<readonly [C3, C3]> = [
   [[0.75, 0.05, 0.05], [1.4, 0.55, 0.45]], [[0.8, 0.35, 0.02], [1.4, 0.9, 0.4]], [[0.75, 0.65, 0.02], [1.4, 1.35, 0.55]],
   [[0.1, 0.6, 0.12], [0.6, 1.4, 0.6]], [[0.02, 0.45, 0.75], [0.5, 1.1, 1.5]], [[0.12, 0.12, 0.75], [0.6, 0.6, 1.5]], [[0.45, 0.08, 0.7], [1.1, 0.6, 1.5]],
 ];
-const MAXRAY = 9, MAXSEC = 4;
+const MAXRAY = 11, MAXSEC = 4; // 비가 오면 아홉 줄기에서 두 줄기가 추가된다.
 const DAZZLE_STAR: PSpec = { life: [0.25, 0.35], size: [0.9, 1.2], sizeEnd: 0.4, sprite: SPR.star_4pt, rot: [0, 6.28], ramp: RAMP.light, ramp0: 0.95, ramp1: 0.85, intensity: [1.8, 2.2], fadeIn: 0.02, priority: 1 };
 const PRISM_SPARK: PSpec = { life: [0.3, 0.5], size: [0.06, 0.1], speed: [0.5, 1.5], gravity: -0.5, sprite: SPR.magic_sparkle_1, ramp: RAMP.light, ramp0: [0.8, 0.95], ramp1: 0.7, intensity: [1.5, 2], fadeOut: 0.5, priority: 3 };
+const CAUSTICS = strands(5, 32, 0.9, [0.33,0.74,1.35], [2.1,1.4,0.65], (i,u,w,p) => {
+  const a = i*TAU/5+u*2.8, r = 0.64+0.63*u+0.039*w;
+  p.set(r*Math.cos(a), r*Math.sin(a), 0.54*Math.cos(u*Math.PI)+w*0.04);
+});
+
 class RainbowLensVisual extends EntityVisual {
+  private caustics!: MeshFx;
   private lensM!: MeshFx; private rim!: MeshFx; private bands: Ribbon[] = []; private cores: Ribbon[] = []; private sec: Ribbon[] = []; private lamp!: VLight; private fade = 1;
+  private ripples: Ribbon[] = []; private inlet!: Ribbon;
   protected onInit(s: FxState): void {
     this.endDuration = 0.2; this.fade = 1; this.bands.length = this.cores.length = this.sec.length = 0;
     this.lensM = this.mesh(Geo.sphere(20, 14), LENS, 'alpha', 1); this.rim = this.mesh(Geo.sphere(20, 14), LENS_RIM, 'add', 2);
-    for (let i = 0; i < MAXRAY; i++) {
-      const b = this.ribbon(1, 'alpha'); b.tex = RibbonTex.Plain; b.coreWidth = 0.45; b.taper0 = 0.6; b.taper1 = 0.9; this.bands.push(b);
-      const c = this.ribbon(2); c.tex = RibbonTex.Plain; c.coreWidth = 0.3; c.taper0 = 0.6; c.taper1 = 0.9; this.cores.push(c);
+    this.caustics = this.threadMesh(CAUSTICS, 2);
+    this.ripples.length = 0;
+    this.inlet = this.ribbon(1);
+    this.inlet.halo = [0.08, 0.58, 1.15]; this.inlet.core = [0.94, 1.75, 1.95];
+    for (let i = 0; i < 2; i++) {
+      const r = this.ribbon(2);
+      r.n = 35; r.halo = [0.07, 0.4, 0.69]; r.core = [0.31, 0.77, 0.86]; r.coreWidth = 0.24;
+      r.tex = RibbonTex.Wind; r.scroll = 2; r.noise = 0.23;
+      this.ripples.push(r);
+    }
+    for (let i = 0; i < Math.min(MAXRAY, s.data[0] || 5); i++) {
+      const b = this.ribbon(1, 'alpha'); b.coreWidth = 0.035; b.noise = 0.1; b.scroll = 2.2; this.bands.push(b);
+      const c = this.ribbon(2); c.coreWidth = 0.26; c.taper0 = 0.55; this.cores.push(c);
     }
     for (let i = 0; i < MAXSEC; i++) { const r = this.ribbon(2, 'alpha'); r.tex = RibbonTex.Plain; r.coreWidth = 0.4; r.taper0 = 1; r.taper1 = 0.5; this.sec.push(r); }
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.95, 0.85, 0, 7, 0.1, 1);
@@ -396,19 +508,56 @@ class RainbowLensVisual extends EntityVisual {
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z), ly = gy + 1.2, pw = this.fade * easeOut(this.age / 0.15) * (s.phase >= 2 ? 0.5 : 1);
     const base = Math.atan2(s.dz, s.dx), yaw = Math.atan2(s.dx, s.dz), L = Math.max(2, s.length), spread = Math.max(0.05, s.radius);
-    const n = Math.min(MAXRAY, s.dataLen > 0 ? Math.round(s.data[0]) : 5);
-    this.lensM.mesh.position.set(s.x, ly, s.z); this.lensM.mesh.rotation.set(0, yaw, 0, 'XYZ'); this.lensM.mesh.scale.set(0.75, 0.75, 0.2);
-    this.rim.mesh.position.set(s.x, ly, s.z); this.rim.mesh.rotation.set(0, yaw, 0, 'XYZ'); this.rim.mesh.scale.set(0.8, 0.8, 0.24);
-    this.lensM.alpha = pw; this.rim.alpha = pw;
-    for (let k = 0; k < MAXRAY; k++) {
+    const n = this.bands.length, swell = 1 + 0.085 * Math.sin(this.age * TAU * 2);
+    place(this.lensM, s.x, ly, s.z, yaw, 1.06 * swell, 1.12 / swell, 0.59);
+    place(this.rim, s.x, ly, s.z, yaw, 1.12 * swell, 1.18 / swell, 0.62);
+    this.lensM.alpha = pw * 0.67; this.rim.alpha = pw * 0.78;
+    placeFlow(this.caustics, s.x, ly, s.z, swell, 1.09/swell, yaw, pw);
+    const feed = this.inlet;
+    feed.n = 12; feed.width = 0.39; feed.alpha = pw;
+    for (let j = 0; j < feed.n; j++) {
+      const u = j / (feed.n-1), a = 4*u - this.age*6, wave = 0.23 * Math.sin(Math.PI*u);
+      feed.setPoint(j, lerp(sys.focus.x,s.x,u) + s.dz*wave*Math.cos(a), ly + wave*Math.sin(a),
+        lerp(sys.focus.z,s.z,u) - s.dx*wave*Math.cos(a));
+    }
+    feed.commit();
+    // 굴절된 물결의 마루가 스펙트럼을 타고 시전 방향으로 흘러간다.
+    const front = (this.age * 0.86) % 1;
+    for (let i = 0; i < this.ripples.length; i++) {
+      const r = this.ripples[i], u = (front + i*0.5) % 1, d = L*u;
+      for (let j = 0; j < r.n; j++) {
+        const v = j / (r.n-1), a = base + (v*2 - 1)*spread;
+        r.setPoint(j, s.x + d*Math.cos(a), ly - u*0.65 + 0.5*Math.sin(u*Math.PI) + 0.12*Math.sin(v*11 - this.age*5), s.z + d*Math.sin(a));
+        r.pw[j] = 0.05 + Math.sin(Math.PI*v);
+      }
+      r.width = 0.28; r.alpha = pw*0.56*Math.sin(u*Math.PI); r.commit();
+    }
+    for (let k = 0; k < n; k++) {
       const b = this.bands[k], c = this.cores[k];
-      if (k >= n) { b.n = c.n = 0; b.alpha = c.alpha = 0; b.commit(); c.commit(); continue; }
-      const a = base + (n === 1 ? 0 : (k / (n - 1) - 0.5) * 2 * spread), col = RB[n === 1 ? 3 : Math.round((k / (n - 1)) * 6)];
+      const t = n === 1 ? 0.5 : k/(n-1), a = base - (2*t - 1)*spread;
+      const idx = Math.min(5, Math.floor(t*6)), mix = t*6 - idx;
+      for (let j = 0; j < 3; j++) {
+        b.halo[j] = c.halo[j] = lerp(RB[idx][0][j], RB[idx+1][0][j], mix);
+        b.core[j] = c.core[j] = lerp(RB[idx][1][j], RB[idx+1][1][j], mix);
+      }
       const ex = s.x + Math.cos(a) * L, ez = s.z + Math.sin(a) * L, ey = sys.ground(ex, ez) + 0.55;
       const sx = s.x + Math.cos(a) * 0.3, sz = s.z + Math.sin(a) * 0.3;
-      b.halo = col[0] as C3; b.core = col[1] as C3; c.halo = col[0] as C3; c.core = col[1] as C3;
-      b.setPoint(0, sx, ly, sz); b.setPoint(1, ex, ey, ez); b.n = 2; b.width = 0.16; b.alpha = 0.85 * pw; b.commit();
-      c.setPoint(0, sx, ly, sz); c.setPoint(1, ex, ey, ez); c.n = 2; c.width = 0.06; c.alpha = 0.8 * pw; c.commit();
+      b.n = c.n = 23;
+      for (let j = 0; j < b.n; j++) {
+        const u = j / (b.n-1), swell = Math.sin(Math.PI*u);
+        const refract = Math.sin(u*8 - this.age*5 + k*0.53) * swell, wave = 0.12 * refract;
+        const x = sx + (ex - sx)*u - Math.sin(a)*wave, z = sz + (ez - sz)*u + Math.cos(a)*wave;
+        const y = ly + (ey - ly)*u + 0.46*swell + wave;
+        b.setPoint(j,x,y,z); c.setPoint(j,x,y+0.11*Math.sin(u*13-this.age*7+k),z);
+        b.pw[j] = (0.18 + 0.73*u + 0.47*swell) * (1 + 0.13*refract) * (1 - 0.64*smooth(0.77, 1, u));
+        c.pw[j] = (0.85 + 2.3*Math.max(0, 1 - Math.abs(u - front)*10)) * (1 - 0.78*smooth(0.89, 1, u));
+      }
+      b.width = 2*L*spread / Math.max(1,n - 1); c.width = 0.21;
+      b.alpha = 0.53 * pw; c.alpha = 0.72 * pw; b.commit(); c.commit();
+      if (dt > 0 && !this.ending) {
+        em.reset().at(ex, ey, ez); em.size = 1.8;
+        sys.particles.sphere(PRISM_SPARK, 8*dt, em, 0.31);
+      }
     }
     const ns = Math.min(MAXSEC, s.dataLen > 2 ? Math.round(s.data[2]) : 0);
     for (let k = 0; k < MAXSEC; k++) {
@@ -416,9 +565,9 @@ class RainbowLensVisual extends EntityVisual {
       if (k >= ns || s.dataLen < 7 + 4 * k) { r.n = 0; r.alpha = 0; r.commit(); continue; }
       const x0 = s.data[3 + 4 * k], z0 = s.data[4 + 4 * k], x1 = s.data[5 + 4 * k], z1 = s.data[6 + 4 * k], col = RB[(k * 2 + 1) % 7];
       r.halo = col[0] as C3; r.core = col[1] as C3;
-      r.setPoint(0, x0, sys.ground(x0, z0) + 0.3, z0); r.setPoint(1, x1, sys.ground(x1, z1) + 0.5, z1); r.n = 2; r.width = 0.1; r.alpha = 0.75 * pw; r.commit();
+      r.setPoint(0, x0, sys.ground(x0, z0) + 0.3, z0); r.setPoint(1, x1, sys.ground(x1, z1) + 0.5, z1); r.n = 2; r.width = 0.21; r.alpha = 0.75 * pw; r.commit();
     }
-    this.lamp.set(s.x, ly, s.z); this.lamp.intensity = 4 * pw;
+    this.lamp.set(s.x, ly, s.z); this.lamp.intensity = 9 * pw;
     if (dt <= 0 || this.ending) return;
     em.reset(); em.groundY = gy; em.at(s.x, ly, s.z); sys.particles.sphere(PRISM_SPARK, 14 * dt, em, 0.5, 0);
   }
@@ -438,27 +587,40 @@ const TIDE_RING: SurfacePreset = {
 const TIDE_FOAM: SurfacePreset = { ...WAVE_FOAM, maskV: [0.3, 0.5, 0.6, 0.85], noiseA: [12, 1, 0.8, 0] };
 const CURRENT: PSpec = { life: [0.5, 0.8], size: [0.3, 0.5], sprite: SPR.wind_streak_2, orient: Orient.Stretch, stretch: 0.08, ramp: RAMP.water, ramp0: [0.7, 0.9], ramp1: 0.6, intensity: [1.1, 1.4], fadeIn: 0.15, fadeOut: 0.5, priority: 3 };
 const NRING = 3;
+const UNDERTOW = strands(9, 30, -0.75, [0.1,0.34,0.57], [0.67,1.7,2.2], (i,u,w,p) => {
+  const crest = Math.sin(Math.PI*u);
+  polar(p, i*TAU/9+1.6*u+0.04*w, 0.16+0.85*u, crest*(0.39+0.24*Math.cos(8*u+i))+0.12*w);
+});
+
 class TidalLockVisual extends EntityVisual {
+  private undertow!: MeshFx;
   private rings: MeshFx[] = []; private foams: MeshFx[] = []; private wet!: Decal; private edge!: Decal; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.5; this.fade = 1; this.rings.length = this.foams.length = 0;
     for (let i = 0; i < NRING; i++) {
-      const m = this.mesh(Geo.ring(0.86, 64, 3), TIDE_RING, 'alpha', 2); m.seed = this.rng.next() * 10; this.rings.push(m);
-      const f = this.mesh(Geo.ring(0.86, 64, 3), TIDE_FOAM, 'add', 2); f.seed = m.seed; this.foams.push(f);
+      const m = this.mesh(sculpt(Geo.ring(0.86, 64, 6), 'eddy'), TIDE_RING, 'alpha', 2); m.seed = this.rng.next() * 10; this.rings.push(m);
+      const f = this.mesh(sculpt(Geo.ring(0.86, 64, 6), 'eddy'), TIDE_FOAM, 'add', 2); f.seed = m.seed; this.foams.push(f);
     }
     this.wet = this.decal(DecalType.Wet); this.wet.color = WET_TINT; this.wet.color2 = WET_GLINT; this.wet.seed = this.rng.next() * 10; this.wet.fadeIn = 0.3;
     this.edge = this.decal(DecalType.GlowRing); this.edge.p2 = 0.04; this.edge.color = [0.35, 0.6, 1.1]; this.edge.fadeIn = 0.3;
+    this.undertow = this.threadMesh(UNDERTOW, 2);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z), R = Math.max(2, s.radius), ebb = s.phase >= 1, prog = s.dataLen > 0 ? clamp01(s.data[0]) : 0;
     const pw = this.fade * easeOut(this.age / 0.4);
+    placeFlow(this.undertow, s.x, gy+0.14, s.z, R, 1.27, this.age*0.36, pw*(0.45+0.55*Math.sin(Math.PI*prog)));
+    this.undertow.u.uFilament.value.w = ebb ? 0.75 : -0.75;
     for (let k = 0; k < NRING; k++) {
       // each ring sweeps the field once per phase: inward during the flow, outward during the ebb
       const u = (prog + k / NRING) % 1, rr = R * (ebb ? 0.15 + 0.9 * u : 1.05 - 0.9 * u), a = Math.sin(Math.PI * u);
       const ry = this.age * (ebb ? -0.2 : 0.2); place(this.rings[k], s.x, gy + 0.06, s.z, ry, rr, 1, rr); place(this.foams[k], s.x, gy + 0.065, s.z, ry, rr, 1, rr);
-      this.rings[k].alpha = a * pw; this.foams[k].alpha = a * 0.8 * pw;
+      this.rings[k].alpha = a * pw * 0.64; this.foams[k].alpha = a * 0.72 * pw;
+      if (dt > 0 && !this.ending) {
+        em.reset().at(s.x, gy + 0.21, s.z); em.groundY = gy; em.size = 1.75;
+        sys.particles.ring(DROP, 38 * a * dt * pw, em, rr, ebb ? 1.5 : -1.5, 1.1, 0.25, 0.12);
+      }
     }
     const w = this.wet; w.x = s.x; w.z = s.z; w.size(R); w.p0 = 1.3; w.alpha = 0.8 * pw; w.commit();
     const e = this.edge; e.x = s.x; e.z = s.z; e.size(R); e.alpha = 0.4 * pw; e.commit();
@@ -496,7 +658,7 @@ class RimeSkimmerVisual extends EntityVisual {
   private body!: MeshFx; private rim!: MeshFx; private frost!: Ribbon; private venom!: Ribbon;
   protected onInit(s: FxState): void {
     this.endDuration = 0.05;
-    this.body = this.mesh(Geo.shard(0.45, 4, 0.55), GLIDER, 'alpha', 1); this.rim = this.mesh(Geo.shard(0.45, 4, 0.55), GLIDER_RIM, 'add', 2);
+    this.body = this.mesh(sculpt(Geo.shard(0.45, 8, 0.55), 'fluke'), GLIDER, 'alpha', 1); this.rim = this.mesh(sculpt(Geo.shard(0.45, 8, 0.55), 'fluke'), GLIDER_RIM, 'add', 2);
     const f = this.frost = this.ribbon(2, 'alpha'); f.facing = Facing.Ground; f.tex = RibbonTex.Plain; f.halo = FROST_H; f.core = FROST_C; f.coreWidth = 0.5; f.taper0 = 1; f.taper1 = 0;
     const v = this.venom = this.ribbon(2, 'alpha'); v.facing = Facing.Ground; v.tex = RibbonTex.Plain; v.halo = VEN_H; v.core = VEN_C; v.coreWidth = 0.4; v.taper0 = 1; v.taper1 = 0;
     this.pose(s, 0);
@@ -504,14 +666,14 @@ class RimeSkimmerVisual extends EntityVisual {
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
     const sys = this.sys, gy = sys.ground(s.x, s.z), mini = s.dataLen > 1 && s.data[1] > 0.5, k = mini ? 0.65 : 1, yaw = Math.atan2(s.dx, s.dz);
-    const live = this.ending ? 0 : 1, y = gy + 0.35 + 0.05 * Math.sin(this.age * 14);
+    const live = this.ending ? 0 : 1, y = gy + 0.65 + 0.14 * Math.sin(this.age * 14);
     const roll = Math.sin(this.age * 9) * 0.25;
-    this.body.mesh.position.set(s.x, y, s.z); this.body.mesh.rotation.set(0, yaw, roll, 'YXZ'); this.body.mesh.scale.set(1.5 * k, 0.45 * k, 1.6 * k);
-    this.rim.mesh.position.set(s.x, y, s.z); this.rim.mesh.rotation.set(0, yaw, roll, 'YXZ'); this.rim.mesh.scale.set(1.55 * k, 0.5 * k, 1.65 * k);
+    this.body.mesh.position.set(s.x, y, s.z); this.body.mesh.rotation.set(0, yaw, roll, 'YXZ'); this.body.mesh.scale.set(1.8 * k, 0.56 * k, 1.9 * k);
+    this.rim.mesh.position.set(s.x, y, s.z); this.rim.mesh.rotation.set(0, yaw, roll, 'YXZ'); this.rim.mesh.scale.set(1.86 * k, 0.62 * k, 1.97 * k);
     this.body.alpha = live; this.rim.alpha = 0.85 * live;
     if (!this.ending) {
-      this.frost.trailPush(s.x, gy + 0.05, s.z, 0.25, 24); this.frost.width = 0.45 * k; this.frost.alpha = 0.85; this.frost.commit();
-      this.venom.trailPush(s.x, gy + 0.06, s.z, 0.25, 24); this.venom.width = 0.16 * k; this.venom.alpha = 0.9; this.venom.commit();
+      this.frost.trailPush(s.x+0.65*k*s.dz, gy+0.09, s.z-0.65*k*s.dx, 0.25, 24); this.frost.width = 0.45 * k; this.frost.alpha = 0.85; this.frost.commit();
+      this.venom.trailPush(s.x-0.65*k*s.dz, gy+0.12, s.z+0.65*k*s.dx, 0.25, 24); this.venom.width = 0.16 * k; this.venom.alpha = 0.9; this.venom.commit();
     }
     if (dt <= 0 || !live) return;
     em.reset(); em.groundY = gy; em.at(s.x, y, s.z); sys.particles.point(VEN_DROP, 20 * dt, em); sys.particles.point(ICE_CHIP, 10 * dt, em);
@@ -530,7 +692,7 @@ class RimeTrailVisual extends EntityVisual {
   protected onUpdate(s: FxState): void { this.pose(s); }
   private pose(s: FxState): void {
     const L = Math.max(0.5, s.length), cx = s.x + s.dx * L * 0.5, cz = s.z + s.dz * L * 0.5, rot = Math.atan2(-s.dx, s.dz), r = Math.max(0.3, s.radius);
-    const f = this.frost; f.x = cx; f.z = cz; f.hx = r * 1.1; f.hz = L * 0.5 + r; f.rot = rot; f.p0 = 1; f.alpha = 0.9 * this.fade; f.commit();
+    const f = this.frost; f.x = cx; f.z = cz; f.hx = r * 1.1; f.hz = L * 0.5 + r; f.rot = rot; f.p0 = 1; f.alpha = 0.62 * this.fade; f.commit();
     const v = this.venom; v.x = cx; v.z = cz; v.hx = r * 0.45; v.hz = L * 0.5 + r * 0.6; v.rot = rot; v.p0 = 2; v.alpha = this.fade; v.commit();
   }
   protected override onEndUpdate(s: FxState, _dt: number, t: number): void { this.fade = 1 - t; this.pose(s); }

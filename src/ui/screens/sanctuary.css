@@ -1,0 +1,81 @@
+.sanctuary-title {
+  cursor: pointer; justify-content: center; color: #ffedc3; text-shadow: 0 2px 5px #170e22;
+  background: linear-gradient(#10091d88,transparent 48%,#10091d04 60%,#10091d99);
+}
+.sanctuary-title .title-brand { position:absolute; top:9%; width:min(42rem,82vw); }
+.sanctuary-title .title-wordmark { width:100%; }
+@media (min-aspect-ratio: 4/3) {
+  .sanctuary-title.has-tower .title-brand { left:6%; top:12%; width:min(39rem,44vw); }
+}
+.sanctuary-title .title-sub { font:600 1.25rem var(--font-display); letter-spacing:.48em; }
+.enter-sanctuary,.sanctum button {
+  cursor:pointer; border:0; color:#fff1ce; background:none; text-shadow:0 1px 4px #0a0718,0 1px 8px #0a0718;
+  font:600 1.05rem var(--font-display);
+}
+.enter-sanctuary {
+  position:absolute; bottom:10%; padding:1.15rem 5rem; letter-spacing:.19em;
+  font-size:1.35rem; white-space:nowrap; outline:none!important;
+  background:linear-gradient(90deg,transparent,#120a23bb 32% 68%,transparent);
+  animation:sanctum-pulse 3s infinite ease-in-out;
+}
+.enter-sanctuary::before,.enter-sanctuary::after { content:'✦'; margin:0 1.2rem; color:#edc27c; }
+@keyframes sanctum-pulse { 50% {color:#e3c48e; text-shadow:0 0 12px #ffc25a;} }
+.screen.sanctum { animation:sanctum-arrive 1.3s ease-out both; }
+@keyframes sanctum-arrive { 0%,28% {opacity:0} 100% {opacity:1} }
+.sanctum-heading,.sanctum .sanctum-wallet,.sanctum .sanctum-use,.sanctum-keys {
+  position:absolute; left:50%; transform:translateX(-50%); color:#ffe3a8; text-align:center;
+  background:linear-gradient(90deg,transparent,#140f21db 20% 80%,transparent);
+  text-shadow:0 2px 4px #100821; white-space:nowrap;
+}
+.sanctum-heading { top:0; padding:1rem 4rem .45rem; font-size:1.5rem; letter-spacing:.13em; }
+.sanctum-heading .divider { width:15rem; margin-top:.3rem; }
+.sanctum .sanctum-wallet { right:1%; top:1rem; left:auto; transform:none; padding:.35rem 2.4rem; display:flex; align-items:center; gap:.6rem; font-size:1.4rem; }
+.sanctum-wallet svg { width:1.6rem; height:1.6rem; }
+.sanctum .sanctum-use { bottom:13%; padding:.55rem 3rem; font-size:1.24rem; letter-spacing:.08em; }
+.sanctum kbd { border:1px solid #caa567bb; border-radius:.24rem; font:600 .94em var(--font-latin-display); color:#ffda91; padding:.02em .33em; margin-right:.5rem; background:#15112499; }
+.sanctum-keys { bottom:1%; display:flex; justify-content:center; padding:.45rem 6rem; background:linear-gradient(90deg,transparent,#140f21db 12% 88%,transparent); }
+.sanctum-keys button { font:500 .95rem var(--font-body); padding:.35rem .67rem; color:#ece0ca; }
+.sanctum-keys button:disabled { cursor:default; opacity:1; filter:none; }
+.sanctum-keys button:last-child { color:#ffd88f; }
+.sanctum .site-marker { position:absolute; transform:translate(-50%,-100%); white-space:nowrap; font-size:.96rem; padding:.3rem .8rem; }
+.site-marker:after { content:''; display:block; width:.5rem; height:.5rem; margin:.35rem auto 0; transform:rotate(45deg); background:#654381; border:1.5px solid #ffe2a4; box-shadow:0 0 5px #180d31; }
+.site-marker span { display:block; padding:.15rem 1.55rem; letter-spacing:.08em; background:linear-gradient(90deg,transparent,#181026bc 23% 77%,transparent); }
+.site-marker:not([data-site=portal]):not(:hover) span { opacity:0; }
+.sanctum button:not(:disabled):hover { color:white; text-shadow:0 0 6px #ffd479; }
+.sanctum-panel { width:min(92vw,32rem); }
+.sanctum-panel .panel-body { display:grid; padding:1rem 2rem; }
+.sanctum-panel .menu-item { width:100%; justify-content:space-between; font-size:1.16rem; }
+.sanctum-panel .caption { max-width:55%; overflow:hidden; text-overflow:ellipsis; }
+.sanctum-progress { color:#ebd4a8; text-align:center; padding:.8rem 0; }
+@media(max-aspect-ratio: 1/1) {
+  .sanctum-keys {width:100%;flex-wrap:wrap;padding:0;background:#141025a6}
+  .sanctum-keys button { font-size:.83rem; }
+  .sanctum .sanctum-wallet {right:0;padding:.35rem 1rem;}
+  .sanctum-heading {left:0;transform:none;padding:1rem;}
+  .sanctum-heading .divider {width:11rem;}
+  .sanctum .sanctum-use {bottom:19%}
+}
+@media(prefers-reduced-motion:reduce){.screen.sanctum,.enter-sanctuary{animation:none}}
+.sanctum-use small { margin-left:.8rem; padding-left:.8rem; border-left:1px solid #af945c; font:500 .95rem var(--font-body); color:#efdfc4; }
+.forge-screen { justify-content:flex-end; align-items:center; padding-right:4vw; background:linear-gradient(90deg,transparent 38%,#0c07164a 60%,#10091f9c); }
+.forge-panel { width:min(30rem,42vw); max-height:93vh; padding:1.7rem 2rem; text-align:center; background:linear-gradient(#271f36f5,#100b1bfa); border:1px solid #b8995f; box-shadow:0 1rem 5rem #10091980; }
+.forge-panel header,.forge-shards,.forge-option { display:flex; align-items:center; }
+.forge-panel header { justify-content:space-between; margin-bottom:.65rem; }
+.forge-panel h2 { font-size:1.8rem; margin:0; }
+.forge-shards { gap:.45rem; font-size:1.24rem; color:#f9dfa8; }
+.forge-shards svg { width:1.28rem; height:1.28rem; }
+.forge-panel p { margin:.95rem 0; line-height:1.55; }
+.forge-option { width:100%; padding:.93rem .96rem; gap:.92rem; border:1px solid transparent; border-bottom-color:#b8995f3d; color:#f8ebda; font:600 1.12rem var(--font-display); }
+.forge-option i { width:.74rem; height:.74rem; transform:rotate(45deg); background:var(--gem); box-shadow:0 0 .72rem var(--gem); border:1px solid #fff7; }
+.forge-option[aria-pressed=true],.forge-option:hover { background:linear-gradient(90deg,#dbb67322,#dbb67308); border-color:#d9b46e; }
+.forge-option small { margin-left:auto; color:var(--gold-hi); font:500 .95rem var(--font-body); }
+.forge-detail { color:#f8d999; min-height:3.1em; }
+.forge-install { width:100%; }
+.forge-note { margin:.65rem 0 1rem; color:var(--text-2); font-size:.92rem; }
+@media (max-aspect-ratio:1/1) {
+  .forge-screen { justify-content:center; align-items:flex-end; padding:0 0 2vh; }
+  .forge-panel { width:94%; max-height:54vh; padding:.8rem; }
+  .forge-options { display:grid; grid-template-columns:1fr 1fr; }
+  .forge-option { font-size:.95rem; padding:.66rem; }
+  .forge-option small { font-size:.8rem; }
+}

@@ -18,7 +18,7 @@ import { EF } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
 import { queryCapsule } from '../../spatial';
 import { worldReaction, spawnPuddle, weatherMul } from '../../environment';
-import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx } from '../common';
+import { CAST, fxSpec, hitCapsule, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx } from '../common';
 
 const Q = new Int32Array(2048);
 const START = 1;                 // the wall starts 1 m in front of the player
@@ -65,10 +65,8 @@ registerSpellFx('tidalWave', (ctx, f) => {
     }
   }
   const d = Math.min(reach, START + speed * f.age);
-  f.data[0] = d;
-  // M3 greatTsunami: when the primary wall reaches its end, a BACKWASH wave runs back toward the origin for `backwash` m
-  // (dmg × backDmg, drags what it meets back along the path; data[2] = 2). Base tidalWave rows have no `backwash`.
-  if (p.backwash && f.data[2] === 0 && f.n[10] === 0 && d >= reach - 1e-6) { f.n[10] = 1; backwash(ctx, f, p); }
+  // 기본 해일의 두 번째 파도와 달리, 최대 사거리에서 한 번만 부서지고 돌아온다.
+  const breaks = p.backwash && f.data[2] === 0 && !f.n[10] && d >= reach - 1e-6;
   f.x = f.n[0] + f.dx * d; f.z = f.n[1] + f.dz * d;
   f.power = envelope(f.age, f.life, 0.08, 0.2);
   const moving = d < reach - 1e-6;
@@ -97,6 +95,17 @@ registerSpellFx('tidalWave', (ctx, f) => {
     const want = speed * m;
     const along = e.kx[i] * f.dx + e.kz[i] * f.dz;
     if (along < want) { e.kx[i] += (want - along) * f.dx; e.kz[i] += (want - along) * f.dz; }
+  }
+  if (breaks) {
+    f.n[10] = 1;
+    f.data[3] = 1;
+    const impact = fxSpec(f, f.dmg * (p.breaker ?? 1));
+    impact.groundOnly = false;
+    impact.status = 'wet'; impact.statusDur = p.wet ?? 4; impact.statusPower = 1;
+    hitCapsule(ctx, f.x - px * hw, f.z - pz * hw, f.x + px * hw, f.z + pz * hw, f.length, impact, null);
+    ctx.events.push({ t: 'burst', kind: 'tsunamiBreak', x: f.x, y: f.y, z: f.z,
+      radius: hw, dx: f.dx, dz: f.dz, elements: f.elements, power: 1 });
+    backwash(ctx, f, p);
   }
   // puddles in the wake
   const every = p.puddleEvery ?? 6;

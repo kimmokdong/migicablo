@@ -27,7 +27,10 @@ export interface SurfacePreset {
   fresnel?: readonly [number, number, number, number];  // power, rim brightness boost, rim alpha fade, centre alpha fade
   maskV?: readonly [number, number, number, number];    // alpha × smoothstep(a,b,v) × (1 − smoothstep(c,d,v))
   tint?: readonly [number, number, number];
+  solid?: number; // 입체 표면의 반사광 세기. 생략하면 기존 발광 이펙트.
   displace?: readonly [number, number, number];         // amp (m, object space), noise scale, scroll speed
+  surf?: boolean; // 물결의 마루와 거품을 같은 위상으로 흔든다.
+  filament?: readonly [number, number, number, number]; // 끝쪽 색과 초당 이동 주기
   side?: 'double' | 'front' | 'back';
   dark?: number;                                        // alpha pool: occlusion strength (1 = opaque where a = 1)
   heatV?: readonly [number, number];                    // heat × mix(bottom, top, v): hot base, cooler top
@@ -36,7 +39,7 @@ export interface SurfacePreset {
 
 const VERT = /* glsl */ `
 ${VFX_COMMON}
-uniform vec4 uDisplace; uniform vec4 uSway; uniform float uSeed;
+uniform vec4 uDisplace; uniform vec4 uSway; uniform float uSeed; uniform float uSolid;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main() {
   vUv = uv;
@@ -45,25 +48,48 @@ void main() {
     float n = texture2D(tNoise, uv * uDisplace.y + vec2(uSeed, -uVfxTime * uDisplace.z)).r - 0.5;
     p += normal * n * uDisplace.x;
   }
+  if (uDisplace.w > 0.5) {
+    float crest = smoothstep(0.24,0.54,uv.y) * (1.0-smoothstep(0.63,0.91,uv.y)) * position.y;
+    float breakPhase = sin(17.0*uv.x - uVfxTime*4.8) + 0.46*sin(41.0*uv.x + uVfxTime*6.0);
+    p.y += 0.095*crest*breakPhase;
+    p.z += 0.057*crest*sin(17.0*uv.x - uVfxTime*4.8 + 1.57);
+  }
   if (uSway.x != 0.0 || uSway.y != 0.0 || uSway.z != 0.0) {
     float h = uv.y;
     p.x += uSway.x * h * h + uSway.z * h * sin(h * uSway.w * 6.2832 - uVfxTime * 2.1 + uSeed);
     p.z += uSway.y * h * h + uSway.z * h * cos(h * uSway.w * 6.2832 - uVfxTime * 1.7 + uSeed * 1.3);
   }
   vec4 wp = modelMatrix * vec4(p, 1.0);
-  vN = normalize(mat3(modelMatrix) * normal);
+  vN = uSolid >= 0.0 ? normalize((normalMatrix * normal) * mat3(viewMatrix)) : normalize(mat3(modelMatrix) * normal);
   vV = cameraPosition - wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
 const FRAG = /* glsl */ `
 ${VFX_COMMON}
-uniform vec4 uRamp; uniform float uIntensity, uAlpha, uTwist, uDistort, uSeed, uMix, uDark;
+uniform vec4 uRamp; uniform float uIntensity, uAlpha, uTwist, uDistort, uSeed, uMix, uDark; uniform float uSolid;
+uniform vec4 uDisplace;
+uniform vec4 uFilament;
 uniform vec4 uNoiseA, uNoiseB, uA1, uA2, uB1, uB2, uErode, uFresnel, uMaskV; uniform vec3 uTint; uniform vec2 uHeatV;
 varying vec2 vUv; varying vec3 vN; varying vec3 vV;
 void main() {
   vec2 uv = vUv; uv.x += uv.y * uTwist;
   float t = uVfxTime;
+#ifdef ADDITIVE
+  if (uFilament.w != 0.0) {
+    // 리본마다 위상을 분리하고, 가느다란 중심선 위로 두 번째 원소의 파동을 흘린다.
+    float id = floor(uv.x), along = fract(uv.x), across = abs(2.0*uv.y - 1.0);
+    float phase = 6.2831853*(1.37*along - t*uFilament.w + 0.382*id + uSeed);
+    float pulse = pow(max(0.0,cos(phase)),5.0);
+    float fw = clamp(fwidth(uv.y),0.005,0.45);
+    float core = (1.0 - smoothstep(0.09,0.32+fw,across))*min(1.0,0.2/fw);
+    float envelope = smoothstep(0.0,0.13,along)*(1.0-smoothstep(0.77,1.0,along));
+    vec3 tone = mix(uTint,uFilament.rgb,smoothstep(0.16,0.95,along+0.17*sin(phase)));
+    float power = (0.23*(1.0-across*across)+0.72*core)*(0.68+0.93*pulse);
+    gl_FragColor = vec4(vfxHighlight(tone * (envelope*power*uAlpha)),0.0);
+    return;
+  }
+#endif
   vec2 ub = uv * uNoiseB.xy + uNoiseB.zw * t + vec2(uSeed * 3.1, uSeed * 1.7);
   float nb = dot(texture2D(tNoise, ub), uB1) + dot(texture2D(tNoise2, ub), uB2);
   vec2 ua = uv * uNoiseA.xy + uNoiseA.zw * t + (nb - 0.5) * uDistort + vec2(uSeed * 7.3, uSeed * 2.9);
@@ -74,13 +100,31 @@ void main() {
   float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
   float rim = pow(clamp(f, 0.0, 1.0), uFresnel.x);
   float val = n * mv * mix(1.0, 1.0 - rim, uFresnel.z) * mix(1.0, rim, uFresnel.w);
-  float a = smoothstep(uErode.x, uErode.x + uErode.y, val);
+  float feather = clamp(0.5 * fwidth(val), 0.001, 0.12);
+  float a = smoothstep(uErode.x - feather, uErode.x + max(0.001, uErode.y) + feather, val);
   if (a * uAlpha < 0.003) discard;
-  float edge = (1.0 - smoothstep(0.0, uErode.z, val - uErode.x)) * a;
+  float edge = (1.0 - smoothstep(0.0, max(feather, uErode.z), val - uErode.x)) * a;
   float heat = clamp((val - uErode.x) * uRamp.w * mix(uHeatV.x, uHeatV.y, v), 0.0, 1.0);
   vec3 col = ramp(uRamp.x, mix(uRamp.y, uRamp.z, heat) + edge * uErode.w) * uTint * uIntensity * (1.0 + rim * uFresnel.y);
+  if (uDisplace.w > 0.5) {
+    float curl = 1.0-smoothstep(0.03,0.23,abs(v-0.57+0.16*(nb-0.5)));
+    float lace = smoothstep(0.57,0.89,na+0.25*nb);
+    col *= 0.84 + 0.24*curl + 0.23*rim;
+    col += vec3(0.45,0.83,1.02) * (0.26*rim + 0.85*lace*curl);
+    // 파도 뒷면에도 마루에서 아래로 늘어지는 거품의 결이 보이도록 한다.
+    float foam = smoothstep(0.48,0.79,nb + 0.19*na) * smoothstep(0.19,0.51,v);
+    col += vec3(0.37,0.63,0.74) * foam * (0.26+0.74*lace);
+    a *= smoothstep(0.0,0.21,v);
+  }
+  if (uSolid >= 0.0) {
+    vec3 N = normalize(vN), L = normalize(vec3(-0.63, 0.84, -0.48));
+    float diffuse = max(0.0, dot(N,L));
+    float spec = max(0.0, dot(N,normalize(L + normalize(vV))));
+    col *= 0.39 + 0.84 * diffuse + 0.12 * N.y;
+    col += vec3(0.68,0.86,1.0) * uSolid * pow(spec,22.0) * (0.5 + nb);
+  }
 #ifdef ADDITIVE
-  gl_FragColor = vec4(col * a * uAlpha, 0.0);
+  gl_FragColor = vec4(vfxHighlight(col * a * uAlpha), 0.0);
 #else
   gl_FragColor = vec4(col * a * uAlpha, a * uAlpha * uDark);
 #endif
@@ -97,7 +141,8 @@ function makeUniforms() {
     uMix: { value: 0.5 }, uTwist: { value: 0 }, uDistort: { value: 0.2 }, uSeed: { value: 0 },
     uErode: { value: new THREE.Vector4(0.3, 0.2, 0.08, 0.2) }, uFresnel: { value: new THREE.Vector4(2, 0, 0, 0) },
     uMaskV: { value: new THREE.Vector4(-1, 0, 1, 2) }, uTint: { value: new THREE.Vector3(1, 1, 1) },
-    uDisplace: { value: new THREE.Vector4(0, 1, 0, 0) }, uDark: { value: 1 },
+    uFilament: { value: new THREE.Vector4() },
+    uDisplace: { value: new THREE.Vector4(0, 1, 0, 0) }, uDark: { value: 1 }, uSolid: { value: -1 },
     uHeatV: { value: new THREE.Vector2(1, 1) }, uSway: { value: new THREE.Vector4(0, 0, 0, 1) },
   };
 }
@@ -140,8 +185,12 @@ export class MeshFx {
     const f = p.fresnel ?? DEF_FR; u.uFresnel.value.set(f[0], f[1], f[2], f[3]);
     const m = p.maskV ?? DEF_MV; u.uMaskV.value.set(m[0], m[1], m[2], m[3]);
     const t = p.tint ?? DEF_TI; u.uTint.value.set(t[0], t[1], t[2]);
-    const d = p.displace ?? DEF_DI; u.uDisplace.value.set(d[0], d[1], d[2], 0);
-    u.uDark.value = p.dark ?? 1;
+    const filament = p.filament;
+    if (filament) u.uFilament.value.fromArray(filament);
+    else u.uFilament.value.set(0,0,0,0);
+    const d = p.displace ?? DEF_DI; u.uDisplace.value.set(d[0], d[1], d[2], p.surf ? 1 : 0);
+    u.uDark.value = p.dark ?? 1; u.uSolid.value = p.solid ?? -1;
+    this.mat.depthWrite = p.solid !== undefined && !this.additive;
     const hv = p.heatV ?? DEF_HV; u.uHeatV.value.set(hv[0], hv[1]);
     const sw = p.sway ?? DEF_SW; u.uSway.value.set(sw[0], sw[1], sw[2], sw[3]);
     this.mat.side = p.side === 'front' ? THREE.FrontSide : p.side === 'back' ? THREE.BackSide : THREE.DoubleSide;
@@ -151,7 +200,10 @@ export class MeshFx {
   set erode(v: number) { this.u.uErode.value.x = v; }
   get erode(): number { return this.u.uErode.value.x; }
   set intensity(v: number) { this.u.uIntensity.value = v; }
-  set alpha(v: number) { this.u.uAlpha.value = v; }
+  set alpha(v: number) {
+    this.u.uAlpha.value = v;
+    if (this.u.uSolid.value >= 0) this.mat.depthWrite = !this.additive && v > 0.95;
+  }
   set seed(v: number) { this.u.uSeed.value = v; }
   release(): void { this.pool.free(this); }
 }

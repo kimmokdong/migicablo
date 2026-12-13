@@ -1,8 +1,8 @@
 // [W2] Spawn credits, roster weights, scripted packs and stat construction.
 import type { Rng } from '../core/rng';
 import { BALANCE } from '../data/balance';
-import { MutationFlag, type EnemyFamily } from '../data/defs';
-import { CALAMITY, DIRECTOR as D } from '../data/director';
+import { MutationFlag, type EnemyDef, type EnemyFamily } from '../data/defs';
+import { CALAMITY, DIRECTOR as D, OBJECTIVES, sealHpMultiplier } from '../data/director';
 import { ENEMY_INDEX, ENEMY_TYPES, INNATE, MUTATION_PARAMS, rollMutation } from '../data/enemies';
 import { pickWard } from './reactions';
 import { Walk, walkAt } from '../world/types';
@@ -11,10 +11,18 @@ import type { SimCtx, Vec2 } from './ctx';
 import { allocEnemy, EF, type EnemyRt } from './enemyStore';
 import { groundY, isWalkable, randomWalkableNear } from './worldQuery';
 
+// 추가 봉인의 불안정은 필드에만 적용한다. 저주받은 제단의 대가는 그대로 남긴다.
+export function bossInstability(p: SimCtx['progress']): number {
+  const optional = Math.max(0, p.sealsActivated - p.sealsRequired);
+  return Math.max(0, p.instability - optional);
+}
+
 export type SpawnOptions = { mutation?: number; elite?: number; flags?: number };
 export interface DirectorRt {
   budget: number;
   nextWave: number;
+  surgeIndex: number;
+  surgeWarned: boolean;
   nextElite: number;
   nextPack: number;
   wardenIndex: number;
@@ -22,7 +30,6 @@ export interface DirectorRt {
   warned: boolean;
   nextWraithWave: number;
   wraithWave: number;
-  catalystMisses: number;              // elites killed since the last catalyst drop
   playerChillT: number;                // frostCore contact chill on the player (s) — read via enemyAI.playerSlowMul
 }
 
@@ -37,6 +44,7 @@ export interface EnemyColumns {
   splitDone: Uint8Array;               // splitting mutation already triggered
   auraUntil: Float32Array;             // sim time until which an empowering aura buffs this enemy
   summonCount: Uint8Array;             // broodrift: alive children
+  sealPoi: Uint16Array;                // 전장 감시자의 봉인 인덱스 + 1 (0은 일반 감시자)
   summonParentId: Uint32Array; summonParentHint: Int32Array;
   safeX: Float32Array; safeZ: Float32Array;          // last walkable ground position (fell-off XP drop point)
 }
@@ -49,6 +57,7 @@ export function enemyColumns(store: EnemyRt): EnemyW2 {
     baseDamage: floats(), lastHp: floats(), lastShield: floats(), shieldQuiet: floats(), shieldAmount: floats(),
     trailCd: floats(), splitDone: new Uint8Array(store.capacity), auraUntil: floats(),
     summonCount: new Uint8Array(store.capacity), summonParentId: new Uint32Array(store.capacity),
+    sealPoi: new Uint16Array(store.capacity),
     summonParentHint: new Int32Array(store.capacity), safeX: floats(), safeZ: floats(),
   };
   return Object.assign(store, columns);
@@ -57,9 +66,9 @@ export function enemyColumns(store: EnemyRt): EnemyW2 {
 export function createDirector(ctx: SimCtx): DirectorRt {
   enemyColumns(ctx.enemies);
   return {
-    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst,
+    budget: D.startCredits, nextWave: D.waveFirst, nextElite: D.eliteFirst, surgeIndex: 0, surgeWarned: false,
     nextPack: D.difficulties[ctx.cfg.difficulty]?.opening?.firstPack ?? 1, wardenIndex: 0,
-    lastSealWardenAt: -1e9, warned: false, nextWraithWave: D.collapseAt, wraithWave: 0, catalystMisses: 0, playerChillT: 0,
+    lastSealWardenAt: -1e9, warned: false, nextWraithWave: D.collapseAt, wraithWave: 0, playerChillT: 0,
   };
 }
 
@@ -74,7 +83,7 @@ function validCell(ctx: SimCtx, type: number, x: number, z: number): boolean {
   return (walk === Walk.Open || (floating && walk !== Walk.Void)) && isWalkable(ctx, x, z, floating);
 }
 
-export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocked = 0): number {
+export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocked = 0, allow?: (def: EnemyDef) => boolean): number {
   const time = Math.max(ctx.time, minUnlocked);
   const { dominant, minor } = ctx.world.ecology;
   const useFallback = dominant.length === 0 && minor.length === 0;
@@ -86,7 +95,7 @@ export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocke
   let selected = -1;
   let total = 0;
   for (const def of ENEMY_TYPES) {
-    if (def.noSpawn || def.unlockTime * unlock > time) continue;
+    if (def.noSpawn || def.unlockTime * unlock > time || (allow && !allow(def))) continue;
     const weight = family === undefined
       ? (main.includes(def.family) ? D.dominantWeight : side.includes(def.family) ? D.minorWeight : 0)
       : Number(def.family === family);
@@ -94,7 +103,7 @@ export function pickEnemyType(ctx: SimCtx, rng: Rng, family?: string, minUnlocke
 
     let familyTotal = 0;
     for (const other of ENEMY_TYPES) {
-      if (!other.noSpawn && other.family === def.family && other.unlockTime * unlock <= time) familyTotal += other.spawnWeight;
+      if (!other.noSpawn && other.family === def.family && other.unlockTime * unlock <= time && (!allow || allow(other))) familyTotal += other.spawnWeight;
     }
     const adjusted = weight * def.spawnWeight / familyTotal;
     total += adjusted;
@@ -134,8 +143,17 @@ function ringSpawn(ctx: SimCtx, type: number, opts?: SpawnOptions, arc?: number,
 
 export function spawnEnemyNear(
   ctx: SimCtx, rng: Rng, type: number, x: number, z: number, min: number, max: number, opts?: SpawnOptions,
+  yaw?: number,
 ): number {
   const def = ENEMY_TYPES[type];
+  // 봉인별 진입로를 우선하되 바위·절벽에 막히면 기존의 안전한 원형 탐색으로 돌아간다.
+  if (def && yaw !== undefined) {
+    for (let i = 0; i < 12; i++) {
+      const a = yaw + rng.range(-0.12, 0.12) * (i < 8 ? 1 : 3), r = rng.range(min, max);
+      const sx = x + Math.sin(a) * r, sz = z + Math.cos(a) * r;
+      if (validCell(ctx, type, sx, sz)) return spawnEnemyOfType(ctx, type, sx, sz, opts);
+    }
+  }
   if (!def || !randomWalkableNear(ctx, rng, x, z, min, max, def.floating, ctx.tmp)) return -1;
   if (!validCell(ctx, type, ctx.tmp.x, ctx.tmp.z)) return -1;
   return spawnEnemyOfType(ctx, type, ctx.tmp.x, ctx.tmp.z, opts);
@@ -160,7 +178,6 @@ function spawnRegular(ctx: SimCtx, type: number, arc?: number, halfArc?: number)
 export function updateDirector(ctx: SimCtx): void {
   const s = ctx.director;
   const p = ctx.progress;
-  p.eliteCatalystPity += ctx.dt;
   if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn || p.runOver) return;
   if (!s.warned && ctx.time >= D.collapseWarningAt && !p.bossActive && !p.bossDefeated) {
     s.warned = true;
@@ -176,11 +193,20 @@ export function updateDirector(ctx: SimCtx): void {
   let alive = 0;
   for (let i = 0; i < e.count; i++) {
     if (e.state[i] === EnemyState.Dying) continue;
-    alive++;
-    if (e.elite[i] || (e.flags[i] & (EF.Falling | EF.Seal))) continue;
-    const dx = e.x[i] - ctx.player.x;
-    const dz = e.z[i] - ctx.player.z;
-    if (dx * dx + dz * dz <= D.recycleDistance ** 2 || !ringPosition(ctx, e.type[i], ctx.tmp)) continue;
+    const home = e.guardPoi[i] ? ctx.world.pois[e.guardPoi[i] - 1] : undefined;
+    const away = home && (ctx.player.x - home.x) ** 2 + (ctx.player.z - home.z) ** 2 > OBJECTIVES.guardLeash ** 2;
+    if (!away) alive++;
+    if (e.flags[i] & (EF.Falling | EF.Seal | EF.Sunk)) continue;
+    if (home) {
+      // 수호자는 플레이어를 따라 다른 구역에 재배치하지 않는다. 이탈 시 체력과 소속을 유지하고 복귀한다.
+      const leash = away ? OBJECTIVES.guardRange + 1 : OBJECTIVES.guardLeash;
+      if ((e.x[i] - home.x) ** 2 + (e.z[i] - home.z) ** 2 <= leash ** 2) continue;
+      if (!randomWalkableNear(ctx, ctx.rng.poi, home.x, home.z, 3, OBJECTIVES.guardRange, ENEMY_TYPES[e.type[i]].floating, ctx.tmp)) continue;
+    } else {
+      if (e.elite[i]) continue;
+      const dx = e.x[i] - ctx.player.x, dz = e.z[i] - ctx.player.z;
+      if (dx * dx + dz * dz <= D.recycleDistance ** 2 || !ringPosition(ctx, e.type[i], ctx.tmp)) continue;
+    }
     const x = ctx.tmp.x;
     const z = ctx.tmp.z;
     e.x[i] = e.safeX[i] = x;
@@ -228,13 +254,23 @@ export function updateDirector(ctx: SimCtx): void {
   const opening = D.difficulties[ctx.cfg.difficulty]?.opening;
   const inOpening = !!opening && ctx.time < opening.until;
   const target = inOpening ? Math.min(target0, opening!.alive) : target0;
-  if (ctx.time >= s.nextWave && !inOpening) {
+  // 정기 웨이브 한 번을 예고된 공세로 대체한다. 시간 건너뛰기나 보스전에는 밀린 공세를 쌓지 않는다.
+  const surge = D.surges[s.surgeIndex];
+  if (surge && !p.bossActive && !p.bossDefeated && !s.surgeWarned && ctx.time >= surge.at - D.surgeWarning && ctx.time < surge.at) {
+    ctx.events.push({ t: 'announce', key: 'announce.surge' });
+    s.surgeWarned = true;
+  }
+  const due = surge && ctx.time >= surge.at;
+  const attack = due && s.surgeWarned && !p.bossActive && !p.bossDefeated && ctx.time < surge.at + 1;
+  if (due) { s.surgeIndex++; s.surgeWarned = false; }
+  if (attack || (ctx.time >= s.nextWave && !inOpening)) {
     s.nextWave = ctx.time + D.waveInterval;
-    if (alive < target) {
+    const limit = Math.min(room, target + (attack ? surge.size : D.waveOverflow));
+    if (alive < (attack ? limit : target)) {
       const arc = spawnHeading(ctx);
       const family = bossFamily ?? ENEMY_TYPES[normalType(ctx)].family;
-      const size = Math.min(D.waveMaxSize, Math.floor(D.waveStartSize + minute * D.waveSizePerMinute));
-      for (let j = 0; j < size && alive < target + D.waveOverflow; j++) {
+      const size = attack ? surge.size : Math.min(D.waveMaxSize, Math.floor(D.waveStartSize + minute * D.waveSizePerMinute));
+      for (let j = 0; j < size && alive < limit; j++) {
         if (spawnRegular(ctx, normalType(ctx, family), arc) >= 0) {
           alive++;
           s.budget = Math.max(0, s.budget - 1);
@@ -289,7 +325,7 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   const mutation = opts?.mutation ?? 0;
   const diff = D.difficulties[ctx.cfg.difficulty];
   const minute = (boss ? Math.max(CALAMITY.hpScaleTime, ctx.time) : ctx.time) / D.minute;
-  const instability = 1 + ctx.progress.instability * D.instabilityStats;
+  const instability = 1 + (boss ? bossInstability(ctx.progress) : ctx.progress.instability) * D.instabilityStats;
   const speedTime = 1 + D.speedPerMinute * minute;
   // Collapse (세계 붕괴): every enemy spawned after collapseAt gets exponential pressure (hp & damage) so that
   // stalling the boss is never a safe strategy (GAME_DESIGN §3: "forces the boss or death").
@@ -299,7 +335,11 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   const swift = (mutation & MutationFlag.swift) !== 0;
   const heavy = (mutation & MutationFlag.heavy) !== 0;
   const mp = MUTATION_PARAMS;
-  const eliteHp = elite === 1 ? D.eliteHp : 1;
+  // 현재 체력과 최대 체력에만 적용한다. 저주로 인한 불안정은 봉인 횟수에 포함하지 않는다.
+  const seals = ctx.progress.sealsActivated;
+  let hpPressure = instability;
+  if (typeIdx === ENEMY_INDEX.warden) hpPressure = (instability + seals * D.wardenHpPerSeal) * sealHpMultiplier('warden', seals);
+  else if (elite === 1) hpPressure *= D.eliteHp * sealHpMultiplier('elite', seals);
   const scale = (elite === 1 ? D.eliteScale : 1) * (heavy ? mp.heavy.scale : 1);
 
   e.type[i] = typeIdx;
@@ -314,7 +354,7 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.yaw[i] = Math.atan2(ctx.player.x - x, ctx.player.z - z);
   e.scale[i] = def.scale * scale;
   e.radius[i] = def.radius * scale;
-  e.hp[i] = def.hp * diff.hp * instability * hpTime * eliteHp * (swift ? mp.swift.hp : 1) * (heavy ? mp.heavy.hp : 1);
+  e.hp[i] = def.hp * diff.hp * hpPressure * hpTime * (swift ? mp.swift.hp : 1) * (heavy ? mp.heavy.hp : 1);
   e.maxHp[i] = e.lastHp[i] = e.hp[i];
   e.shield[i] = (mutation & MutationFlag.shielded) !== 0 ? e.maxHp[i] * mp.shielded.shield : 0;
   e.shieldAmount[i] = e.lastShield[i] = e.shield[i];
@@ -326,7 +366,8 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.armor[i] = def.armor;
   e.mass[i] = def.mass * (heavy ? mp.heavy.mass : 1);
   e.xp[i] = (e.flags[i] & EF.NoXp) !== 0 ? 0 : def.xp * xpScale(ctx.time / D.minute) * (elite === 1 ? D.eliteHp : 1);
-  e.aiCd[i] = def.params.cooldown ? def.params.cooldown * 0.25 + (e.id[i] % 19) / 20 : 0;
+  const cooldown = (e.flags[i] & EF.Seal) && def.params.sealCooldown ? def.params.sealCooldown : def.params.cooldown;
+  e.aiCd[i] = cooldown ? cooldown * 0.25 + (e.id[i] % 19) / 20 : 0;
   e.trailCd[i] = (e.id[i] % 19) / 20;
   // combat v3: elites wear an elemental ward; some normal enemies arrive pre-primed (innate status)
   const pool = ctx.offers?.pool ?? [];
@@ -335,5 +376,6 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
     e.innate[i] = INNATE.kinds[Math.floor(ctx.rng.spawn.next() * INNATE.kinds.length)];
     e.innateT[i] = INNATE.reprime;                                    // primed on its first status step
   }
+  ctx.hooks.onSpawnProbe?.(ctx, i);
   return i;
 }

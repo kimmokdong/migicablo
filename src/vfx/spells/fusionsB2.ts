@@ -21,6 +21,7 @@
 //                 fungalPuff: a green-violet spore cloud; fungalSprout: dirt + spores; fungalBurst: a big spore blast.
 // sinkhole        telegraph: cracks spreading in a ring; open: a dark pit (shadow) with a broken rocky rim (cracks + rim
 //                 chunks), dust and pebbles pouring in, a light inward lens; closing: the slam.
+import { sculpt, place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import * as THREE from 'three';
 import { Geo } from '../core/geometry';
@@ -58,7 +59,14 @@ const ST_VIOLET: PSpec = { ...ST_SHARD, ramp: RAMP.dark, ramp0: [0.7, 0.9], ramp
 const ST_MOTE: PSpec = { life: [1.2, 1.6], size: [0.05, 0.08], sprite: SPR.magic_sparkle_1, ramp: RAMP.ice, ramp0: 0.85, ramp1: 0.75, intensity: [1.2, 1.5], fadeIn: 0.3, fadeOut: 0.5, priority: 3 };
 const ST_FLASH: PSpec = { life: [0.12, 0.16], size: [1.2, 1.5], sizeEnd: 0.6, sprite: SPR.star_6pt, ramp: RAMP.ice, ramp0: 0.95, ramp1: 0.8, intensity: [1.6, 2], fadeIn: 0.01, priority: 1 };
 
+// 열두 개의 시침이 반구를 감싸며 한 박자씩 걸린다.
+const CLOCK = strands(12,21,-0.31,[0.52,0.17,1.04],[0.35,1.01,1.83],(i,u,w,p)=>{
+  const arc = u*(i%3 ? 0.69 : 1.42);
+  polar(p,i*TAU/12+w*0.022*(1+Math.sin(5*arc)),Math.cos(arc),Math.sin(arc));
+});
+
 class StasisBubbleVisual extends EntityVisual {
+  private clock!: MeshFx;
   private dome!: MeshFx; private rim!: MeshFx; private face!: Decal; private ring!: Decal; private cracks!: Decal; private dim!: Decal; private fade = 1;
   protected onInit(s: FxState): void {
     this.endDuration = 0.4; this.fade = 1;
@@ -68,6 +76,7 @@ class StasisBubbleVisual extends EntityVisual {
     this.face = this.decal(DecalType.Sigil); this.face.cell = 1; this.face.color = [0.55, 0.65, 0.95]; this.face.color2 = [0.1, 0.08, 0.2]; this.face.p0 = 1; this.face.p3 = 0; this.face.seed = this.rng.next();
     this.ring = this.decal(DecalType.GlowRing); this.ring.p2 = 0.025; this.ring.color = [0.6, 0.5, 1.1];
     this.cracks = this.decal(DecalType.Frost); this.cracks.color = [0.3, 0.4, 0.55]; this.cracks.color2 = [0.45, 0.4, 1.0]; this.cracks.seed = this.rng.next();
+    this.clock = this.threadMesh(CLOCK, 1);
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -78,7 +87,11 @@ class StasisBubbleVisual extends EntityVisual {
     const dm = this.dim; dm.x = s.x; dm.z = s.z; dm.size(R); dm.alpha = 0.35 * pw; dm.commit();
     const f = this.face; f.x = s.x; f.z = s.z; f.size(R * 0.95); f.rot = Math.floor(this.age) * (TAU / 12); f.alpha = 0.5 * pw; f.commit();   // ticking hand
     const r = this.ring; r.x = s.x; r.z = s.z; r.size(R); r.alpha = 0.4 * pw; r.commit();
-    const c = this.cracks; c.x = s.x; c.z = s.z; c.size(R * 0.9); c.p0 = 0.3 + 0.6 * smooth(0.3, 4, this.age); c.alpha = 0.6 * pw; c.commit();
+    const charge = clamp01(s.data[0]);
+    const c = this.cracks; c.x = s.x; c.z = s.z; c.size(R * 0.9);
+    c.p0 = 0.12 + 0.88 * charge; c.alpha = (0.21 + 0.78 * charge) * pw; c.commit();
+    place(this.clock, s.x,gy+0.06,s.z,R*open,0.71*R*open,Math.floor(this.age)*TAU/12,pw*(0.64+0.32*charge));
+    this.rim.intensity = 0.8 + charge * 2.1;
     if (dt <= 0 || this.ending) return;
     em.reset(); em.groundY = gy; em.at(s.x, gy + R * 0.3, s.z);
     this.sys.particles.sphere(ST_MOTE, 4 * dt, em, R * 0.7, 0);   // motes hang still (no speed)
@@ -118,10 +131,13 @@ function curtainGeo(ha: number): THREE.BufferGeometry {
   const key = Math.round(ha * 50) / 50;
   let g = CURTAINS.get(key);
   if (g) return g;
-  const SU = 40, SV = 10, pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
+  const SU = 80, SV = 14, pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= SV; j++) for (let i = 0; i <= SU; i++) {
     const u = i / SU, v = j / SV, a = (u * 2 - 1) * key, end = key > 3.1 ? 0 : Math.pow(Math.abs(u * 2 - 1), 6), b = end * 0.9;
-    pos.push(Math.sin(a), b + v * (1 - b), Math.cos(a)); nor.push(Math.sin(a), 0, Math.cos(a)); uv.push(u * key * 2, v);
+    const fold = Math.sin(a*9.0 + 2.9*v) + 0.36*Math.cos(19*a - 4.2*v);
+    const r = 1+(0.037+0.058*v)*fold, h = (b+v*(1-b))*(1+0.19*Math.sin(5*a)+0.12*fold);
+    pos.push(Math.sin(a)*r, h, Math.cos(a)*r);
+    nor.push(Math.sin(a), 0, Math.cos(a)); uv.push(u*key*2+0.13*fold, v);
   }
   for (let j = 0; j < SV; j++) for (let i = 0; i < SU; i++) {
     const a = j * (SU + 1) + i, b = a + 1, c = a + SU + 1, d = c + 1; idx.push(a, c, b, b, c, d);
@@ -158,9 +174,9 @@ class AuroraVeilVisual extends EntityVisual {
     const sys = this.sys, R = Math.max(2, s.radius), ha = Math.min(Math.PI, Math.max(0.2, s.length)), base = Math.atan2(s.dz, s.dx);
     const pw = this.fade * easeOut(this.age / 0.4), gy = sys.ground(s.x, s.z), ry = Math.PI / 2 - base;
     for (let k = 0; k < 3; k++) {
-      const m = this.layers[k], rr = R - 0.3 * k, h = AV_H * (1 - 0.08 * k) * (0.3 + 0.7 * pw);
-      m.mesh.position.set(s.x, gy + 0.05, s.z); m.mesh.rotation.set(0, ry, 0, 'XYZ'); m.mesh.scale.set(rr, h, rr);
-      m.alpha = pw * (k === 2 ? 0.8 : 1);
+      const m = this.layers[k], rr = R - 0.3 * k, h = AV_H * (1 - 0.08 * k) * (0.3 + 0.7 * pw) * (1 + 0.16 * Math.sin(s.age * 3.3 + k * 2.09));
+      m.mesh.position.set(s.x, gy + 0.05, s.z); m.mesh.rotation.set(0.048 * Math.sin(s.age * 2 + k), ry, 0.054 * Math.cos(s.age * 2.2 + k), 'XYZ'); m.mesh.scale.set(rr, h, rr);
+      m.alpha = pw * (k === 2 ? 0.69 : 0.85+0.14*Math.sin(this.age*3.2+k));
     }
     if (dt <= 0 || this.ending) return;
     const a = base + this.rng.range(-ha, ha), x = s.x + Math.cos(a) * R, z = s.z + Math.sin(a) * R;
@@ -186,11 +202,17 @@ const DISC_RIM: SurfacePreset = { ramp: RAMP.lightning, rampLo: 0.7, rampHi: 0.9
 const DISC_FACE: SurfacePreset = { ramp: RAMP.wind, rampLo: 0.6, rampHi: 0.92, rampGain: 1.2, intensity: 0.9, noiseA: [3, 1, 4, 0], chanA: 'swirl', mix: 0, erode: [0.1, 0.4, 0.02, 0], side: 'double' };
 const DISC_ARC: Partial<BoltStyle> = { ...ZAP, width: 0.05, forks: 0, arch: 0.4 };
 const DISCS: ThunderDiscVisual[] = [];
+const ROTOR = strands(5,16,1.82,[0.26,0.32,2.18],[0.36,1.31,1.26],(i,u,w,p)=>{
+  polar(p,i*TAU/5+1.41*u,0.26+1.08*u+w*(0.18-0.14*u),w*0.17+0.28*Math.sin(u*4));
+});
+
 class ThunderDiscVisual extends EntityVisual {
+  private rotor!: MeshFx;
   private rim!: MeshFx; private face!: MeshFx; private arcT = 0; px = 0; py = 0; pz = 0; group = -1; range = 8;
   protected onInit(s: FxState): void {
     this.endDuration = 0.08; this.arcT = 0;
-    this.rim = this.mesh(Geo.torus(0.12, 32, 6), DISC_RIM, 'add'); this.face = this.mesh(Geo.disc(24, 2), DISC_FACE, 'add');
+    this.rim = this.mesh(Geo.torus(0.081, 44, 8), DISC_RIM, 'add'); this.face = this.mesh(Geo.disc(24, 2), DISC_FACE, 'add');
+    this.rotor = this.threadMesh(ROTOR, 1);
     if (!DISCS.includes(this)) DISCS.push(this);
     this.pose(s, 0);
   }
@@ -200,10 +222,11 @@ class ThunderDiscVisual extends EntityVisual {
     this.px = s.x; this.py = s.y; this.pz = s.z; this.group = s.dataLen > 0 ? s.data[0] : -1; this.range = s.dataLen > 1 ? s.data[1] : 8;
     this.rim.mesh.position.set(s.x, s.y, s.z); this.rim.mesh.scale.setScalar(R); this.rim.mesh.rotation.set(0.15, this.age * 18, 0);
     this.face.mesh.position.set(s.x, s.y, s.z); this.face.mesh.scale.set(R * 0.9, 1, R * 0.9); this.face.mesh.rotation.set(0.15, this.age * 22, 0);
-    this.rim.alpha = live; this.face.alpha = 0.6 * live;
+    this.rim.alpha = live; this.face.alpha = 0.38 * live;
+    place(this.rotor, s.x,s.y,s.z,R,R,this.age*11,live*1.1);
     if (dt <= 0 || !live) return;
     em.reset(); em.groundY = sys.ground(s.x, s.z); em.at(s.x, s.y, s.z);
-    sys.particles.ring(SPARK, 20 * dt, em, R, 0.3, 0, 1.2, 0.05);
+    sys.particles.ring(SPARK, 20 * dt, em, R, 0.3, 0, s.phase === 1 ? -1.45 : 1.2, 0.05);
     this.arcT -= dt;
     if (this.arcT > 0) return;
     this.arcT = 0.09;
@@ -230,12 +253,25 @@ const ION: Partial<BoltStyle> = { ...ZAP, width: 0.035, forks: 0, outer: [0, 0, 
 const RAIL_FORK: Partial<BoltStyle> = { ...ZAP, halo: [0.9, 0.8, 1.6], core: [2, 2, 2.4] };
 class FlashRailVisual extends EntityVisual {
   private tele!: Ribbon; private beam!: Ribbon; private glow!: Ribbon; private fired = -1;
+  private rails: Ribbon[] = []; private gates: Ribbon[] = [];
   protected onInit(s: FxState): void {
     this.endDuration = 0.25; this.fired = -1;
     const t = this.tele = this.ribbon(1); t.facing = Facing.Ground; t.tex = RibbonTex.Electric; t.noise = 0.6; t.scroll = 6; t.uvScale = 0.5; t.seed = this.rng.next();
     t.halo = TELE_HALO; t.core = TELE_CORE; t.coreWidth = 0.3;
-    const b = this.beam = this.ribbon(0); b.tex = RibbonTex.Plain; b.halo = RAIL_HALO; b.core = RAIL_CORE; b.coreWidth = 0.4;
+    const b = this.beam = this.ribbon(0); b.tex = RibbonTex.Prism; b.uvScale = 0.55; b.scroll = 3.6; b.halo = RAIL_HALO; b.core = RAIL_CORE; b.coreWidth = 0.4;
     const g = this.glow = this.ribbon(1); g.facing = Facing.Ground; g.tex = RibbonTex.Plain; g.halo = [0.5, 0.45, 0.3]; g.core = [1.0, 0.95, 0.7]; g.coreWidth = 0.3;
+    this.rails.length = this.gates.length = 0;
+    for (let i = 0; i < 2; i++) {
+      const r = this.ribbon(1);
+      r.n = 38; r.tex = RibbonTex.Electric; r.noise = 0.48; r.scroll = 9; r.seed = this.rng.next();
+      r.halo = i ? [0.05, 0.6, 1.9] : [0.7, 0.19, 1.65]; r.core = [1.2, 1.75, 2]; r.coreWidth = 0.31;
+      this.rails.push(r);
+    }
+    for (let i = 0; i < 3; i++) {
+      const r = this.ribbon(1);
+      r.n = 29; r.halo = [0.15, 0.56, 1.5]; r.core = [1.6, 1.65, 2]; r.coreWidth = 0.38;
+      this.gates.push(r);
+    }
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
@@ -243,17 +279,50 @@ class FlashRailVisual extends EntityVisual {
     const sys = this.sys, L = Math.max(1, s.length), W = Math.max(0.2, s.radius), x1 = s.x + s.dx * L, z1 = s.z + s.dz * L;
     const gy0 = sys.ground(s.x, s.z), gy1 = sys.ground(x1, z1);
     if (s.phase >= 1 && this.fired < 0) this.fired = this.age;
-    const k = this.fired < 0 ? 0 : 1 - clamp01((this.age - this.fired) / 0.25), ch = clamp01(s.power);
-    const t = this.tele; t.setPoint(0, s.x, gy0 + 0.05, s.z); t.setPoint(1, x1, gy1 + 0.05, z1); t.n = 2; t.width = 0.06 + 0.06 * ch;
+    const charging = this.fired < 0, ch = clamp01(s.power);
+    const elapsed = charging ? 0 : this.age - this.fired, k = charging ? 0 : 1 - clamp01(elapsed / 0.46);
+    const t = this.tele; t.setPoint(0, s.x, gy0 + 0.05, s.z); t.setPoint(1, x1, gy1 + 0.05, z1); t.n = 2; t.width = 0.045 + 0.105 * ch * ch;
     t.alpha = this.fired < 0 ? 0.25 + 0.5 * ch : 0; t.commit();
-    const b = this.beam; b.setPoint(0, s.x, gy0 + 1, s.z); b.setPoint(1, x1, gy1 + 1, z1); b.n = 2; b.width = W * 0.8 * (0.4 + 0.6 * k); b.alpha = k; b.commit();
-    const g = this.glow; g.setPoint(0, s.x, gy0 + 0.05, s.z); g.setPoint(1, x1, gy1 + 0.05, z1); g.n = 2; g.width = W * 1.6; g.alpha = 0.5 * k; g.commit();
+    const b = this.beam;
+    b.n = 32; b.width = W * (0.18 + 1.36 * k * k); b.alpha = Math.min(1, k * 1.55);
+    for (let j = 0; j < b.n; j++) {
+      const u = j / (b.n - 1), front = Math.max(0, 1 - Math.abs(u - elapsed * 6) * 6);
+      b.setPoint(j, s.x + s.dx * u * L, gy0 + (gy1 - gy0) * u + 1, s.z + s.dz * u * L);
+      b.pw[j] = 0.85 + front * front * 0.97;
+    }
+    b.commit();
+    // 앞뒤로 떨리는 두 전극이 조준선으로 좁혀지고 발사 순간 다시 벌어진다.
+    for (let i = 0; i < 2; i++) {
+      const rail = this.rails[i], side = i === 0 ? -1 : 1;
+      for (let j = 0; j < rail.n; j++) {
+        const u = j / (rail.n - 1), snap = Math.sin(j * 13.36 + side * 3.2 + Math.floor(this.age * 26) * 2.1);
+        const w = W * side * ((charging ? 1.22 - 0.85 * ch : 0.45 + 0.56 * k) + 0.12 * snap + 0.29 * Math.cos(u*22 - this.age*14));
+        rail.setPoint(j, s.x + s.dx * L * u + s.dz * w, gy0 + 1 + (gy1 - gy0) * u + 0.12 * snap + side*W*0.47*Math.sin(u*22-this.age*14), s.z + s.dz * L * u - s.dx * w);
+      }
+      rail.width = charging ? 0.11 + 0.13 * ch : 0.12 + 0.39 * k;
+      rail.alpha = charging ? 0.36 + 0.45 * ch : k; rail.commit();
+    }
+    for (let i = 0; i < this.gates.length; i++) {
+      const gate = this.gates[i], pulse = charging ? 0 : clamp01((elapsed - i * 0.035) * 4.6);
+      const d = (0.08 + 0.17 * i + pulse * 0.17) * L;
+      const rad = W * (charging ? 1.5 - 0.78 * ch : 0.88 + 1.18 * pulse);
+      for (let j = 0; j < gate.n; j++) {
+        const a = TAU * j / (gate.n - 1), w = Math.cos(a) * rad * (1 + 0.13*Math.cos(6*a));
+        gate.setPoint(j, s.x + s.dx * d + s.dz * w, gy0 + 1 + (gy1 - gy0) * d / L + Math.sin(a) * rad, s.z + s.dz * d - s.dx * w);
+      }
+      gate.width = charging ? 0.08 : 0.22; gate.alpha = charging ? ch * 0.85 : 1 - pulse; gate.commit();
+    }
+    const g = this.glow; g.setPoint(0, s.x, gy0 + 0.05, s.z); g.setPoint(1, x1, gy1 + 0.05, z1);
+    g.n = 2; g.width = W * 2.3; g.alpha = 0.56 * k; g.commit();
     if (dt <= 0 || this.fired >= 0) return;
     em.reset(); em.groundY = gy0;                // sparks gathering in to the muzzle
     for (let i = 0; i < 2; i++) {
       const a = this.rng.next() * TAU, d = 1.2, px = s.x + Math.cos(a) * d, py = gy0 + 1 + this.rng.sym(0.6), pz = s.z + Math.sin(a) * d;
       em.at(px, py, pz); sys.particles.spawn(GATHER, em, px, py, pz, (s.x - px) * 4, (gy0 + 1 - py) * 4, (s.z - pz) * 4);
     }
+  }
+  protected override onEndUpdate(s: FxState, dt: number): void {
+    if (this.fired >= 0) this.pose(s, dt);
   }
 }
 class IonizedLineVisual extends EntityVisual {
@@ -284,6 +353,12 @@ function railFire(sys: VfxSystem, x: number, z: number, dx: number, dz: number, 
   em.reset(); em.groundY = gy; em.at(x, gy + 1, z); P.point(RAIL_FLASH, 1, em);
   const x1 = x + (dx || 0) * L, z1 = z + (dz || 0) * L;
   em.at(x, gy + 1, z); P.line(SPARK, Math.min(40, L * 1.2), em, x1, sys.ground(x1, z1) + 1, z1);
+  for (let i = 0; i < 4; i++) {
+    const d = L * (0.1 + i * 0.21), px = x + dx * d, pz = z + dz * d;
+    const py = sys.ground(px, pz) + 1;
+    sys.boltFromPool().strike(px, py, pz, px + dx * L * 0.2, py, pz + dz * L * 0.2, sys.time, 0.29, sys.rng.next() * 100, RAIL_FORK, 1);
+    em.at(px, py, pz); em.size = 0.82; P.point(RAIL_FLASH, 1, em);
+  }
   sys.lights.pulse(x, gy + 1, z, 1, 0.95, 0.75, 24, 10, 0.01, 0.04, 0.25, 1);
   sys.feedback.shake(0.08);
 }
@@ -293,58 +368,103 @@ function bolts(sys: VfxSystem, p: number[], style: Partial<BoltStyle>, life: num
 }
 
 // =================================================================================================== thunderRavens
-// raven: body along +Z (beak +Z), wings out along ±X with the tips raised by flapping (scale.y flips them up / down)
-let RAVEN: THREE.BufferGeometry | null = null;
-function ravenGeo(): THREE.BufferGeometry {
-  if (RAVEN) return RAVEN;
-  const P: number[] = [
-    // body (two tris, a slim diamond)
-    0, 0, 0.55, -0.09, 0, 0, 0, 0.06, -0.45, 0, 0, 0.55, 0, 0.06, -0.45, 0.09, 0, 0,
-    // tail
-    -0.1, 0.02, -0.4, 0.1, 0.02, -0.4, 0, 0.03, -0.62,
-    // left wing (inner + outer panel, tip raised)
-    -0.06, 0.02, 0.2, -0.5, 0.15, 0.0, -0.06, 0.02, -0.15, -0.5, 0.15, 0.0, -0.85, 0.3, -0.18, -0.3, 0.12, -0.2,
-    // right wing
-    0.06, 0.02, 0.2, 0.06, 0.02, -0.15, 0.5, 0.15, 0.0, 0.5, 0.15, 0.0, 0.3, 0.12, -0.2, 0.85, 0.3, -0.18,
-  ];
-  const uv: number[] = [];
-  for (let i = 0; i < P.length; i += 3) uv.push(P[i] * 0.5 + 0.5, P[i + 2] * 0.8 + 0.5);
+// 부리 방향은 +Z. 등·가슴과 겹깃의 두께를 가진 공용 형상, 좌우 날개는 어깨를 축으로 회전한다.
+const ravenParts: THREE.BufferGeometry[] = [];
+function ravenGeo(side: -1 | 0 | 1): THREE.BufferGeometry {
+  const idx = side + 1;
+  if (ravenParts[idx]) return ravenParts[idx];
+  const p: number[] = [], uv: number[] = [];
+  type Point = [number, number, number];
+  function feather(a: Point, b: Point, half: number, depth: number): void {
+    const dx = b[0] - a[0], dz = b[2] - a[2], m = half / Math.hypot(dx, dz);
+    const x = a[0] + dx * 0.4, y = a[1] + (b[1] - a[1]) * 0.4, z = a[2] + dz * 0.4;
+    const ring: Point[] = [[x + dz*m,y,z - dx*m], [x,y + depth,z], [x - dz*m,y,z + dx*m], [x,y - depth,z]];
+    for (let i = 0; i < 4; i++) {
+      const u = ring[i], v = ring[(i + 1) % 4];
+      p.push(...a,...u,...v,...b,...v,...u);
+    }
+  }
+  if (!side) {
+    feather([0,0,-0.55], [0,0.04,0.52], 0.205, 0.22);
+    feather([0,0.08,0.18], [0,0.12,0.58], 0.155, 0.16);
+    feather([0,0.1,0.45], [0,0.035,0.76], 0.084, 0.078);
+    for (let j = -2; j <= 2; j++) feather([0,0,-0.16], [j*0.11,0.06,-0.87 + Math.abs(j)*0.07], 0.095, 0.04);
+  } else {
+    feather([0,0,0.08], [side*0.84,0.17,0.24], 0.32, 0.12);
+    for (let j = 0; j < 11; j++) {
+      const t = j / 10;
+      feather([side*(0.13 + t*0.46),0.04 + t*0.11,0.19],
+        [side*(0.19 + 1.06*t),0.03+0.28*t*t+0.05*Math.sin(t*6),-0.44-0.17*Math.sin(t*3.14)+0.5*t*t], 0.106-0.023*t, 0.044);
+      if (j < 8) feather([side*(0.1+t*0.54),0.09,0.23],
+        [side*(0.21+t*1.02),0.09+0.18*t,-0.28+0.39*t*t],0.108,0.038);
+    }
+  }
+  for (let i = 0; i < p.length; i += 3) uv.push(p[i] * 0.4 + 0.5, p[i+2] * 0.55 + 0.5);
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
-  return (RAVEN = g);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+  return ravenParts[idx] = g;
 }
-const RAVEN_BODY: SurfacePreset = { ramp: RAMP.void, rampLo: 0.05, rampHi: 0.2, intensity: 0.5, dark: 1, alpha: 1, mix: 0, erode: [-0.5, 0.1, 0.01, 0], side: 'double' };
-const RAVEN_RIM: SurfacePreset = { ramp: RAMP.lightning, rampLo: 0.75, rampHi: 0.98, rampGain: 1.4, intensity: 1.0, noiseA: [8, 1, 6, 0], chanA: 'streaks', mix: 0, erode: [0.35, 0.3, 0.02, 0], side: 'double' };
+const RAVEN_BODY: SurfacePreset = { ramp: RAMP.dark, rampLo: 0.08, rampHi: 0.3, intensity: 0.74, solid: 0.3, dark: 1, alpha: 1, mix: 0, erode: [-0.5, 0.1, 0.01, 0], side: 'double' };
+const RAVEN_WING: SurfacePreset = { ...RAVEN_BODY, ramp: RAMP.lightning, rampLo: 0.06, rampHi: 0.42,
+  solid: 0.46, intensity: 0.88, noiseA: [4, 2, 0.2, 0.5], chanA: 'streaks', fresnel: [1.6, 0.5, 0, 0] };
 const RV_HALO: [number, number, number] = [0.3, 0.3, 1.0], RV_CORE: [number, number, number] = [0.8, 0.85, 1.6];
 const STORM: Partial<BoltStyle> = { width: 0.14, halo: [0.8, 0.7, 2.2], core: [2.4, 2.3, 3], outer: [0.2, 0.15, 0.6], outerWidth: 1, roughness: 0.15, forks: 2, forkLen: 0.3, segments: 5, arch: 0 };
 const EUL = new THREE.Euler();
 class ThunderRavenVisual extends EntityVisual {
-  private body!: MeshFx; private rim!: MeshFx; private trail!: Ribbon; private flap = 0;
+  private body!: MeshFx; private wings: MeshFx[] = []; private edges: Ribbon[] = [];
+  private trail!: Ribbon; private flap = 0;
+  private tip = new THREE.Vector3();
   protected onInit(s: FxState): void {
     this.endDuration = 0.2; this.flap = this.rng.next() * TAU;
-    this.body = this.mesh(ravenGeo(), RAVEN_BODY, 'alpha'); this.rim = this.mesh(ravenGeo(), RAVEN_RIM, 'add', 2); this.rim.seed = this.rng.next() * 10;
+    this.body = this.mesh(ravenGeo(0), RAVEN_BODY, 'alpha');
+    this.edges.length = this.wings.length = 0;
+    for (const side of [-1, 1] as const) {
+      this.wings.push(this.mesh(ravenGeo(side), RAVEN_WING, 'alpha'));
+      const r = this.ribbon(2);
+      r.halo = [0.035, 0.49, 1.45]; r.core = [0.64, 1.45, 2.05]; r.coreWidth = 0.25;
+      r.n = 5; r.noise = 0.52; r.tex = RibbonTex.Electric; r.scroll = 7; r.taper0 = 0.4;
+      this.edges.push(r);
+    }
     const t = this.trail = this.ribbon(2); t.tex = RibbonTex.Electric; t.noise = 0.8; t.scroll = 6; t.uvScale = 0.8; t.seed = this.rng.next();
-    t.halo = RV_HALO; t.core = RV_CORE; t.coreWidth = 0.25; t.taper0 = 1; t.taper1 = 0; t.width = 0.05;
+    t.halo = RV_HALO; t.core = RV_CORE; t.coreWidth = 0.25; t.taper0 = 1; t.taper1 = 0; t.width = 0.094;
     this.pose(s, 0);
   }
   protected onUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
   private pose(s: FxState, dt: number): void {
-    const dive = s.phase === 1, k = this.ending ? 1 - clamp01(this.endT / 0.2) : 1, sc = (s.dataLen > 1 && s.data[1] > 0.5 ? 0.8 : 1.05) * k + 0.001;
-    this.flap += dt * (dive ? 6 : 14);
-    const fl = dive ? 0.3 : Math.sin(this.flap), yaw = Math.atan2(s.dx, s.dz), pitch = dive ? 0.5 : 0, bank = dive ? 0 : 0.35;
-    EUL.set(pitch, yaw, bank, 'YXZ');
+    const dive = s.phase === 1, k = this.ending ? 1 - clamp01(this.endT / 0.2) : 1;
+    const sc = (s.data[1] > 0.5 ? 0.96 : 1.36) * k + 0.001;
+    this.flap += dt * (dive ? 16 : 10.7 + 1.3*Math.sin(this.age*3+s.seed));
+    const fl = dive ? 0.56 : Math.sin(this.flap)*0.59+0.12*Math.sin(this.flap*2+0.8);
+    EUL.set(dive ? 0.53 : -0.08, Math.atan2(s.dx, s.dz), dive ? 0 : 0.26, 'YXZ');
+    const body = this.body.mesh;
+    body.position.set(s.x, s.y, s.z); body.quaternion.setFromEuler(EUL); body.scale.setScalar(sc);
+    this.body.alpha = k;
     for (let i = 0; i < 2; i++) {
-      const m = i === 0 ? this.body.mesh : this.rim.mesh;
-      m.position.set(s.x, s.y, s.z); m.quaternion.setFromEuler(EUL); m.scale.set(sc, sc * fl * 1.6, sc);
+      const side = i ? 1 : -1, wing = this.wings[i], m = wing.mesh, r = this.edges[i];
+      m.position.copy(body.position); m.scale.copy(body.scale); wing.alpha = k;
+      m.quaternion.copy(body.quaternion);
+      m.rotateZ(fl * side); m.rotateY((dive ? 0.84 : 0.16+0.14*Math.cos(this.flap)) * side);
+      for (let j = 0; j < r.n; j++) {
+        const u = j / (r.n - 1), v = this.tip;
+        v.set(side*(0.08 + u*1.14), 0.05 + 0.26*u, 0.23 + Math.sin(u*Math.PI)*0.14 - u*u*0.23);
+        v.multiplyScalar(sc).applyQuaternion(m.quaternion).add(m.position);
+        r.setPoint(j, v.x, v.y, v.z);
+      }
+      r.alpha = k * (dive ? 1 : 0.85); r.width = dive ? 0.18 : 0.105; r.commit();
     }
-    this.body.alpha = k; this.rim.alpha = (dive ? 1 : 0.6) * k;
-    if (!this.ending) { const t = this.trail; t.trailPush(s.x, s.y, s.z, 0.15, 8); t.alpha = dive ? 0.9 : 0.4; t.commit(); }
+    if (!this.ending) {
+      const t = this.trail;
+      t.trailPush(s.x, s.y, s.z, 0.15, dive ? 13 : 8);
+      t.alpha = dive ? 1 : 0.53; t.width = dive ? 0.41 : 0.16; t.commit();
+    }
   }
   protected override onEnd(): void { this.trail.fadeAway(this.sys.time, 0.2); }
   protected override onEndUpdate(s: FxState, dt: number): void { this.pose(s, dt); }
 }
 function ravenDive(sys: VfxSystem, x: number, y: number, z: number): void {
   em.reset(); em.groundY = sys.ground(x, z); em.at(x, Math.max(y, em.groundY + 0.6), z); sys.particles.sphere(SPARK, 8, em, 0.2, 0.3);
+  sys.boltFromPool().strike(x + sys.rng.sym(0.8), y + 2.8, z + sys.rng.sym(0.8), x, y, z, sys.time, 0.14, sys.rng.next() * 100, RAIL_FORK, 2);
 }
 function ravenStormBurst(sys: VfxSystem, x: number, y: number, z: number, r: number): void {
   const gy = sys.ground(x, z);
@@ -393,7 +513,7 @@ class FungalMushroomVisual extends EntityVisual {
     this.mold = this.decal(DecalType.Shadow); this.mold.color = MOLD_TINT; this.mold.seed = this.rng.next();
     this.nm = 1 + Math.floor(this.rng.next() * 2.99);
     for (let i = 0; i < this.nm; i++) {
-      const c = this.mesh(Geo.dome(14, 5), CAP, 'alpha'), d = this.mesh(Geo.dome(14, 5), SPOTS, 'alpha', 2), t = this.mesh(Geo.beam(8, 2), STEM, 'alpha'), gl = this.mesh(Geo.disc(14, 2), GILLS, 'alpha');
+      const c = this.mesh(sculpt(Geo.dome(32, 10), 'mushroom'), CAP, 'alpha'), d = this.mesh(sculpt(Geo.dome(32, 10), 'mushroom'), SPOTS, 'alpha', 2), t = this.mesh(sculpt(Geo.beam(16, 8), 'stem'), STEM, 'alpha'), gl = this.mesh(Geo.disc(14, 2), GILLS, 'alpha');
       c.seed = d.seed = this.rng.next() * 10; this.caps.push(c); this.spots.push(d); this.stems.push(t); this.gills.push(gl);
       const big = i === 0, a = this.rng.next() * TAU, off = big ? 0 : 0.35 + this.rng.next() * 0.25;
       this.shape.push(Math.cos(a) * off * 1.3, Math.sin(a) * off * 1.3, big ? 0.8 + this.rng.next() * 0.25 : 0.38 + this.rng.next() * 0.2, this.rng.next() * 0.25, this.rng.range(0, 0.25));
@@ -416,7 +536,7 @@ class FungalMushroomVisual extends EntityVisual {
     for (let i = 0; i < this.nm; i++) {
       const o = i * 5, x = s.x + this.shape[o] * R * 1.2, z = s.z + this.shape[o + 1] * R * 1.2, h = this.shape[o + 2] * R * 1.6 * grow, cr = (this.shape[o + 2] * 0.9 + 0.12) * R * grow * swell;
       const lean = this.shape[o + 4] * Math.sin(this.age * 1.5 + i), y0 = this.gy - 0.02;
-      const st = this.stems[i].mesh; st.position.set(x, y0, z); st.scale.set(cr * 0.28 + 0.001, h + 0.001, cr * 0.28 + 0.001); st.rotation.set(lean * 0.3, 0, lean * 0.3);
+      const st = this.stems[i].mesh; st.position.set(x, y0, z); st.scale.set(cr * 0.28 + 0.001, h + 0.001, cr * 0.28 + 0.001); st.rotation.set(lean * 0.3, i*2.4, -lean * 0.3);
       const cp = this.caps[i].mesh; cp.position.set(x + lean * h * 0.3, y0 + h, z + lean * h * 0.3); cp.scale.set(cr + 0.001, cr * 0.6 + 0.001, cr + 0.001); cp.rotation.set(lean * 0.4, this.shape[o + 3] * 6, 0);
       const sp = this.spots[i].mesh; sp.position.copy(cp.position); sp.scale.set(cr * 1.01 + 0.001, cr * 0.61 + 0.001, cr * 1.01 + 0.001); sp.rotation.copy(cp.rotation);
       const gl = this.gills[i].mesh; gl.position.set(cp.position.x, cp.position.y + 0.01, cp.position.z); gl.scale.set(cr * 0.98 + 0.001, 1, cr * 0.98 + 0.001); gl.rotation.copy(cp.rotation);
@@ -425,7 +545,7 @@ class FungalMushroomVisual extends EntityVisual {
     const mo = this.mold; mo.x = s.x; mo.z = s.z; mo.size(R * 2.2 * grow + 0.01); mo.alpha = 0.45 * this.fade; mo.commit();
     // mycelium (F2+): a thread to the nearest mushroom of the same colony within 5 m
     const th = this.thread; th.n = 0;
-    if (s.level >= 2 && !this.ending) {
+    if (!this.ending) {
       let best: FungalMushroomVisual | null = null, bd = 25;
       for (const m of SHROOMS) { if (m === this || m.colony !== this.colony) continue; const d = (m.cx - s.x) ** 2 + (m.cz - s.z) ** 2; if (d < bd) { bd = d; best = m; } }
       if (best) {
@@ -434,7 +554,7 @@ class FungalMushroomVisual extends EntityVisual {
           const t = i / 4, x = s.x + (best.cx - s.x) * t + Math.sin(t * Math.PI) * 0.3 * Math.sin(this.cx * 3), z = s.z + (best.cz - s.z) * t + Math.sin(t * Math.PI) * 0.3 * Math.cos(this.cz * 3);
           th.setPoint(i, x, sys.ground(x, z) + 0.03, z); th.pw[i] = 1;
         }
-        th.n = 5; th.alpha = 0.55 * grow;
+        th.n = 5; th.alpha = 0.87 * grow;
       }
     }
     th.commit();
@@ -468,18 +588,23 @@ const SK_FALL: PSpec = { ...DIRT, life: [0.5, 0.8], size: [0.08, 0.16], speed: [
 // the pit: graded dark decals (brown lip -> umber wall -> black throat) plus a strata ring mesh (radial streaks of
 // dark earth) so the hole reads as a funnel with depth; broken slabs tilt into it around the rim
 const PIT_WALL: SurfacePreset = {
-  ramp: RAMP.earth, rampLo: 0.12, rampHi: 0.5, rampGain: 1.0, intensity: 1.0, alpha: 1, dark: 1,
+  ramp: RAMP.neutral, tint: [1.08,0.76,0.55], rampLo: 0.17, rampHi: 0.81, solid: 0.17, heatV: [0.24,1.49], rampGain: 1.1, intensity: 1.28, alpha: 1, dark: 1,
   noiseA: [1, 6, 0, 0.15], chanA: 'streaks', noiseB: [10, 2, 0, 0], chanB: 'ridged', mix: 0.5, erode: [-0.3, 0.2, 0.02, 0],
-  maskV: [0.0, 0.35, 0.92, 1.0], heatV: [0.15, 1.0], side: 'double',
+  maskV: [0.0, 0.35, 0.92, 1.0], side: 'double',
 };
 const SLAB: SurfacePreset = {
-  ramp: RAMP.earth, rampLo: 0.15, rampHi: 0.42, rampGain: 1.0, intensity: 0.95, alpha: 1, dark: 1, tint: [0.85, 0.82, 0.85],
+  ramp: RAMP.neutral, rampLo: 0.36, rampHi: 0.76, rampGain: 1, intensity: 1.14, solid: 0.1, alpha: 1, dark: 1, tint: [1,0.74,0.6],
   noiseA: [3, 3, 0, 0], chanA: 'cracks', noiseB: [6, 6, 0, 0], chanB: 'worley', mix: 0.5, erode: [-0.5, 0.1, 0.01, 0], fresnel: [1.5, -0.3, 0, 0], side: 'front',
 };
 let BOX: THREE.BufferGeometry | null = null;
 function boxGeo(): THREE.BufferGeometry { if (!BOX) { BOX = new THREE.BoxGeometry(1, 1, 1); BOX.computeBoundingSphere(); } return BOX; }
 const NSLAB = 7;
+const COLLAPSE = strands(7,27,0.85,[0.58,0.31,0.09],[0.76,0.13,0.45],(i,u,w,p)=>{
+  polar(p,2.39996*i+2.5*u,0.84-0.71*u+0.03*w,0.38*(1-u)+0.09*Math.sin(9*u)+0.05*w);
+});
+
 class SinkholeVisual extends EntityVisual {
+  private collapse!: MeshFx;
   private pit!: Decal; private mid!: Decal; private inner!: Decal; private cracks!: Decal; private rim!: Decal; private wall!: MeshFx; private slabs: MeshFx[] = []; private sl: number[] = [];
   private lensFx!: DistortFx; private fade = 1;
   protected onInit(s: FxState): void {
@@ -489,7 +614,8 @@ class SinkholeVisual extends EntityVisual {
     this.pit = this.decal(DecalType.Shadow); this.pit.color = [0.05, 0.03, 0.015];
     this.mid = this.decal(DecalType.Shadow); this.mid.color = [0.015, 0.008, 0.004];
     this.inner = this.decal(DecalType.Shadow); this.inner.color = [0.0, 0.0, 0.0];
-    this.wall = this.mesh(Geo.ring(0.22, 48, 4), PIT_WALL, 'alpha', 1); this.wall.seed = this.rng.next() * 10;
+    this.wall = this.mesh(sculpt(Geo.ring(0.22, 85, 9), 'chasm'), PIT_WALL, 'alpha', 1); this.wall.seed = this.rng.next() * 10;
+    this.collapse = this.threadMesh(COLLAPSE, 2);
     for (let k = 0; k < NSLAB; k++) {
       const m = this.mesh(boxGeo(), SLAB, 'alpha', 1); m.seed = this.rng.next() * 10; this.slabs.push(m);
       // angle, tilt, width, depth, thickness
@@ -507,12 +633,13 @@ class SinkholeVisual extends EntityVisual {
     const p = this.pit; p.x = s.x; p.z = s.z; p.size(R * (0.3 + 0.75 * open)); p.alpha = (0.35 * tel + 0.6 * open) * pw; p.commit();
     const m = this.mid; m.x = s.x; m.z = s.z; m.size(R * 0.75 * open + 0.01); m.alpha = 0.9 * open * pw; m.commit();
     const q = this.inner; q.x = s.x; q.z = s.z; q.size(R * 0.45 * open + 0.01); q.alpha = open * pw; q.commit();
-    const w = this.wall; w.mesh.position.set(s.x, gy + 0.03, s.z); w.mesh.rotation.set(0, this.age * 0.05, 0, 'XYZ'); w.mesh.scale.set(R * 0.92 * open + 0.001, 1, R * 0.92 * open + 0.001); w.alpha = 0.95 * open * pw;
+    const w = this.wall; w.mesh.position.set(s.x, gy + 0.03, s.z); w.mesh.rotation.set(0, this.age * 0.05, 0, 'XYZ'); w.mesh.scale.set(R * 0.92 * open + 0.001, 0.01+open*R*0.42, R * 0.92 * open + 0.001); w.alpha = 0.95 * open * pw;
+    place(this.collapse, s.x,gy+0.28,s.z,R,1.27,-this.age*1.86,pw*open*0.79);
     for (let k = 0; k < NSLAB; k++) {
       const o = k * 5, a = this.sl[o], sm = this.slabs[k].mesh, d = R * (0.92 + 0.1 * Math.sin(a * 7)), rise = open * this.fade;
       EUL.set(this.sl[o + 1] * rise, Math.atan2(-Math.cos(a), -Math.sin(a)) + 0.35 * Math.sin(a * 5), 0.25 * Math.sin(a * 3), 'YXZ');
-      sm.quaternion.setFromEuler(EUL); sm.position.set(s.x + Math.cos(a) * d, gy + 0.02, s.z + Math.sin(a) * d);
-      sm.scale.set(this.sl[o + 2] * rise + 0.001, this.sl[o + 4], this.sl[o + 3] * rise + 0.001); this.slabs[k].alpha = rise;
+      sm.quaternion.setFromEuler(EUL); sm.position.set(s.x + Math.cos(a) * d, gy + rise * (0.16 + 0.31 * Math.sin(a * 7)), s.z + Math.sin(a) * d);
+      sm.scale.set(this.sl[o + 2] * rise + 0.001, this.sl[o + 4] * (1 + 0.68 * rise), this.sl[o + 3] * rise + 0.001); this.slabs[k].alpha = rise;
     }
     this.lensFx.at(s.x, gy + 0.2, s.z); this.lensFx.u.uSize.value.set(R * 1.2, R * 1.2); this.lensFx.u.uStrength.value = 0.018 * open * pw;
     if (dt <= 0 || this.ending) return;

@@ -16,12 +16,12 @@ export const WATCH_LIST: WatchGroup[] = [
       { id: 'rimeSkimmer', reason: '보스 상대 초당 피해가 낮게 나옴 — 보스에게 직접 써 보기', partner: 'stoneSpires', scenarios: ['boss'] },
       { id: 'toxicRadiance', reason: '보스 상대 초당 피해가 낮게 나옴 — 보스에게 직접 써 보기', partner: 'umbralField', scenarios: ['boss'] },
       { id: 'blackFlame', reason: '보스 상대 초당 피해가 낮게 나옴 — 보스에게 직접 써 보기', partner: 'chainLightning', scenarios: ['boss'] },
-      { id: 'crystalConductor', reason: '보스 상대 초당 피해가 낮게 나옴 — 보스에게 직접 써 보기', partner: 'tidalWave', scenarios: ['boss'] },
     ],
   },
   {
     title: '수치를 크게 바꿈 — 손맛 확인',
     entries: [
+      { id: 'crystalConductor', reason: '4발마다 세워지는 전도탑과 울타리 확인 · 보스는 한 번에 1줄만 피해', partner: 'tidalWave', scenarios: ['mid', 'boss'] },
       { id: 'whiteout', reason: '수치를 크게 바꿈 — 실제 손맛이 의도와 맞는지 확인', partner: 'tidalWave', scenarios: ['mid'] },
       { id: 'stasisHex', reason: '수치를 크게 바꿈 — 실제 손맛이 의도와 맞는지 확인', partner: 'stoneSpires', scenarios: ['mid'] },
       { id: 'plasmaOrb', reason: '수치를 크게 바꿈 — 실제 손맛이 의도와 맞는지 확인', partner: 'tidalWave', scenarios: ['mid'] },

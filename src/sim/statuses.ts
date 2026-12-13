@@ -8,7 +8,7 @@
 import type { SimCtx } from './ctx';
 import type { ElementId } from '../data/elements';
 import { MutationFlag } from '../data/defs';
-import { COMBAT, REACTION_COUNT, STATUS, type ExtStatusId } from '../data/reactions';
+import { COMBAT, REACTION_COUNT, REACTION_PARAMS, STATUS, type ExtStatusId } from '../data/reactions';
 import { INNATE } from '../data/enemies';
 import { OWNER, ownerIndex } from './statusOwner';
 import { RESONANCE } from '../data/environment';
@@ -35,13 +35,15 @@ export interface StatusColumns {
   // M5b (seconds left unless noted): blackFlame DoT + tier · blazingBile Volatile · stasisHex Stasis + stored raw damage ·
   // sinkhole Sunk · flashRail Ionized · thunderRavens mark + hit count in the current 2 s window (ravenW = window start time)
   bfT: Float32Array; bfTier: Float32Array; volatileT: Float32Array; stasisT: Float32Array; stasisDmg: Float32Array;
-  sunkT: Float32Array; ionT: Float32Array; ravenT: Float32Array; ravenN: Float32Array; ravenW: Float32Array; bfRadT: Float32Array;
+  graveUntil: Float32Array; sunkT: Float32Array; ionT: Float32Array; ravenT: Float32Array; ravenN: Float32Array; ravenW: Float32Array; bfRadT: Float32Array;
   // M5c (seconds left): Fear (+ re-fear immunity), Root, Corroded, Irradiated (+ its poison-tick bonus), Dazzled, slick
   // ice (frozenTide), Hexed (plagueThralls); aggro = fx id of the ally this enemy targets (0 = the player) + re-roll timer
   fearT: Float32Array; fearIcd: Float32Array; rootT: Float32Array; corrodeT: Float32Array; irradT: Float32Array; irradAmp: Float32Array;
   dazzleT: Float32Array; slickT: Float32Array; hexT: Float32Array; aggroId: Float32Array; aggroT: Float32Array;
   rIcd: Float32Array[];        // per-reaction ICD columns (index = REACTIONS index)
 }
+export const GRAVE_TIME = 0.68;
+
 type ERt = EnemyRt & StatusColumns;
 
 export function statusColumns(store: EnemyRt): ERt {
@@ -52,7 +54,7 @@ export function statusColumns(store: EnemyRt): ERt {
     burnSrc: new Uint8Array(c), poisonSrc: new Uint8Array(c), curseSrc: new Uint8Array(c),
     heat: f(), pitHeat: f(), freezeImmT: f(), stunIcd: f(), airIcd: f(), staggerIcd: f(), groundedT: f(), crushT: f(),
     markT: f(), blightT: f(), magnetT: f(), tenImmT: f(), statueT: f(), poisonCap: f(), collideN: f(), slowT: f(), slowAmt: f(), sporeT: f(), blindT: f(),
-    bfT: f(), bfTier: f(), volatileT: f(), stasisT: f(), stasisDmg: f(), sunkT: f(), ionT: f(), ravenT: f(), ravenN: f(), ravenW: f(), bfRadT: f(),
+    bfT: f(), bfTier: f(), volatileT: f(), stasisT: f(), stasisDmg: f(), graveUntil: f(), sunkT: f(), ionT: f(), ravenT: f(), ravenN: f(), ravenW: f(), bfRadT: f(),
     fearT: f(), fearIcd: f(), rootT: f(), corrodeT: f(), irradT: f(), irradAmp: f(), dazzleT: f(), slickT: f(), hexT: f(), aggroId: f(), aggroT: f(),
   };
   const rIcd: Float32Array[] = [];
@@ -488,7 +490,7 @@ export function updateStatuses(ctx: SimCtx): void {
         hitEnemy(ctx, i, DOT);
       }
       if (e.state[i] === EnemyState.Alive && e.poisonN[i] > 0) {
-        DOT.amount = e.poisonN[i] * e.poisonDps[i] * COMBAT.dotInterval * (e.blightT[i] > 0 ? 1.5 : 1) *
+        DOT.amount = e.poisonN[i] * e.poisonDps[i] * COMBAT.dotInterval * (e.blightT[i] > 0 ? REACTION_PARAMS.blight.tickMul : 1) *
           (isBoss(e, i) ? STATUS.poison.bossDot : 1);
         if (e.irradT[i] > 0 && e.irradAmp[i] > 0) DOT.amount *= 1 + e.irradAmp[i];   // M5c toxicRadiance F2
         DOT.elements = POISON;
@@ -518,6 +520,10 @@ export function updateStatuses(ctx: SimCtx): void {
     blackFlame[i] = e.bfT[i] > 0 ? Math.min(1, e.bfT[i] / 0.4) * (e.bfTier[i] + 1) / 7 : 0;
     stasis[i] = e.stasisT[i] > 0 ? Math.min(1, e.stasisT[i] / 0.4) : 0;
     sunk[i] = e.sunkT[i] > 0 ? Math.min(1, e.sunkT[i] / 0.2) : 0;
+    // 아래로 끌리는 0.22초, 매몰, 다시 지면까지 올라오는 0.24초.
+    const left = e.graveUntil[i] - ctx.time;
+    const depth = left > 0 ? Math.max(0, Math.min(1, (GRAVE_TIME - left) / 0.22, left / 0.24)) : 0;
+    e.graveDepth[i] = depth * depth * (3 - 2 * depth);
     fear[i] = Math.min(1, e.fearT[i] / 0.4); root[i] = Math.min(1, e.rootT[i] / 0.4); corrode[i] = Math.min(1, e.corrodeT[i] / 0.4);
     irradiate[i] = Math.min(1, e.irradT[i] / 0.4); dazzle[i] = Math.min(1, e.dazzleT[i] / 0.4); hex[i] = Math.min(1, e.hexT[i] / 0.4);
     if (e.shield[i] > shieldMax[i]) shieldMax[i] = e.shield[i];

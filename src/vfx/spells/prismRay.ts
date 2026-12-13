@@ -14,6 +14,7 @@
 // (bipyramid, alpha body + faint additive rim) turning slowly, a soft glow, one pale-gold light, a warm spot on the
 // ground, and the STALK: a short white-gold beam from the player's hands into the crystal.
 import * as THREE from 'three';
+import { place, strands } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -45,11 +46,24 @@ const MOTE: PSpec = {
   intensity: [1.6, 2.4], turb: 0.12, fadeIn: 0.2, fadeOut: 0.5, priority: 3,
 };
 
+const FORWARD = new THREE.Vector3(0, 0, 1);
 const UP = new THREE.Vector3(0, 1, 0), DIR = new THREE.Vector3(), EUL = new THREE.Euler();
 const GN = 8, LN = 8;
 const FRINGE_WARM: [number, number, number] = [0.9, 0.28, 0.05], FRINGE_COOL: [number, number, number] = [0.12, 0.38, 1.1];
 
+// 기본 광선은 회전하며 갈라지는 분광, 진화한 중앙 광선은 마름모꼴 굴절면.
+const SPECTRUM = strands(3, 64, 1.56, [0.23,1.05,1.92], [1.56,0.42,1.09], (i,u,w,p) => {
+  const a = i*2*Math.PI/3+u*15, r = Math.sin(u*Math.PI)*(0.3+0.24*Math.sin(8*u)**2)+0.09*w;
+  p.set(r*Math.cos(a), r*Math.sin(a), u);
+});
+const HALOS = strands(8, 16, 0.74, [1.5,0.64,0.12], [2.05,1.96,0.93], (i,u,w,p) => {
+  const a = (i%2)*Math.PI/4, t = 4*u, x = 1-Math.abs(t-2), y = 1-Math.abs((t+1)%4-2);
+  const k = (i%2 === 0 ? 0.9 : 0.68)+w*0.06;
+  p.set(k*(x*Math.cos(a)-y*Math.sin(a)), k*(x*Math.sin(a)+y*Math.cos(a)), 0.09+0.21*Math.floor(i/2)+0.003*w);
+});
+
 export class PrismRayVisual extends EntityVisual {
+  private facets?: MeshFx;
   private sheath!: MeshFx; private core!: Ribbon; private ground!: Ribbon; private sub0!: Ribbon; private sub1!: Ribbon; private fringe: Ribbon[] = [];
   private endGlow!: Decal; private lamp!: VLight;
   private lv = 0; private refr = 0; private rx = 0; private rz = 0; private fade = 1;
@@ -60,13 +74,17 @@ export class PrismRayVisual extends EntityVisual {
     this.endDuration = 0.18;
     this.sanct = s.spellId === 'sanctumPrisms';
     this.centre = !this.sanct || !(s.dataLen > 6 && Math.abs(s.data[6]) > 0.01);
+    this.facets = this.centre ? this.threadMesh(this.sanct ? HALOS : SPECTRUM) : undefined;
     this.lv = this.sanct ? 0.5 : clamp01((s.level - 1) / 4); this.refr = 0; this.fade = 1;
     this.sheath = this.mesh(Geo.beam(24, 12), SHEATH, 'add');
     this.sheath.seed = this.rng.next() * 10;
     const c = this.core = this.ribbon(0);
-    c.tex = RibbonTex.Plain; c.noise = 0.25; c.scroll = 3; c.uvScale = 0.4; c.seed = this.rng.next(); c.taper0 = 0.7; c.taper1 = 0.85;
-    c.halo = [0.9, 0.62, 0.2]; c.core = [2.4, 2.2, 1.6]; c.coreWidth = 0.38;
-    if (this.sanct) { c.halo = [0.7, 0.48, 0.15]; c.core = [1.7, 1.55, 1.15]; }
+    c.tex = RibbonTex.Prism; c.noise = 0.25; c.scroll = 3; c.uvScale = 0.4; c.seed = this.rng.next(); c.taper0 = 0.7; c.taper1 = 0.85;
+    c.halo = [0.59, 0.36, 0.09]; c.core = [2.4, 2.2, 1.6]; c.coreWidth = 0.175;
+    if (this.sanct) {
+      c.halo = this.centre ? [1.4, 0.8, 0.18] : [0.025, 0.36, 1.45];
+      c.core = this.centre ? [2.5, 2.1, 1.25] : [0.3, 1.2, 2.4];
+    }
     const g = this.ground = this.ribbon(2);
     g.facing = Facing.Ground; g.tex = RibbonTex.Plain; g.noise = 0.4; g.scroll = 1.5; g.uvScale = 0.3; g.seed = this.rng.next();
     g.halo = [0.3, 0.2, 0.05]; g.coreWidth = 0; g.tipSoft = 0.1;
@@ -115,14 +133,24 @@ export class PrismRayVisual extends EntityVisual {
     const sr = sanct ? 0.8 : 1;
     m.scale.set(r * sr * breathe * (0.7 + 0.3 * pw), Math.max(0.1, L - o0), r * sr * breathe * (0.7 + 0.3 * pw));
     this.sheath.alpha = pw * (sanct ? 0.6 : 1);
+    if (this.facets) {
+      place(this.facets, x0, y, z0, breathe, breathe, Math.atan2(s.dx,s.dz), pw, L-o0);
+      this.facets.mesh.rotation.z = this.age*(sanct ? 1.2 : -3.3);
+    }
     this.sheath.u.uNoiseA.value.y = Math.max(1, (L - 0.4) / 2.2);         // streak density per metre, not per beam
     this.sheath.u.uNoiseB.value.y = Math.max(1, (L - 0.4) / 4);
     // core ribbon (camera-facing): thin, white-gold
     const c = this.core;
-    // (no tipSoft on these: a zero-width end vertex is culled by the ribbon shader and takes its whole segment with it)
-    for (let i = 0; i < LN; i++) { const t = i / (LN - 1); c.setPoint(i, x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t); }
+    const wave = (this.age * 1.6) % 1;
+    for (let i = 0; i < LN; i++) {
+      const t = i / (LN - 1);
+      const curl = Math.sin(t*28 - this.age*10)*Math.sin(Math.PI*t)*(sanct ? 0.095 : 0.038);
+      c.setPoint(i, x0 + (x1 - x0) * t - s.dz*curl, y + 0.68*curl, z0 + (z1 - z0) * t + s.dx*curl);
+      c.pw[i] = 1 + (sanct ? 1.8 : 0.59) * Math.max(0, 1 - Math.abs(t - wave) * 6);
+    }
     c.n = LN;
-    c.width = (sanct ? 0.1 : 0.17 + 0.06 * lv) * (0.6 + 0.4 * pw); c.alpha = pw * (sanct ? 0.85 : 1); c.commit();
+    c.width = (sanct ? (this.centre ? 0.39 : 0.235) : 0.394 + 0.115 * lv) * (0.6 + 0.4 * pw);
+    c.alpha = pw; c.commit();
     // ground line under the beam: shows the reach on the ground
     const g = this.ground;
     for (let i = 0; i < GN; i++) {
@@ -141,7 +169,7 @@ export class PrismRayVisual extends EntityVisual {
       const base = Math.atan2(s.dx, s.dz), a = base + (k === 0 ? -1 : 1) * Math.PI / 6;
       const sx = Math.sin(a), sz = Math.cos(a), l = 8 * (0.5 + 0.5 * this.refr);
       for (let i = 0; i < LN; i++) { const t = i / (LN - 1); sb.setPoint(i, this.rx + sx * l * t, y, this.rz + sz * l * t); }
-      sb.n = LN; sb.width = r * 0.55; sb.alpha = ra * 0.8; sb.commit();
+      sb.n = LN; sb.width = r * (sanct ? 0.62 : 0.41); sb.alpha = ra * (sanct ? 0.85 : 0.54); sb.commit();
       for (let q = 0; q < 2; q++) {
         const f = this.fringe[k * 2 + q], side = (q === 0 ? 1 : -1) * (k === 0 ? 1 : -1);
         for (let i = 0; i < LN; i++) {
@@ -162,6 +190,9 @@ export class PrismRayVisual extends EntityVisual {
     if (!sanct) {
       em.at(s.x + s.dx * 0.45, y, s.z + s.dz * 0.45); em.size = 0.8 + 0.25 * lv;
       P.point(FLARE, 1, em); P.point(STAR, 1, em);
+    } else {
+      em.at(x0 + (x1 - x0) * wave, y, z0 + (z1 - z0) * wave);
+      em.size = this.centre ? 1.4 : 0.88; P.point(STAR, 1, em);
     }
     // impact at the end of the beam
     em.at(x1, y, z1); em.groundY = gy1; em.size = sanct ? 0.6 : 0.8 + 0.3 * lv;
@@ -194,20 +225,29 @@ const CRYSTAL_RIM: SurfacePreset = {
 };
 const NODE_GLOW: PSpec = { life: [0.05, 0.07], size: [0.7, 0.8], sprite: SPR.glow_soft, ramp: RAMP.light, ramp0: 0.78, ramp1: 0.72, intensity: [0.5, 0.6], fadeIn: 0.2, fadeOut: 0.6, priority: 0 };
 const NODE_GLINT: PSpec = { life: [0.25, 0.4], size: [0.35, 0.5], sizeEnd: 0.3, sprite: SPR.star_4pt, rot: [0, 6.28], ramp: RAMP.light, ramp0: 0.92, ramp1: 0.8, intensity: [1.2, 1.6], fadeIn: 0.2, fadeOut: 0.6, priority: 3 };
-const STALK_N = 6;
+const STALK_N = 14;
+const SAPPHIRE: SurfacePreset = { ...CRYSTAL, ramp: RAMP.ice, rampLo: 0.04, rampHi: 0.57, solid: 0.3, tint: [0.35, 0.76, 1.2], dark: 1 };
 
 /** sanctumPrisms node: the floating crystal at the prism point + the stalk of light from the player's hands into it. */
 export class SanctumPrismVisual extends EntityVisual {
-  private body!: MeshFx; private rim!: MeshFx; private stalk!: Ribbon; private spot!: Decal; private lamp!: VLight;
+  private body!: MeshFx; private rim!: MeshFx; private streams: Ribbon[] = [];
+  private crown: MeshFx[] = []; private halo!: Ribbon; private spot!: Decal; private lamp!: VLight;
   private fade = 1; private spin = 0;
   protected onInit(s: FxState): void {
     this.endDuration = 0.2; this.fade = 1; this.spin = this.rng.next() * 6;
-    this.body = this.mesh(Geo.shard(0.5, 4, 0.5), CRYSTAL, 'alpha');
-    this.rim = this.mesh(Geo.shard(0.5, 4, 0.5), CRYSTAL_RIM, 'add', 2);
+    this.body = this.mesh(Geo.shard(0.55, 8, 0.55), SAPPHIRE, 'alpha');
+    this.rim = this.mesh(Geo.shard(0.55, 8, 0.55), CRYSTAL_RIM, 'add', 2);
     this.body.seed = this.rng.next() * 10; this.rim.seed = this.body.seed;
-    const st = this.stalk = this.ribbon(1);
-    st.tex = RibbonTex.Plain; st.noise = 0.3; st.scroll = 4; st.uvScale = 0.5; st.seed = this.rng.next(); st.taper0 = 0.8; st.taper1 = 1;
-    st.halo = [0.9, 0.62, 0.2]; st.core = [2.0, 1.85, 1.35]; st.coreWidth = 0.4;
+    this.streams.length = this.crown.length = 0;
+    for (let k = 0; k < 2; k++) {
+      const st = this.ribbon(1);
+      st.tex = RibbonTex.Prism; st.noise = 0.2; st.scroll = 4; st.taper0 = 0.62; st.width = 0.24; st.n = STALK_N;
+      st.halo = k ? [0.18, 0.7, 1.1] : [1.2, 0.52, 0.07]; st.core = [2, 1.85, 1.35]; st.coreWidth = 0.46;
+      this.streams.push(st);
+    }
+    for (let k = 0; k < 8; k++) this.crown.push(this.mesh(Geo.shard(0.19, 5, 0.36), CRYSTAL, 'alpha', 2));
+    const h = this.halo = this.ribbon(1);
+    h.n = 41; h.halo = [1.3, 0.53, 0.065]; h.core = [1.7, 1.3, 0.48]; h.coreWidth = 0.42; h.width = 0.09;
     this.spot = this.decal(DecalType.Glow); this.spot.color = [0.5, 0.36, 0.1]; this.spot.fadeIn = 0.1;
     this.lamp = this.light(s.x, s.y, s.z, 1, 0.85, 0.5, 0, 5, 0.08, 1);
     this.pose(s, 0);
@@ -217,18 +257,41 @@ export class SanctumPrismVisual extends EntityVisual {
     const sys = this.sys, pw = clamp01(s.power) * this.fade, gy = sys.ground(s.x, s.z);
     const grow = easeOut(this.age / 0.15);
     this.spin += dt * 1.6;
-    const bob = 0.06 * Math.sin(this.age * 3.1), y = s.y + 0.15 + bob, sc = Math.max(0.001, s.radius * 1.6 * grow);
+    const open = easeOut(Math.min(1, this.age / 0.32));
+    const bob = 0.14 * Math.sin(this.age * 3.1), y = s.y + 0.21 + bob;
+    const sc = Math.max(0.001, s.radius * (1.25 + 1.05 * open) * grow);
     const bm = this.body.mesh, rm = this.rim.mesh;
     bm.position.set(s.x, y, s.z); bm.quaternion.setFromEuler(EUL.set(-Math.PI / 2 + 0.12 * Math.sin(this.age * 1.7), this.spin, 0, 'YXZ'));
     rm.position.copy(bm.position); rm.quaternion.copy(bm.quaternion);
-    this.body.mesh.scale.set(sc * 0.75, sc * 0.75, sc * 1.25);
-    this.rim.mesh.scale.set(sc * 0.8, sc * 0.8, sc * 1.31);
-    this.body.alpha = pw; this.rim.alpha = 0.8 * pw;
-    // the stalk: player's hands → the crystal (the first beam burns along it)
-    const f = sys.focus, sx = f.x + s.dx * 0.45, sz = f.z + s.dz * 0.45, st = this.stalk;
-    for (let i = 0; i < STALK_N; i++) { const t = i / (STALK_N - 1); st.setPoint(i, sx + (s.x - sx) * t, s.y, sz + (s.z - sz) * t); }
-    st.n = STALK_N; st.width = 0.13 * (0.6 + 0.4 * pw); st.alpha = 0.9 * pw; st.commit();
-    const sp = this.spot; sp.x = s.x; sp.z = s.z; sp.size(1.1); sp.alpha = 0.45 * pw; sp.commit();
+    this.body.mesh.scale.set(sc * 1.04, sc * 1.04, sc * 1.52);
+    this.rim.mesh.scale.set(sc * 1.12, sc * 1.12, sc * 1.6);
+    this.body.alpha = pw; this.rim.alpha = 0.4 * pw;
+    // 쌍광선이 수정으로 수렴하고, 입사 방향에 수직인 금빛 광배가 열린다.
+    const f = sys.focus, sx = f.x + s.dx * 0.4, sz = f.z + s.dz * 0.4;
+    for (let k = 0; k < this.streams.length; k++) {
+      const st = this.streams[k];
+      for (let i = 0; i < STALK_N; i++) {
+        const t = i / (STALK_N - 1), a = this.age * 3.4 + t * 2.3;
+        const offset = (k ? 1 : -1) * (0.22 + Math.sin(t * Math.PI) * 0.31) * (1 - t * t);
+        st.setPoint(i, sx + (s.x - sx) * t + s.dz * offset, s.y + (y - s.y) * t + 0.61 * offset * Math.sin(a), sz + (s.z - sz) * t - s.dx * offset);
+      }
+      st.alpha = pw; st.commit();
+    }
+    const h = this.halo, radius = sc * (0.85 + 0.07 * Math.sin(this.age * 10));
+    for (let i = 0; i < h.n; i++) {
+      const a = i * Math.PI * 2 / (h.n - 1), side = radius * Math.cos(a);
+      h.setPoint(i, s.x + s.dz * side, y + radius * Math.sin(a), s.z - s.dx * side);
+    }
+    h.alpha = pw; h.commit();
+    for (let i = 0; i < this.crown.length; i++) {
+      const blade = this.crown[i], a = i * Math.PI / 4 + this.age * 0.56;
+      DIR.set(s.dz * Math.cos(a), Math.sin(a), -s.dx * Math.cos(a));
+      blade.mesh.position.copy(bm.position).addScaledVector(DIR, radius * 1.04);
+      blade.mesh.quaternion.setFromUnitVectors(FORWARD, DIR);
+      blade.mesh.scale.set(sc, sc, sc * (i % 2 ? 0.6 : 1.12) * open);
+      blade.alpha = pw;
+    }
+    const sp = this.spot; sp.x = s.x; sp.z = s.z; sp.size(1.55); sp.alpha = 0.55 * pw; sp.commit();
     this.lamp.set(s.x, y + 0.2, s.z); this.lamp.intensity = 10 * pw;
     if (dt <= 0 || pw < 0.05) return;
     const P = sys.particles, em = this.em;

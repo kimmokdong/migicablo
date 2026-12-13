@@ -15,6 +15,7 @@
 //   trailing behind, shedding dark wisps. Lower contrast than enemies, no light. A strike flares the rim and throws a
 //   small dark-violet slash forward. Bursts: 'shadeRise' (dark wisps and pale motes rising from the corpse, small ring)
 //   and 'shadeBurst' (Lv3 fade: dark puff + violet motes outward + a dim violet shock ring at r2).
+import { sculpt, place, strands, polar } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import * as THREE from 'three';
 import { Geo } from '../core/geometry';
@@ -111,7 +112,18 @@ const TETHER_N = 12;
 /** live fields, for the drain hook */
 const LIVE: UmbralFieldVisual[] = [];
 
+// 바닥 그림자가 솟구쳤다가 구덩이 안쪽으로 꺾인다.
+const THORNS = strands(11, 22, -0.52, [0.14,0.035,0.34], [1.01,0.22,1.79], (i,u,w,p) => {
+  const t = Math.sin(Math.PI*u), a = 6.283185*i/11 + u*u*1.7;
+  polar(p,a,0.95-u*0.68+w*0.062*t,t*t*(0.48+0.33*Math.sin(i*5))+0.084*w*t);
+});
+const VAULT = strands(9, 30, -0.72, [0.27,0.056,0.43], [0.88,0.49,2.18], (i,u,w,p) => {
+  const a = i*6.283185/9+1.65*u+0.061*w;
+  polar(p,a,Math.cos(u*1.42)*(0.96+0.036*w), Math.sin(u*1.42)*(1+0.06*w));
+});
+
 export class UmbralFieldVisual extends EntityVisual {
+  private thorns!: MeshFx;
   private pool!: Decal; private rim!: Decal; private sigil!: Decal;
   private swirl!: MeshFx; private tendril!: MeshFx; private lamp!: VLight;
   private second = false; private fade = 1; private rotA = 0; private rotB = 0;
@@ -127,13 +139,14 @@ export class UmbralFieldVisual extends EntityVisual {
     this.sigil = this.decal(DecalType.Sigil); this.sigil.cell = 2; this.sigil.color = [0.55, 0.16, 1.0]; this.sigil.color2 = [0.09, 0.02, 0.16];
     this.sigil.spin = -0.22; this.sigil.p3 = 2; this.sigil.p0 = 0; this.sigil.seed = this.rng.next();
     this.swirl = this.mesh(Geo.disc(48, 8), SWIRL, 'alpha');
-    this.tendril = this.mesh(Geo.disc(48, 8), TENDRIL, 'add', 2);
+    this.tendril = this.mesh(sculpt(Geo.disc(64, 12), 'eddy'), TENDRIL, 'add', 2);
     this.swirl.seed = this.rng.next() * 10; this.tendril.seed = this.rng.next() * 10;
     this.lamp = this.light(s.x, s.y + 1, s.z, 0.55, 0.2, 1, 0, s.radius * 2, 0.2, 2);
     this.veil = s.spellId === 'voidVeil'; this.dome = null;
+    this.thorns = this.threadMesh(this.veil ? VAULT : THORNS, 1);
     if (this.veil) {
       this.pool.color = [0.006, 0.0, 0.014]; this.rim.color = [0.5, 0.16, 1.05]; this.sigil.color = [0.4, 0.12, 0.8];
-      this.dome = this.mesh(Geo.dome(40, 10), VEIL, 'alpha'); this.dome.seed = this.rng.next() * 10;
+      this.dome = this.mesh(sculpt(Geo.dome(64, 16), 'veil'), VEIL, 'alpha'); this.dome.seed = this.rng.next() * 10;
     }
     LIVE.push(this);
     this.pose(s, 0);
@@ -146,7 +159,7 @@ export class UmbralFieldVisual extends EntityVisual {
     this.cx = s.x; this.cz = s.z; this.R = R; this.act = pw;
     const p = this.pool, r = this.rim, g = this.sigil;
     p.x = r.x = g.x = s.x; p.z = r.z = g.z = s.z;
-    p.size(R * 1.15); p.alpha = 0.95 * pw * k2; p.commit();
+    p.size(R * 1.15); p.alpha = (this.veil ? 0.95 : 0.75) * pw * k2; p.commit();
     r.size(R); r.alpha = (0.7 + 0.15 * Math.sin(this.age * 2.3)) * pw; r.commit();
     g.size(R * 0.94); g.p0 = Math.min(1, this.age / 0.45); g.alpha = 0.45 * pw * k2; g.commit();
     this.rotA += dt * 0.35; this.rotB -= dt * 0.6;
@@ -154,12 +167,13 @@ export class UmbralFieldVisual extends EntityVisual {
     this.tendril.mesh.position.set(s.x, gy + 0.09, s.z); this.tendril.mesh.scale.set(R, 1, R); this.tendril.mesh.rotation.set(0, this.rotB, 0);
     const vk = this.veil ? 1.18 : 1;                                       // voidVeil: darker pool / swirl
     this.swirl.alpha = Math.min(1, 0.75 * vk) * pw * k2; this.tendril.alpha = pw * (this.veil ? 0.8 : 1);
-    this.lamp.set(s.x, gy + 1.2, s.z); this.lamp.intensity = (this.veil ? 6 : 9) * pw * k2;
+    place(this.thorns, s.x,gy+0.09,s.z,R,this.veil ? 2.95 : Math.min(1.85,R*0.49),this.rotB*0.78,pw*k2*0.8);
+    this.lamp.set(s.x, gy + 1.2, s.z); this.lamp.intensity = (this.veil ? 6 : 5) * pw * k2;
     const d = this.dome;
     if (d) {
       const rise = easeOut(this.age / 0.4);
-      d.mesh.position.set(s.x, gy - 0.05, s.z); d.mesh.scale.set(R * 1.02, 1.5 * rise + 0.01, R * 1.02); d.mesh.rotation.set(0, -this.rotA * 0.5, 0);
-      d.alpha = 0.55 * pw;
+      d.mesh.position.set(s.x, gy - 0.05, s.z); d.mesh.scale.set(R * 1.02, (2.95 + 0.16 * Math.sin(this.age * 3)) * rise + 0.01, R * 1.02); d.mesh.rotation.set(0, -this.rotA * 0.5, 0);
+      d.alpha = 0.67 * pw;
     }
     if (dt <= 0 || pw < 0.05) return;
     const P = sys.particles, em = this.em;
@@ -186,7 +200,7 @@ export class VoidShadeVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.35; this.fade = 1; this.flash = 0; this.lean = 0; this.yaw = Math.atan2(s.dx, s.dz);
     this.hood = this.mesh(Geo.dome(16, 6), HOOD, 'alpha');                   // rounded hood
-    this.body = this.mesh(Geo.cone(14, 6, false), TAIL, 'alpha');            // tapering smoky body below it
+    this.body = this.mesh(sculpt(Geo.cone(28, 12, false), 'cloak'), TAIL, 'alpha');            // tapering smoky body below it
     this.rim = this.mesh(Geo.dome(16, 6), HOOD_RIM, 'add', 2);
     this.hood.seed = this.rng.next() * 10; this.rim.seed = this.hood.seed; this.body.seed = this.hood.seed + 3;
     const t = this.tail = this.ribbon(2, 'alpha');
@@ -217,7 +231,7 @@ export class VoidShadeVisual extends EntityVisual {
     const hm = this.hood.mesh, rm = this.rim.mesh, bm = this.body.mesh;
     // body: inverted cone (point at the bottom), 0.75 m tall; the hood dome sits on top of it, both leaning into the heading
     bm.quaternion.setFromEuler(EUL.set(this.lean, this.yaw, 0, 'YXZ'));
-    bm.position.set(s.x, y - 0.55, s.z); bm.scale.set(0.22 * sc, 1.2 * sc, 0.22 * sc);
+    bm.position.set(s.x, y - 0.55, s.z); bm.scale.set(0.32 * sc, 1.2 * sc, 0.32 * sc);
     hm.quaternion.copy(bm.quaternion); rm.quaternion.copy(bm.quaternion);
     const tx = Math.sin(this.yaw) * Math.sin(this.lean) * 1.1 * sc, tz = Math.cos(this.yaw) * Math.sin(this.lean) * 1.1 * sc;
     hm.position.set(s.x + tx, y - 0.55 + 1.12 * sc, s.z + tz); hm.scale.set(0.23 * sc, 0.42 * sc, 0.23 * sc);

@@ -2,7 +2,7 @@
 // Cell: TAP × POINT (§0.6 index). Mana MID, cooldown short (자주, `cd` 4 s): the press only HEXES; the thralls come
 // from deaths, so frequent presses keep a pack marked.
 // ALL NUMBERS ARE PLACEHOLDERS.
-// HEX: the `hexN` enemies with the most Poison stacks within 6 m of the cursor: +4 Poison + Curse, Hexed 6 s (status
+// HEX: the `hexN` enemies with the most Poison stacks within 6 m of the cursor: +hexStacks Poison + Curse, Hexed 6 s (status
 // hexT). A Hexed non-elite, non-boss enemy that DIES (any cause) RISES as a THRALL at its corpse — the enemy dies
 // normally first (XP / drops / kill count exactly once); the thrall is a new ALLY (sim/allies.ts), never an enemy-store
 // entry. Thrall: `thrallLife` s (blue / star night +2 s, noon −2 s), HP 3 enemy hits, taunts melee enemies within 4 m,
@@ -36,22 +36,24 @@ export const plagueThralls: SpellBehaviour = {
     for (let j = 0; j < n; j++) if (e.state[QT[j]] === EnemyState.Alive) list.push(QT[j]);
     list.sort((a, b) => (e.poisonN[b] - e.poisonN[a]) || (e.id[a] - e.id[b]));
     for (const i of list.slice(0, p.hexN ?? 5)) {
-      hex(ctx, i, slot.def.elements, 0);
+      // 직접 시전으로 첫 처치를 앞당기되 노예가 퍼뜨리는 중독은 기존 4중첩을 유지한다.
+      hex(ctx, i, slot.def.elements, 0, p.hexStacks ?? 4);
       // fifth pass (`rot`): a body that will never rise as a thrall (boss / elite) rots under the hex instead —
       // rot × thrallDps at once (the build's only damage against the lone boss was its poison ticks)
       if (p.rot && e.state[i] === EnemyState.Alive && ((e.flags[i] & EF.Boss) || e.elite[i] > 0)) {
-        const s = slotSpec(slot, (p.thrallDps ?? 40) * p.rot); s.noCrit = true; s.originX = e.x[i]; s.originZ = e.z[i];
+        const rot = e.flags[i] & EF.Boss ? p.bossRot ?? p.rot : p.rot;
+        const s = slotSpec(slot, (p.thrallDps ?? 40) * rot); s.noCrit = true; s.originX = e.x[i]; s.originZ = e.z[i];
         hitEnemy(ctx, i, s);
       }
     }
   },
 };
 
-function hex(ctx: SimCtx, i: number, els: import('../../../data/elements').ElementId[], depth: number): void {
+function hex(ctx: SimCtx, i: number, els: import('../../../data/elements').ElementId[], depth: number, stacks = 4): void {
   const e = statusColumns(ctx.enemies);
   if (e.state[i] !== EnemyState.Alive) return;
   const prev = setStatusSource(statusSourceIndex(ctx, ID));   // the hex's poison / curse ticks count for this spell
-  applyStatus(ctx, i, 'poison', 4, 6, depth);
+  applyStatus(ctx, i, 'poison', stacks, 6, depth);
   applyStatus(ctx, i, 'curse', 0.15, 6, depth);
   setStatusSource(prev);
   e.hexT[i] = 6;

@@ -52,6 +52,7 @@ export interface SpellSlotRt {
   /** sustained: seconds left of the running effect (cooldown does not tick while > 0); channel: seconds channelled */
   activeT: number;
   activeMax: number;                   // sustained: total seconds of the effect started by the last cast
+  cooldownOverlap: number;             // 지속의 인장으로 늘어난 시간 중 재사용 대기가 진행되는 구간
   /** channel: the steered FxRt(s) while channelling (validate with `alive && id === chanIds[k]`), else empty */
   chan: FxRt[]; chanIds: number[];
   refunded: number;                    // rapid: castCount whose hit already refunded mana (once per cast)
@@ -75,6 +76,7 @@ export interface PlayerRt extends PlayerState {
   armor: number;
   dashCharges: number; dashChargesMax: number;
   dashT: number; dashDirX: number; dashDirZ: number;
+  pushT: number; pushVx: number; pushVz: number;
   contactInvT: number;                 // brief invulnerability after taking a hit
   pendingLevelUps: number;             // consumed by offers.ts
   regenAcc: number;
@@ -99,11 +101,13 @@ export interface Progress {
   runOver: boolean; victory: boolean;
   wardsRemoved: number;
   resonanceBoostT: number;             // resonance crystal empower timer (s)
-  eliteCatalystPity: number;           // seconds since last catalyst drop
 }
 
 /** Cross-module hooks registered once at sim creation (order of registration = call order; deterministic). */
 export interface Hooks {
+  // 자동 플레이에서만 등록한다. 피격 피해는 보호막과 남은 체력을 반영한 실제 HP 감소량이다.
+  onSpawnProbe?: (ctx: SimCtx, index: number) => void;
+  onDamageProbe?: (ctx: SimCtx, lost: number, kind: string, owner: number, source: string, attack: string) => void;
   onKill: Array<(ctx: SimCtx, enemyIdx: number, element: ElementId | null) => void>;
   onPlayerHit: Array<(ctx: SimCtx, amount: number) => void>;
   onDash: Array<(ctx: SimCtx) => void>;
@@ -139,11 +143,15 @@ export interface SimCtx {
   hooks: Hooks;
   dev: {
     invincible: boolean; noSpawn: boolean;
+    neutralTrial?: boolean;           // 단독 성능 시험에서 날씨·공명과 종족별 원소 배율을 제외
     // ---- playtest panel (dev / QA builds only; FX_CONTRACT § playtest dev hooks). Absent in a normal run = inert.
     infiniteMana?: boolean;            // spells/index.ts: mana refilled to max before each casting step
     noCooldown?: boolean;              // spells/index.ts: a cast's cooldown is cut to DEV_MIN_COOLDOWN
     dmgMul?: Record<string, number>;   // combat.ts hitEnemy: × on a spell's own hits (same gate as `pw`), by spell id
     manaMul?: Record<string, number>;  // spells/index.ts manaCostOf / channelDrain: × mana per cast / per second, by spell id
+    // ---- spell gallery (?scene=gallery; dev / QA builds only). Absent in a normal run = inert.
+    dummies?: boolean;                 // enemyAI.ts: non-boss, non-allied enemies stand still and never attack
+    undying?: boolean;                 // deaths.ts killEnemy: a killing blow restores max HP instead (killAll / falls still kill)
   };
   /** Shared scratch buffers for spatial queries (never hold across calls; nested users take scratch2). */
   scratch: Int32Array; scratch2: Int32Array; scratch3: Int32Array;

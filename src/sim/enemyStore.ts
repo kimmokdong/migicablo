@@ -26,9 +26,10 @@ export interface EnemyRt extends EnemyStore {
   nextId: number;
   // additive public fields (optional in api.ts for mock stores; always present here)
   ally: Uint8Array; grounded: Float32Array; stagger: Float32Array; shieldMax: Float32Array; spore: Float32Array; blind: Float32Array;
-  blackFlame: Float32Array; stasis: Float32Array; sunk: Float32Array;
+  blackFlame: Float32Array; stasis: Float32Array; sunk: Float32Array; graveDepth: Float32Array;
   fear: Float32Array; root: Float32Array; corrode: Float32Array; irradiate: Float32Array; dazzle: Float32Array; hex: Float32Array;
   ward: Uint8Array; innate: Uint8Array;
+  guardPoi: Uint16Array;
   wardDmg: Float32Array;               // combat v3: damage taken while warded (erosion)
   innateT: Float32Array;               // combat v3: re-prime timer of the innate status
   primeHit: Float32Array;              // combat v3: damage of the last player-spell hit that applied a status (REACTION_SCALE)
@@ -79,9 +80,9 @@ export function createEnemyStore(capacity = ENEMY_CAPACITY): EnemyRt {
     hp: f(), maxHp: f(), shield: f(), anim: f(), attack: f(), hitFlash: f(),
     burn: f(), wet: f(), chill: f(), frozen: f(), shock: f(), poison: f(), curse: f(), airborne: f(),
     elite: new Uint8Array(capacity), deathElement: new Uint8Array(capacity),
-    ally: new Uint8Array(capacity), grounded: f(), stagger: f(), shieldMax: f(), spore: f(), blind: f(), blackFlame: f(), stasis: f(), sunk: f(),
+    ally: new Uint8Array(capacity), grounded: f(), stagger: f(), shieldMax: f(), spore: f(), blind: f(), blackFlame: f(), stasis: f(), sunk: f(), graveDepth: f(),
     fear: f(), root: f(), corrode: f(), irradiate: f(), dazzle: f(), hex: f(),
-    ward: new Uint8Array(capacity), innate: new Uint8Array(capacity), wardDmg: f(), innateT: f(), primeHit: f(),
+    ward: new Uint8Array(capacity), innate: new Uint8Array(capacity), guardPoi: new Uint16Array(capacity), wardDmg: f(), innateT: f(), primeHit: f(),
     oBurn: new Int16Array(capacity), oWet: new Int16Array(capacity), oChill: new Int16Array(capacity), oFreeze: new Int16Array(capacity),
     oShock: new Int16Array(capacity), oPoison: new Int16Array(capacity), oCurse: new Int16Array(capacity), oAir: new Int16Array(capacity),
     oPull: new Int16Array(capacity),

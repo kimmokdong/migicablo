@@ -1,4 +1,4 @@
-// The game application: title → character → difficulty → briefing → run → results.   ?scene=game
+// 타이틀 → 성역 → 차원의 문 → 난이도 → 세계 관측 → 전투 → 성역
 // Dev shortcuts: &run=1 (skip menus) &seed= &world=gen|arena|art &auto=1 (auto-pick offers) &god=1 &nospawn=1 &fxdebug=1 &mute=1
 import * as THREE from 'three';
 import type { Engine } from '../render/engine';
@@ -23,6 +23,7 @@ import { ELEMENTS, type ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
 import { createSim } from '../sim/sim';
+import { saveStore } from '../ui/saveStore';
 import { SIM_DT, type InputState, type SimApi, type SimEvent } from '../sim/api';
 import { makeArenaWorld } from '../world/testWorld';
 import { makeArtWorld } from '../world/artWorld';
@@ -31,6 +32,7 @@ import { randomSeedString } from '../core/rng';
 import type { SceneController } from '../main';
 import { DEV_TOOLS } from '../core/devtools';
 import { BIND, keyLabel, setBindings, wheelBound } from '../core/bindings';
+import { Sanctuary } from './sanctuary';
 
 /** Dev profiler: exponential moving averages (ms) per frame section, read through window.__dev.prof. */
 export const PROF: Record<string, number> = { sim: 0, sync: 0, vfx: 0, audio: 0, ui: 0, misc: 0 };
@@ -76,7 +78,7 @@ class Run {
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
   private acc = 0; private castAnimT = 0; private edges = { dash: false, interact: false };
   /** a wheel notch bound to a spell slot holds that slot's button for a moment (seconds left, per slot) */
-  private tapBits = 0; private toggleLockUntil = 0; private hadOffer = false; private wheelHold = [0, 0, 0, 0, 0]; private lastInputT = performance.now();
+  private tapBits = 0; private toggleLockUntil = 0; private hadOffer = false; private wheelHold = BIND.slots.map(() => 0); private lastInputT = performance.now();
   private fwd = new THREE.Vector3(); private right = new THREE.Vector3(); private padBits = 0;
   /** mouse position in normalised device coordinates; null until the mouse has moved (then the sim aims at the nearest enemy) */
   mouse: { x: number; y: number } | null = null;
@@ -87,8 +89,8 @@ class Run {
   /** a number key was pressed on a slot position that is not an auto slot (the HUD shows why nothing happened) */
   onAutoDenied: ((slot: number) => void) | null = null;
 
-  constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2 }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
-    this.sim = createSim({ seed: opts.seed, characterId: opts.characterId, difficulty: opts.difficulty, world, dev });
+  constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2; chooseStarter: boolean }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
+    this.sim = createSim({ ...opts, world, dev, research: saveStore.meta.research });
     stage.setWorld(world);
     stage.player.revive();
     const p = this.sim.player; stage.rig.snap(p.x, p.y, p.z); stage.rig.zoomBoost = 0;
@@ -106,11 +108,11 @@ class Run {
     if (BIND.interact.includes(code)) this.edges.interact = true;
     const slot = BIND.slots.indexOf(code);
     if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; this.tapBits |= 1 << slot; }   // latch: reaches the next sim step even if the button is already up again
-    // 1–5: auto-cast toggle of that slot POSITION — only positions unlocked as auto slots (casting model v2)
+    // 1–4: auto-cast toggle of that slot POSITION — only positions unlocked as auto slots (casting model v2)
     const at = BIND.autoToggle.indexOf(code);
     if (at >= 0 && !this.paused && performance.now() > this.toggleLockUntil) {
       const p = this.sim.player, sp = p.spells[at];
-      const capable = sp ? !!sp.autoCapable : at >= 5 - (p.autoSlots ?? 0);
+      const capable = sp ? !!sp.autoCapable : at >= BIND.slots.length - (p.autoSlots ?? 0);
       if (!capable) this.onAutoDenied?.(at);
       else if (sp) this.sim.setAutoCast?.(at, !sp.auto);     // an empty auto slot has nothing to switch
     }
@@ -124,12 +126,12 @@ class Run {
       if (!g) continue;
       const ax = g.axes[0] ?? 0, ay = g.axes[1] ?? 0; if (Math.hypot(ax, ay) > 0.22) { mx += ax; mz -= ay; }
       const b = (i: number) => !!g.buttons[i]?.pressed; let bits = 0;
-      // pad: A dash · B interact · RT / RB / LT / LB / X = spell slots 1–5 · right stick aims
+      // pad: A dash · B interact · RT / RB / LT / LB = spell slots 1–4 · right stick aims
       if (b(0)) bits |= 1; if (b(1)) bits |= 4;
       const down = bits & ~this.padBits; this.padBits = bits;
       if (down & 1) this.edges.dash = true; if (down & 4) this.edges.interact = true;
-      const PAD_SLOTS = [7, 5, 6, 4, 2];
-      for (let i = 0; i < 5; i++) if (b(PAD_SLOTS[i])) { cast |= 1 << i; this.focusSlot = i; this.focusT = 1; }
+      const PAD_SLOTS = [7, 5, 6, 4];
+      for (let i = 0; i < PAD_SLOTS.length; i++) if (b(PAD_SLOTS[i])) { cast |= 1 << i; this.focusSlot = i; this.focusT = 1; }
       const rx = g.axes[2] ?? 0, ry = g.axes[3] ?? 0;
       if (Math.hypot(rx, ry) > 0.3) { padAimX = rx; padAimZ = -ry; this.padAim = true; }
       break;
@@ -273,7 +275,12 @@ class Run {
     const hurt = st.engine.grade.u('uHurt');
     hurt.value = Math.max(p.alive && p.hp / p.maxHp < 0.3 ? (0.16 + 0.06 * Math.sin(performance.now() * 0.006)) * st.flashScale : 0, hurt.value - dtReal * 2.2);
     const au = st.audio;
-    if (au) { au.setListener(p.x, p.y, p.z, st.rig.yaw); au.syncFx(sim.fx); au.setTimeScale(this.hitStop > 0 ? 0.3 : this.timeScale); if (events.length) au.handleEvents(events, sim); }
+    if (au) {
+      au.setListener(p.x, p.y, p.z, st.rig.yaw);
+      if (!this.ended) au.syncFx(sim.fx);
+      au.setTimeScale(this.hitStop > 0 ? 0.3 : this.timeScale);
+      if (events.length) au.handleEvents(events, sim);
+    }
     mark('audio', tp);
     return events;
   }
@@ -281,6 +288,8 @@ class Run {
 
 async function buildWorld(seed: string, kind: string | null, characterId: string): Promise<WorldData> {
   if (kind === 'art') return makeArtWorld();
+  // spell gallery (?scene=gallery): the flat arena, fixed clear weather (rain would wet every target and skew reactions)
+  if (kind === 'gallery') return makeArenaWorld('gallery', { environment: { weather: 'clear', timeOfDay: 'noon' } });
   if (kind !== 'arena') {
     try {
       const gen = await import('../world/index');
@@ -290,10 +299,15 @@ async function buildWorld(seed: string, kind: string | null, characterId: string
   return makeArenaWorld(seed);
 }
 
-export async function createGameScene(engine: Engine, params: URLSearchParams): Promise<SceneController> {
+/** gallery (dev / QA only, ?scene=gallery): start a dev run on the arena at once and hand it to src/ui/gallery. */
+export async function createGameScene(engine: Engine, params: URLSearchParams, opts: { gallery?: boolean } = {}): Promise<SceneController> {
   const uiRoot = document.getElementById('ui')!;
-  const dev = DEV_TOOLS && !!params.get('dev');
-  let run: Run | null = null; let titleT = 0; let busy = false;
+  const gallery = __DEV_TOOLS__ && !!opts.gallery;
+  if (gallery) saveStore.readOnly = true;      // gallery runs never write the save (last seed, codex, run records)
+  const dev = DEV_TOOLS && (!!params.get('dev') || gallery);
+  /** spell gallery per-frame hook: after the run stepped, before the UI sees its events / offer */
+  let galleryFrame: ((events: SimEvent[], dt: number) => void) | null = null;
+  let run: Run | null = null; let home: Sanctuary | undefined; let busy = false;
   let last: StartRunOptions = { characterId: DEFAULT_CHARACTER, difficulty: 0 };
 
   // dev: &bot=objective|kite plays the run with the headless balance bot (tools/sim/bots.ts); &speed=N multiplies sim time
@@ -316,11 +330,18 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       await new Promise((r) => setTimeout(r, 30));                       // let the loading screen paint
       const seed = (o.seed && o.seed.trim()) || randomSeedString();
       last = { ...o, seed };
-      const world = await buildWorld(seed, params.get('world'), o.characterId);
+      const world = await buildWorld(seed, gallery ? 'gallery' : params.get('world'), o.characterId);
       ui.showLoading(0.7, 'loading.world');
       await new Promise((r) => setTimeout(r, 30));
       ui.unbindRun();
-      run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty }, keys, dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
+      home?.leave();
+      keys.clear();
+      stage.vfx.root.visible = stage.reticle.group.visible = true;
+      const quickStart = params.get('run') === '1' || gallery;
+      run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty, chooseStarter: !quickStart }, keys,
+        gallery ? { invincible: true, noSpawn: true } : dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
+      audio?.setRun(run.sim);
+      audio?.setMusicState('exploration', 0.2);
       run.onAutoDenied = (slot) => ui.hud.autoDenied(slot);
       aimFromCursor();   // the cursor may not move before the first cast
       await Promise.all(texturesPending);
@@ -330,19 +351,30 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
       await attachBot(run);
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
-      audio?.setMusicState('exploration', 0.2);
-      if (params.get('run') === '1') { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
+      if (quickStart) { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
       if (DEV_TOOLS) Object.assign((window as any).__dev, { sim: run.sim, world, run });
     } catch (e) { console.error(e); ui.showError(e); } finally { busy = false; }
   };
-  const toTitle = (): void => {
-    ui.unbindRun(); run = null;
-    stage.setWorld(titleWorld); stage.player.revive(); stage.enemies.sync(EMPTY_ENEMIES); stage.pickups.sync(EMPTY_PICKUPS);
-    engine.grade.u('uHurt').value = 0; audio?.setMusicState('title'); ui.setScreen('title');
+  const goHome = (returning = true): void => {
+    ui.unbindRun(); run = null; keys.clear();
+    stage.view?.dispose(); stage.view = null; stage.world = null;
+    stage.vfx.reset(0);
+    stage.vfx.root.visible = stage.reticle.group.visible = false;
+    stage.enemies.sync(EMPTY_ENEMIES); stage.pickups.sync(EMPTY_PICKUPS);
+    home ??= new Sanctuary(engine, assets, stage.player);
+    home.enter(returning);
+    stage.weather.syncBase(); stage.weather.set('clear', 0, .25, true);
+    engine.grade.u('uHurt').value = 0;
+    audio?.setRun(null);
+    audio?.setEnvironment({ timeOfDay: 'dusk', weather: 'clear', windStrength: .25 });
+    audio?.setMusicState('title', 0);
+    ui.setScreen(returning ? 'sanctuary' : 'title');
   };
   const applySettings = (s: Settings): void => {
     if (QUALITY[s.graphics] && s.graphics !== engine.quality) engine.setQuality(s.graphics);
-    audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume });
+    // 효과음 슬라이더로 메뉴음과 환경음도 조절한다. 기본값 0.8에서 환경음은 기존 0.7을 유지한다.
+    audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume,
+      ui: s.sfxVolume, ambience: s.sfxVolume * (0.7 / 0.8) });
     stage.shakeScale = s.screenShake; stage.flashScale = s.flashReduction ? 0.3 : 1;
     setBindings(s.keys);
     ui.hud.slotKeys = BIND.slots.map(keyLabel); ui.hud.dashKey = keyLabel(BIND.dash[0]); ui.hud.interactKey = keyLabel(BIND.interact[0]); ui.hud.refreshKeys();
@@ -354,14 +386,24 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     onBanish: (key) => run?.sim.banishOffer(key),
     onSkip: () => run?.sim.skipOffer(),
     onStartRun: (o) => { void startRun(o); },
-    onBriefingDone: () => { ui.setScreen('hud'); if (run) run.paused = false; },
+    onBriefingDone: (id) => {
+      if (!run?.sim.chooseStarter(id)) return;
+      keys.clear();
+      ui.setScreen('hud');
+      run.paused = false;
+    },
     onSettingsChanged: (s) => applySettings(s),
-    onPause: (p) => { if (run && !run.ended) run.paused = p; },
-    onAbandon: () => toTitle(),
-    onSpendCatalyst: () => { const ok = !!run?.sim.useCatalyst(); if (ok) { ui.setScreen('hud'); run!.paused = false; } return ok; },
+    onPause: (p) => {
+      if (!run || run.ended) return;
+      if (p && !run.paused) audio?.ui('pause');
+      run.paused = p;
+    },
+    sanctuary: () => home!.prompt(),
+    previewOrnament: (id) => { if (home) home.preview = id; },
+    onAbandon: () => goHome(),
     onRetrySameSeed: (seed) => { void startRun({ ...last, seed }); },
     onNewWorld: () => { void startRun({ ...last, seed: undefined }); },
-    onQuitToTitle: () => toTitle(),
+    onQuitToTitle: () => goHome(),
     onUiSound: (cue) => audio?.ui(cue),
   });
   ui.showLoading(0.05, 'loading.assets');
@@ -373,14 +415,26 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
   const audio = params.get('mute') === '1' ? null : new AudioDirector({ seed: 'arcane' });
   const stage = new Stage(engine, assets, audio, params);
   const keys = new Set<string>();
-  const kd = (e: KeyboardEvent) => { if (e.repeat) return; keys.add(e.code); if (e.code === 'Space') e.preventDefault(); run?.key(e.code); };
+  const kd = (e: KeyboardEvent) => {
+    if (e.repeat || e.defaultPrevented) return;
+    if (!run && ui.screen !== 'sanctuary') return;
+    keys.add(e.code);
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (run) run.key(e.code); else home?.key(e.code);
+  };
   const ku = (e: KeyboardEvent) => keys.delete(e.code);
   const blur = () => keys.clear();
   let wheelAcc = 0;
   const wheel = (e: WheelEvent) => {
-    if (!run || run.paused || run.sim.pendingOffer || e.deltaY === 0) return;
+    if (e.deltaY === 0) return;
     const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
     const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 300 : e.deltaY;   // lines / pages → pixels
+    if (!run && ui.screen === 'sanctuary') {
+      if (wheelBound(code)) home?.key(code);
+      else home?.zoom(THREE.MathUtils.clamp(px / 100,-1,1)*2.5);
+      return;
+    }
+    if (!run || run.paused || run.sim.pendingOffer) return;
     if (wheelBound(code)) {                       // one action per ~notch; touchpads send many small deltas
       if (Math.sign(px) !== Math.sign(wheelAcc)) wheelAcc = 0;
       wheelAcc += px; if (Math.abs(wheelAcc) >= 60) { wheelAcc = 0; run.wheel(code); }
@@ -395,15 +449,19 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     // a button released outside the window never sends mouseup: drop it as soon as the cursor reports it is up
     if (!(e.buttons & 1)) keys.delete('Mouse0'); if (!(e.buttons & 2)) keys.delete('Mouse2'); if (!(e.buttons & 4)) keys.delete('Mouse1');
   };
-  const md = (e: MouseEvent) => { if (!run || run.paused || run.sim.pendingOffer || onUi(e)) return; const code = 'Mouse' + e.button; mm(e); keys.add(code); run.key(code); if (e.button !== 0) e.preventDefault(); };
+  const md = (e: MouseEvent) => {
+    if (onUi(e)) return;
+    const code = 'Mouse' + e.button;
+    if (!run && ui.screen === 'sanctuary') { home?.key(code); return; }
+    if (!run || run.paused || run.sim.pendingOffer) return;
+    mm(e); keys.add(code); run.key(code); if (e.button !== 0) e.preventDefault();
+  };
   const mu = (e: MouseEvent) => keys.delete('Mouse' + e.button);
   const cm = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('input, textarea')) e.preventDefault(); };
   addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
   addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true }); addEventListener('resize', aimFromCursor);
 
-  const titleWorld = makeArtWorld();
   const EMPTY_ENEMIES = { count: 0 } as SimApi['enemies']; const EMPTY_PICKUPS = { count: 0 } as SimApi['pickups'];
-  stage.setWorld(titleWorld);
   await Promise.all([...texturesPending, ...vfxTexturesPending]);
   applySettings(ui.settings);
 
@@ -430,11 +488,21 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
     if (hide.has('props') && stage.view) stage.view.props.group.visible = false;
   };
   (window as any).__perfExtra = () => (run ? { t: Math.floor(run.sim.time), enemies: run.sim.enemies.count, fx: run.sim.fx.length, level: run.sim.player.level, vfx: stage.vfx.stats(), drawn: [stage.vfx.particles.add.drawn, stage.vfx.particles.alpha.drawn], prof: Object.fromEntries(Object.entries(PROF).map(([k, v]) => [k, +v.toFixed(2)])) } : {});
-  if (DEV_TOOLS) (window as any).__dev = { engine, assets, stage, ui, audio, prof: PROF, rig: stage.rig, start: (o?: Partial<StartRunOptions>) => startRun({ ...last, ...o }), title: toTitle };
+  if (DEV_TOOLS) (window as any).__dev = { engine, assets, stage, ui, audio, prof: PROF, rig: stage.rig, start: (o?: Partial<StartRunOptions>) => startRun({ ...last, ...o }), title: () => goHome(false) };
   // 테스트 설정 (F2 playtest panel): dev server + QA build only — the literal keeps the chunk out of the release build
-  if (__DEV_TOOLS__) void import('../ui/playtest/panel').then((m) => m.installPlaytest({ ui, getRun: () => run }));
-  if (params.get('run') === '1') await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
-  else toTitle();
+  if (__DEV_TOOLS__ && !gallery) void import('../ui/playtest/panel').then((m) => m.installPlaytest({ ui, getRun: () => run }));
+  // 마법 전시장 link on the title screen (dev / QA only; the gallery module owns it)
+  if (__DEV_TOOLS__ && !gallery) void import('../ui/gallery/titleLink').then((m) => m.installTitleLink(ui));
+  if (params.get('run') === '1' || gallery) await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
+  else {
+    home = new Sanctuary(engine, assets, stage.player);
+    await home.view.ready;
+    goHome(false);
+  }
+  if (__DEV_TOOLS__ && gallery) {
+    const { installGallery } = await import('../ui/gallery/gallery');
+    galleryFrame = installGallery({ ui, vfx: stage.vfx, rig: stage.rig, getRun: () => run });
+  }
 
   let wasAiming = false;
   return {
@@ -446,29 +514,24 @@ export async function createGameScene(engine: Engine, params: URLSearchParams): 
       if (run) {
         if (!inRunCam) { inRunCam = true; rig.maxDistance = 38; rig.distance = 23; rig.pitch = THREE.MathUtils.degToRad(42); rig.yaw = 0; const p = run.sim.player; rig.snap(p.x, p.y, p.z); }
         const events = run.update(dt);
+        galleryFrame?.(events, dt);
         if (events.length) { const t0 = performance.now(); ui.handleEvents(events); PROF.ui += (performance.now() - t0) * 0.05; }
         const o = run.sim.pendingOffer;
         if (o && (auto || botCards)) { offerT += dt; if (offerT > 0.4) { if (botCards) botCards(run.sim); else run.sim.chooseOffer(o.cards[0].key); offerT = 0; } }
       } else {
-        // title backdrop: slow drift around the sanctuary plaza
-        inRunCam = false; titleT += dt;
-        rig.yaw = 0.5 + Math.sin(titleT * 0.05) * 0.5; rig.pitch = THREE.MathUtils.degToRad(17); rig.maxDistance = 60; rig.distance = 44;
-        const y = heightAt(titleWorld, 6, 4);
-        stage.player.update(dt, 0, heightAt(titleWorld, 0, 8), 8, Math.PI * 0.85, 0);
-        GU.uPlayerPos.value.set(0, y, 8);
-        rig.update(dt, 8, y + 3, 2); engine.focus.set(4, y, 2);
-        stage.vfx.update(dt);
+        inRunCam = false;
+        home?.update(dt, keys, ui.screen === 'title', ui.screen === 'sanctuary');
       }
       if (hide.size) applyHide();
       let tp = performance.now();
-      stage.view?.update(dt); stage.weather.update(dt);
+      stage.view?.update(dt, run?.sim); stage.weather.update(dt);
       audio?.update(dt); tp = mark('misc', tp);
       ui.update(dt); mark('ui', tp);
     },
     dispose() {
       removeEventListener('mousemove', mm); removeEventListener('mousedown', md); removeEventListener('mouseup', mu); removeEventListener('contextmenu', cm);
       removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); removeEventListener('wheel', wheel);
-      ui.dispose(); stage.view?.dispose();
+      ui.dispose(); stage.view?.dispose(); home?.dispose();
     },
   };
 }

@@ -6,10 +6,11 @@
 //   sim.runRecord()); the tooltip adds hits, time owned, the statuses and reactions the spell caused, its live numbers.
 // - 그 밖의 피해: spells no longer owned, DoTs, the world, reactions. Then passives with levels, relics.
 // Without the sim queries (UI sandbox mock) it falls back to PlayerState / RunStats.
-// Hovering or focusing an offer card highlights the rows that card changes ("이 카드로 바뀜") or consumes ("이 카드에 쓰임").
+// Hovering or focusing an offer card outlines the rows that card changes (gold outline, no label: a label read as
+// "this row is swapped for the card") and labels the rows it consumes ("이 카드에 쓰임").
 import type { OfferCard, PlayerState, RunStats, SpellSlotView, StatRow, RunRecord, SpellRecord } from '../sim/api';
 import type { ElementId } from '../data/elements';
-import { PASSIVES } from '../data/passives';
+import { passiveCap, MAX_PASSIVE_SLOTS as MAX_PASSIVES } from '../data/passives';
 import { h, clear, elUi } from './dom';
 import { t, has, spellName, passiveName, relicName } from '../i18n/index';
 import { spellIcon, passiveIcon, relicIcon } from './icons';
@@ -19,7 +20,7 @@ import { buildReactionBlock } from './reactionView';
 import { nextStepText } from './growthInfo';
 import { statApi, rowLabel, fmtVal, breakdownTip, markPlayerRows, sourceName } from './statView';
 
-const MAX_SLOTS = 5, MAX_PASSIVES = 5;
+import { MAX_SPELL_SLOTS as MAX_SLOTS } from '../data/balance';
 const fmtDmg = (n: number) => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 1)}k` : Math.round(n).toLocaleString('ko-KR');
 const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 /** Base spells: Lv.N / MAX; evolved / fused spells are one complete form (no levels, §9.8). */
@@ -37,8 +38,8 @@ const GROUP_OF: Record<string, Group> = {
   shieldOnKill: 'survival', lifesteal: 'survival',
   moveSpeed: 'move', dashCooldown: 'move', dashCharges: 'move', maxMana: 'move', manaRegen: 'move', manaCostReduction: 'move',
   pickupRadius: 'move',
-  xpGain: 'growth', luck: 'growth', offerCards: 'growth', rerolls: 'growth', banishes: 'growth', catalysts: 'growth',
-  shards: 'growth', autoSlots: 'growth',
+  xpGain: 'growth', luck: 'growth', offerCards: 'growth', rerolls: 'growth', banishes: 'growth',
+  shards: 'growth', autoSlots: 'growth', difficultyXp: 'growth',
   rule: 'rules',
 };
 const GROUPS: Group[] = ['attack', 'survival', 'move', 'growth', 'rules'];
@@ -66,7 +67,7 @@ export class StatusPanel {
   /** Rebuild when the player / stats changed (cheap signature check). */
   render(p: PlayerState | null, stats: RunStats | null, force = false): void {
     if (!p) return;
-    const sig = JSON.stringify([p.level, p.xp, p.hp, p.shield, p.mana, p.spells.map(s => [s.id, s.level, Math.round(s.damageDealt)]), p.passives, p.relics.length, p.rerolls, p.banishes, p.catalysts, p.autoSlots, this.showAll]);
+    const sig = JSON.stringify([p.level, p.xp, p.hp, p.shield, p.mana, p.spells.map(s => [s.id, s.level, Math.round(s.damageDealt)]), p.passives, p.relics.length, p.rerolls, p.banishes, p.autoSlots, this.showAll]);
     if (sig === this.sig && !force) return;
     this.sig = sig;
     // keep the scroll position and the focused row across a rebuild
@@ -145,7 +146,7 @@ export class StatusPanel {
     b.append(this.section(`${t('panel.passives')}  ${p.passives.length}/${MAX_PASSIVES}`));
     const pg = h('div', 'sp-list');
     for (const ps of p.passives) {
-      const max = PASSIVES[ps.id]?.maxLevel ?? 3;
+      const max = passiveCap(ps.id, statApi()?.config?.difficulty ?? 1);
       const pips = h('span', 'pips');
       for (let i = 0; i < max; i++) pips.append(h('i', i < ps.level ? 'pip on' : 'pip'));
       const row = h('div', 'sp-row sp-passive', { 'data-nav': '', tabindex: '-1', 'data-spk': ps.id },
@@ -249,7 +250,6 @@ export class StatusPanel {
     cell(t('panel.autoSlots'), `${p.autoSlots ?? 0}`, 'autoSlot');
     cell(t('panel.rerolls'), `${p.rerolls}`, 'reroll');
     cell(t('panel.banishes'), `${p.banishes}`, 'banish');
-    cell(t('panel.catalysts'), `${p.catalysts}`, 'catalyst');
     return grid;
   }
 
@@ -281,14 +281,14 @@ export class StatusPanel {
     this.highlighted = card;
     for (const r of this.rows.values()) { r.classList.remove('hl-change', 'hl-consume'); const f = r.querySelector('.sp-flag'); if (f) f.textContent = ''; }
     if (!card) return;
-    const mark = (id: string, cls: string, lab: string) => {
+    const mark = (id: string, cls: string, lab = '') => {
       const r = this.rows.get(id); if (!r) return;
       r.classList.add(cls); const f = r.querySelector('.sp-flag'); if (f) f.textContent = lab;
     };
     for (const id of card.consumes ?? []) mark(id, 'hl-consume', t('panel.consumes'));
-    if (card.kind === 'spellLevel' || card.kind === 'passiveLevel') mark(card.id, 'hl-change', t('panel.changes'));
+    if (card.kind === 'spellLevel' || card.kind === 'passiveLevel') mark(card.id, 'hl-change');
     if (card.kind === 'newPassive' || card.kind === 'passiveLevel' || card.kind === 'relic' || card.kind === 'special') {
-      for (const a of statApi()?.previewCard?.(card.key)?.affected ?? []) mark(a.id, 'hl-change', t('panel.changes'));
+      for (const a of statApi()?.previewCard?.(card.key)?.affected ?? []) mark(a.id, 'hl-change');
     }
   }
 

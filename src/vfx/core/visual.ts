@@ -6,6 +6,7 @@ import type { ElementId } from '../../data/elements';
 import type { VfxSystem } from '../system';
 import { VRng } from './rng';
 import { Emitter } from './particles';
+import type { Threads } from './sculpt';
 import type { MeshFx, SurfacePreset } from './meshfx';
 import type { Ribbon } from './ribbons';
 import type { Decal, DecalType } from './decals';
@@ -26,7 +27,10 @@ export class FxState {
     this.id = e.id; this.kind = e.kind; this.spellId = e.spellId; this.elements = e.elements; this.level = e.level; this.tier = e.tier;
     this.x = e.x; this.y = e.y; this.z = e.z; this.dx = e.dx; this.dz = e.dz; this.radius = e.radius; this.length = e.length;
     this.age = e.age; this.life = e.life; this.power = e.power; this.phase = e.phase; this.seed = e.seed; this.hostile = e.hostile;
-    const n = Math.min(64, e.data ? e.data.length : 0); for (let i = 0; i < n; i++) this.data[i] = e.data[i]; this.dataLen = n;
+    const n = e.data?.length ?? 0;
+    if (n > this.data.length) this.data = new Float32Array(n);
+    if (n) this.data.set(e.data);
+    this.dataLen = n;
   }
 }
 
@@ -51,6 +55,12 @@ export abstract class LayerOwner {
   protected mesh(geo: THREE.BufferGeometry, preset: SurfacePreset, blend: 'add' | 'alpha' = 'add', priority: 0 | 1 | 2 | 3 = 1): MeshFx {
     const pool = this.sys.meshes;
     const m = (priority >= 2 && !this.sys.budget.allow(priority) ? pool.nullFx : pool.acquire(geo, blend)).apply(preset); this._m.push(m); this._mg.push(m.gen); return m;
+  }
+  protected threadMesh(pattern: Threads, priority: 1 | 2 | 3 = 2): MeshFx {
+    const f = this.mesh(pattern.geometry(), pattern.surface, 'add', priority);
+    f.seed = this.sys.time * 0.37;
+    f.alpha = 0;
+    return f;
   }
   protected ribbon(priority: 0 | 1 | 2 | 3 = 1, blend: 'add' | 'alpha' = 'add'): Ribbon {
     const r = this.sys.ribbons.alloc(priority, blend); r.spawn = this.sys.time; this._r.push(r); this._rg.push(r.gen); return r;

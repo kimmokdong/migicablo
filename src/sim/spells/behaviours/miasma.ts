@@ -64,6 +64,7 @@ registerSpellFx('miasmaTrail', (ctx, f) => {
   const pl = ctx.player;
   const p = f.params;
   f.x = pl.x; f.z = pl.z;
+  f.vx = pl.vx; f.vz = pl.vz;
   f.power = envelope(f.age, f.life, 0.1, 0.3);
   const step = p?.drop ?? 1.2;
   const d = Math.hypot(pl.x - f.n[0], pl.z - f.n[1]);

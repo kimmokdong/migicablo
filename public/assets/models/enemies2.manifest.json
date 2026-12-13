@@ -14,8 +14,8 @@
  "enemies": [
   {
    "id": "hexwisp",
-   "tris": 920,
-   "radius": 0.484,
+   "tris": 1196,
+   "radius": 0.504,
    "height": 1.555,
    "hover": 1.2,
    "bottom": 0.52,
@@ -37,7 +37,7 @@
       0.0,
       1.2
      ],
-     "tris": 150
+     "tris": 242
     },
     {
      "name": "hexwisp_bladeB",
@@ -56,7 +56,7 @@
       0.0,
       1.2
      ],
-     "tris": 150
+     "tris": 242
     },
     {
      "name": "hexwisp_bladeC",
@@ -75,7 +75,7 @@
       0.0,
       1.2
      ],
-     "tris": 150
+     "tris": 242
     },
     {
      "name": "hexwisp_eye",
@@ -165,9 +165,9 @@
   },
   {
    "id": "bloomwisp",
-   "tris": 924,
-   "radius": 0.529,
-   "height": 1.534,
+   "tris": 1500,
+   "radius": 0.587,
+   "height": 1.594,
    "hover": 1.2,
    "bottom": 0.64,
    "parts": [
@@ -261,7 +261,7 @@
       -0.0869,
       1.08
      ],
-     "tris": 60
+     "tris": 156
     },
     {
      "name": "bloomwisp_petal1",
@@ -288,7 +288,7 @@
       -0.0233,
       1.08
      ],
-     "tris": 60
+     "tris": 156
     },
     {
      "name": "bloomwisp_petal2",
@@ -315,7 +315,7 @@
       0.0636,
       1.08
      ],
-     "tris": 60
+     "tris": 156
     },
     {
      "name": "bloomwisp_petal3",
@@ -342,7 +342,7 @@
       0.0869,
       1.08
      ],
-     "tris": 60
+     "tris": 156
     },
     {
      "name": "bloomwisp_petal4",
@@ -369,7 +369,7 @@
       0.0233,
       1.08
      ],
-     "tris": 60
+     "tris": 156
     },
     {
      "name": "bloomwisp_petal5",
@@ -396,7 +396,7 @@
       -0.0636,
       1.08
      ],
-     "tris": 60
+     "tris": 156
     },
     {
      "name": "bloomwisp_pollen0",
@@ -459,9 +459,9 @@
   },
   {
    "id": "bulwark",
-   "tris": 2020,
-   "radius": 0.812,
-   "height": 2.168,
+   "tris": 2272,
+   "radius": 0.837,
+   "height": 2.24,
    "hover": 0.0,
    "bottom": 0.0,
    "parts": [
@@ -482,7 +482,7 @@
       0.14,
       0.9
      ],
-     "tris": 694
+     "tris": 342
     },
     {
      "name": "bulwark_head",
@@ -501,7 +501,7 @@
       -0.02,
       1.74
      ],
-     "tris": 66
+     "tris": 558
     },
     {
      "name": "bulwark_legL",
@@ -566,14 +566,14 @@
       -0.2,
       0.9
      ],
-     "tris": 1000
+     "tris": 1112
     }
    ]
   },
   {
    "id": "warden",
-   "tris": 4458,
-   "radius": 1.219,
+   "tris": 6350,
+   "radius": 1.222,
    "height": 3.263,
    "hover": 0.0,
    "bottom": 0.0,
@@ -603,7 +603,7 @@
       -0.6894,
       2.38
      ],
-     "tris": 308
+     "tris": 648
     },
     {
      "name": "warden_arm1",
@@ -630,7 +630,7 @@
       0.6894,
       2.38
      ],
-     "tris": 290
+     "tris": 650
     },
     {
      "name": "warden_arm2",
@@ -657,7 +657,7 @@
       0.6894,
       2.38
      ],
-     "tris": 298
+     "tris": 650
     },
     {
      "name": "warden_arm3",
@@ -684,7 +684,7 @@
       -0.6894,
       2.38
      ],
-     "tris": 278
+     "tris": 644
     },
     {
      "name": "warden_core",
@@ -757,7 +757,7 @@
       0.0,
       2.4
      ],
-     "tris": 514
+     "tris": 816
     },
     {
      "name": "warden_pedestal",
@@ -841,15 +841,15 @@
       0.05,
       1.86
      ],
-     "tris": 1070
+     "tris": 1242
     }
    ]
   },
   {
    "id": "blinker",
-   "tris": 444,
-   "radius": 0.475,
-   "height": 1.42,
+   "tris": 688,
+   "radius": 0.463,
+   "height": 1.544,
    "hover": 0.0,
    "bottom": 0.0,
    "parts": [
@@ -878,7 +878,7 @@
       0.03,
       0.26
      ],
-     "tris": 90
+     "tris": 168
     },
     {
      "name": "blinker_bladeR",
@@ -905,7 +905,7 @@
       0.03,
       0.26
      ],
-     "tris": 74
+     "tris": 132
     },
     {
      "name": "blinker_core",
@@ -989,7 +989,7 @@
       -0.016,
       0.34
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "blinker_leg1",
@@ -1008,7 +1008,7 @@
       -0.016,
       0.34
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "blinker_leg2",
@@ -1027,7 +1027,7 @@
       0.09,
       0.34
      ],
-     "tris": 22
+     "tris": 58
     },
     {
      "name": "blinker_shards",
@@ -1052,9 +1052,9 @@
   },
   {
    "id": "devourer",
-   "tris": 1684,
+   "tris": 1828,
    "radius": 0.85,
-   "height": 0.802,
+   "height": 0.807,
    "hover": 0.0,
    "bottom": 0.0,
    "parts": [
@@ -1156,7 +1156,7 @@
       0.0,
       0.5
      ],
-     "tris": 342
+     "tris": 486
     },
     {
      "name": "devourer_tendril0",
@@ -1276,9 +1276,9 @@
   },
   {
    "id": "broodrift",
-   "tris": 1468,
+   "tris": 2002,
    "radius": 0.82,
-   "height": 1.667,
+   "height": 1.688,
    "hover": 0.0,
    "bottom": -0.022,
    "parts": [
@@ -1299,7 +1299,7 @@
       0.05,
       0.3
      ],
-     "tris": 412
+     "tris": 946
     },
     {
      "name": "broodrift_pod0",
@@ -1484,7 +1484,7 @@
   },
   {
    "id": "prismCore",
-   "tris": 1216,
+   "tris": 1744,
    "radius": 0.646,
    "height": 1.9,
    "hover": 1.3,
@@ -1534,7 +1534,7 @@
       0.0,
       1.3
      ],
-     "tris": 272
+     "tris": 448
     },
     {
      "name": "prismCore_frameB",
@@ -1553,7 +1553,7 @@
       0.0,
       1.3
      ],
-     "tris": 272
+     "tris": 448
     },
     {
      "name": "prismCore_frameC",
@@ -1572,7 +1572,7 @@
       0.0,
       1.3
      ],
-     "tris": 400
+     "tris": 576
     },
     {
      "name": "prismCore_mote0",
@@ -1635,9 +1635,9 @@
   },
   {
    "id": "collapseWraith",
-   "tris": 498,
-   "radius": 0.399,
-   "height": 1.189,
+   "tris": 750,
+   "radius": 0.534,
+   "height": 1.235,
    "hover": 1.0,
    "bottom": 0.32,
    "parts": [
@@ -1742,14 +1742,14 @@
       -0.08,
       1.0
      ],
-     "tris": 234
+     "tris": 486
     }
    ]
   },
   {
    "id": "shatteredGuardian",
-   "tris": 10384,
-   "radius": 2.802,
+   "tris": 12022,
+   "radius": 2.966,
    "height": 7.76,
    "hover": 1.7,
    "bottom": 1.055,
@@ -1890,7 +1890,7 @@
       -0.1,
       4.5
      ],
-     "tris": 770
+     "tris": 1200
     },
     {
      "name": "shatteredGuardian_fistR",
@@ -1917,7 +1917,7 @@
       -0.1,
       4.5
      ],
-     "tris": 784
+     "tris": 1200
     },
     {
      "name": "shatteredGuardian_halo",
@@ -1974,7 +1974,7 @@
       0.15,
       3.2
      ],
-     "tris": 306
+     "tris": 538
     },
     {
      "name": "shatteredGuardian_mask",
@@ -2001,7 +2001,7 @@
       -0.12,
       5.6
      ],
-     "tris": 1004
+     "tris": 1296
     },
     {
      "name": "shatteredGuardian_shoulderL",
@@ -2020,7 +2020,7 @@
       0.2,
       5.1
      ],
-     "tris": 608
+     "tris": 1166
     },
     {
      "name": "shatteredGuardian_shoulderR",
@@ -2039,7 +2039,7 @@
       0.2,
       5.1
      ],
-     "tris": 664
+     "tris": 1166
     },
     {
      "name": "shatteredGuardian_torso",
@@ -2066,7 +2066,7 @@
       0.15,
       4.3
      ],
-     "tris": 2398
+     "tris": 1606
     }
    ]
   }

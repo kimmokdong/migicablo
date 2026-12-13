@@ -11,7 +11,7 @@
     9.44,
     2.16
    ],
-   "tris": 3342,
+   "tris": 4910,
    "collider": {
     "t": "circle",
     "r": 0.86,
@@ -31,7 +31,7 @@
     9.45,
     2.15
    ],
-   "tris": 3712,
+   "tris": 5304,
    "collider": {
     "t": "circle",
     "r": 0.86,
@@ -51,7 +51,7 @@
     7.53,
     4.03
    ],
-   "tris": 3010,
+   "tris": 3938,
    "collider": {
     "t": "circle",
     "r": 0.86,
@@ -68,10 +68,10 @@
    "category": "pillar_broken",
    "size": [
     2.75,
-    1.71,
+    1.72,
     4.03
    ],
-   "tris": 2008,
+   "tris": 2972,
    "collider": {
     "t": "circle",
     "r": 0.91,
@@ -90,7 +90,7 @@
     3.35,
     3.49
    ],
-   "tris": 2476,
+   "tris": 3452,
    "collider": {
     "t": "circle",
     "r": 0.91,
@@ -109,7 +109,7 @@
     5.39,
     3.24
    ],
-   "tris": 2894,
+   "tris": 3822,
    "collider": {
     "t": "circle",
     "r": 0.91,
@@ -146,10 +146,10 @@
    "category": "pillar_fallen",
    "size": [
     5.79,
-    1.88,
+    1.94,
     3.87
    ],
-   "tris": 3894,
+   "tris": 4590,
    "collider": {
     "t": "box",
     "hx": 3.4,
@@ -170,7 +170,7 @@
     9.4,
     2.13
    ],
-   "tris": 5862,
+   "tris": 8022,
    "collider": null,
    "colliders": [
     {
@@ -208,7 +208,7 @@
     8.52,
     4.86
    ],
-   "tris": 6392,
+   "tris": 8552,
    "collider": null,
    "colliders": [
     {
@@ -246,7 +246,7 @@
     10.36,
     2.22
    ],
-   "tris": 11196,
+   "tris": 15900,
    "collider": null,
    "colliders": [
     {
@@ -282,7 +282,7 @@
     10.35,
     5.48
    ],
-   "tris": 9482,
+   "tris": 13546,
    "collider": null,
    "colliders": [
     {
@@ -531,7 +531,7 @@
     5.97,
     2.0
    ],
-   "tris": 1614,
+   "tris": 2198,
    "collider": {
     "t": "box",
     "hx": 1.0,
@@ -552,7 +552,7 @@
     3.91,
     3.2
    ],
-   "tris": 2658,
+   "tris": 2978,
    "collider": {
     "t": "box",
     "hx": 1.0,
@@ -569,10 +569,10 @@
    "category": "brazier",
    "size": [
     1.48,
-    1.7,
+    1.84,
     1.48
    ],
-   "tris": 2604,
+   "tris": 2544,
    "collider": null,
    "blocksCamera": false,
    "tags": [
@@ -784,7 +784,7 @@
     15.07,
     10.45
    ],
-   "tris": 28904,
+   "tris": 38312,
    "collider": null,
    "colliders": [
     {
@@ -868,7 +868,7 @@
     9.94,
     14.86
    ],
-   "tris": 19932,
+   "tris": 24344,
    "collider": null,
    "colliders": [
     {

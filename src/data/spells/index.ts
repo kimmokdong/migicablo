@@ -25,8 +25,36 @@ function toManual(def: SpellDef): SpellDef {
 const ALL_AUTO = [...BASE_SPELLS, ...EVOLVED_SPELLS, ...FUSED_SPELLS];
 export const AUTO_COOLDOWNS: Record<string, number[]> = Object.fromEntries(ALL_AUTO.map(d => [d.id, d.levels.map(l => l.cd)]));
 
+// 단독 전투 6종과 마법 두 개의 조합 화력을 비교했다. 제어율과 피격 감소가 높은 마법은 낮은 화력을 허용한다.
+const POWER_BALANCE: Readonly<Record<string, number>> = {
+  // 기본
+  fireball: 0.92, chainLightning: 0.95, miasma: 0.91, galeBlades: 0.92, stoneSpires: 1.08,
+  umbralField: 0.96, gravityWell: 1.15,
+  // 진화
+  hellfire: 0.98, greatTsunami: 1.04, arcLash: 1.13, plagueSpores: 1.05, eyeOfStorm: 0.92,
+  singularity: 0.82,
+  // 융합
+  stormDeluge: 0.75, plasmaOrb: 0.81, steamGeyser: 0.90, rainbowLens: 0.94, solarFocus: 0.94,
+  blazingBile: 0.95, plagueFlood: 0.97, thermalShock: 0.97, venomHurricane: 1.07,
+  artificialSun: 0.75, crystalConductor: 0.82, duneWake: 0.75, telluricSurge: 0.89,
+  thunderDiscs: 0.86, graveGrasp: 0.78, whiteout: 1.12, emSingularity: 1.10, crystalGlacier: 1.08,
+  eventHorizon: 1.15, frozenTide: 1.14, abyssGate: 1.07, toxicRadiance: 1.15, wailingGale: 1.11,
+  blackFlame: 1.09, stasisHex: 1.03, tidalLock: 1.03, sanctuaryMonolith: 1.03, plagueThralls: 1.15,
+  meteorFall: 1.09, eclipse: 0.85, auroraVeil: 0.96,
+};
+
+function balancedSpell(def: SpellDef): SpellDef {
+  const spell = toManual(def);
+  const factor = POWER_BALANCE[def.id];
+  // toManual이 복제한 레벨에만 적용해 원본과 기존 레벨별 피해 배율을 보존한다.
+  if (factor !== undefined) {
+    for (const row of spell.levels) row.pw = (row.pw ?? 1) * factor;
+  }
+  return spell;
+}
+
 export const SPELLS: Record<string, SpellDef> = Object.assign(Object.create(null) as Record<string, SpellDef>,
-  Object.fromEntries(ALL_AUTO.map(def => [def.id, toManual(def)] as const)));
+  Object.fromEntries(ALL_AUTO.map(def => [def.id, balancedSpell(def)] as const)));
 
 /** Cast profile per spell id (input model, aim, shape, range, aoe, mana per level, sustained anchor). */
 export const CAST_PROFILES: Record<string, CastProfile> = Object.fromEntries(ALL_AUTO.map(def => {

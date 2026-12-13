@@ -1,0 +1,20 @@
+{
+  "tool": "image_gen",
+  "assets": [
+    {
+      "file": "public/assets/textures/field_obsidian.webp",
+      "usage": "몬스터 외피와 광맥",
+      "prompt": "Square 1:1 seamless tileable full bleed 2D game PBR base color material scan. Strict orthographic top down, perfectly flat even diffuse overcast lighting. High-end, art-directed realistic fantasy action RPG. Edge-to-edge tile with continuous detail of similar scale and brightness all the way to the borders and corners, tiles on both axes. No vignette, no perspective, no direction of light, no shadows cast across the texture, no frame, no letters, no scene, no symbols, no view of the sides of an object. Closeup of ONE continuous polished imperial blue-charcoal obsidian marble with thin branched naturally fractured KINTSUGI veins healed with muted antique pale gold, some wispy smoky indigo grey banding and fine granular mica flecks. Almost black blue-grey volcanic mineral with clear subtle mottling, soft patina and generous dark quiet spaces. Light sandy golden veins must be visible even from a distance, about 3 percent gold coverage, mid scale irregular branches of different thicknesses, NOT a web of regular polygons. Beautiful understated luxury. No light reflections, no illumination."
+    },
+    {
+      "file": "public/assets/textures/field_crag.webp",
+      "usage": "바위와 절벽",
+      "prompt": "Square 1:1 seamless tileable full bleed 2D game PBR base color material scan. Strict orthographic top down, perfectly flat even diffuse overcast lighting. High-end, art-directed realistic fantasy action RPG. Edge-to-edge tile with continuous detail of similar scale and brightness all the way to the borders and corners, tiles on both axes. No vignette, no perspective, no direction of light, no shadows cast across the texture, no frame, no letters, no scene, no symbols, no view of the sides of an object. A broad expanse of rugged layered bluish grey granite rock on the cliff of an ancient floating island. Many irregular angular clefts, staggered ledges of fractured metamorphic stone with warm taupe chipped edges and rusty mineral streaks, sparse subdued sage lichen colonies and small areas of soft muted olive moss in fissures. Strata are gently slanted, about 8 to 12 large angular rock forms across the width, dark fissures. Rich medium scale form and fine grain that reads beautifully up close. No repetitive masonry, no bricks or cut blocks, no foliage except moss."
+    },
+    {
+      "file": "public/assets/textures/field_meadow.webp",
+      "usage": "초지와 이끼",
+      "prompt": "Square 1:1 seamless tileable full bleed 2D game PBR base color material scan. Strict orthographic top down, perfectly flat even diffuse overcast lighting. High-end, art-directed realistic fantasy action RPG. Edge-to-edge tile with continuous detail of similar scale and brightness all the way to the borders and corners, tiles on both axes. No vignette, no perspective, no direction of light, no shadows cast across the texture, no frame, no letters, no scene, no symbols, no view of the sides of an object. Natural short dense meadow turf at an ancient weathered mountain ruin. About four meters of ground. Intricate tiny blades of fine short olive green grasses combed in many different directions in irregular drifts, cushioned moss, tiny dull grey pebbles and small ochre dry grass and earth patches scattered very sparsely. Mossy lichen greens, sage, olive, muted straw, forest green. Harmonious green tapestry, quiet values throughout, low contrast, even distribution. No flowers at all, no tall grass, no large individual objects, no eye catching focal points, no path."
+    }
+  ]
+}

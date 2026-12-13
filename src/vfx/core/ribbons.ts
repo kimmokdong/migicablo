@@ -11,16 +11,17 @@ export const RIBBON_MAXP = 48;
 const VSTRIDE = 28;
 const VPS = RIBBON_MAXP * 2;              // vertices per slot
 
-export const enum RibbonTex { Plain = 0, Flame = 1, Electric = 2, Wind = 3 }
+export const enum RibbonTex { Plain = 0, Flame = 1, Electric = 2, Wind = 3, Prism = 4 }
 export const enum Facing { Camera = 0, Ground = 1 }
 
 const VERT = /* glsl */ `
 ${VFX_COMMON}
 attribute vec4 b0, b1, b2, b3, b4, b5, b6;
-varying vec4 vHalo; varying vec4 vCore; varying vec4 vP; varying vec3 vQ;
+varying vec4 vHalo; varying vec4 vCore; varying vec4 vP; varying vec4 vQ;
 void main() {
   float age = uVfxTime - b5.x;
-  if (b5.y <= 0.0 || age < 0.0 || age > b5.y || b1.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  // 폭이 0인 끝점도 실제 위치에 있어야 마지막 삼각형이 가늘게 닫힌다.
+  if (b5.y <= 0.0 || age < 0.0 || age > b5.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 pos = b0.xyz, tan = b1.xyz;
   vec3 s;
   if (b6.w > 0.5) s = cross(tan, vec3(0.0, 1.0, 0.0));
@@ -33,45 +34,77 @@ void main() {
   vHalo = vec4(b3.rgb, b3.a * fade);
   vCore = b4;
   vP = vec4(b2.x, b0.w, b2.z, b2.w);       // u (m), side, seed, noise amount
-  vQ = b6.xyz;                             // scroll, uvScale, tex mode
+  vQ = vec4(b6.xyz,b2.y);                  // scroll, uvScale, tex mode, length fraction
 }
 `;
 const FRAG = /* glsl */ `
 ${VFX_COMMON}
-varying vec4 vHalo; varying vec4 vCore; varying vec4 vP; varying vec3 vQ;
+varying vec4 vHalo; varying vec4 vCore; varying vec4 vP; varying vec4 vQ;
 void main() {
-  float x = abs(vP.y);
   float mode = vQ.z;
+  float u = vP.x*vQ.y, t = uVfxTime*vQ.x;
+  float y = vP.y;
+  // 가장자리는 고정하고 중심만 물결치게 해 좁은 궤적에서도 잘리지 않게 한다.
+  if (mode > 0.5 && mode < 3.5) {
+    float shift = mode < 1.5 ? 0.27 : mode < 2.5 ? 0.11 : 0.17;
+    y += (1.0-y*y)*shift*vP.w*sin(5.3*u-3.4*t+6.28*vP.z);
+  }
+  float x = abs(y);
   // body profile: flame/wind ribbons are broad sheets with soft edges; plain/electric are glowing lines
   float halo = mode > 0.5 && mode < 1.5 ? 1.0 - smoothstep(0.45, 1.0, x) : pow(max(1.0 - x, 0.0), 1.6);
-  float core = 1.0 - smoothstep(vCore.a * 0.45, vCore.a, x);
+  float feather = clamp(0.49*fwidth(vP.y),0.002,0.36);
+  float width = max(vCore.a, 0.001);
+  float core = (1.0 - smoothstep(width * 0.45 - feather, width + feather, x))
+             * min(1.0, vCore.a / max(feather, 0.001));
   float a = halo;
   vec3 hc = vHalo.rgb;
-  if (vP.w > 0.0) {
-    float u = vP.x * vQ.y, t = uVfxTime * vQ.x;
+  vec3 filament = vec3(0.0);
+  if (mode > 3.5) {
+    // 프리즘 광선은 백색 심 주위로 분광된 두 가닥이 교차한다.
+    float phase = u*4.1+t*2.92;
+    float f = sin(phase)*0.6;
+    float lw = max(0.045,feather);
+    vec2 line = 1.0-smoothstep(vec2(0.011),vec2(0.055+lw),abs(vec2(y-f,y+f)));
+    float pulse = pow(max(0.0,cos(phase*0.46)),9.0);
+    filament = (vec3(0.14,0.63,1.29)*line.x+vec3(1.59,0.37,0.085)*line.y)
+             * (0.77+pulse*0.78)*min(1.0,0.18/lw);
+    hc *= 0.72+0.42*pulse;
+  } else if (vP.w > 0.0) {
     float n;
-    if (mode < 1.5) {       // flame / plain: streaks along the ribbon + fbm breakup, edges eaten first
-      float st = texture2D(tNoise2, vec2(vP.y * 0.22 + vP.z, u * 0.45 - t)).r;
-      float fb = texture2D(tNoise, vec2(u * 0.3 - t * 0.6, vP.y * 0.25 + vP.z * 1.3)).r;
-      n = st * 0.65 + fb * 0.75 - x * 0.55;
-      float e = smoothstep(0.42, 0.78, n);
-      hc *= 0.55 + 0.9 * smoothstep(0.4, 0.95, n);          // brighter where the flame is dense (hot interior)
-      n = e;
-    } else if (mode < 2.5) { // electric: flickering beads
-      float fb = texture2D(tNoise, vec2(u * 0.6 - t * 3.0, vP.z + floor(uVfxTime * 24.0) * 0.137)).g;
-      n = 0.55 + 0.9 * fb;
-    } else {                 // wind: soft streaky dashes
-      float st = texture2D(tNoise2, vec2(vP.y * 0.1 + vP.z, u * 0.25 - t)).r;
-      n = smoothstep(0.3, 0.8, st);
+    if (mode < 1.5) {
+      float st = texture2D(tNoise2,vec2(y*0.22+vP.z,u*0.45-t)).r;
+      float fb = texture2D(tNoise,vec2(u*0.3-t*0.6,y*0.25+vP.z*1.3)).r;
+      float body = st*0.65+fb*0.75-x*0.55;
+      n = smoothstep(0.42,0.78,body);
+      hc *= 0.55+0.9*smoothstep(0.4,0.95,body);
+      if (mode > 0.5) {
+        float tongue = texture2D(tNoise2,vec2(y*0.61+0.17*fb+vP.z,u*0.29-t*0.8)).r;
+        n = smoothstep(0.26,0.65,body+0.41*tongue-0.09);
+        hc = mix(hc*vec3(1.0,0.44,0.24),hc*vec3(1.27,1.62,1.16),n);
+        filament = vCore.rgb*halo*0.52*smoothstep(0.6,0.91,tongue+0.21*fb);
+      }
+    } else if (mode < 2.5) {
+      float fb = texture2D(tNoise,vec2(u*0.6-t*3.0,vP.z+floor(uVfxTime*24.0)*0.137)).g;
+      n = 0.53+0.81*fb;
+      float streamer = abs(y-(fb-0.5)*1.49);
+      filament = vCore.rgb*(1.0-smoothstep(0.019,0.078+feather,streamer))
+               * min(0.51,0.036/feather) * smoothstep(0.16,0.4,x);
+      hc *= vec3(0.77,0.87,1.0);
+    } else {
+      float st = texture2D(tNoise2,vec2(y*0.24+vP.z,u*0.25-t)).r;
+      n = smoothstep(0.29,0.76,st);
+      float wisp = abs(x-0.55+0.18*sin(u*4.5-t*3.7+vP.z));
+      filament = hc*(1.0-smoothstep(0.017,0.08+feather,wisp))*min(0.73,0.065/feather)*n;
     }
-    a *= mix(1.0, n, vP.w);
-    core *= mix(1.0, n, vP.w * 0.6);
+    a *= mix(1.0,n,vP.w);
+    core *= mix(1.0,n,vP.w*0.55);
   }
-  vec3 col = hc * a + vCore.rgb * core;
+  vec3 col = hc*a+vCore.rgb*core+filament;
   float alpha = vHalo.a;
-  if (alpha * max(a, core) < 0.002) discard;
+  if (mode > 0.5 && mode < 1.5) alpha *= 1.0-smoothstep(0.31,1.0,vQ.w);
+  if (alpha*max(max(col.r,col.b),col.g) < 0.002) discard;
 #ifdef ADDITIVE
-  gl_FragColor = vec4(col * alpha, 0.0);
+  gl_FragColor = vec4(vfxHighlight(col * alpha), 0.0);
 #else
   float aa = clamp(max(a, core), 0.0, 1.0) * alpha;
   gl_FragColor = vec4(col * alpha, aa);
@@ -252,7 +285,7 @@ export class RibbonPool {
         const o = base + (i * 2 + sd) * VSTRIDE;
         d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = sd === 0 ? -1 : 1;
         d[o + 4] = tx; d[o + 5] = ty; d[o + 6] = tz; d[o + 7] = w;
-        d[o + 8] = r.uOffset - acc; d[o + 9] = t01; d[o + 10] = r.seed; d[o + 11] = r.noise;
+        d[o + 8] = r.uOffset - acc; d[o + 9] = r.taper1 < 0.1 ? t01 : 0; d[o + 10] = r.seed; d[o + 11] = r.noise;
         d[o + 12] = r.halo[0]; d[o + 13] = r.halo[1]; d[o + 14] = r.halo[2]; d[o + 15] = r.alpha;
         d[o + 16] = r.core[0]; d[o + 17] = r.core[1]; d[o + 18] = r.core[2]; d[o + 19] = r.coreWidth;
         d[o + 20] = r.spawn; d[o + 21] = r.life; d[o + 22] = r.fadeIn; d[o + 23] = r.fadeOut;
@@ -276,9 +309,15 @@ export class RibbonPool {
     // per slot fixed the stalls but cost hundreds of calls a frame in busy fights.
     const L = this.dirtyList;
     if (L.length === 0) return;
-    L.sort(byNum);
-    this.buf.clearUpdateRanges();
     const S = VPS * VSTRIDE;
+    // 장면 전환 시 reset과 update가 렌더 전에 연속 실행된다. GPU가 아직 읽지 않은
+    // 범위도 다시 합쳐야 이전 주문의 궤적이 시간을 되감았을 때 되살아나지 않는다.
+    for (const pending of this.buf.updateRanges) {
+      const end = Math.ceil((pending.start + pending.count) / S);
+      for (let slot = Math.floor(pending.start / S); slot < end; slot++) this.mark(slot, RIBBON_MAXP);
+    }
+    this.buf.clearUpdateRanges();
+    L.sort(byNum);
     let a = L[0], b = a;
     for (let i = 1; i <= L.length; i++) {
       const sl = i < L.length ? L[i] : -1;

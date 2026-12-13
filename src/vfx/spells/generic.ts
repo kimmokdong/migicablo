@@ -1,15 +1,69 @@
 // Generic, high-frequency visuals: per-element hit flashes (cheap, particles only), per-element kill bursts, XP pickup
 // sparkle, hostile telegraphs (circle / line / cone, reserved #ff2a5a) and the player level-up pillar.
 import type { ElementId } from '../../data/elements';
-import { HitFlag, type SimEvent } from '../../sim/api';
+import { HitFlag, PickupKind, type SimEvent } from '../../sim/api';
 import { EntityVisual, OneShotVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
-import { RAMP, SPR, SPRG } from '../core/textures';
+import { RAMP, SPR, SPRG, rampOf } from '../core/textures';
+import { RibbonTex, type Ribbon } from '../core/ribbons';
 import { Emitter, Orient, type PSpec } from '../core/particles';
 import { DecalType, HOSTILE, type Decal } from '../core/decals';
 import type { VfxSystem } from '../system';
 import { clamp01, easeOut, smooth, TAU } from './common';
+
+// 시전의 시작은 지면에, 발사 방향은 공간에 남긴다. 여러 슬롯이 동시에 발동해도 한 겹만 유지한다.
+type Hue = [number, number, number];
+const CAST_COLOR: Record<ElementId,Hue> = {
+  fire: [2.2,0.42,0.045], water: [0.08,1.05,1.64], ice: [0.44,1.31,2.25],
+  lightning: [0.72,0.43,2.32], poison: [0.71,1.23,0.056], wind: [0.26,1.34,0.86],
+  earth: [1.45,0.68,0.18], light: [2.32,1.5,0.41], dark: [0.79,0.16,1.65], gravity: [1.71,0.38,1.27],
+};
+const GILT: Hue = [1.66,1.05,0.46];
+const MOTES: PSpec = { sprite: SPR.spark_core, ramp: RAMP.light, ramp0: 0.91, ramp1: 0.52, life: [0.31,0.55],
+  size: [0.071,0.138], sizeEnd: 0.18, speed: [1.1,3.7], drag: 1.4, gravity: -0.6,
+  intensity: [2.3,4], orient: Orient.Stretch, stretch: 0.17, priority: 2 };
+function registerCasting(sys: VfxSystem): void {
+  let last: Decal | undefined, generation = -1;
+  sys.on('cast', '*', (s,ev) => {
+    const el = ev.elements[0];
+    if (!el) return;
+    const reduced = !s.budget.allow(1);
+    if (last?.active && last.gen === generation) {
+      if (s.time-last.spawn < (reduced ? 0.47 : 0.27)) return;
+      last.fadeAway(s.time,0.085);
+    }
+    const d = s.decals.alloc(DecalType.Cast);
+    if (!d.active) return;
+    last = d; generation = d.gen;
+    const big = ev.tier > 0, size = big ? 2.28 : 1.65 + 0.052*ev.level;
+    d.x=ev.x; d.z=ev.z; d.size(size); d.rot=Math.atan2(ev.dz,ev.dx);
+    d.spawn=s.time; d.life=big ? 0.75 : 0.58; d.fadeIn=0.046; d.fadeOut=0.26; d.spin=-1.05;
+    d.cell=rampOf(el); d.color=CAST_COLOR[el]; d.color2=ev.elements[1] ? CAST_COLOR[ev.elements[1]] : GILT;
+    d.yOffset=0.078;
+    d.alpha=big ? 0.95 : 0.82; d.commit();
+    if (reduced) return;
+    em.reset().at(ev.x,s.ground(ev.x,ev.z)+0.14,ev.z);
+    em.ramp=d.cell;
+    s.particles.ring(MOTES,big ? 16 : 9,em,size*0.72,-0.33,0.95,0.36,0.09);
+    if (!s.budget.allow(2)) return;
+    const yaw = Math.atan2(ev.dz,ev.dx);
+    for (const side of [-1,1]) {
+      const arc=s.ribbons.alloc(2);
+      if (!arc.active) break;
+      arc.n=17; arc.tipSoft=0.23; arc.width=big ? 0.093 : 0.067;
+      arc.halo = side<0 ? d.color : d.color2;
+      arc.core = d.color; arc.coreWidth=0.24; arc.tex=RibbonTex.Wind;
+      arc.noise=0.58; arc.seed=0.17*d.cell; arc.scroll=-2.6; arc.alpha=0.77;
+      for (let i=0;i<arc.n;i++) {
+        const u=i/(arc.n-1), a=yaw+side*2.62*(1-u), r=size*(0.71-0.23*u);
+        arc.setPoint(i, ev.x+r*Math.cos(a), em.y+(ev.y-em.y)*u+0.08*Math.sin(u*Math.PI), ev.z+r*Math.sin(a));
+      }
+      arc.play(s.time,big ? 0.39 : 0.29,0.036,0.23);
+      arc.commit(); arc.pool.autoFree(arc);
+    }
+  });
+}
 
 // ---- hits: 1 flash sprite + a few element-shaped bits. ~6–12 particles, no meshes/decals/lights ------------------
 const R = RAMP;
@@ -42,10 +96,21 @@ export function hit(sys: VfxSystem, ev: Extract<SimEvent, { t: 'hit' }>): void {
   const P = sys.particles;
   em.reset().at(ev.x, ev.y, ev.z); em.groundY = sys.ground(ev.x, ev.z);
   const crit = (ev.flags & HitFlag.Crit) !== 0;
-  em.size = crit ? 1.4 : 1;
+  em.size = crit ? 1.37 : 1;
   P.point(HIT_FLASH[ev.element], 1, em);
-  P.sphere(HIT_BITS[ev.element], crit ? 10 : 6, em, 0.15, 0.3);
-  if (crit) P.point(CRIT_STAR, 1, em);
+  const bits = HIT_BITS[ev.element];
+  if (ev.element === 'gravity' || ev.element === 'dark') {
+    P.orbit(bits,crit ? 10 : 6,em,0.38,0.77,[4,8],[-2.6,-1.3],[-0.35,0.7],-0.1,0.3);
+  } else {
+    const dx=ev.x-sys.focus.x, dz=ev.z-sys.focus.z, len=Math.hypot(dx,dz);
+    if (len>0.1) P.cone(bits,crit ? 9 : 5,em,dx/len,0.39,dz/len,1.24,0.16);
+    else P.sphere(bits,crit ? 9 : 5,em,0.15,0.3);
+  }
+  if (crit) {
+    P.point(CRIT_STAR,1,em);
+    em.ramp=rampOf(ev.element); em.size=0.85;
+    P.ring(MOTES,4,em,0.16,1.56,0.35,0.1);
+  }
 }
 
 // ---- kills -----------------------------------------------------------------------------------------------------
@@ -101,14 +166,25 @@ export function kill(sys: VfxSystem, ev: Extract<SimEvent, { t: 'kill' }>): void
   }
 }
 
-// ---- XP pickup sparkle -----------------------------------------------------------------------------------------
+// ---- 획득 효과. 작은 경험치는 짧게, 특별한 보상은 고유한 색과 움직임으로 표현한다.
 const XP_SPARK: PSpec = { life: [0.3, 0.5], size: [0.25, 0.4], sizeEnd: 0.3, speed: [0.5, 1.5], drag: 2, gravity: -2, sprite: SPRG.sparkle, ramp: R.ice, ramp0: 1, ramp1: 0.85, intensity: [3, 4.5], priority: 2 };
 const XP_RING: PSpec = { life: [0.25, 0.3], size: [0.6, 0.7], sizeEnd: 2.2, sprite: SPR.ring, orient: Orient.Ground, ramp: R.ice, ramp0: 0.95, ramp1: 0.8, intensity: 1.8, fadeIn: 0.02, priority: 3 };
 function pickup(sys: VfxSystem, ev: Extract<SimEvent, { t: 'pickup' }>): void {
   const f = sys.focus, P = sys.particles;
-  em.reset().at(f.x, f.y + 1.0, f.z); em.groundY = sys.ground(f.x, f.z);
-  P.sphere(XP_SPARK, ev.kind === 1 ? 7 : 4, em, 0.35);
-  em.y = em.groundY + 0.06; P.point(XP_RING, 1, em);
+  const heal = ev.kind === PickupKind.Heal, shard = ev.kind === PickupKind.Shard;
+  const magnet = ev.kind === PickupKind.Magnet, big = ev.kind === PickupKind.XpBig;
+  em.reset().at(f.x, f.y + 0.84, f.z); em.groundY = sys.ground(f.x, f.z);
+  em.ramp = heal ? R.wind : shard ? R.gravity : magnet ? R.lightning : big ? R.light : R.ice;
+  if (heal || magnet || shard) {
+    em.size = 0.82;
+    P.orbit(XP_SPARK, 8, em, 0.54, 0.97, [6, 10], magnet ? [-3.2, -1.8] : [-1.1, -0.65],
+      heal ? [2.7, 4.5] : [0.4, 1.8], -0.53, 0.02);
+    if (shard) P.point(CRIT_STAR, 1, em);
+  } else {
+    em.size = big ? 1.05 : 0.68;
+    P.sphere(XP_SPARK, big ? 7 : 4, em, 0.35);
+  }
+  em.y = em.groundY + 0.11; P.point(XP_RING, 1, em);
 }
 
 // ---- hostile telegraphs ----------------------------------------------------------------------------------------
@@ -148,21 +224,45 @@ const LV_MOTE: PSpec = { life: [1.0, 1.6], size: [0.12, 0.2], sprite: SPRG.spark
 const LV_RING: PSpec = { life: [0.5, 0.6], size: [1, 1.2], sizeEnd: 7, sprite: SPR.shockwave_thin, orient: Orient.Ground, ramp: R.light, ramp0: 1, ramp1: 0.8, intensity: 2.5, fadeIn: 0.02, priority: 1 };
 class LevelUpVisual extends OneShotVisual {
   private pillar!: MeshFx; private core!: MeshFx; private sig!: Decal;
+  private readonly streams: Ribbon[] = [];
   protected onStart(): void {
     this.duration = 1.8;
     const gy = this.em.groundY;
     this.pillar = this.mesh(Geo.beam(32, 8), PILLAR); this.pillar.mesh.position.set(this.x, gy, this.z);
     this.core = this.mesh(Geo.beam(24, 6), PILLAR_CORE); this.core.mesh.position.set(this.x, gy, this.z);
     this.sig = this.decal(DecalType.Sigil); this.sig.x = this.x; this.sig.z = this.z; this.sig.size(2.6); this.sig.cell = 1; this.sig.color = [3, 2.4, 1.1]; this.sig.color2 = [0.8, 0.55, 0.15]; this.sig.spin = 0.8; this.sig.p0 = 0; this.sig.p3 = 6; this.sig.commit();
-    this.sys.lights.pulse(this.x, gy + 2, this.z, 1, 0.85, 0.55, 60, 9, 0.05, 0.6, 0.8, 0);
+    this.sys.lights.pulse(this.x, gy + 2, this.z, 1, 0.85, 0.55, 31, 8, 0.05, 0.24, 0.72, 0);
+    this.streams.length = 0;
+    for (let j = 0; j < 3; j++) {
+      const arc = this.ribbon(2);
+      if (!arc.active) break;
+      arc.tex = RibbonTex.Wind; arc.width = 0.078; arc.tipSoft = 0.22;
+      arc.noise = 0.45; arc.scroll = 1.8; arc.seed = j;
+      arc.halo = [1.15, 0.44, 0.066]; arc.core = [2.1, 1.4, 0.53]; arc.coreWidth = 0.26;
+      arc.n = 26; this.streams.push(arc);
+    }
     this.em.at(this.x, gy + 0.05, this.z);
     this.sys.particles.point(LV_RING, 1, this.em);
     this.sys.feedback.flash(1, 0.9, 0.6, 0.03);
   }
   protected override onTick(dt: number, t: number): void {
     const a = this.age, up = easeOut(a / 0.25), out = 1 - smooth(1.1, 1.8, a);
-    this.pillar.mesh.scale.set(1.1 * (0.6 + 0.4 * up), 16 * up, 1.1 * (0.6 + 0.4 * up)); this.pillar.alpha = out;
-    this.core.mesh.scale.set(0.45, 18 * up, 0.45); this.core.alpha = out * (1 - smooth(0.3, 1.2, a) * 0.6);
+    // 섬광 뒤에 밝은 중심부만 위로 밀어 올려 캐릭터가 바로 드러나게 한다.
+    const rise = smooth(0.07, 0.47, a), radius = 0.7 + 0.52 * up;
+    this.pillar.mesh.scale.set(radius, 16 * up, radius);
+    this.pillar.alpha = out * (0.48 - 0.21 * rise);
+    this.core.mesh.position.y = this.em.groundY + 3.25 * rise;
+    this.core.mesh.scale.set(0.39, 16 * up, 0.39);
+    this.core.alpha = (0.49 - 0.22 * rise) * (1 - smooth(0.43, 0.98, a));
+    for (let j = 0; j < this.streams.length; j++) {
+      const arc = this.streams[j];
+      for (let i = 0; i < arc.n; i++) {
+        const u = i / (arc.n - 1), theta = j * TAU / 3 + u * 5.4 - a * 3.3;
+        const r = 1.92 - 1.52 * u;
+        arc.setPoint(i, this.x + r * Math.cos(theta), this.em.groundY + 0.12 + up * (u * u * 6.4 + t * 3.5), this.z + r * Math.sin(theta));
+      }
+      arc.alpha = up * (1 - smooth(0.42, 0.82, t)); arc.commit();
+    }
     this.pillar.erode = 0.25 + smooth(0.9, 1.8, a) * 0.7;
     this.sig.p0 = clamp01(a / 0.4); this.sig.alpha = out; this.sig.commit();
     if (t < 0.7) { this.em.at(this.x, this.em.groundY + 0.2, this.z); this.sys.particles.orbit(LV_MOTE, 60 * dt, this.em, 0.6, 1.6, [1.5, 3], [0.1, 0.4], [2, 5]); }
@@ -170,6 +270,7 @@ class LevelUpVisual extends OneShotVisual {
 }
 
 export function registerGeneric(sys: VfxSystem): void {
+  registerCasting(sys);
   sys.on('hit', '*', hit);
   sys.on('kill', '*', kill);
   sys.on('pickup', '*', pickup);

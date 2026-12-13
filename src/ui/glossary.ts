@@ -13,7 +13,7 @@ import { elUi, h } from './dom';
 import { registerTip, setTipTextRenderer, type TipContent, type TipRow } from './tooltip';
 import { statApi, headlineRows, rowLabel, fmtVal, sourceName } from './statView';
 import { catalogEntry } from './catalog';
-import { WEATHER, MANA_PHASE } from '../data/environment';
+import { weatherParams } from './weatherParams';
 import { STATUS, REACTION_PARAMS } from '../data/reactions';
 import { MANA } from '../data/spells/index';
 import { INNATE } from '../data/enemies';
@@ -41,17 +41,8 @@ function termParams(): Record<string, number> {
   });
 }
 
-/** Weather text, filled LIVE from the sim's WEATHER table (src/data/environment.ts), so a retuned rule never leaves a
- *  stale number: `{key}` = the raw value, `{keyPct}` = |value − 1| × 100 for multipliers, `{keyAbs}` = |value| for
- *  additive keys; spell names come from the data. head = one short line, desc = the exact effect. */
 export function weatherText(w: string): { head: string; desc: string } {
-  const rule = (WEATHER as Record<string, Record<string, number>>)[w] ?? {};
-  const p: Record<string, string | number> = {
-    prism: spellName('prismRay'), tidal: spellName('tidalWave'), miasma: spellName('miasma'), umbral: spellName('umbralField'),
-    well: spellName('gravityWell'), spires: spellName('stoneSpires'),
-    phaseCdPct: Math.round((1 - MANA_PHASE.cooldown) * 100), phaseDmgPct: Math.round((MANA_PHASE.damage - 1) * 100),
-  };
-  for (const [k, v] of Object.entries(rule)) { p[k] = v; p[`${k}Pct`] = Math.round(Math.abs(v - 1) * 100); p[`${k}Abs`] = Math.abs(v); }
+  const p = weatherParams(w);
   return {
     head: has(`weather.${w}.head`) ? t(`weather.${w}.head`, p) : '',
     desc: has(`weather.${w}.desc`) ? t(`weather.${w}.desc`, p) : '',
@@ -71,7 +62,7 @@ const TERM_MATCH: Array<[string, RegExp]> = [
   ['blind', /앞을 보지 못[가-힣]*|눈멂/], ['mark', /표식/],
   ['pierce', /관통/], ['projectile', /(?<!적의 |적과 )투사체/], ['area', /범위/], ['mana', /마나/], ['crit', /치명타/], ['shield', /보호막/],
   ['knockback', /넉백|밀어내[가-힣]*|밀려나[가-힣]*/], ['chain', /연쇄/],
-  ['mastery', /마스터/], ['evolve', /진화/], ['fuse', /융합/], ['passive', /각인/], ['relic', /유물/], ['catalyst', /촉매/],
+  ['mastery', /마스터/], ['evolve', /진화/], ['fuse', /융합/], ['passive', /각인/], ['relic', /유물/],
   ['rapid', /연사/],
 ];
 /** Every term id with text (for the report / tests). */
@@ -91,7 +82,7 @@ const EL_TERM: Record<string, ElementId> = {
 };
 const PAT_TERM: Record<string, PatternId> = { pierce: 'projectile', projectile: 'projectile', area: 'aoe', chain: 'chain', duration: 'aura', mark: 'summon' };
 const UI_TERM: Record<string, Parameters<typeof uiIcon>[0]> = {
-  cooldown: 'timer', crit: 'star', shield: 'shield', reroll: 'reroll', banish: 'banish', skip: 'skip', catalyst: 'catalyst',
+  cooldown: 'timer', crit: 'star', shield: 'shield', reroll: 'reroll', banish: 'banish', skip: 'skip',
   mastery: 'star', evolve: 'star', fuse: 'swap', loseRapid: 'swap', armor: 'shield', shieldOnKill: 'shield', lifesteal: 'heart', mana: 'xp',
   relic: 'star', passive: 'star', autoSlot: 'lock', reaction: 'ultimate', resonance: 'core',
   ward: 'shield', enemyTier: 'monster', innate: 'core', completeForm: 'star',

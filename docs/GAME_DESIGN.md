@@ -65,7 +65,7 @@
 > 7. **Seals change the laws of the world (kick 3).** Completing a seal offers **a choice of 1 of 3 "세계 법칙"** instead
 >    of the relic choice (relics stay on chests and cursed altars). A law is a battlefield-wide rule, never a personal
 >    stat, and stays for the rest of the run; 3–5 seals = 3–5 laws, so the player builds the world as well as the
->    character. The other seal rewards are unchanged (catalyst +1, XP vacuum, one boss pattern revealed, instability +1).
+>    character. 봉인 해제 시 경험치 결정을 흡수하고 불안정이 1 오릅니다.
 >    Draft laws (to be authored, ~10–12 total): 전도하는 대지 (every puddle conducts; kills leave small puddles) ·
 >    번지는 불길 (burning ground creeps toward the nearest enemy) · 영구 동토 (wet enemies leave an ice sheet when they
 >    die) · 얕은 중력 (airborne lasts longer; landing causes a shockwave) · 마력 전염 (an elemental reaction repeats on one
@@ -152,13 +152,13 @@ across the islands, open the Core and put down the Calamity that is tearing the 
 | Phase | Time | What happens |
 |---|---|---|
 | Arrival | 0:00 | Run briefing card (environment, resonance, dominant monsters, terrain pattern, hinted calamity). One starting spell. Safe start plaza. |
-| Early | 0–5 min | Weak swarm, first 2–3 new spells, first chest/altar within ~40 m of start, first Seal visible on minimap. |
+| Early | 0–5 min | Weak swarm, first 2–3 new spells, first chest 30–40 m from start, first Seal visible on minimap. |
 | Mid | 5–13 min | New enemy roles, first elites (~4:00), first mastery at ~6–8 min, first evolution/fusion ~8–10 min, 1–2 Seals activated. |
 | Late | 13–20 min | Dense hordes, 2–3 evolved/fused spells, mid-run environment shift (telegraphed 30 s ahead), Core opens at 3 Seals. |
 | Calamity | when player enters the open Core | Multi-phase boss (3–4 min). Victory → world-restoration cinematic → results. |
 | Collapse | 20:00+ if boss not started | "세계 붕괴": escalating Collapse Wraith waves + shrinking safe light; forces the boss or death. Never a silent timer — HUD warns at 18:00. |
 
-**Pick budget:** a full run grants ≈ **38 level-up picks** (plus ~10–14 offers from chests/altars/seals/crucibles).
+**Pick budget:** a full run grants ≈ **38 level-up picks** (plus offers from chests/altars/seals/crucibles).
 All spell/passive balance assumes this budget; the XP curve is tuned to it (first pick < 20 s, then slowing).
 
 ### Seal Devices (봉인 장치)
@@ -166,26 +166,33 @@ All spell/passive balance assumes this budget; the XP curve is tuned to it (firs
   terrain types; always reachable.
 - Activation = stand inside the seal ring (r≈9 m) for a 25 s channel while a themed elite wave attacks. Leaving the ring
   pauses (does not reset) the channel. This is a deliberate "you cannot kite forever" combat test.
-- Reward: **Relic choice (1 of 3)** + one **Insight** about the Calamity (element, a weakness, one attack pattern) +
-  full XP vacuum.
-- Cost: **Instability +1** (global enemy HP/damage +10%, spawn budget +8%, unlocks the next mutation tier).
+- 해제한 봉인마다 경험치 결정을 흡수하고 필드 불안정이 1 오른다. 이후 등장하는 필드 적의 체력·피해 보정은 단계당 10%, 등장 예산 보정은 8%다.
+- 감시자의 기본 체력은 720, 이동 속도는 2.5다. 완료한 봉인마다 체력에 15%를 추가해 공통 보정과 합쳐 25%씩 오른다. 저주받은 제단의 불안정에는 공통 보정만 붙는다.
+- 감시자는 대지 충격파 → 결정 돌진 → 대지 충격파 → 대지 붕괴 순으로 공격한다. 충격파는 1.1초 예고 뒤 확장한다. 돌진은 0.9초 전에 표시한 방향으로 10m 이동하며 기존 접촉 피해만 준다. 이미 밀착한 경우에는 돌진 대신 대지 붕괴를 사용한다. 붕괴는 표적과 양옆을 미리 표시하고 0.95초 뒤부터 0.35초 간격으로 세 지점을 타격한다.
+- 감시자의 공격 후 대기 시간은 필드 3.2초, 봉인 수비 5.5초다. 체력 50% 이하에서는 한 번에 두 패턴을 연계한다. 두 번째 공격을 예고하기 전에는 필드 0.9초, 봉인 수비 2.2초를 기다리고, 연계가 끝나면 평소대로 쉰다. 공격력은 동일하다.
+- 위 보정 후 새로 등장하는 정예·감시자에게만 추가 체력 배율을 곱한다. 봉인 0/1/2/3/4개 이상 완료 순으로 정예는 1/1.125/1.25/1.375/1.5배, 감시자는 1/1.25/1.5/1.75/2배다. 첫 봉인 수비에는 추가 배율이 없고 세 번째 수비는 2개 완료 기준이다. 다섯 번째 봉인 해제 후에도 기존 불안정은 증가한다. 추가 체력 배율은 경험치와 공격력에 적용하지 않는다.
+- 순례는 초당 생명력 0.2를 회복한다. 시련·붕괴는 기본 재생이 없다. 생명의 샘 각인은 단계에 따라 초당 0.15·0.32·0.55를 더한다.
+- 기본 경험치 배율은 순례 100%, 시련 130%, 붕괴 155%로 한 판 내내 유지된다.
 - Every seal offers a **World Law** (3 of the 10 in `src/data/worldLaws.ts`, pick one, no skip / reroll / banish; at least
   one of the three works without any particular spell or status). A law changes the whole battlefield for the rest of
   the run. Relics now come only from chests and cursed altars (2026-12-12).
-- Optional Seals 4 and 5: each strips one **Ward** from the Calamity (removes a boss modifier) and adds one more
-  World Law — but adds Instability. Rushing 3 seals is fast but leaves a harder boss; clearing 5 costs time
-  against the Collapse clock. Neither is always right.
+- 선택 봉인 4·5번째는 결계를 하나씩 제거한다. 결계가 2개, 1개, 0개이면 재앙 체력은 각각 130%, 115%, 100%다. 선택 봉인에서 오른 불안정은 필드에만 적용하며 제단의 저주는 재앙에도 적용한다.
 
 ### Exploration objects (all placed by seeded worldgen, all optional)
-| Object | Korean | Effect |
-|---|---|---|
-| Chest | 고대 보관함 | Relic or passive upgrade. Guarded chests (elite pack) roll higher rarity. |
-| Elemental Altar | 원소 제단 | Shows 1 element (seeded). Offers a guaranteed card of that element (new spell or +1 level). One use. |
-| Fusion Crucible | 융합의 도가니 | Lets the player choose **any** currently valid fusion/evolution deliberately (instead of waiting for a card). 1–2 per world, far from start, guarded. |
-| Cursed Altar | 저주받은 제단 | Trade: −20% max HP or +1 Instability for a legendary-tier pick. |
-| Mana Spring | 마력 샘 | Heal 35% once; marks minimap. |
-| Echo Tablet | 메아리 석판 | Lore fragment (codex), reveals part of the minimap or one hidden run trait, small XP burst. |
-| Resonance Crystal | 공명 수정 | Destructible; drops XP and empowers the run's resonant element for 20 s. |
+모든 탐험 지점과 중심 마력 기관은 기본 G키로 사용한다. 가까이 가면 수호자가 등장한다. 같은 문양의 수호자를 모두 처치한 뒤 직접 상호작용한다. 전리품과 경험치 보석은 기존처럼 가까이 가면 줍는다.
+
+시작 반경 40m 안에는 보행 거리 30~40m에 놓인 일반 상자만 있다. 미니맵은 지형을 38m까지 밝히고 보상은 26m 이내에서 발견한다. 봉인과 중심 기관은 처음부터 표시된다.
+
+| Object | Korean | 한 판 수량 | Effect |
+|---|---|---|---|
+| Chest | 고대 보관함 | 2~3 | 유물 선택 또는 각인 강화. |
+| Guarded Chest | 수호된 보관함 | 1~2 | 정예 1마리와 일반 2마리. 유물 등급 추첨에 한 단계 보너스. |
+| Elemental Altar | 원소 제단 | 2 | 일반 3마리. 해당 원소의 마법을 얻거나 강화하고, 칸이 가득 차면 조건에 따라 교체한다. |
+| Fusion Crucible | 융합의 도가니 | 0~2 | 정예 2마리. 시드별로 0개 50%, 1개 40%, 2개 10%. 가능한 진화·융합 중 하나를 무료로 선택하며 취소하면 유지된다. |
+| Cursed Altar | 저주받은 제단 | 0~1 | 충격파와 독 장판을 쓰는 저주 감시자 1마리. 최대 생명력 20% 감소 또는 불안정 +1을 감수하고 유물을 고른다. |
+| Mana Spring | 마력 샘 | 1~2 | 생명력과 마나를 각각 최대치의 35%만큼 한 번 회복한다. 둘 다 가득 차면 보존한다. |
+| Echo Tablet | 메아리 석판 | 2~3 | 기본 경험치 12. |
+| Resonance Crystal | 공명 수정 | 2~3 | 기본 경험치 22와 20초간 공명 강화. |
 
 Design rules: standing still cannot win (seals, chests and crucibles are spread out; spawn budget rises with time;
 Collapse clock). Fastest-seal is not always best (optional seals, crucibles, altars). Infinite safe farming is
@@ -265,13 +272,9 @@ Full per-level tables, evolutions, all 45 fusions and legendaries: `SPELL_DATABA
 - **Mastery guarantee**: when an evolution or fusion is available, at least one card of the next level-up is an
   evolution/fusion card; afterwards normal odds (35% per eligible option) resume, with a pity counter (guaranteed
   again after 3 level-ups without one).
-- **융합 촉매 (Catalyst)** — fusion/evolution must never depend on luck alone (reference lesson: runs ending just as the
-  build completes feel bad). Besides cards and Crucibles, the player banks Catalysts: **each Seal grants 1**, elites drop
-  one with a pity timer (≈ 1 per 4 min). A Catalyst can be spent any time from the build screen (Tab) to open the full
-  evolve/fuse choice (same screen as a Crucible). Crucibles are free and additionally allow choosing among *all* valid
-  results.
-- Slots full → no "new spell" cards (except via banish-free "replace" at a Crucible).
-- Per run: **다시 뽑기 Reroll ×2, 제외 Banish ×2, 건너뛰기 Skip (heals 5%)**; relics/characters can add more.
+- 새로 가능한 진화와 융합은 다음 레벨업에서 각각 한 장씩 보장한다. 도가니는 현재 가능한 모든 진화·융합을 보여 준다.
+- 마법 칸이 가득 차면 새 마법 카드가 나오지 않는다. 원소 제단에서 기본 마법을 교체하거나 융합으로 자리를 확보할 수 있다.
+- Per run: **다시 뽑기 Reroll ×2, 제외 Banish ×2, 건너뛰기 Skip (일반 선택 시 5% 회복, 도가니 취소 시 회복 없음)**; relics/characters can add more.
 - Cards show: icon, name, element, Lv → Lv (evolve / fuse cards: the complete form compared with what it consumes — no
   level table), what changes, attack-pattern glyph, fusion/evolution partners owned,
   environment synergy line, favoured/unfavoured enemy tag for this run. Information only — never a "recommended" badge.
@@ -347,12 +350,12 @@ Authored as giant arcane machines/phenomena, not creatures: **부서진 세계�
 family, arena reaction and up to 2 Wards (removed by optional seals). Rules: multi-phase, every attack telegraphed,
 no build hard-counter, statuses have diminishing returns on bosses, Insights from Seals reveal traits beforehand.
 
-## 10. Meta-progression (horizontal)
+## 10. Meta-progression (기억 연구와 단계별 해금)
 
-- Currency: **기억의 파편 (Memory Shards)** from runs (seals, calamity, first-time discoveries).
-- Unlocks: characters (target 5), starting spells, relics, mutation tiers, weather/condition pool, legendary fusions,
-  calamities, challenge modifiers, difficulty tiers (순례 / 시련 / 붕괴), cosmetics. No permanent stat inflation beyond
-  a tiny capped comfort tree (e.g. +1 reroll).
+- **기억의 파편**은 전투 중 모은 수량에 봉인당 10개, 승리 시 60개, 150킬당 1개, 생존 2분당 1개를 더해 정산한다.
+- **기억 연구**는 모든 캐릭터가 공유하며 다음 출발부터 적용한다. 체력·마나·피해 등은 항목별 상한을 두고,
+  시작 마법 후보 확장(3→4개), 시작 마법 강화(Lv.1→2), 다시 뽑기, 카드 제외도 연구할 수 있다.
+- 새 기록은 **순례**에서 시작한다. 순례 승리로 시련, 시련 승리로 붕괴를 연다. 기존 기록의 해금은 유지한다.
 - **마법 도감 / 몬스터 도감** (Spell/Monster codex): silhouettes until discovered; fusions show "? + ?" hints once one
   ingredient is mastered.
 - Seed features: random world, retry last world, enter seed, copy seed, daily-style share.

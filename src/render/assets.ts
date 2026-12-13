@@ -54,7 +54,7 @@ export class Assets {
   has(name: string): boolean { return this.modules.has(name); }
 
   /** A real (non-instanced) Object3D copy of a module with game materials — for landmarks with animated children. */
-  instantiate(name: string, variant: 'static' | 'moving' = 'static'): THREE.Object3D | null {
+  instantiate(name: string, variant: 'static' | 'moving' | 'field' = 'static'): THREE.Object3D | null {
     const def = this.modules.get(name); if (!def) return null;
     const obj = def.root.clone(true);
     obj.position.set(0, 0, 0); obj.rotation.set(0, 0, 0); obj.scale.set(1, 1, 1);

@@ -54,7 +54,7 @@ export class Emitter {
 const VERT = /* glsl */ `
 ${VFX_COMMON}
 attribute vec4 a0, a1, a2, a3, a4, a5, a6, a7, a8, a9;
-varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec3 vC;
+varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec2 vMotion;
 
 vec3 simPos(float t) {
   vec3 p;
@@ -123,22 +123,51 @@ void main() {
   vA = vec4(a4.x, mix(a4.y, a4.z, t01), a8.w, a4.w);
   vB = vec4(a9.xyz, a8.y * fade);
   // per-fragment ground softening for big sprites (only when grounded)
-  vC = vec3(a8.z, grounded ? (wy - a6.w) / (0.3 * sz + 0.02) : 10.0, 0.0);
+  vC = vec4(a8.z, grounded ? (wy-a6.w)/(0.3*sz+0.02) : 10.0, s, t01);
+  vMotion = vec2(a6.z,age);
 }
 `;
 
 const FRAG = /* glsl */ `
 ${VFX_COMMON}
-varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec3 vC;
+varying vec2 vUv; varying vec4 vA; varying vec4 vB; varying vec4 vC; varying vec2 vMotion;
 void main() {
-  vec4 tx = texture2D(tParticles, vUv);
+  float cell = vC.z, age = vC.w;
+  vec2 p = fract(vUv*8.0)*2.0-1.0;
+  bool smoke = (cell>5.5 && cell<11.5) || abs(cell-60.0)<0.5;
+  bool fire = cell>11.5 && cell<17.5;
+  // 불꽃과 연기의 밝은 부분이 가장자리 쪽으로 말려 올라간다. 인접한 아틀라스 칸은 읽지 않는다.
+  vec2 st = vUv;
+  float energy = 1.0;
+  float opacity = 1.0;
+  if (smoke || fire) {
+    float drift = vMotion.y*(fire ? 1.42 : 0.41);
+    vec2 q = p*vec2(0.34,0.23)+vec2(vMotion.x,-drift);
+    vec2 eddy = texture2D(tNoise,q).rg-0.5;
+    float detail = texture2D(tNoise,q*2.1+eddy*0.42+vec2(drift,0.0)).r;
+    st += eddy*(1.0-p*p)*(fire ? 0.024 : 0.017);
+    float body = detail+eddy.x*0.38-0.31*age;
+    opacity = mix(1.0,smoothstep(-0.08,0.37,body),0.32+0.61*age);
+    energy = fire ? 0.66+0.69*smoothstep(0.03,0.57,body) : 0.81+0.36*detail;
+  }
+  vec4 tx = texture2D(tParticles,st);
   float m = tx.a;
-  float a = m * vB.a * clamp(vC.y, 0.0, 1.0);
+  float a = m*vB.a*clamp(vC.y,0.0,1.0)*opacity;
   if (a < 0.002) discard;
-  float u = vA.y * mix(1.0, 0.35 + 0.65 * tx.r, vA.z);
-  vec3 col = ramp(vA.x, u) * vA.w * vB.rgb;
+  float u = vA.y*mix(1.0,0.35+0.65*tx.r,vA.z);
+  vec3 col = ramp(vA.x,u)*vA.w*vB.rgb*energy;
+  // 파편의 면을 따라 번쩍이는 빛, 물방울의 테두리와 반사점.
+  if (cell>21.5 && cell<24.5) {
+    float cut = abs(p.x+p.y*0.24);
+    float glint = abs(p.y+0.55*p.x-1.8*age+0.82);
+    col *= 0.54+0.47*step(0.02,p.x+0.24*p.y) + 0.32*(1.0-smoothstep(0.0,0.19,cut));
+    col += vec3(0.71,1.18,1.73)*(1.0-smoothstep(0.01,0.12,glint));
+  } else if (abs(cell-19.0)<0.5 || (cell>41.5 && cell<44.5)) {
+    float glint = length(p-vec2(-0.23,0.28));
+    col = col*(0.55+0.58*smoothstep(0.18,0.78,length(p)))+vec3(1.8)*(1.0-smoothstep(0.035,0.21,glint));
+  }
 #ifdef ADDITIVE
-  gl_FragColor = vec4(col * a, 0.0);
+  gl_FragColor = vec4(vfxHighlight(col * a), 0.0);
 #else
   gl_FragColor = vec4(col * a, a * (1.0 - vC.x));
 #endif
@@ -198,8 +227,14 @@ class ParticlePage {
     while (hi > 0 && now - d[(hi - 1) * STRIDE + 3] >= d[(hi - 1) * STRIDE + 7]) hi--;
     this.hi = hi; (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = hi; this.mesh.visible = hi > 0;
     if (this.dMax < 0) return;
-    this.buf.clearUpdateRanges();
-    this.buf.addUpdateRange(this.dMin * STRIDE, (this.dMax - this.dMin + 1) * STRIDE);
+    // GPU 업로드 전 재갱신 시 기존 삭제 구간과 새 변경 구간을 합친다.
+    const pending = this.buf.updateRanges[0];
+    const start = this.dMin * STRIDE, end = (this.dMax + 1) * STRIDE;
+    if (pending) {
+      const first = Math.min(pending.start, start);
+      pending.count = Math.max(pending.start + pending.count, end) - first;
+      pending.start = first;
+    } else this.buf.addUpdateRange(start, end - start);
     this.buf.needsUpdate = true;
     this.dMin = Infinity; this.dMax = -1;
   }

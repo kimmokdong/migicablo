@@ -7,7 +7,7 @@ import { ENEMY_TYPES } from '../data/enemies';
 import type { FxEntity, SimApi, SimEvent } from '../sim/api';
 import type { TimeOfDay, Weather } from '../world/types';
 import { Ambience } from './ambience';
-import { AudioEngine, DEFAULT_VOLUMES, type Volumes } from './engine';
+import { AudioEngine, type Volumes } from './engine';
 import { Music, type MusicState } from './music';
 import { SoundLibrary } from './sfx/library';
 
@@ -29,6 +29,7 @@ export const BURST_MAP: Record<string, string> = {
   enemyBoltFizzle: 'hostile.fizzle', fragmentImpact: 'hostile.fragment', resCrystalShatter: 'poi.crystalShatter', sealComplete: '',
   hellfireMeteor: 'sig.hellfire.impact', hellfire: 'sig.hellfire.impact', absoluteZeroRing: '', thermalShock: 'sig.thermalShock.impact',
   stormCloud: 'sig.thunderstorm.strike', thunderstorm: 'sig.thunderstorm.strike', emSingularity: 'impact.gravity.big',
+  crystalImpact: '',   // presentation-only burst of every rapid shot: the hit sounds already play
 };
 /** FxEntity.kind → loop sound. '' = never loops. Unknown kinds fall back to element loops (see loopFor). */
 export const LOOP_MAP: Record<string, string> = {
@@ -52,7 +53,10 @@ export const ENV_MAP: Record<string, string> = {
 export const ANNOUNCE_MAP: Record<string, string> = {
   'announce.collapseWarning': 'warn.collapse', 'announce.collapseStart': 'warn.collapseStart', 'announce.weatherShiftWarning': 'warn.weather',
   'announce.relic': 'prog.relic', 'announce.curse': 'prog.curse', 'announce.crucibleEmpty': 'ui.deny',
-  'announce.wardRemoved': 'seal.progress',
+  'announce.wardRemoved': 'seal.progress', 'announce.surge': 'warn.surge',
+};
+const UI_CUES: Record<string, string> = {
+  back: 'close', tick: 'click', toggle: 'cardflip', 'offer-open': 'open',
 };
 export const SPELL_CHANGE_MAP: Record<string, string> = {
   new: 'prog.newSpell', level: 'prog.spellLevel', master: 'prog.mastery', evolve: 'prog.evolve', fuse: 'prog.fusion', legendary: 'prog.legendary',
@@ -60,7 +64,7 @@ export const SPELL_CHANGE_MAP: Record<string, string> = {
 export const POI_USED_MAP: Record<string, string> = {
   chest: 'poi.chest', guardedChest: 'poi.chest', altar: 'poi.altar', crucible: 'poi.altar', cursedAltar: 'poi.cursed', spring: 'poi.spring', tablet: 'poi.tablet', resCrystal: '',
 };
-const PICKUP_IDS = ['pickup.xp', 'pickup.xpBig', 'pickup.heal', 'pickup.shard', 'pickup.magnet', 'pickup.catalyst'];
+const PICKUP_IDS = ['pickup.xp', 'pickup.xpBig', 'pickup.heal', 'pickup.shard', 'pickup.magnet'];
 const PENT = [0, 2, 5, 7, 9, 12, 14, 17, 19, 21, 24];   // pentatonic ladder for the XP combo
 const MAXS = 2048;
 
@@ -127,6 +131,7 @@ export class AudioDirector {
       this.engine.setListener(this.listener.x, this.listener.z, this.listener.yaw);
       this.music = new Music(this.engine, this.settings.seed ?? 'arcane');
       this.ambience = new Ambience(this.engine);
+      this.ambience.setPois(this.sim?.config.world.pois ?? []);
       if (this.pendingEnv) this.setEnvironment(this.pendingEnv);
       if (this.pendingMusic) this.setMusicState(this.pendingMusic.s, this.pendingMusic.i);
       this.engine.setTimeScale(this.timeScale);
@@ -156,7 +161,22 @@ export class AudioDirector {
   setVolumes(v: Partial<Volumes>): void { Object.assign(this.settings, v); this.engine?.setVolumes(v); }
   setTimeScale(s: number): void { this.timeScale = s; this.engine?.setTimeScale(s); }
 
-  ui(name: string): void { const i = this.idxP('ui.', name); if (i >= 0) this.engine?.play(i); }
+  /** 한 장면에서 여러 판을 플레이한다. 전투에 속하는 상태만 교체한다. */
+  setRun(sim: SimApi | null): void {
+    this.engine?.resetRun();
+    this.sim = sim;
+    this.autoMusic = true;
+    this.sealChannel = false;
+    this.lastFxId = this.heartT = this.intensityT = this.xpCombo = 0;
+    this.xpLast = -10;
+    if (this.music) this.music.bossPhase = 0;
+    this.ambience?.setPois(sim?.config.world.pois ?? []);
+    this.setTimeScale(1);
+    if (sim) this.setListener(sim.player.x, sim.player.y, sim.player.z, 0);
+    else this.setListener(0, 0, 0, 0);
+  }
+
+  ui(name: string): void { const i = this.idxP('ui.', UI_CUES[name] ?? name); if (i >= 0) this.engine?.play(i); }
 
   /** Dev/lab: play any sound id now (optionally positional). */
   play(id: string, x = NaN, z = NaN, gain = 1, rate = 1): number {
@@ -220,7 +240,6 @@ export class AudioDirector {
   handleEvents(events: readonly SimEvent[], sim: SimApi | null): void {
     this.sim = sim;
     const e = this.engine;
-    e?.beginFrame();
     for (let k = 0; k < events.length; k++) {
       const ev = events[k];
       switch (ev.t) {
@@ -240,6 +259,9 @@ export class AudioDirector {
           this.queue(i, 0.8 + 0.05 * ev.level, rate, ev.x, ev.z);
           break;
         }
+        case 'castFail':
+          this.queue(this.idx('player.castFail'), 1, ev.reason === 'mana' ? 0.86 : 1, NaN, NaN);
+          break;
         case 'burst': {
           const m = BURST_MAP[ev.kind];
           let i = -1;
@@ -323,16 +345,20 @@ export class AudioDirector {
         case 'poi': {
           const kind = sim?.config.world.pois[ev.poi]?.kind ?? '';
           if (ev.state === 'used') { const s = POI_USED_MAP[kind]; if (s) this.queue(this.idx(s), 1, 1, ev.x, ev.z); }
-          else if (ev.state === 'channel') { this.sealChannel = true; }
-          else if (ev.state === 'paused') { this.sealChannel = false; this.queue(this.idx('seal.pause'), 1, 1, ev.x, ev.z); }
-          else if (ev.state === 'done') { this.sealChannel = false; }
           else if (ev.state === 'open') { this.queue(this.idx('core.open'), 1, 1, NaN, NaN); e?.duck(0.6, 2.5); }
           break;
         }
         case 'seal':
-          if (ev.stage === 'start') { this.sealChannel = true; this.queue(this.idx('seal.start'), 1, 1, NaN, NaN); }
-          else if (ev.stage === 'progress') this.queue(this.idx('seal.progress'), 1, Math.pow(2, Math.min(12, ev.count * 2) / 12), NaN, NaN);
-          else { this.sealChannel = false; this.queue(this.idx('seal.complete'), 1, 1, NaN, NaN); e?.duck(0.55, 2); }
+          // poi와 함께 오는 seal만 처리한다. progress의 count는 0~100%다.
+          if (ev.stage === 'progress') {
+            this.queue(this.idx('seal.progress'), 1, 2 ** (Math.max(0, Math.min(100, ev.count)) / 100), NaN, NaN);
+          } else if (ev.stage === 'done') {
+            this.sealChannel = false;
+            this.queue(this.idx('seal.complete'), 1, 1, NaN, NaN); e?.duck(0.55, 2);
+          } else {
+            this.sealChannel = ev.stage === 'start' || ev.stage === 'resume';
+            this.queue(this.idxP('seal.', ev.stage), 1, 1, NaN, NaN);
+          }
           break;
         case 'env': {
           const s = ENV_MAP[ev.kind];
@@ -350,6 +376,9 @@ export class AudioDirector {
           else { this.queue(this.idx('boss.defeat'), 1, 1, NaN, NaN); this.queue(this.idx('death.boss'), 1, 1, NaN, NaN); e?.duck(0.7, 3); }
           break;
         case 'runEnd':
+          this.sim = null;
+          this.ambience?.setPois([]);
+          if (e) for (let i = 0; i < e.loops.length; i++) e.loopStop(i, 0.25);
           if (ev.victory) { this.queue(this.idx('run.victory'), 1, 1, NaN, NaN); this.setMusicState('victory'); }
           else { this.queue(this.idx('player.death'), 1, 1, NaN, NaN); this.queue(this.idx('run.defeat'), 1, 1, NaN, NaN); this.setMusicState('defeat'); }
           this.autoMusic = false;
@@ -461,5 +490,7 @@ export class AudioDirector {
     this.music?.update(dt);
     this.ambience?.update(dt);
     e.meter(this.meterOut);
+    // 메뉴나 카드 선택 중에는 시뮬레이션 이벤트가 없어도 매 프레임 한도를 갱신한다.
+    e.beginFrame();
   }
 }

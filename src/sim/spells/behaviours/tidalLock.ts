@@ -6,7 +6,7 @@
 // ×0.33, low gravity ×1.5), each `period` s. During Ebb an enemy that runs into another enemy or a wall takes `coll`
 // (once per Ebb per enemy). Every Flow → Ebb turn releases a CREST ring at r3: `crest` + Wet (rain +20 %). Floating
 // enemies inside are Grounded. Puddles inside are touched by the water world reaction each turn.
-// F2: period 1.2 s, r8. F3: when the field ends every enemy inside is LOCKED (Root 1.5 s) and Crushed.
+// F2: period 1.1 s, r8. F3: when the field ends every enemy inside is LOCKED (Root 1.5 s) and Crushed.
 // fx 'tidalLock' (anchor): x,z, radius, phase 0 Flow / 1 Ebb; data[0] = phase progress 0..1, data[1] = turns.
 // Bursts 'tidalCrest' (ring r3), 'tidalCollision' (r0.8), 'tidalLock' (r = field, F3 end).
 import type { SimCtx } from '../../ctx';
@@ -39,7 +39,8 @@ function turn(ctx: SimCtx, f: FxRt): void {
   ctx.events.push({ t: 'burst', kind: 'tidalCrest', x: f.x, y: gy(ctx, f.x, f.z) + 0.2, z: f.z, radius: 3, elements: f.elements, power: 1 });
   Object.assign(S, fxSpec(f, amt));
   S.status = 'wet'; S.statusPower = 1; S.statusDur = 3; S.originX = f.x; S.originZ = f.z;
-  hitRing(ctx, f.x, f.z, 2.2, 3.8, 0, 1, -2, S, null);
+  // 밀물에 끌려 물마루 안쪽으로 들어온 적까지 맞도록 폭을 넓힌다.
+  hitRing(ctx, f.x, f.z, 1.4, 4.6, 0, 1, -2, S, null);
   worldReaction(ctx, f.x, f.z, f.radius, 'water', f.depth);
 }
 

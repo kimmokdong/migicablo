@@ -1,5 +1,5 @@
 import type { Offer } from '../src/sim/api';
-// [W4] Fusion frees a slot: 5 spells incl. mastered fireball + galeBlades → fuse → 4 slots incl. infernoTornado Lv1,
+// [W4] Fusion frees a slot: 4 spells incl. mastered fireball + galeBlades → fuse → 3 slots incl. infernoTornado Lv1,
 // and a newSpell card becomes possible again. Needs W1 (createSim, makeArenaWorld) and W3 (grantSpell/fuseSpells/
 // eligibleFusions) to be implemented.
 import { test } from 'node:test';
@@ -15,17 +15,17 @@ const IDLE: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, int
 test('fusion frees a slot and re-enables newSpell cards', () => {
   const seed = 'fusion-slot';
   const pool = buildElementPool(seed, 'fire', 'wind');
-  const extra = pool.filter(e => e !== 'fire' && e !== 'wind').map(e => BASE_SPELL_BY_ELEMENT[e]!).slice(0, 3);
+  const extra = pool.filter(e => e !== 'fire' && e !== 'wind').map(e => BASE_SPELL_BY_ELEMENT[e]!).slice(0, 2);
   const world = makeArenaWorld(seed, { environment: { resonance: 'wind' } });
   const sim = createSim({
     seed, characterId: 'emberPilgrim', difficulty: 0, world,
     dev: { noSpawn: true, invincible: true, startSpells: [{ id: 'galeBlades', level: 5 }, ...extra.map(id => ({ id, level: 2 }))] },
   });
-  // Casting model v2: emberPilgrim starts with fireball (slot 0, raised to Lv5 here) + galeBlades + 3 extras = 5 slots.
+  // Casting model v2: emberPilgrim starts with fireball (slot 0, raised to Lv5 here) + galeBlades + 2 extras = 4 slots.
   sim.dev.grantSpell('fireball', 5);
   sim.step(IDLE);
   while (sim.pendingOffer) sim.skipOffer();
-  assert.equal(sim.player.spells.length, 5);
+  assert.equal(sim.player.spells.length, 4);
   assert.ok(sim.player.spells.find(s => s.id === 'fireball')?.mastered);
   assert.ok(sim.player.spells.find(s => s.id === 'galeBlades')?.mastered);
 
@@ -40,7 +40,7 @@ test('fusion frees a slot and re-enables newSpell cards', () => {
   assert.equal(sim.pendingOffer, null);
   sim.step(IDLE);
 
-  assert.equal(sim.player.spells.length, 4);
+  assert.equal(sim.player.spells.length, 3);
   const inferno = sim.player.spells.find(s => s.id === 'infernoTornado');
   assert.ok(inferno);
   assert.equal(inferno.level, 1);

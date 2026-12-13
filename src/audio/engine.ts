@@ -2,9 +2,7 @@
 // time-scale awareness. Works on any BaseAudioContext (the live AudioContext, or an OfflineAudioContext for the
 // stress-mix verification render). With ctx === null every method is a no-op (mute-safe mode).
 //
-//  voice(src → lpf → gain → pan) ─┬→ sfx bus → sfxTone(lpf) ─┐
-//                                 ├→ hall send ─→ Convolver(hall) ─→ hallRet ─┤
-//                                 └→ void send ─→ Convolver(void) ─→ voidRet ─┤
+//  voice(src → lpf → gain → pan) → dry + per-bus hall/void returns → sfx bus → sfxTone(lpf) ─┐
 //  ui voices → ui bus ────────────────────────────────────────────────────────┤
 //  music layers → music bus → musicTone(lpf) → duckMusic ─────────────────────┤
 //  ambience beds → amb bus → duckAmb ─────────────────────────────────────────┤
@@ -38,8 +36,10 @@ export class AudioEngine {
   preMaster!: GainNode; glue!: DynamicsCompressorNode; limiter!: DynamicsCompressorNode; clipPre!: GainNode; clip!: WaveShaperNode;
   analyser!: AnalyserNode;
   sfxBus!: GainNode; sfxTone!: BiquadFilterNode; uiBus!: GainNode; musicBus!: GainNode; musicTone!: BiquadFilterNode; ambBus!: GainNode;
-  duckMusic!: GainNode; duckAmb!: GainNode; hallIn!: GainNode; voidIn!: GainNode;
+  duckMusic!: GainNode; duckAmb!: GainNode; musicHall!: AudioNode;
   private sfxPool: Voice[] = []; private uiPool: Voice[] = []; private ambPool: Voice[] = []; loops: LoopSlot[] = [];
+  private previewPool: Voice[] = [];
+  private makePreviewVoice!: () => Voice;
   // state
   listenerX = 0; listenerZ = 0; listenerYaw = 0;
   timeScale = 1; private timeRate = 1;
@@ -78,40 +78,75 @@ export class AudioEngine {
     this.duckMusic = G(); this.musicBus.connect(this.musicTone); this.musicTone.connect(this.duckMusic); this.duckMusic.connect(this.preMaster);
     this.ambBus = G(); this.duckAmb = G(); this.ambBus.connect(this.duckAmb); this.duckAmb.connect(this.preMaster);
 
-    // reverbs with generated impulse responses
-    this.hallIn = G(); this.voidIn = G();
-    const hall = c.createConvolver(); hall.buffer = makeImpulse(c, { t60: 2.4, pre: 0.018, bright: 7000, dark: 900, seed: 101, taps: 6 });
-    const voidR = c.createConvolver(); voidR.buffer = makeImpulse(c, { t60: 3.2, pre: 0.04, bright: 2200, dark: 220, swell: 0.12, seed: 202, taps: 3 });
-    const hallRet = G(0.42), voidRet = G(0.5);
-    const hallHp = c.createBiquadFilter(); hallHp.type = 'highpass'; hallHp.frequency.value = 180;   // keep subs dry
-    this.hallIn.connect(hallHp); hallHp.connect(hall); hall.connect(hallRet); hallRet.connect(this.preMaster);
-    this.voidIn.connect(voidR); voidR.connect(voidRet); voidRet.connect(this.preMaster);
-
-    const mkVoice = (bus: AudioNode): Voice => {
+    // 잔향까지 해당 버스의 음량·덕킹을 따르도록 임펄스만 공유하고 출력은 분리한다.
+    const hallIR = makeImpulse(c, { t60: 2.4, pre: 0.018, bright: 7000, dark: 900, seed: 101, taps: 6 });
+    const voidIR = makeImpulse(c, { t60: 3.2, pre: 0.04, bright: 2200, dark: 220, swell: 0.12, seed: 202, taps: 3 });
+    const reverb = (bus: AudioNode, ir: AudioBuffer): AudioNode => {
+      const conv = c.createConvolver(); conv.buffer = ir;
+      conv.connect(G(ir === hallIR ? 0.42 : 0.5)).connect(bus);
+      if (ir === voidIR) return conv;
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180;
+      hp.connect(conv); return hp;
+    };
+    this.musicHall = reverb(this.musicBus, hallIR);
+    const sfxHall = reverb(this.sfxBus, hallIR), sfxVoid = reverb(this.sfxBus, voidIR);
+    const ambHall = reverb(this.ambBus, hallIR), ambVoid = reverb(this.ambBus, voidIR);
+    const uiHall = reverb(this.uiBus, hallIR);
+    const mkVoice = (bus: AudioNode, hall: AudioNode, voidIn?: AudioNode): Voice => {
       const v: Voice = { lpf: c.createBiquadFilter(), gain: G(0), pan: c.createStereoPanner(), send: G(0), vsend: G(0), src: null, sound: -1, prio: 0, start: 0, end: 0, rate: 1 };
       v.lpf.type = 'lowpass'; v.lpf.frequency.value = 18000;
       v.lpf.connect(v.gain); v.gain.connect(v.pan); v.pan.connect(bus); v.pan.connect(v.send); v.pan.connect(v.vsend);
-      v.send.connect(this.hallIn); v.vsend.connect(this.voidIn);
+      v.send.connect(hall); if (voidIn) v.vsend.connect(voidIn);
       return v;
     };
-    for (let i = 0; i < SFX_VOICES; i++) this.sfxPool.push(mkVoice(this.sfxBus));
-    for (let i = 0; i < UI_VOICES; i++) this.uiPool.push(mkVoice(this.uiBus));
-    for (let i = 0; i < AMB_VOICES; i++) this.ambPool.push(mkVoice(this.ambBus));
-    for (let i = 0; i < LOOP_SLOTS; i++) this.loops.push({ ...mkVoice(this.sfxBus), key: -1, free: 0, target: 0, lastSet: 0 });
-    this.applyVolumes();
+    for (let i = 0; i < SFX_VOICES; i++) this.sfxPool.push(mkVoice(this.sfxBus, sfxHall, sfxVoid));
+    for (let i = 0; i < UI_VOICES; i++) this.uiPool.push(mkVoice(this.uiBus, uiHall));
+    for (let i = 0; i < AMB_VOICES; i++) this.ambPool.push(mkVoice(this.ambBus, ambHall, ambVoid));
+    // 실제 배경음악은 Music이 연주하므로 악기 단독 재생용 노드는 첫 미리듣기 때 만든다.
+    this.makePreviewVoice = () => mkVoice(this.musicBus, this.musicHall);
+    for (let i = 0; i < LOOP_SLOTS; i++) this.loops.push({ ...mkVoice(this.sfxBus, sfxHall, sfxVoid), key: -1, free: 0, target: 0, lastSet: 0 });
+    this.applyVolumes(true);
   }
 
   get now(): number { return this.ctx ? this.ctx.currentTime : 0; }
 
   setVolumes(v: Partial<Volumes>): void { Object.assign(this.volumes, v); this.applyVolumes(); }
-  private applyVolumes(): void {
+  private applyVolumes(initial = false): void {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime, q = (x: number): number => Math.max(0, Math.min(1, x)) ** 2;
-    this.preMaster.gain.setTargetAtTime(q(this.volumes.master) * MASTER_TRIM, t, 0.02);
-    this.sfxBus.gain.setTargetAtTime(q(this.volumes.sfx), t, 0.02);
-    this.uiBus.gain.setTargetAtTime(q(this.volumes.ui), t, 0.02);
-    this.musicBus.gain.setTargetAtTime(q(this.volumes.music), t, 0.02);
-    this.ambBus.gain.setTargetAtTime(q(this.volumes.ambience), t, 0.02);
+    const t = this.ctx.currentTime;
+    const set = (bus: GainNode, level: number, trim = 1): void => {
+      const target = Math.max(0, Math.min(1, level)) ** 2 * trim;
+      if (initial) { bus.gain.value = target; return; }
+      const from = bus.gain.value;
+      bus.gain.cancelScheduledValues(t);
+      bus.gain.setValueAtTime(from, t);
+      bus.gain.linearRampToValueAtTime(target, t + 0.03);
+    };
+    set(this.preMaster, this.volumes.master, MASTER_TRIM);
+    set(this.sfxBus, this.volumes.sfx);
+    set(this.uiBus, this.volumes.ui);
+    set(this.musicBus, this.volumes.music);
+    set(this.ambBus, this.volumes.ambience);
+  }
+
+  /** 전투와 장소에 귀속된 소리만 빠르게 정리하고 메뉴 확인음은 끝까지 재생한다. */
+  resetRun(): void {
+    this.beginFrame();
+    this.lastTime.fill(-1e9);
+    if (!this.ctx) return;
+    const t = this.now;
+    for (let i = 0; i < this.loops.length; i++) this.loopStop(i, 0.12);
+    for (const pool of [this.sfxPool, this.ambPool]) for (const v of pool) {
+      if (!v.src) continue;
+      v.gain.gain.cancelScheduledValues(t);
+      v.gain.gain.setTargetAtTime(0, t, 0.008);
+      v.src.stop(t + 0.05);
+      v.src = null; v.end = t + 0.05; v.sound = -1; v.prio = 0;
+    }
+    for (const d of [this.duckMusic, this.duckAmb]) {
+      d.gain.cancelScheduledValues(t);
+      d.gain.setTargetAtTime(1, t, 0.05);
+    }
   }
 
   setListener(x: number, z: number, yaw: number): void { this.listenerX = x; this.listenerZ = z; this.listenerYaw = yaw; }
@@ -181,7 +216,8 @@ export class AudioEngine {
     const g = gain * (r.vol ?? 0.7) * this.sGain;
     if (g < 0.003) { this.stats.culled++; return -1; }
 
-    const pool = r.bus === 'ui' ? this.uiPool : r.bus === 'amb' || r.bus === 'music' ? this.ambPool : this.sfxPool;
+    if (r.bus === 'music' && !this.previewPool.length) this.previewPool = Array.from({ length: 4 }, this.makePreviewVoice);
+    const pool = r.bus === 'ui' ? this.uiPool : r.bus === 'amb' ? this.ambPool : r.bus === 'music' ? this.previewPool : this.sfxPool;
     // per-sound concurrency: steal the oldest instance of the same sound
     let same = 0, oldestSame = -1;
     for (let i = 0; i < pool.length; i++) {
@@ -291,6 +327,7 @@ export class AudioEngine {
     for (const v of this.sfxPool) if (v.end > t) n++;
     for (const v of this.uiPool) if (v.end > t) n++;
     for (const v of this.ambPool) if (v.end > t) n++;
+    for (const v of this.previewPool) if (v.end > t) n++;
     for (const v of this.loops) if (v.key >= 0) n++;
     return n;
   }

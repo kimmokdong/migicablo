@@ -30,11 +30,11 @@ const LIFT_LOCK = 2.5;                  // s between two lifts of the same enemy
 const CYC_R = 2.5, CYC_SPEED = 4, CYC_PULL = 1.5;
 const DP = { x: 0, z: 0 };
 
-/** Lift lockout memory per storm fx id (small ring, pooled by id). */
-const LIFT = new Map<number, { ids: Int32Array; t: Float32Array; n: number }>();
+/** 서로 다른 전투의 이펙트 번호가 같아도 띄우기 제한 시간을 공유하지 않는다. */
+const LIFT = new WeakMap<FxRt, { ids: Int32Array; t: Float32Array; n: number }>();
 function liftOk(f: FxRt, id: number, now: number): boolean {
-  let m = LIFT.get(f.id);
-  if (!m) { if (LIFT.size > 32) LIFT.clear(); m = { ids: new Int32Array(FX_HIT_MEMORY), t: new Float32Array(FX_HIT_MEMORY), n: 0 }; LIFT.set(f.id, m); }
+  let m = LIFT.get(f);
+  if (!m) { m = { ids: new Int32Array(FX_HIT_MEMORY), t: new Float32Array(FX_HIT_MEMORY), n: 0 }; LIFT.set(f, m); }
   const n = Math.min(m.n, FX_HIT_MEMORY);
   for (let k = 0; k < n; k++) if (m.ids[k] === id) { if (now - m.t[k] < LIFT_LOCK) return false; m.t[k] = now; return true; }
   const s = m.n % FX_HIT_MEMORY; m.ids[s] = id; m.t[s] = now; m.n++;
@@ -53,6 +53,7 @@ export const galeBlades: SpellBehaviour = {
       hitEvery: p.rehit ?? 0.5, phase: 1,
     });
     if (!f) return;
+    LIFT.delete(f); // 풀에서 재사용된 이펙트
     f.data[1] = count; f.n[0] = 0; f.n[1] = 0; f.n[3] = r; f.n[4] = (p.throwEvery ?? 0) * 0.5;
     for (let k = 0; k < count; k++) {
       const b = spawnChildFx(ctx, f, { kind: 'galeBlade', beh: 'galeOrbit', x: pl.x, y: 1, z: pl.z, radius: 0.6, life, dmg: 0 });
@@ -79,7 +80,7 @@ registerSpellFx('galeStorm', (ctx, f) => {
     f.n[2] = 1;
     const c = spawnChildFx(ctx, f, { kind: 'cyclone', x: f.x, y: 0, z: f.z, radius: CYC_R * CAST.area, life: p.cyclone * CAST.dur, dmg: p.cycloneDmg ?? 12 });
     if (c) { c.n[0] = f.x; c.n[1] = f.z; c.n[2] = 0; c.tickT = 0.1; }
-    LIFT.delete(f.id);
+    LIFT.delete(f);
   }
   f.n[1] -= ctx.dt;
   if (f.n[1] <= 0) { f.n[1] += 0.5; worldReaction(ctx, f.x, f.z, f.radius, 'wind', f.depth); }

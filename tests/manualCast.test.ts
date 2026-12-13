@@ -8,6 +8,7 @@ import { makeArenaWorld } from '../src/world/testWorld';
 import type { InputState, SimEvent } from '../src/sim/api';
 import { MANA, SPELLS } from '../src/data/spells';
 import { grantPassive } from '../src/sim/mods';
+import { fxSpec } from '../src/sim/spells/common';
 import { hitEnemy } from '../src/sim/combat';
 import { killEnemy } from '../src/sim/deaths';
 
@@ -71,7 +72,7 @@ test('rapid: held bit casts and repeats; no bit = no cast; each cast costs its s
   assert.equal(casts(run(sim, inp(0, 0, 8), 120)), 0);
   const n = casts(run(sim, inp(1, sim.player.x, sim.player.z + 8), 120));      // cd 0.40 s → ~5 casts in 2 s
   assert.ok(n >= 4 && n <= 6, `casts ${n}`);
-  assert.ok(Math.abs(mana(sim) - (100 - n * sim.player.spells[0].manaCost)) < 1e-6, `mana ${mana(sim)} after ${n} casts`);
+  assert.ok(Math.abs(mana(sim) - (100 - n * sim.player.spells[0].manaCost!)) < 1e-6, `mana ${mana(sim)} after ${n} casts`);
   assert.equal(sim.player.spells[0].manaCost, 3);
 });
 
@@ -82,7 +83,7 @@ test('tap: chainLightning spends mana; castFail once per press', () => {
   const ev = run(sim, inp(1, sim.player.x, sim.player.z + 10), 60 * 6);          // hold slot 0 for 6 s
   const fired = casts(ev, 'chainLightning');
   assert.ok(fired >= 4 && fired <= 6, `chainLightning casts ${fired} (cd 1.2 s)`);
-  assert.ok(Math.abs(mana(sim) - (100 - fired * sim.player.spells[0].manaCost)) < 1e-6, `mana ${mana(sim)}`);
+  assert.ok(Math.abs(mana(sim) - (100 - fired * sim.player.spells[0].manaCost!)) < 1e-6, `mana ${mana(sim)}`);
   assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'holding never spams castFail');
   run(sim, inp(0), 1);
   sim.ctx.player.mana = 1;
@@ -153,12 +154,70 @@ test('sustained: cooldown starts when the effect ends (no re-cast while active)'
   assert.equal(casts(ev4, 'galeBlades'), 1, 're-cast after effect + cooldown');
 });
 
+test('마력 가속은 마나 소모와 재사용 대기를 함께 줄인다', () => {
+  const sim = mk('mc-haste');
+  const v = sim.player.spells[0];
+  const cost = v.manaCost!, cd = v.cooldownMax;
+  for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'arcaneHaste'));
+  run(sim, inp(0), 20);
+  const before = mana(sim);
+  assert.equal(casts(run(sim, inp(1, sim.player.x, sim.player.z + 10), 1)), 1);
+  assert.ok(Math.abs(before - mana(sim) - cost * 0.82) < 0.001);
+  assert.ok(Math.abs(sim.player.spells[0].cooldownMax - cd * 0.76) < 0.001);
+});
+
+test('분열 술식은 화염구의 기본탄을 보존하고 추가탄만 감쇠한다', () => {
+  const sim = mk('mc-split');
+  for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'multicast'));
+  run(sim, inp(0), 20);
+  run(sim, inp(1, sim.player.x, sim.player.z + 10), 1);
+  const balls = sim.ctx.fx.active.filter(f => f.alive && f.beh === 'fireball');
+  const damage = balls.map(f => fxSpec(f).amount).sort((a, b) => b - a);
+  const base = SPELLS.fireball.levels[0].dmg;
+  assert.deepEqual(damage, [base, base * 0.25, base * 0.25]);
+});
+
+test('지속의 인장은 효과를 연장하되 연장 구간에는 대기 시간이 흐른다', () => {
+  const sim = mk('mc-seal', 'emberPilgrim', [{ id: 'galeBlades', level: 1 }]);
+  for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'persistence'));
+  assert.equal(casts(run(sim, inp(2), 60 * 7), 'galeBlades'), 1);
+  const v = sim.player.spells[1];
+  assert.ok((v.active ?? 0) > 0 && v.cooldown < v.cooldownMax);
+  assert.equal(casts(run(sim, inp(2), 60 * 12), 'galeBlades'), 1);
+});
+
+test('확장 술식은 증기 간헐천의 룬을 흩뜨리지 않는다', () => {
+  function runes(expanded: boolean) {
+    const sim = mk('mc-geyser', 'emberPilgrim', [{ id: 'steamGeyser', level: 1 }]);
+    if (expanded) for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'expansion'));
+    run(sim, inp(2, sim.player.x, sim.player.z + 7), 25);
+    return sim.fx.filter(f => f.kind === 'geyserRune').map(f => [f.x, f.z]);
+  }
+  const base = runes(false);
+  assert.ok(base.length >= 4);
+  assert.deepEqual(runes(true), base);
+});
+
+test('확장 술식은 전격 폭우가 넓어질 때 낙뢰 수도 늘린다', () => {
+  function bolts(expanded: boolean) {
+    const sim = mk('mc-storm', 'emberPilgrim', [{ id: 'stormDeluge', level: 1 }]);
+    if (expanded) for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'expansion'));
+    const x = sim.player.x, z = sim.player.z + 5;
+    const enemy = spawnAt(sim, 'geode', x, z);
+    run(sim, inp(0), 45);
+    const events = run(sim, inp(2), 60 * 5, () => pin(sim, enemy, x, z));
+    return events.filter(e => e.t === 'chain' && e.kind === 'stormBolt').length;
+  }
+  const base = bolts(false);
+  assert.ok(base > 0 && bolts(true) > base);
+});
+
 test('auto slot = held button: fires with no enemy and spends mana down', () => {
-  const sim = mk('mc-auto', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'chainLightning', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
+  const sim = mk('mc-auto', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
   assert.equal(sim.player.autoSlots, 1, 'difficulty 0: one auto slot');
-  assert.equal(sim.player.spells[4].id, 'stoneSpires');
-  assert.equal(sim.player.spells[4].auto, true, 'a newly unlocked auto slot starts ON');
-  assert.equal(sim.player.spells[3].autoCapable, false);
+  assert.equal(sim.player.spells[3].id, 'stoneSpires');
+  assert.equal(sim.player.spells[3].auto, true, 'a newly unlocked auto slot starts ON');
+  assert.equal(sim.player.spells[2].autoCapable, false);
   let low = Infinity;
   const ev = run(sim, inp(0, sim.player.x, sim.player.z + 6), 60 * 4, () => { low = Math.min(low, mana(sim)); });
   assert.ok(casts(ev, 'stoneSpires') >= 3, `auto casts ${casts(ev, 'stoneSpires')}`);
@@ -166,42 +225,43 @@ test('auto slot = held button: fires with no enemy and spends mana down', () => 
   assert.ok(low < 75, `mana spent down (${low})`);   // third pass: stoneSpires costs 16 (was 28) per 1.3 s
   assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'auto slots never emit castFail');
   // switched off → stops
-  sim.setAutoCast(4, false);
-  assert.equal(sim.player.spells[4].auto, false);
+  sim.setAutoCast(3, false);
+  assert.equal(sim.player.spells[3].auto, false);
   assert.equal(casts(run(sim, inp(0), 120)), 0);
 });
 
 test('auto flags stay with the slot positions through swapSlots; setAutoCast only on unlocked positions', () => {
-  const sim = mk('mc-swap', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'chainLightning', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
-  sim.swapSlots(0, 4);
+  const sim = mk('mc-swap', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
+  sim.swapSlots(0, 3);
   assert.equal(sim.player.spells[0].id, 'stoneSpires');
-  assert.equal(sim.player.spells[4].id, 'fireball');
+  assert.equal(sim.player.spells[3].id, 'fireball');
   assert.equal(sim.player.spells[0].auto, false);
-  assert.equal(sim.player.spells[4].auto, true, 'the flag stayed on position 4');
+  assert.equal(sim.player.spells[3].auto, true, 'the flag stayed on position 3');
   sim.setAutoCast(0, true);
   assert.equal(sim.player.spells[0].auto, false, 'position 0 is not an auto slot');
-  sim.setAutoCast(4, false);
-  sim.swapSlots(3, 4);
-  assert.equal(sim.player.spells[4].auto, false);
-  assert.equal(sim.player.spells[4].id, 'prismRay');
+  sim.setAutoCast(3, false);
+  sim.swapSlots(2, 3);
+  assert.equal(sim.player.spells[3].auto, false);
+  assert.equal(sim.player.spells[3].id, 'prismRay');
 });
 
-test('auto slot count: difficulty 0 → 1, else 0; + passive autoCast level (2 levels), max 3, from the last slot back', () => {
+test('auto slot count: difficulty 0 → 1, else 0; + passive autoCast level (2 levels), max 2, from the last slot back', () => {
   const s1 = mk('mc-cnt1', 'emberPilgrim', [], 1);
   assert.equal(s1.player.autoSlots, 0);
   assert.ok(grantPassive(s1.ctx, 'autoCast'));
   run(s1, inp(0), 1);
   assert.equal(s1.player.autoSlots, 1);
-  assert.equal(s1.ctx.spells.autoOn[4], true, 'unlocked position 4 starts ON');
+  assert.equal(s1.ctx.spells.autoOn[3], true, 'unlocked position 3 starts ON');
   assert.ok(grantPassive(s1.ctx, 'autoCast'));
   run(s1, inp(0), 1);
   assert.equal(s1.player.autoSlots, 2);
   assert.equal(grantPassive(s1.ctx, 'autoCast'), false, 'autoCast has 2 levels');
   const s0 = mk('mc-cnt0');
-  grantPassive(s0.ctx, 'autoCast'); grantPassive(s0.ctx, 'autoCast');
+  assert.ok(grantPassive(s0.ctx, 'autoCast'));
+  assert.equal(grantPassive(s0.ctx, 'autoCast'), false);
   run(s0, inp(0), 1);
-  assert.equal(s0.player.autoSlots, 3);
-  assert.deepEqual(s0.ctx.spells.autoOn, [false, false, true, true, true]);
+  assert.equal(s0.player.autoSlots, 2);
+  assert.deepEqual(s0.ctx.spells.autoOn, [false, false, true, true]);
   const s2 = mk('mc-cnt2', 'emberPilgrim', [], 2);
   assert.equal(s2.player.autoSlots, 0);
 });

@@ -25,7 +25,7 @@ import { SPELLS, FUSIONS, CAST_PROFILES } from '../../src/data/spells/index';
 import { pairKey } from '../../src/data/elements';
 import type { ElementId } from '../../src/data/elements';
 import { statusColumns } from '../../src/sim/statuses';
-import { createBot, botInput, botObserve, createCardBot, scoreCard, wantsCatalyst, CAST_OPTS, REROLL_THRESHOLD } from './bots';
+import { createBot, botInput, botObserve, createCardBot, scoreCard, CAST_OPTS, REROLL_THRESHOLD } from './bots';
 
 // ---- args
 const argv = process.argv.slice(2);
@@ -249,7 +249,6 @@ function run(policy0: string, seed: string): Row {
       }
       if (BOSS_P1 !== 1) sim.ctx.boss.dmgMul = bossDmgMul0 * (sim.ctx.boss.phase === 1 ? BOSS_P1 : 1);
     }
-    if (sim.player.catalysts > 0 && !sim.pendingOffer && (noPlan || wantsCatalyst(cb, sim))) sim.useCatalyst();
     if (sim.ctx.progress.runOver || !sim.player.alive) break;
     botInput(mb, sim, input);
     // held rapid slots: seconds held and casts made (cadence share = casts / (held seconds / cooldown))

@@ -36,7 +36,7 @@ function makeCtx(seed: string, resonance: ElementId = 'wind', spells: Array<[str
     events: new EventQueue(),
     player: {
       hp: 100, maxHp: 100, baseMaxHp: 100, baseMoveSpeed: 6.5, moveSpeed: 6.5, shield: 0, pickupRadius: 3, armor: 0,
-      dashCharges: 1, dashChargesMax: 1, pendingLevelUps: 0, rerolls: 0, banishes: 0, catalysts: 0, shards: 0,
+      dashCharges: 1, dashChargesMax: 1, pendingLevelUps: 0, rerolls: 0, banishes: 0, shards: 0,
       passiveViews: [], relicViews: [], passives: [], relics: [], x: 0, y: 0, z: 0,
     },
     spells: { slots: spells.map(([id, lv]) => slot(id, lv)) },
@@ -102,17 +102,17 @@ test('no card element outside the pool; offers have 3 cards; ids increase', () =
   }
 });
 
-test('weights: owned ×2.5, resonance ×1.3, fuse partner ×1.5, fuse parent ×2 (fourth pass)', () => {
+test('weights: owned ×2.5, resonance ×1.3, fuse partner ×1.2, fuse parent ×1.3', () => {
   let seed = 0;
   while (!['ice', 'wind'].every(e => buildElementPool(`weights-${seed}`, 'fire', 'fire').includes(e as ElementId))) seed++;
   const ctx = makeCtx(`weights-${seed}`, 'fire', [['fireball', 5], ['frostLances', 2]]);
   const pool = ctx.offers.pool;
   const cands = levelUpCandidates(ctx);
   const byKey = new Map(cands.map(c => [c.card.key, c.weight]));
-  assert.ok(Math.abs(byKey.get('spellLevel:frostLances')! - 2.5 * 1.5 * OFFER_TUNING.weightFuseParent) < 1e-9, 'owned + partner of mastered fire + second fusion parent');
+  assert.ok(Math.abs(byKey.get('spellLevel:frostLances')! - 2.5 * 1.2 * OFFER_TUNING.weightFuseParent) < 1e-9, 'owned + partner of mastered fire + second fusion parent');
   assert.equal(byKey.has('spellLevel:fireball'), false, 'maxed spell not offered');
   if (pool.includes('wind') && BASE_SPELL_BY_ELEMENT.wind) {
-    assert.ok(Math.abs(byKey.get(`newSpell:${BASE_SPELL_BY_ELEMENT.wind}`)! - 1.5) < 1e-9);
+    assert.ok(Math.abs(byKey.get(`newSpell:${BASE_SPELL_BY_ELEMENT.wind}`)! - 1.2) < 1e-9);
   }
   for (const id in PASSIVES) assert.equal(byKey.get(`newPassive:${id}`), OFFER_TUNING.weightNewPassive);
 });
@@ -124,9 +124,9 @@ test('M2: fuse-partner weight applies from Lv3 of an owned base spell (not only 
   const lv2 = w([['fireball', 2], ['frostLances', 2]]);
   const lv3 = w([['fireball', 3], ['frostLances', 2]]);
   assert.ok(Math.abs(lv2.get('spellLevel:frostLances')! - 2.5) < 1e-9, 'fireball Lv2: no partner weight yet');
-  assert.ok(Math.abs(lv3.get('spellLevel:frostLances')! - 2.5 * 1.5 * OFFER_TUNING.weightFuseParent) < 1e-9, 'fireball Lv3: ice is a fuse partner (and frost a fusion parent, fourth pass)');
+  assert.ok(Math.abs(lv3.get('spellLevel:frostLances')! - 2.5 * 1.2 * OFFER_TUNING.weightFuseParent) < 1e-9, 'fireball Lv3: ice is a fuse partner (and frost a fusion parent, fourth pass)');
   assert.ok(Math.abs(lv2.get('newSpell:galeBlades')! - 1) < 1e-9);
-  assert.ok(Math.abs(lv3.get('newSpell:galeBlades')! - 1.5) < 1e-9, 'unowned wind spell weighted too');
+  assert.ok(Math.abs(lv3.get('newSpell:galeBlades')! - 1.2) < 1e-9, 'unowned wind spell weighted too');
   // statistical: over many level-ups the partner shows up more often from Lv3
   const count = (lv: number) => {
     let n = 0;
@@ -221,15 +221,15 @@ test('banish removes the id for the rest of the run and redraws only that card',
 
 test('slots full ⇒ no newSpell cards; free slot ⇒ newSpell possible', () => {
   const pool = buildElementPool('slots', 'fire', 'water');
-  const owned = pool.map(e => BASE_SPELL_BY_ELEMENT[e]).filter((id): id is string => !!id && !!SPELLS[id]).slice(0, 5);
+  const owned = pool.map(e => BASE_SPELL_BY_ELEMENT[e]).filter((id): id is string => !!id && !!SPELLS[id]).slice(0, 4);
   const full = makeCtx('slots', 'water', owned.map(id => [id, 2] as [string, number]));
-  if (owned.length === 5) {
+  if (owned.length === 4) {
     assert.equal(levelUpCandidates(full).some(c => c.card.kind === 'newSpell'), false);
     for (let k = 0; k < 50; k++) assert.equal(rollLevelUp(full).some(c => c.kind === 'newSpell'), false);
   }
-  const four = makeCtx('slots', 'water', owned.slice(0, 4).map(id => [id, 2] as [string, number]));
-  const unownedInPool = pool.some(e => BASE_SPELL_BY_ELEMENT[e] && !owned.slice(0, 4).includes(BASE_SPELL_BY_ELEMENT[e]!));
-  assert.equal(levelUpCandidates(four).some(c => c.card.kind === 'newSpell'), unownedInPool);
+  const three = makeCtx('slots', 'water', owned.slice(0, 3).map(id => [id, 2] as [string, number]));
+  const unownedInPool = pool.some(e => BASE_SPELL_BY_ELEMENT[e] && !owned.slice(0, 3).includes(BASE_SPELL_BY_ELEMENT[e]!));
+  assert.equal(levelUpCandidates(three).some(c => c.card.kind === 'newSpell'), unownedInPool);
 });
 
 test('passives: 5 slots, Lv cap, mods recompute; relics: grants, announce, glass cannon', () => {

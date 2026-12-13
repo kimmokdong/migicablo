@@ -1,22 +1,23 @@
 // Offer screen: renders Offer/OfferCard (sim contract) as ornate cards. Information only — never a recommendation.
-// Keys: 1–4 choose · Z reroll · X banish mode (then 1–4 / click) · C skip · Esc cancels banish mode / closes the panel ·
+// Keys: 1–9 / 0 choose · Z reroll · X banish mode (then 1–4 / click) · C skip · Esc cancels banish mode / closes the panel ·
 // Tab opens / closes the 내 상태 panel · F steps through the glossary terms and chips of the focused card (tooltips).
 import './offer.css';
 import type { Offer, OfferCard, PlayerState, RunStats } from '../sim/api';
 import type { ElementId } from '../data/elements';
 import { SPELLS, CAST_PROFILES } from '../data/spells/index';
-import { PASSIVES } from '../data/passives';
+import { passiveCap } from '../data/passives';
 import { h, frag, elUi, clear } from './dom';
 import { t, formatLine, splitStatLine, spellName, passiveName, relicName, anyName, elementName, has } from '../i18n/index';
 import { spellIcon, passiveIcon, relicIcon, uiIcon, poiIcon, elementIcon, patternIcon, spellPatternId, weatherIcon } from './icons';
 import type { UiHooks } from './types';
 import { installGlossary, markTerms, statTerm, enemyTagTip } from './glossary';
-import { setTip, tooltip } from './tooltip';
+import { setTip, tooltip, type TipContent } from './tooltip';
 import { StatusPanel } from './statusPanel';
 import { markPlayerRows, statApi, changedRows, headlineRows, rowLabel, fmtVal, breakdownTip, diffListTip, levelTableTip, rowDir, betterFirst, lowerIsBetter } from './statView';
 import type { CardPreview, StatRow, SpellStats } from '../sim/api';
 import { isCompleteForm, fusionPartners, nextStepText } from './growthInfo';
-import { installReactionTips, ownedSpells, reactionRow, newReactions, newReactionBadge, spellReactionTip } from './reactionView';
+import { installReactionTips, ownedSpells, reactionRow, newReactions, newReactionBadge, spellReactionTip, lawReactionRows } from './reactionView';
+import { WORLD_LAWS, type WorldLawId } from '../data/worldLaws';
 
 /** Glossary term behind a stat-row key (the label on the card face gets that term's tooltip). */
 const ROW_TERM: Record<string, string> = {
@@ -25,7 +26,7 @@ const ROW_TERM: Record<string, string> = {
   projectiles: 'projectile', critChance: 'crit', critDamage: 'crit', armor: 'armor', lifesteal: 'lifesteal', luck: 'luck',
   shieldOnKill: 'shieldOnKill', maxMana: 'mana', manaRegen: 'mana', manaCostReduction: 'mana', statusPotency: 'statusPotency',
   statusDuration: 'statusDuration', reactionPotency: 'reaction', offerCards: 'offerCards', rerolls: 'reroll', banishes: 'banish',
-  catalysts: 'catalyst', autoSlots: 'autoSlot', shield: 'shield', maxShield: 'shield', dpsSustained: 'dpsSustained',
+  autoSlots: 'autoSlot', shield: 'shield', maxShield: 'shield', dpsSustained: 'dpsSustained',
 };
 const FACE_ROWS = 4;                    // visible stat rows on a card face; the rest go to the "+N 더" tooltip
 type Diff = { row: StatRow; before: StatRow | null };
@@ -78,6 +79,13 @@ export class OfferView {
     this.el.append(h('div', 'o-back'));
     this.head = h('div', 'o-head');
     this.cardsEl = h('div', 'o-cards');
+    this.cardsEl.addEventListener('wheel', e => {
+      const list = this.cardsEl;
+      if (!list.classList.contains('many') || !e.deltaY || e.deltaX || e.shiftKey || e.ctrlKey) return;
+      if (list.scrollHeight > list.clientHeight + 1) return;
+      e.preventDefault();
+      list.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 24 : 1);
+    }, { passive: false });
     this.actions = h('div', 'o-actions');
     this.el.append(this.head, this.cardsEl, this.actions);
     installGlossary();
@@ -130,7 +138,8 @@ export class OfferView {
     em.append(h('i', 'e-edge'), h('i', 'e-face'), h('div', 'e-icon', { html: REASON_ICON[offer.reason]() }));
     const title = hasLegend && offer.reason === 'levelUp' ? t('offer.legendaryReveal') : t(`offer.title.${offer.reason}`);
     const altarEl = offer.cards.find(c => c.elements.length)?.elements[0];
-    const sub = t(`offer.sub.${offer.reason}`, { n: this.player?.level ?? 1, element: altarEl ?? 'fire' });
+    const many = offer.cards.length > 4;
+    const sub = many ? t(offer.cards.length === 10 ? 'offer.browseTen' : 'offer.browse', { n: offer.cards.length }) : t(`offer.sub.${offer.reason}`, { n: this.player?.level ?? 1, element: altarEl ?? 'fire' });
     this.head.append(em, h('div', 'o-title gold-text', { text: title }), h('div', 'o-sub', { text: sub }));
     this.head.dataset.sub = sub;
     if (refresh) this.head.style.animation = 'none';
@@ -139,6 +148,8 @@ export class OfferView {
     clear(this.cardsEl);
     this.cardsEl.classList.remove('resolving');
     this.cardsEl.classList.toggle('four', offer.cards.length >= 4);
+    this.cardsEl.classList.toggle('many', many);
+    this.cardsEl.scrollLeft = this.cardsEl.scrollTop = 0;
     this.cardEls = [];
     const firstTime = this.firstShowOfId !== offer.id;
     this.firstShowOfId = offer.id;
@@ -177,8 +188,10 @@ export class OfferView {
     };
     this.btnReroll = mkBtn('Z', t('offer.reroll'), p?.rerolls ?? 0, null, () => this.reroll(), offer.canReroll && (p?.rerolls ?? 0) > 0);
     this.btnBanish = mkBtn('X', t('offer.banish'), p?.banishes ?? 0, null, () => this.toggleBanish(), offer.canBanish && (p?.banishes ?? 0) > 0 && offer.cards.length > 1);
-    this.btnSkip = mkBtn('C', t('offer.skip'), null, t('offer.skipHint'), () => this.skip(), offer.canSkip);
-    this.btnReroll.dataset.tip = 'term:reroll'; this.btnBanish.dataset.tip = 'term:banish'; this.btnSkip.dataset.tip = 'term:skip';
+    const crucible = offer.reason === 'crucible';
+    this.btnSkip = mkBtn('C', t(crucible ? 'offer.cancel' : 'offer.skip'), null, t(crucible ? 'offer.cancelHint' : 'offer.skipHint'), () => this.skip(), offer.canSkip);
+    this.btnReroll.dataset.tip = 'term:reroll'; this.btnBanish.dataset.tip = 'term:banish';
+    if (!crucible) this.btnSkip.dataset.tip = 'term:skip';
     // 내 상태 panel toggle (works during the input lock-out: it changes nothing in the run)
     this.btnPanel = h('button', `btn btn-s o-panel-btn${this.panelOpen ? ' active' : ''}`, { 'data-nav': true, type: 'button' }) as HTMLButtonElement;
     this.btnPanel.append(h('span', 'key', { text: 'Tab' }), h('span', null, { text: t('panel.key') }));
@@ -206,13 +219,22 @@ export class OfferView {
     const art = h('i', 'c-art');
     for (const k of ['tl', 'tr', 'bl', 'br', 'tc', 'bc', 'ml', 'mr', 'lt1', 'lt2', 'lb1', 'lb2', 'll1', 'll2', 'lr1', 'lr2']) art.append(h('i', k));
     card.append(h('i', 'c-bg'), h('i', 'c-frame'), art);
-    card.append(h('span', 'key', { text: String(index + 1) }));
+    card.append(h('span', 'key', { text: String((index + 1) % 10) }));
+    card.addEventListener('focus', () => {
+      if (card.matches(':focus-visible') && this.cardsEl.classList.contains('many')) {
+        card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
     const seen = new Set<string>();     // glossary terms already marked on this card (each once)
     const pv: CardPreview | null = statApi()?.previewCard?.(c.key) ?? null;
     const tipEl = <T extends HTMLElement>(el: T, spec: string): T => { el.dataset.tip = spec; el.tabIndex = -1; return el; };
-    card.append(h('div', 'c-kind', null, tipEl(h('span', 'c-kind-t', { text: t(`offer.kind.${c.kind}`) }), `kind:${c.kind}`)));
     // evolve / fuse / legendary = the run's power spike into a complete form (no levels, §9.8): an event, not a level-up
     const isEvent = c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary';
+    const isFuse = c.kind === 'fuse' || c.kind === 'legendary';
+    card.append(h('div', 'c-kind', null, tipEl(h('span', 'c-kind-t', { text: t(`offer.kind.${c.kind}`) }), `kind:${c.kind}`)));
+    // fusion and evolution must never be mistaken for each other: the header says in words what happens to the spells
+    // (two become one / this one is completed), each kind in its own colour
+    if (isEvent) card.append(h('div', 'c-kind-sub', { text: t(isFuse ? 'offer.kindSub.fuse' : 'offer.kindSub.evolve') }));
     const complete = isSpell && isCompleteForm(c.id);
     if (isEvent) card.classList.add('c-event');
     if (c.kind === 'relic') card.append(h('div', 'c-rarity', null, tipEl(h('span', null, { text: t(`offer.rarity.${c.rarity}`) }), `rarity:${c.rarity}`)));
@@ -240,7 +262,9 @@ export class OfferView {
 
     card.append(h('div', 'c-name', { text: this.nameFor(c) }));
     const chips = h('div', 'c-els');
-    for (const e of els) {
+    // a world law is not a spell of that element (the element is the card's colour only): no element chip
+    if (c.kind === 'worldLaw') chips.append(tipEl(h('span', 'law-indep', { text: t('law.indep') }), 'term:worldLaw'));
+    for (const e of c.kind === 'worldLaw' ? [] : els) {
       const chip = tipEl(h('span', 'el-chip', null, frag(elementIcon(e)), elementName(e)), `el:${e}`);
       // spell cards: the chip explains the element AND lists this spell's reactions (owned partners first)
       if (isSpell && SPELLS[c.id]) setTip(chip, () => spellReactionTip(c.id, c.toLevel || 1, ownedSpells(this.player, [c.id, ...(c.consumes ?? [])]), e));
@@ -277,8 +301,16 @@ export class OfferView {
     if (isEvent || complete) {
       // one complete form: "<the spell it replaces> → 완성형" (evolve), "→ 완성형" (fuse); no level, no pips, no table
       lvRow.classList.add('form');
-      if (c.kind === 'evolve' && c.consumes?.[0]) lvRow.append(h('span', 'from', { text: `${spellName(c.consumes[0])} Lv.${c.fromLevel}` }), h('span', 'arrow', { text: '→' }));
-      else if (c.kind === 'newSpell') lvRow.append(h('span', 'new', { text: t('offer.new') }));
+      // the recipe stays on the face: fusion = [A] + [B] → 완성형 (both spent), evolution = [A] → 완성형 (same slot)
+      const src = (id: string, lv?: number) => tipEl(h('span', 'rc-src', { style: `--sc:${elUi((SPELLS[id]?.elements[0] ?? 'fire') as ElementId)}` },
+        h('span', 'rc-ico', { html: spellIcon(id) }), h('span', 'rc-n', { text: lv ? `${spellName(id)} Lv.${lv}` : spellName(id) })), `spell:${id}`);
+      if (isFuse && c.consumes && c.consumes.length >= 2) {
+        lvRow.classList.add('recipe', 'rc-fuse');
+        lvRow.append(src(c.consumes[0]), h('span', 'rc-plus', { text: '+' }), src(c.consumes[1]), h('span', 'arrow', { text: '→' }));
+      } else if (c.kind === 'evolve' && c.consumes?.[0]) {
+        lvRow.classList.add('recipe', 'rc-evolve');
+        lvRow.append(src(c.consumes[0], c.fromLevel), h('span', 'arrow', { text: '→' }));
+      } else if (c.kind === 'newSpell') lvRow.append(h('span', 'new', { text: t('offer.new') }));
       lvRow.append(tipEl(h('span', 'complete', { text: t('form.complete') }), 'term:completeForm'));
     } else if (c.kind === 'newSpell' || c.kind === 'newPassive' || c.kind === 'replaceSpell') {
       lvRow.append(h('span', 'new', { text: c.kind === 'newSpell' || c.kind === 'newPassive' ? t('offer.new') : `Lv.${c.toLevel}` }));
@@ -308,6 +340,7 @@ export class OfferView {
 
     // change lines
     const ul = h('ul', 'c-lines');
+    let giveUp: HTMLElement | null = null;
     let lead = false;
     // with a sim preview the stat lines come from the real before → after rows (statBlock); the card's own stat lines
     // are only the fallback (UI sandbox mock, or a card the preview says nothing about)
@@ -374,18 +407,36 @@ export class OfferView {
     // reachable in this run; the partners are in the tooltip)
     if (c.kind === 'evolve' && c.consumes?.[0]) {
       const base = c.consumes[0];
-      const partners = fusionPartners(base, statApi()?.elementPool, ownedSpells(this.player, [base]));
-      const li = h('li', 'note nofuse', { text: t('card.evolve.noFuse'), tabindex: '-1' });
-      setTip(li, () => ({ kicker: t('form.complete'), title: t('card.evolve.noFuse'), body: [t('card.evolve.noFuse.d', { name: spellName(base) })],
-        rows: partners.slice(0, 6).map((f) => ({ label: spellName(f.partner), value: spellName(f.result), icon: spellIcon(f.result), cls: f.ready ? 'hi' : undefined })),
-        foot: partners.length > 6 ? t('stat.more', { n: partners.length - 6 }) : undefined }));
-      if (partners.length) ul.append(li);
+      const owned = ownedSpells(this.player, [base]);
+      const partners = fusionPartners(base, statApi()?.elementPool, owned)
+        .map(f => ({ ...f, level: owned.find(s => s.id === f.partner)?.level ?? 0 }))
+        .sort((a, b) => b.level - a.level);
+      const state = (f: typeof partners[number]) => f.ready ? t('card.evolve.ready')
+        : f.level ? t('card.evolve.left', { n: SPELLS[f.partner].maxLevel - f.level }) : t('card.evolve.missing');
+      const closest = partners[0];
+      const tip = (): TipContent => ({ kicker: t('form.complete'), title: t('card.evolve.noFuse'), body: [t('card.evolve.noFuse.d', { name: spellName(base) })],
+        rows: partners.slice(0, 6).map((f) => ({ label: spellName(f.partner) + ' · ' + state(f), value: spellName(f.result), icon: spellIcon(f.result), cls: f.ready ? 'hi' : undefined })),
+        foot: partners.length > 6 ? t('stat.more', { n: partners.length - 6 }) : undefined });
+      if (closest?.level) {
+        // a fusion partner is owned: the fusion this evolution closes is named ABOVE the numbers with its icon — at
+        // full strength when that fusion could be taken right now (the pick that was being mistaken for the fusion)
+        giveUp = h('div', `c-giveup${closest.ready ? ' ready' : ''}`, { tabindex: '-1' },
+          h('span', 'gu-ico', { html: spellIcon(closest.result) }),
+          h('span', 'gu-t', null, h('b', null, { text: t('card.evolve.loseTitle', { name: spellName(closest.result) }) }),
+            h('span', null, { text: closest.ready ? t('card.evolve.loseReady') : t('card.evolve.loseLater', { partner: spellName(closest.partner), n: SPELLS[closest.partner].maxLevel - closest.level }) })));
+        setTip(giveUp, tip);
+      } else {
+        const li = h('li', 'note nofuse', { text: t('card.evolve.noFuse'), tabindex: '-1' });
+        setTip(li, tip);
+        ul.append(li);
+      }
     }
     // a base spell reaching its last level: what comes next (진화 가능 / 융합 가능: …)
     if (c.kind === 'spellLevel' && !complete && c.toLevel >= max) {
       const nx = nextStepText(c.id, statApi()?.elementPool, ownedSpells(this.player).map((o) => (o.id === c.id ? { ...o, level: c.toLevel } : o)));
       if (nx) ul.append(h('li', 'next-step', { text: nx }));
     }
+    if (giveUp) card.append(giveUp);
     card.append(ul);
 
     // footer: pattern · partners · environment · matchups
@@ -409,6 +460,9 @@ export class OfferView {
     if (isSpell && SPELLS[c.id]) {
       const rr = reactionRow(c.id, c.toLevel || 1, ownedSpells(this.player, [c.id, ...(c.consumes ?? [])]));
       if (rr) { foot.append(rr); rows++; }
+    }
+    if (c.kind === 'worldLaw') {
+      for (const r of lawReactionRows(WORLD_LAWS[c.id as WorldLawId]?.leaves ?? [], ownedSpells(this.player))) { foot.append(r); rows++; }
     }
     if (syn?.env && !isEvent) {
       const wkey = syn.env.split('|')[0].split('.')[1];
@@ -654,7 +708,7 @@ export class OfferView {
       case 'newPassive': case 'passiveLevel': return passiveIcon(c.id);
       case 'relic': return relicIcon(c.id);
       case 'worldLaw': return elementIcon(c.elements[0]);
-      case 'special': return c.id === 'heal' ? uiIcon('heart') : c.id === 'catalyst' ? uiIcon('catalyst') : uiIcon('shard');
+      case 'special': return c.id === 'heal' ? uiIcon('heart') : c.id === 'reroll' ? uiIcon('reroll') : uiIcon('shard');
       default: return spellIcon(c.id);
     }
   }
@@ -668,7 +722,7 @@ export class OfferView {
     }
   }
   private maxLevelFor(c: OfferCard): number {
-    if (c.kind === 'newPassive' || c.kind === 'passiveLevel') return PASSIVES[c.id]?.maxLevel ?? 3;
+    if (c.kind === 'newPassive' || c.kind === 'passiveLevel') return passiveCap(c.id, statApi()?.config?.difficulty ?? 1);
     if (c.kind === 'relic' || c.kind === 'special' || c.kind === 'worldLaw') return 0;
     return SPELLS[c.id]?.maxLevel ?? (c.kind === 'newSpell' || c.kind === 'spellLevel' ? 5 : 3);
   }
@@ -768,7 +822,7 @@ export class OfferView {
     // swallow held movement keys / auto-repeat right after the screen opens (no accidental picks)
     if (e.repeat || this.locked) return true;
     const k = e.key.toLowerCase();
-    if (/^[1-4]$/.test(k)) { const c = this.offer.cards[+k - 1]; if (c) this.activate(c.key); return true; }
+    if (/^[0-9]$/.test(k)) { const c = this.offer.cards[(+k || 10) - 1]; if (c) this.activate(c.key); return true; }
     // Z / X / C: none of them is a default combat key (R = spell slot 5 and S = move back used to pick these by accident)
     if (e.code === 'KeyZ') { this.reroll(); return true; }
     if (e.code === 'KeyX') { this.toggleBanish(); return true; }

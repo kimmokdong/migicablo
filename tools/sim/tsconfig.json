@@ -18,5 +18,6 @@
     "../../src/world/testWorld.ts",
     "../../src/core/**/*.ts",
     "../../tests/**/*.ts"
-  ]
+  ],
+  "exclude": ["./out"]
 }

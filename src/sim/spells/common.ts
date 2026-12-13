@@ -4,6 +4,7 @@ import type { Mods, SimCtx, SpellSlotRt } from '../ctx';
 import type { SpellDef, SpellLevel } from '../../data/defs';
 import type { ElementId } from '../../data/elements';
 import { SPELLS } from '../../data/spells';
+import { PASSIVES } from '../../data/passives';
 import { EnemyState } from '../api';
 import { MutationFlag } from '../../data/defs';
 import { fxCanHit, registerFx, type FxRt, type FxSpawn, type FxUpdater } from '../fx';
@@ -24,7 +25,7 @@ export interface Target {
 export interface SpellBehaviour {
   kind: string;
   /** One cast. Channel spells: called once when the channel STARTS; must return the steered FxRt(s) via CHANNEL_OUT. */
-  cast(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, t: Target): void;
+  cast(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, t: Target, echo?: boolean): void;
   /** Channel spells only: called every step while the channel is held, with the current aim (after the start step). */
   steer?(ctx: SimCtx, slot: SpellSlotRt, f: FxRt, t: Target, k: number): void;
 }
@@ -97,6 +98,16 @@ function finishSpawn(ctx: SimCtx, f: FxRt | null, yOff: number): FxRt | null {
   return f;
 }
 
+/** 한 대상에 겹쳐 맞는 분열탄만 감쇠한다. 기본탄·유물탄을 먼저 배정하고 부채꼴은 중앙을 보존한다. */
+export function splitPower(ctx: SimCtx, k: number, total: number, scale: number, fan = false): number {
+  if (!CAST.extra) return 1;
+  const split = ctx.offers?.passives.find(p => p.id === 'multicast');
+  if (!split) return 1;
+  const added = Math.min(CAST.extra, PASSIVES.multicast.levels[split.level - 1].projectiles ?? 0);
+  const edge = fan ? Math.min(2 * k, 2 * (total - 1 - k) + 1) : total - 1 - k;
+  return edge < added ? scale : 1;
+}
+
 /** Spawn a spell FxEntity carrying the current cast's spell metadata (overridable via `s`). `s.y` = height offset
  *  above the ground. */
 export function spawnSpellFx(ctx: SimCtx, slot: SpellSlotRt, s: FxSpawn): FxRt | null {
@@ -108,6 +119,7 @@ export function spawnSpellFx(ctx: SimCtx, slot: SpellSlotRt, s: FxSpawn): FxRt |
 export function spawnChildFx(ctx: SimCtx, parent: FxRt, s: FxSpawn): FxRt | null {
   s.spellId ??= parent.spellId; s.elements ??= parent.elements; s.level ??= parent.level; s.tier ??= parent.tier;
   s.owner ??= parent.owner; s.ownerId ??= parent.ownerId; s.params ??= parent.params; s.depth ??= parent.depth;
+  s.splitPower ??= parent.splitPower;
   return finishSpawn(ctx, ctx.fx.spawn(visSeed(ctx), s), s.y ?? 0);
 }
 
@@ -135,7 +147,7 @@ function splitFor(def: SpellDef | undefined, params: Readonly<Record<string, num
 /** HitSpec for damage produced by fx `fx` (amount = fx.dmg unless overridden). */
 export function fxSpec(fx: FxRt, amount = fx.dmg): HitSpec {
   resetSpec(H);
-  H.amount = amount; H.elements = fx.elements; H.spellId = fx.spellId; H.slot = fx.owner; H.depth = fx.depth;
+  H.amount = amount * (fx.splitPower ?? 1); H.elements = fx.elements; H.spellId = fx.spellId; H.slot = fx.owner; H.depth = fx.depth;
   const def = SPELLS[fx.spellId];
   H.groundOnly = !!def?.groundOnly;
   H.split = splitFor(def, fx.params);

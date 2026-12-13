@@ -2,24 +2,26 @@
 // Layers: MESH faceted shard body (alpha, icy ramp) + additive fresnel rim shell + inner glow core · RIBBON cold mist
 // streak · PARTICLES mist puffs, snow sparkle · GROUND frost-creep decals laid along the path · LIGHT cold glow.
 // End (entity removed = lance spent): shatter burst — shard sprites + snowflakes with gravity, flash, frost patch.
+import { place, sculpt, strands } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
 import { RAMP, SPR, SPRG } from '../core/textures';
 import { Orient, type PSpec } from '../core/particles';
 import { RibbonTex, type Ribbon } from '../core/ribbons';
-import { DecalType } from '../core/decals';
+import { DecalType, type Decal } from '../core/decals';
 import type { VLight } from '../core/lights';
 import type { VfxSystem } from '../system';
 import { clamp01, smooth } from './common';
 
 const BODY: SurfacePreset = {
-  ramp: RAMP.ice, rampLo: 0.45, rampHi: 0.8, rampGain: 1.2, intensity: 1.1, dark: 0.75, alpha: 0.9,
+  ramp: RAMP.ice, rampLo: 0.32, rampHi: 0.82, rampGain: 1.16, intensity: 1.16, dark: 0.86, alpha: 0.92,
+  solid: 0.8, heatV: [0.64, 1.35],
   noiseA: [1, 2, 0, 0], chanA: 'cracks', noiseB: [1, 1, 0, 0], chanB: 'worley', mix: 0.2, distort: 0,
   erode: [-0.2, 0.1, 0.01, 0], fresnel: [2, 0.6, 0, 0], side: 'front',
 };
 const RIM: SurfacePreset = {
-  ramp: RAMP.ice, rampLo: 0.6, rampHi: 0.85, rampGain: 2, intensity: 1.3,
+  ramp: RAMP.ice, rampLo: 0.6, rampHi: 0.85, rampGain: 2, intensity: 1.12,
   noiseA: [2, 3, 0, -1.5], chanA: 'cracks', mix: 0, erode: [0.0, 0.25, 0.01, 0], fresnel: [2.5, 0.8, 0, 0.9], side: 'front',
 };
 const CORE: SurfacePreset = { ramp: RAMP.ice, rampLo: 0.8, rampHi: 0.95, intensity: 2.6, mix: 0, erode: [0, 0.3, 0.01, 0], fresnel: [1.2, 0, 0.8, 0], side: 'front' };
@@ -31,7 +33,14 @@ const FLAKE: PSpec = { life: [0.6, 1.1], size: [0.18, 0.3], speed: [1.5, 4], gra
 const BURST_FLASH: PSpec = { life: [0.1, 0.14], size: [1.2, 1.6], sizeEnd: 1.5, sprite: SPR.star_6pt, ramp: RAMP.ice, ramp0: 0.85, ramp1: 0.7, intensity: [2, 2.6], fadeIn: 0.01, priority: 0 };
 const BURST_MIST: PSpec = { ...MIST, life: [0.6, 1.0], size: [0.7, 1.1], speed: [1, 2.5], alpha: [0.2, 0.3] };
 
+// 창 뒤에서 펼쳐지는 세 갈래의 얼음 날. 파편에는 생성하지 않는다.
+const FLETCHING = strands(3, 20, 1.8, [0.87,2.35,2.9], [0.11,0.42,1.45], (i,u,w,p) => {
+  const a = i*2*Math.PI/3+0.73*u, r = 0.08+0.36*Math.sin(Math.PI*u)+0.124*w;
+  p.set(r*Math.cos(a), r*Math.sin(a), 0.51-u*(1.46+0.16*i));
+});
+
 export class FrostLanceVisual extends EntityVisual {
+  private fins?: MeshFx;
   private body!: MeshFx; private rim!: MeshFx; private core!: MeshFx; private parts: MeshFx[] = [];
   private trail!: Ribbon; private lamp!: VLight;
   private lastFrost = 0; private sx = 0; private sz = 0; private len = 1.6; private lv = 0;
@@ -40,18 +49,26 @@ export class FrostLanceVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.25;
     this.lv = clamp01((s.level - 1) / 4);
-    this.len = 2.0 + this.lv * 0.6; this.w = 1 + this.lv * 0.35;
+    this.len = 2.15 + this.lv * 0.65; this.w = 1.23 + this.lv * 0.38;
     // glacierLances (M2): thicker, heavier lance scaled by its capsule radius; iceShard: a small spinning shard
     this.small = s.kind === 'iceShard';
     if (this.small) { this.len = 0.9; this.w = 0.7; }
-    else if (s.spellId === 'glacierLances' || s.radius >= 0.4) { this.w = Math.max(1.6, s.radius / 0.27); this.len = Math.max(2.6, (s.length || 2) * 1.35); }
-    this.body = this.mesh(Geo.shard(0.24, 6, 0.3), BODY, 'alpha');
-    this.rim = this.mesh(Geo.shard(0.24, 6, 0.3), RIM);
+    else if (s.spellId === 'glacierLances') {
+      this.w = Math.max(2.04, s.radius / 0.24); this.len = Math.max(3.4, (s.length || 2) * 1.65);
+    } else if (s.radius >= 0.4) { this.w = 1.7; this.len = Math.max(2.6, (s.length || 2) * 1.35); }
+    const glacial = s.spellId === 'glacierLances' && !this.small;
+    this.fins = this.small || glacial ? undefined : this.threadMesh(FLETCHING);
+    const crystal = glacial ? sculpt(Geo.shard(0.28, 8, 0.36), 'fluke') : Geo.shard(0.27, 6, 0.3);
+    this.body = this.mesh(crystal, BODY, 'alpha');
+    this.rim = this.mesh(crystal, RIM);
     this.core = this.mesh(Geo.shard(0.09, 4, 0.22), CORE);
     this.parts.length = 0; this.parts.push(this.body, this.rim, this.core);
     this.trail = this.ribbon(2);
     this.trail.tex = RibbonTex.Wind; this.trail.noise = 0.7; this.trail.scroll = 1.5; this.trail.uvScale = 0.5; this.trail.seed = this.rng.next();
     this.trail.halo = [0.15, 0.45, 1.1]; this.trail.core = [0.6, 1.2, 2.0]; this.trail.coreWidth = 0.15; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.small ? 0.16 : 0.35 * Math.max(1, this.w * 0.8) + this.lv * 0.1; this.trail.alpha = 0.8;
+    this.trail.tex = glacial ? RibbonTex.Prism : RibbonTex.Wind;
+    this.trail.coreWidth = glacial ? 0.23 : 0.13;
+    if (!glacial) this.trail.core = [0.23, 1.53, 2.54];
     this.lamp = this.light(s.x, s.y, s.z, 0.3, 0.6, 1, this.small ? 3 : 7 * Math.min(1.6, this.w), 4, 0.03, 3);
     this.lastFrost = 0; this.sx = s.x; this.sz = s.z;
   }
@@ -59,11 +76,18 @@ export class FrostLanceVisual extends EntityVisual {
     const yaw = Math.atan2(s.dx, s.dz), sc = this.len * smooth(0, 0.06, this.age), w = this.w;
     for (const m of this.parts) { m.mesh.position.set(s.x, s.y, s.z); m.mesh.rotation.set(0, yaw, this.age * 2); m.mesh.scale.set(w, w, sc); }
     this.rim.mesh.scale.set(w * 1.06, w * 1.06, sc * 1.02);
+    if (this.fins) {
+      place(this.fins, s.x, s.y, s.z, w, w, yaw, 1.25, sc);
+      this.fins.mesh.rotation.z = this.age*2;
+    }
     this.trail.trailPush(s.x - s.dx * sc * 0.25, s.y, s.z - s.dz * sc * 0.25, 0.3, 16); this.trail.commit();
     this.lamp.set(s.x, s.y, s.z);
     const P = this.sys.particles, em = this.em;
     em.at(s.x - s.dx * 0.4, s.y, s.z - s.dz * 0.4); em.groundY = this.sys.ground(s.x, s.z); em.vx = s.vx * 0.08; em.vz = s.vz * 0.08; em.vy = 0;
     if (this.small) { P.point(SNOW, 10 * dt, em); return; }
+    if (!this.small && this.sys.budget.allow(2)) {
+      P.ring(SNOW, dt * 21, em, 0.31*w, 0.78, 0.15, -0.6, 0.04);
+    }
     P.point(MIST, 9 * dt * Math.min(2, this.w), em);
     P.sphere(SNOW, 14 * dt * Math.min(2, this.w), em, 0.25 * this.w);
     // frost creep along the path every ~1.1 m
@@ -73,11 +97,20 @@ export class FrostLanceVisual extends EntityVisual {
       this.lastFrost = d;
       const f = this.sys.decals.alloc(DecalType.Frost);
       f.x = s.x + this.rng.sym(0.15); f.z = s.z + this.rng.sym(0.15); f.hx = (0.45 + this.lv * 0.15) * Math.min(1.6, this.w); f.hz = 1.1 + this.lv * 0.2; f.rot = -yaw + this.rng.sym(0.3);
-      f.color = [0.22, 0.38, 0.6]; f.color2 = [0.15, 0.4, 0.9]; f.alpha = 0.7; f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.2; f.life = 1.3; f.fadeOut = 0.7; f.commit();
+      const glacial = s.spellId === 'glacierLances';
+      f.color = [0.22, 0.38, 0.6]; f.color2 = [0.15, 0.4, 0.9]; f.alpha = glacial ? 0.93 : 0.58;
+      f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.12; f.life = 1.3; f.fadeOut = 0.7; f.commit();
+      if (glacial) {
+        const fracture = this.sys.decals.alloc(DecalType.Cracks);
+        fracture.x = f.x; fracture.z = f.z; fracture.size(1.7); fracture.cell = RAMP.ice;
+        fracture.p0 = 1; fracture.color = [0.55, 1.1, 1.6]; fracture.spawn = this.sys.time;
+        fracture.fadeIn = 0.13; fracture.life = 0.65; fracture.fadeOut = 0.38; fracture.commit();
+      }
     }
   }
   protected override onEnd(s: FxState): void {
     this.body.release(); this.rim.release(); this.core.release();
+    this.fins?.release();
     this.trail.fadeAway(this.sys.time, 0.25);
     this.lamp.release(0.05);
     // shatter
@@ -93,7 +126,20 @@ export class FrostLanceVisual extends EntityVisual {
   }
 }
 
+class FrostLineVisual extends EntityVisual {
+  private strip!: Decal;
+  protected onInit(s: FxState): void {
+    const d = this.strip = this.decal(DecalType.Frost);
+    d.x = s.x + s.dx * s.length * 0.5; d.z = s.z + s.dz * s.length * 0.5;
+    d.hx = s.radius; d.hz = s.length * 0.5 + s.radius; d.rot = Math.atan2(-s.dx, s.dz);
+    d.color = [0.12, 0.31, 0.47]; d.color2 = [0.25, 0.62, 0.89]; d.seed = this.rng.next(); d.p0 = 1.2;
+    this.onUpdate(s);
+  }
+  protected onUpdate(s: FxState): void { this.strip.alpha = 0.36 * s.power; this.strip.commit(); }
+}
+
 export function registerFrostLances(sys: VfxSystem): void {
+  sys.register('frostLine', () => new FrostLineVisual());
   sys.register('frostLances', () => new FrostLanceVisual());
   // sim v1 names: 'frostLance' = one lance, 'glacierSpear' = the Lv5 spear (same look, the sim gives it a larger radius)
   sys.register('frostLance', () => new FrostLanceVisual());

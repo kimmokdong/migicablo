@@ -16,7 +16,7 @@ import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
 import { EF, hovers } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
-import { applyStatus, statusColumns } from '../../statuses';
+import { applyStatus, GRAVE_TIME, statusColumns } from '../../statuses';
 import { queryCircle } from '../../spatial';
 import { killEnemy } from '../../deaths';
 import { worldReaction } from '../../environment';
@@ -118,6 +118,9 @@ registerSpellFx('graveHand', (ctx, h) => {
         ctx.events.push({ t: 'burst', kind: 'graveExecute', x, y: e.y[i] + 0.5, z, radius: 1, elements: h.elements, power: 1 });
         killEnemy(ctx, i, 'dark');
         if (p?.graves && h.data[0] === 0) hand(ctx, h, x, z, 1);
+      } else {
+        e.graveUntil[i] = ctx.time + GRAVE_TIME;
+        e.rootT[i] = Math.max(e.rootT[i], GRAVE_TIME);
       }
     }
   }

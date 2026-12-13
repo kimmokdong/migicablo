@@ -1,6 +1,19 @@
 /* Offer screen — tall ornate cards on a dimmed field. */
 .offer { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
 .offer.on { display: flex; }
+/* 긴 진화 설명과 조작 버튼이 한 화면에 들어오도록 장식 영역만 줄인다. */
+.offer:has(.c-event) .o-head { flex-direction: row; gap: 1rem; margin-bottom: 0.65rem; }
+.offer:has(.c-event) .o-emblem { width: 2.5rem; height: 2.5rem; }
+.offer:has(.c-event) .o-emblem::before, .offer:has(.c-event) .o-emblem::after { display: none; }
+.offer:has(.c-event) .o-title { font-size: 1.55rem; }
+.offer:has(.c-event) .o-actions { margin-top: 0.65rem; }
+.offer:has(.c-event) .card .c-medal { margin: 0.28rem 0; width: 6rem; height: 6rem; }
+.offer:has(.c-event) .card .c-lines { gap: 0.22rem; }
+.offer .o-cards.many {
+  max-width: 96vw; min-height: 0; overflow: auto; padding: 0.9rem 1rem;
+  gap: 1rem; pointer-events: auto; scrollbar-color: var(--gold-lo) transparent;
+}
+.o-cards.many .card { flex: none; scroll-margin-inline: 1rem; }
 .offer .o-back {
   position: absolute; inset: 0; pointer-events: auto;
   background: radial-gradient(ellipse 65% 55% at 50% 52%, rgba(14, 9, 24, 0.55) 0%, rgba(5, 3, 9, 0.88) 100%);
@@ -366,7 +379,9 @@ html.ui-art .c-medal .m-inner { inset: 1rem; }
 .sp-row.hl-change .sp-flag { display: block; color: var(--gold-hi); box-shadow: inset 0 0 0 1px var(--gold-mid); }
 .sp-row.hl-consume { box-shadow: inset 2px 0 0 #ff9a7a, inset 0 0 0 1px rgba(255,154,122,0.7); background: linear-gradient(90deg, rgba(255,140,100,0.12), transparent); }
 .sp-row.hl-consume .sp-flag { display: block; color: #ffb49a; box-shadow: inset 0 0 0 1px rgba(255,154,122,0.6); }
-.sp-row + .sp-row.hl-change, .sp-row + .sp-row.hl-consume { margin-top: 0.35rem; }
+.sp-row + .sp-row.hl-consume { margin-top: 0.35rem; }
+/* a row the focused card only affects: the gold outline alone (no label — a label read as "swapped for this card") */
+.sp-flag:empty { display: none !important; }
 .sp-past { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; margin-top: 0.35rem; font-size: var(--fs-xs); color: var(--text-3); }
 .sp-past-l { color: var(--text-4); letter-spacing: 0.08em; }
 .sp-past-i { display: inline-flex; align-items: center; gap: 0.25rem; cursor: help; }
@@ -558,3 +573,36 @@ html.ui-art .c-medal .m-inner { inset: 1rem; }
 .card .c-lines li.ev-tail .ev-n { margin-left: auto; color: var(--gold); cursor: help; outline: none; }
 .card .c-lines li.aff.up .sv-dir { color: var(--dir-up); }
 .card .c-lines li.aff.down .sv-dir { color: var(--dir-down); }
+
+/* ── fusion vs evolution: the two event cards must not be mistaken for each other ──
+   fusion = a two-colour filled ribbon, "[A] + [B] → 완성형"; evolution = a single outlined ribbon with ▲, "[A] → 완성형",
+   and the fusion it gives up as a banner above the numbers */
+.card .c-kind-sub { margin-top: 0.18rem; font-size: max(var(--fs-xs), 11px); letter-spacing: 0.02em; color: var(--text-2); word-break: keep-all; }
+.card.k-fuse .c-kind .c-kind-t, .card.k-legendary .c-kind .c-kind-t { padding: 0.12rem 0.95rem 0.12rem 1.25rem; color: #fff; letter-spacing: 0.5em;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--c) 62%, #120c1a) 0 50%, color-mix(in srgb, var(--c2, var(--c)) 62%, #120c1a) 50% 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 208, 0.75), 0 0 0.9rem -0.2rem var(--c), 0 0 0.9rem -0.2rem var(--c2, var(--c)); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7); }
+.card.k-evolve .c-kind .c-kind-t { padding: 0.12rem 0.8rem 0.12rem 0.7rem; color: #ffe9a8; letter-spacing: 0.5em;
+  box-shadow: inset 0 0 0 1px var(--gold-hi); background: rgba(10, 8, 14, 0.5); }
+.card.k-evolve .c-kind .c-kind-t::before { content: '▲'; margin-right: 0.45rem; letter-spacing: 0; font-size: 0.8em; color: var(--c); text-shadow: 0 0 0.5rem var(--c); }
+.card.k-fuse .c-kind-sub, .card.k-legendary .c-kind-sub { color: #fff1c8; }
+.card .c-lv.recipe { flex-wrap: wrap; gap: 0.25rem 0.4rem; font-size: max(var(--fs-xs), 11.5px); margin-top: 0.45rem; }
+.card .c-lv .rc-src { --sc: var(--gold); display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.08rem 0.45rem 0.08rem 0.12rem; color: #fff4dc; font-weight: 700; white-space: nowrap; cursor: help; outline: none;
+  background: color-mix(in srgb, var(--sc) 16%, rgba(10, 8, 14, 0.6)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sc) 70%, transparent); }
+.card .c-lv .rc-src:hover, .card .c-lv .rc-src:focus-visible, .card .c-lv .rc-src.tip-active { background: color-mix(in srgb, var(--sc) 30%, rgba(10, 8, 14, 0.6)); }
+.card .c-lv .rc-ico { width: max(1.35rem, 20px); height: max(1.35rem, 20px); display: inline-flex; flex: none; }
+.card .c-lv .rc-ico svg, .card .c-lv .rc-ico img { width: 100%; height: 100%; }
+.card .c-lv .rc-plus { color: #fff4d0; font-size: 1.15em; font-weight: 700; }
+.card .c-lv.rc-evolve .rc-src { font-weight: 400; color: var(--text-2); }
+.card .c-giveup { width: 100%; display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.45rem; padding: 0.3rem 0.5rem; text-align: left; cursor: help; outline: none;
+  background: linear-gradient(90deg, rgba(255, 150, 90, 0.16), rgba(255, 150, 90, 0.04)); box-shadow: inset 2px 0 0 #ff9a5a, inset 0 0 0 1px rgba(255, 154, 90, 0.4); }
+.card .c-giveup.ready { background: linear-gradient(90deg, rgba(255, 120, 70, 0.3), rgba(255, 120, 70, 0.08)); box-shadow: inset 3px 0 0 #ff7a45, inset 0 0 0 1px rgba(255, 140, 90, 0.85); }
+.card .c-giveup .gu-ico { width: max(1.9rem, 26px); height: max(1.9rem, 26px); flex: none; display: inline-flex; filter: grayscale(0.55) brightness(0.85); position: relative; }
+.card .c-giveup .gu-ico svg, .card .c-giveup .gu-ico img { width: 100%; height: 100%; }
+.card .c-giveup .gu-ico::after { content: ''; position: absolute; left: -8%; right: -8%; top: 50%; height: 2px; background: #ff7a45; transform: rotate(-38deg); box-shadow: 0 0 4px #000; }
+.card .c-giveup .gu-t { display: flex; flex-direction: column; gap: 0.05rem; min-width: 0; font-size: max(var(--fs-xs), 11px); line-height: 1.3; color: #ffd9bd; word-break: keep-all; }
+.card .c-giveup .gu-t b { color: #ffb48a; font-size: max(var(--fs-s), 12.5px); }
+.card .c-giveup.ready .gu-t b { color: #ffc19c; }
+/* world law: not a spell of that element — a neutral tag instead of the element chip, the status it leaves in the footer */
+.card .law-indep { padding: 0.08rem 0.55rem; font-size: var(--fs-xs); letter-spacing: 0.06em; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--gold-a18); background: rgba(10, 8, 14, 0.35); cursor: help; }
+.card .c-foot .law-st { --rc: var(--gold); display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.35rem; color: color-mix(in srgb, var(--rc) 45%, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rc) 55%, transparent); cursor: help; outline: none; }
+.card .c-foot .react-it.far { opacity: 0.62; }

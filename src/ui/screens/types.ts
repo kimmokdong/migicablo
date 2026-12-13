@@ -8,6 +8,7 @@ export interface RunContext { sim: SimApi; world: WorldData; elementPool: Elemen
 export interface EndInfo {
   victory: boolean; seed: string; stats: RunStats; player: PlayerState; world: WorldData; elementPool: ElementId[];
   shardsEarned: number; characterId: string; difficulty: number;
+  unlocked?: string[];
 }
 
 export interface ScreenCtx {
@@ -23,7 +24,7 @@ export interface ScreenCtx {
   settings(): Settings;
   applySettings(patch: Partial<Settings>): void;
   sound(cue: string): void;
-  /** Selection built on title → character → difficulty, consumed by hooks.onStartRun. */
+  /** 차원의 문에서 고른 시드와 난이도. */
   pending: { seed?: string; characterId: string; difficulty: 0 | 1 | 2 };
 }
 

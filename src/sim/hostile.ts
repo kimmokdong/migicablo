@@ -5,21 +5,24 @@
 //   phase 0 = warning: power ramps linearly 0 → 1 over the wind-up (n[0] seconds).
 //   phase 1 = strike instant: set on the first step with age ≥ warn; power = 1; lasts HOSTILE.strikeFlash then dies.
 //   At the strike instant the telegraph (a) deals its own damage if dmg > 0 (geometry = exactly the drawn shape) and/or
-//   (b) spawns its follow-up damaging entity (enemyBolt / enemyBeam / ringShock / sweepBeam / fragmentFall).
+//   (b) spawns its follow-up (enemyBolt / enemyBeam / ringShock / sweepBeam / fragmentFall / summoned shardling).
 //   Owner-bound telegraphs (n[1] = enemy id) die silently (no strike) if the owner dies or leaves the allowed AI states
 //   (n[3] = bitmask of aiState values) before the strike — this is how stagger/freeze/knockback cancels a wind-up.
 //
 // FxRt.n[] layout for telegraph kinds:
 //   0 warn (s) · 1 owner enemy id (0 = none) · 2 owner index hint · 3 allowed owner aiState bitmask · 4 struck flag
 //   5 damage kind (DK_*) · 6 follow-up code (FU_*) · 7 follow-up life (s) · 8 follow-up damage · 9 follow-up extra
-//   (bolt speed m/s | sweep beam half-width m) · 10 element index (−1 none) · 11 shape (SH_*) · 12 last hit time
+//   (bolt speed m/s | sweep beam half-width m | ring push m) · 10 element index (−1 none) · 11 shape (SH_*)
+//   12 static environment index + 1 (0 = none) during wind-up, last hit time for active sweep beams
 // See tools/sim/fx_fragments/W2.md for the visual contract of every kind.
 
 import { BALANCE } from '../data/balance';
 import { HOSTILE } from '../data/director';
 import { ELEMENT_IDS, type ElementId } from '../data/elements';
 import type { SimCtx } from './ctx';
-import { resolveEnemy } from './enemyStore';
+import { EF, resolveEnemy } from './enemyStore';
+import { enemyColumns, spawnEnemyOfType } from './director';
+import { ENEMY_INDEX } from '../data/enemies';
 import { registerFx, type FxRt } from './fx';
 import { damagePlayer } from './player';
 import { Walk, walkAt } from '../world/types';
@@ -27,7 +30,7 @@ import { groundY, isWalkable } from './worldQuery';
 
 export const DK_ZONE = 0, DK_PROJECTILE = 1, DK_BOSS = 2, DK_CONTACT = 3;
 const DK_NAMES = ['zone', 'projectile', 'boss', 'contact'] as const;
-export const FU_NONE = 0, FU_FRAGMENT = 1, FU_RING = 2, FU_BEAM = 3, FU_SWEEP = 4, FU_BOLT = 5;
+export const FU_NONE = 0, FU_FRAGMENT = 1, FU_RING = 2, FU_BEAM = 3, FU_SWEEP = 4, FU_BOLT = 5, FU_SUMMON = 6;
 export const SH_CIRCLE = 0, SH_LINE = 1, SH_RING = 2, SH_CONE = 3;
 
 const PR = BALANCE.playerRadius;
@@ -72,6 +75,7 @@ export interface TeleSpec {
   dmg?: number; dmgKind?: number; element?: ElementId;
   ownerIdx?: number; ownerStates?: number;          // owner-bound cancel (bitmask of allowed aiState values)
   follow?: number; followLife?: number; followDmg?: number; followExtra?: number;
+  sourceEnv?: number; // 고정 물웅덩이·수정이 예고 도중 무력화되면 공격 취소
   ownerId?: string;
 }
 
@@ -90,6 +94,7 @@ export function spawnTelegraph(ctx: SimCtx, s: TeleSpec): FxRt | null {
   n[1] = oi >= 0 ? e.id[oi] : 0; n[2] = oi; n[3] = s.ownerStates ?? 0xff;
   n[5] = s.dmgKind ?? DK_ZONE; n[6] = s.follow ?? FU_NONE; n[7] = s.followLife ?? 0; n[8] = s.followDmg ?? 0;
   n[9] = s.followExtra ?? 0; n[10] = elIndex(s.element);
+  n[12] = (s.sourceEnv ?? -1) + 1;
   n[11] = s.kind === 'telegraphLine' ? SH_LINE : s.kind === 'telegraphRing' ? SH_RING : s.kind === 'telegraphCone' ? SH_CONE : SH_CIRCLE;
   return f;
 }
@@ -125,7 +130,7 @@ export function spawnSupportLink(ctx: SimCtx, ownerIdx: number, targetIdx: numbe
 
 function hurt(ctx: SimCtx, f: FxRt, amount: number, kindCode: number): boolean {
   if (amount <= 0) return false;
-  return damagePlayer(ctx, amount, elOf(f.n[10]), f.x, f.z, DK_NAMES[kindCode] ?? 'zone');
+  return damagePlayer(ctx, amount, elOf(f.n[10]), f.x, f.z, DK_NAMES[kindCode] ?? 'zone', f.owner, f.ownerId, f.kind);
 }
 
 function playerInShape(ctx: SimCtx, f: FxRt): boolean {
@@ -156,12 +161,16 @@ function playerInShape(ctx: SimCtx, f: FxRt): boolean {
 function updTelegraph(ctx: SimCtx, f: FxRt): void {
   const n = f.n;
   if (n[4] === 0) {
+    if (n[12]) {
+      const o = ctx.env.objs[n[12] - 1];
+      if (!o?.alive || o.consumed > 0 || o.stateKind === 'puddleFreeze') { ctx.fx.kill(f); return; }
+    }
     if (n[1] > 0) {
       const e = ctx.enemies;
       const oi = resolveEnemy(e, n[1], n[2]);
       // the owner's own wind-up timer may end one step before the strike (float accumulation): tolerate that step
       const late = f.age + ctx.dt * 1.5 >= n[0];
-      if (oi < 0 || (((n[3] >>> e.aiState[oi]) & 1) === 0 && !late)) { ctx.fx.kill(f); return; }
+      if (oi < 0 || (e.flags[oi] & EF.Falling) || (((n[3] >>> e.aiState[oi]) & 1) === 0 && !late)) { ctx.fx.kill(f); return; }
       if (oi >= 0) n[2] = oi;
     }
     if (f.age + 1e-6 < n[0]) { f.power = f.age / n[0]; f.phase = 0; return; }
@@ -178,11 +187,19 @@ function updTelegraph(ctx: SimCtx, f: FxRt): void {
 function followUp(ctx: SimCtx, t: FxRt): void {
   const n = t.n, code = n[6];
   let f: FxRt | null = null;
-  if (code === FU_FRAGMENT) {
+  if (code === FU_SUMMON) {
+    const e = enemyColumns(ctx.enemies), i = n[2];
+    if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn || !isWalkable(ctx, t.x, t.z, false)) return;
+    const c = spawnEnemyOfType(ctx, ENEMY_INDEX.shardling, t.x, t.z, { flags: EF.Seal | EF.Summoned | EF.NoXp });
+    if (c < 0) return;
+    e.summonParentId[c] = e.id[i]; e.summonParentHint[c] = i; e.summonCount[i]++;
+    ctx.events.push({ t: 'burst', kind: 'riftSummon', x: t.x, y: t.y, z: t.z, radius: t.radius, elements: [], power: 1, hostile: true });
+    return;
+  } else if (code === FU_FRAGMENT) {
     f = ctx.fx.spawn(0, { kind: 'fragmentFall', x: t.x, y: t.y, z: t.z, radius: t.radius, life: HOSTILE.fragmentLife, power: 1, phase: 1, hostile: true, dmg: n[8], owner: t.owner, ownerId: t.ownerId });
   } else if (code === FU_RING) {
     f = ctx.fx.spawn(0, { kind: 'ringShock', x: t.x, y: t.y, z: t.z, radius: 0, length: t.radius, life: n[7], power: 1, phase: 1, hostile: true, dmg: n[8], owner: t.owner, ownerId: t.ownerId });
-    if (f) f.data.set(t.data);
+    if (f) { f.data.set(t.data); f.n[9] = n[9]; }
   } else if (code === FU_BEAM) {
     f = ctx.fx.spawn(0, { kind: 'enemyBeam', x: t.x, y: t.y, z: t.z, dx: t.dx, dz: t.dz, radius: t.radius, length: t.length, life: n[7], power: 1, phase: 1, hostile: true, dmg: n[8], owner: t.owner, ownerId: t.ownerId });
   } else if (code === FU_SWEEP) {
@@ -234,7 +251,15 @@ function updRingShock(ctx: SimCtx, f: FxRt): void {
   if (f.n[4] !== 0 || f.dmg <= 0) return;
   const px = ctx.player.x, pz = ctx.player.z, dx = px - f.x, dz = pz - f.z;
   const d = Math.sqrt(dx * dx + dz * dz);
-  if (Math.abs(d - f.radius) <= f.data[0] * 0.5 + PR && !inRingGap(f, px, pz) && hurt(ctx, f, f.dmg, f.n[5])) f.n[4] = 1;
+  if (Math.abs(d - f.radius) <= f.data[0] * 0.5 + PR && !inRingGap(f, px, pz) && hurt(ctx, f, f.dmg, f.n[5])) {
+    f.n[4] = 1;
+    if (f.n[9] > 0 && d > 1e-4) {
+      const p = ctx.player;
+      p.pushT = 0.22;
+      p.pushVx = dx / d * f.n[9] / p.pushT;
+      p.pushVz = dz / d * f.n[9] / p.pushT;
+    }
+  }
 }
 
 function updFragment(ctx: SimCtx, f: FxRt): void {

@@ -28,6 +28,8 @@ import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, countFx, fxById, Q,
 const MAX = 18, PUFF_R = 2.5, TRIGGER_R = 1.5, LINK_R = 5;
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const DP = { x: 0, z: 0 };
+// 보스의 큰 몸체가 군락을 덮어도 포자 직접 피해는 0.5초마다 한 번만 적용한다.
+const nextBossPuff = new WeakMap<SimCtx, number>();
 
 export const fungalColony: SpellBehaviour = {
   kind: 'fungalColony',
@@ -74,6 +76,10 @@ function puff(ctx: SimCtx, m: FxRt, cascade: number): void {
     const i = Q2[j];
     if (e.state[i] !== EnemyState.Alive) continue;
     if (hovers(e, i) && e.groundedT[i] <= 0) continue;
+    if (e.flags[i] & EF.Boss) {
+      if (ctx.tick < (nextBossPuff.get(ctx) ?? 0)) continue;
+      nextBossPuff.set(ctx, ctx.tick + Math.round(0.5 / ctx.dt));
+    }
     hitEnemy(ctx, i, S);
   }
   // sprout chance

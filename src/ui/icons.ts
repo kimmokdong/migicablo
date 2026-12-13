@@ -17,7 +17,7 @@ export interface IconOpts {
   small?: boolean;          // drawn at ~14–16 px: painted emblems that turn to mush there (SMALL_VECTOR) keep the SVG
 }
 export type UiIconName =
-  | 'reroll' | 'banish' | 'skip' | 'catalyst' | 'shard' | 'timer' | 'kills' | 'lock' | 'check' | 'weak' | 'resist'
+  | 'reroll' | 'banish' | 'skip' | 'shard' | 'timer' | 'kills' | 'lock' | 'check' | 'weak' | 'resist'
   | 'heart' | 'shield' | 'dash' | 'ultimate' | 'xp' | 'seal' | 'core' | 'instability' | 'pause' | 'settings' | 'codex'
   | 'monster' | 'records' | 'copy' | 'arrowLeft' | 'arrowRight' | 'close' | 'star' | 'swap' | 'skull' | 'eye' | 'question';
 export type PatternId = 'projectile' | 'aoe' | 'beam' | 'chain' | 'zone' | 'line' | 'wave' | 'nova' | 'summon' | 'orbit' | 'aura';
@@ -369,7 +369,7 @@ const RELIC: Record<string, Draw> = {
     S('M2 34 H18 C18 40 14 43 10 43 C6 43 2 40 2 34 Z', a) + S('M46 34 H62 C62 40 58 43 54 43 C50 43 46 40 46 34 Z', a) + S(dia(32, 8, 4), a),
   glassCannon: (c, a) => CS(32, 34, 22, c, 0.3) + Ring(32, 34, 22, c, 3) + LS('M24 14 L30 28 L22 36 L30 46 M30 28 L42 30', a, 2.4) + H('M18 26 C20 20 24 16 30 14', 0.5),
   pilgrimLantern: (c, a) => LS('M32 2 V8 M24 8 H40', c, 3) + S('M22 10 H42 L46 18 V46 L40 54 H24 L18 46 V18 Z', c) + F('M24 20 H40 V44 H24 Z', a, 0.95) + fit(elementGlyphPath('fire', '#fff3c4'), 32, 33, 0.28) + E('M18 18 H46 M18 46 H46'),
-  catalystShard: (c, a) => GLYPH.crystal(c, a) + LS('M10 40 C16 50 26 54 34 50 M54 24 C48 14 38 10 30 14', a, 2.4),
+  fatePrism: (c, a) => GLYPH.crystal(c, a) + LS('M10 40 C16 50 26 54 34 50 M54 24 C48 14 38 10 30 14', a, 2.4),
   twinCast: (c, a) => G('translate(-8 0)', S(dia(24, 32, 14, 24), c)) + G('translate(8 0)', S(dia(40, 32, 14, 24), a, 0.85)) + E('M16 32 H48', 1.6),
   fusionConvergence: (c, a) => LS('M4 12 L26 30 M4 52 L26 34', c, 4) + S(poly(20, 22, 30, 32, 20, 42), c) + S(dia(44, 32, 13), a) + E('M36 32 H52 M44 24 V40', 1.8),
   evolutionTome: (c, a) => GLYPH.book(c, a) + S(poly(44, 22, 46, 30, 52, 30, 47, 34, 49, 41, 44, 37, 39, 41, 41, 34, 36, 30, 42, 30), GOLD_HI),
@@ -421,7 +421,6 @@ const UI: Record<UiIconName, Draw> = {
   reroll: (c, a) => LS('M50 22 A21 21 0 0 0 12 26', c, 4.6) + S(poly(52, 10, 54, 28, 38, 22), c) + LS('M14 42 A21 21 0 0 0 52 38', c, 4.6) + S(poly(12, 54, 10, 36, 26, 42), c) + S(dia(32, 32, 4.5), a),
   banish: (c, a) => S(dia(32, 32, 22), c, 0.25) + LS(dia(32, 32, 22), c, 3.4) + LS('M20 44 L44 20', a, 5),
   skip: (c, a) => S(poly(8, 12, 30, 32, 8, 52), c) + S(poly(32, 12, 54, 32, 32, 52), c) + S('M56 12 H60 V52 H56 Z', a),
-  catalyst: (c, a) => GLYPH.crystal(c, a) + LS('M8 36 C14 48 28 52 36 46 M56 28 C50 16 36 12 28 18', a, 2.6),
   shard: (c, a) => S(poly(30, 3, 46, 20, 38, 58, 20, 46, 16, 18), c) + F(poly(30, 3, 46, 20, 30, 26, 16, 18), a, 0.7) + E('M16 18 L30 26 L46 20 M30 26 L38 58 M30 26 L20 46', 1.8),
   timer: (c, a) => GLYPH.hourglass(c, a),
   kills: (c, a) => S(poly(32, 6, 40, 24, 36, 30, 28, 30, 24, 24), c) + S(poly(22, 30, 30, 34, 26, 54, 12, 44, 10, 34), c) + S(poly(42, 30, 54, 34, 52, 46, 38, 54, 34, 34), c) +
@@ -459,7 +458,7 @@ export function uiIcon(name: UiIconName, o?: IconOpts): string {
   const art = UI_VECTOR.has(name) ? null : emblem('ui', name, o, `ui-${name}`);
   if (art) return art;
   const c = main(o);
-  const a = o?.accent ?? (name === 'shard' ? '#b89cff' : name === 'catalyst' ? '#ffd36a' : GOLD_HI);
+  const a = o?.accent ?? (name === 'shard' ? '#b89cff' : GOLD_HI);
   return wrap((UI[name] ?? UI.question)(c, a), o, `ui-${name}`);
 }
 

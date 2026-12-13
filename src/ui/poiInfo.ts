@@ -77,7 +77,7 @@ export function sealsMissing(sim: SimApi | null): number {
 /** One line: what this object gives (the "what is it for"). */
 export function poiGives(v: PoiView, c: PoiTextCtx): string {
   switch (v.kind) {
-    case 'seal': return t('poi.gives.seal', { n: Math.round(v.secondsTotal || OBJECTIVES.sealSeconds) });
+    case 'seal': return t(c.sim?.coreOpen && v.state !== 'done' ? 'poi.gives.extraSeal' : 'poi.gives.seal', { n: Math.round(v.secondsTotal || OBJECTIVES.sealSeconds) });
     case 'altar': {
       // the sim offers the altar's element only when it is in this run's pool, else the world's resonance (offers.ts)
       const res = c.world?.environment.resonance ?? 'fire';
@@ -97,19 +97,17 @@ export function poiReason(v: PoiView, c: PoiTextCtx): string {
   switch (v.reason) {
     case '': case 'poi.noInteract': return '';
     case 'poi.coreLocked': return t('poi.coreLocked', { n: sealsMissing(c.sim) });
+    case 'poi.guarded': return v.kind === 'cursedAltar' ? t('poi.cursedGuard') : t('poi.guarded', { n: v.guardsLeft ?? 0 });
     default: return t(v.reason);
   }
 }
 
 /** Short state word for tooltips / legend ('가동 전', '가동 중', '중단됨', '해제됨', '사용함', '잠김', '열림' …). */
 export function poiStateLabel(v: Pick<PoiView, 'kind' | 'state' | 'usable' | 'reason'>): string {
-  if (v.kind === 'crucible' && v.state === 'idle' && !v.usable) return t('poi.state.empty');
+  if (v.state === 'idle' && !v.usable) return t('poi.state.empty');
   if (v.kind !== 'seal' && v.kind !== 'core' && v.state === 'idle') return t('poi.state.ready');
   return t(`poi.state.${v.state}`);
 }
-
-/** Objects that fire by themselves when walked onto (autoRadius > 0) — the prompt says no key is needed. */
-export const isAuto = (v: PoiView): boolean => v.autoRadius > 0 && v.kind !== 'core';
 
 // ── fallback views (a sim without poiViews(), e.g. the UI sandbox mock) ─────────────────────────────────────────────
 const FALLBACK: PoiView[] = [];

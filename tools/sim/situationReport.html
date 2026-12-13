@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>상황별 마법 특화 비교 · 전투 시험실</title>
+<style>
+:root{color-scheme:dark;--bg:#0d121c;--ink:#edf3ff;--paper:#151f2e;--line:#2a394e;--sub:#acbed3;--a:#73e6c7;--o:#ffc387}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all}
+main{max-width:1420px;margin:auto;padding:26px 36px 75px}
+header,nav,.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{letter-spacing:1px;color:var(--o);font-size:12px;margin-bottom:22px}
+header b{margin-right:auto}a{color:var(--o);text-decoration:none}a:hover{color:var(--a)}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-1.3px;margin:0}h2{font-size:19px;margin:0}
+p{color:var(--sub);margin:6px 0 13px}small{font-size:12px;color:var(--sub);display:block;font-weight:400}
+button,input,select{background:#192639;color:inherit;border:1px solid #35465e;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer}
+input{cursor:text;width:180px}button[aria-pressed=true]{color:#091c1b;background:var(--a);border-color:var(--a);font-weight:bold}
+button:hover{border-color:var(--a)}nav{margin:22px 0 14px}nav button{padding:9px 17px}
+.bar{margin:15px 0 10px}#count{margin-left:auto;color:var(--sub)}#info{font-size:13px}
+.card,details{background:var(--paper);padding:15px 19px;border:1px solid var(--line);border-radius:10px}
+.card{border-left:3px solid var(--a)}.card p{margin-bottom:0}.card strong{color:var(--a)}
+.wrap{max-height:63vh;overflow:auto;border-radius:9px;border:1px solid var(--line);margin:10px 0 16px}
+table{width:100%;border-spacing:0;white-space:nowrap;text-align:right}
+td,th{background:var(--paper);padding:11px 14px;border-bottom:1px solid var(--line)}
+th{background:#203047;position:sticky;top:0;z-index:2;color:#d6e1f3}
+th:first-child,td:first-child{position:sticky;left:0;text-align:left;z-index:1;background:#1c293d}th:first-child{z-index:3}
+th button{font:inherit;background:none;border:0;padding:0}th button:hover,.good,.good small{color:var(--a)}
+td.good{background:#113136}.bad,.bad small{color:var(--o)}td.bad{background:#30262a}
+th.overall,td.overall{background:#24354b;color:var(--o);border-right:1px solid #43536a}
+td.overall strong{font-size:18px}td.overall small{color:var(--ink)}
+th button small{color:var(--a);font-size:11px}
+td strong{font-size:15px}
+summary{font-weight:bold;cursor:pointer}details p{max-width:1060px}footer{overflow-wrap:anywhere;margin-top:20px}
+[hidden]{display:none!important}
+@media(max-width:700px){main{padding:16px 11px 50px}body{font-size:13px}nav button,button,input,select{padding:7px 8px}input{width:136px}nav,.bar{gap:6px}td,th{padding:9px}td:first-child{white-space:normal;min-width:110px;max-width:135px}header b{width:100%}.card,details{padding:12px}}
+.results{display:flex;align-items:flex-start;gap:14px;margin:10px 0 16px}
+.results .wrap{flex:1;min-width:0;margin:0}
+.spell{background:none;border:0;padding:0;text-align:left;font-weight:700;color:var(--ink);font-size:15px}
+.spell:hover{color:var(--a);text-decoration:underline;text-underline-offset:4px}
+.kind{margin-left:8px;font-size:11px;color:var(--sub)}
+.recipe{font-size:12px;margin-top:2px;color:#c5d5ea}
+
+#card{width:284px;flex:none;background:linear-gradient(155deg,#20334a,#151f2e 45%);border:1px solid #445771;border-top:3px solid var(--a);border-radius:10px;max-height:63vh;overflow:auto;padding:16px;overscroll-behavior:contain}
+#card h2{font-size:22px;line-height:1.4;letter-spacing:-.6px;margin:10px 0 3px}
+#card p{font-size:14px;color:#dbe6f3;line-height:1.7}
+#card small{font-size:12px}#card .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#card .nav{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--a);font-size:12px}
+#card button{padding:5px 8px;font-size:13px}#card #close{padding:0 8px;font-size:20px;line-height:1.5}
+#card .section{border-top:1px solid #34455b;padding-top:12px;margin-top:12px}
+#card .part{flex:1;line-height:1.5}#card .part small{font-size:11px}
+#card .section>small{margin-bottom:6px}
+#card .rating{font-size:16px;color:var(--o);margin-bottom:7px}
+#card .field{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:13px}
+#card .up{color:var(--a)}#card .down{color:var(--o)}
+#card summary{font-size:12px}#card details{padding:7px 10px;background:#131d2b}#card details p{font-size:13px;margin-bottom:3px}
+#shade{display:none}
+@media(max-width:1050px){
+ #shade:not([hidden]){display:block;position:fixed;inset:0;background:#040812aa;z-index:10}
+ #card{position:fixed;left:0;top:0;width:min(335px,92vw);max-height:100dvh;z-index:11;border-radius:0 12px 12px 0;box-shadow:14px 0 48px #0007}
+ body:has(#card:not([hidden])){overflow:hidden}
+}
+@media(max-width:700px){.kind{display:block;margin:0}.recipe{font-size:11px}.spell{font-size:14px}.results td:first-child{min-width:130px}.results .overall{padding-inline:7px}}
+#element{border-color:#4c857c}
+#overview{display:flex;gap:12px 22px;align-items:center;flex-wrap:wrap;padding:13px 16px;background:#162638;border:1px solid #355067;border-radius:9px;margin-bottom:12px}
+#overview strong{font-size:20px}#overview button:last-child:not(.spell){margin-left:auto}
+.pick{font-size:16px;font-weight:bold;background:#122032;padding:5px 10px}
+.grade{font-size:12px;color:var(--sub);padding:3px;display:inline-block}
+.op{color:var(--a)}.weak{color:var(--o)}
+@media(max-width:700px){#overview{display:grid;grid-template-columns:1fr 1fr;gap:8px}#overview>div:first-child{grid-column:1/-1}.grade{display:block}}
+/* 카드 옆에 실제로 남은 표의 폭을 기준으로 전환한다. */
+main{max-width:1680px;padding-inline:clamp(12px,2.2vw,36px)}
+.results .wrap{container-type:inline-size;min-width:0}
+.results table{table-layout:fixed;white-space:normal;overflow-wrap:anywhere}
+.results td,.results th{padding:10px clamp(4px,.68cqw,12px)}
+.results th:first-child,.results td:first-child{left:auto;width:20%;max-width:none;min-width:0}
+.results td:first-child{position:static}
+.results th:first-child{position:sticky}
+.results th.overall{width:9%}
+.results th.tally{width:11%}
+.results button{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.results .spell{position:relative;background:transparent;border:0;box-shadow:none;outline-offset:2px}
+.results .spell[aria-pressed=true]{background:transparent;color:white;text-decoration:none}
+.results .spell:focus-visible{outline:1px dashed var(--a)}
+.results .spell:focus:not(:focus-visible){outline:none}
+.results tr:hover td{box-shadow:none}
+.results tr.selected td:first-child{background-color:#203746;border-left:3px solid var(--a);box-shadow:none}
+.results .tally{font-size:12px;text-align:right}
+.tally>*{display:block}.tally .up{color:var(--a)}.tally .down{color:var(--o)}
+th.tally button{margin-left:auto;font-size:13px}
+#card .tally{display:flex;gap:14px;margin:6px 0;font-size:13px}
+@container(max-width:1120px){
+ .results th,.results td{font-size:13px;padding:9px 5px}
+ .results th button{font-size:12px}
+ .results .spell,.results td strong{font-size:14px}
+ .results .kind{margin-left:5px;font-size:11px}
+ .results .recipe,.results td small{font-size:11px}
+}
+@container(max-width:840px){
+ .results table,.results tbody{display:block;width:100%}
+ .results thead{display:block;position:sticky;top:0;z-index:3;background:#203047}
+ .results thead tr{display:flex;flex-wrap:wrap;gap:5px;padding:7px}
+ .results thead tr th,.results thead tr th:first-child,.results thead th.overall,.results thead th.tally{position:static;width:auto;white-space:nowrap;padding:0;border:0;background:transparent}
+ .results thead button{background:#172337;padding:4px 7px}
+ .results thead button small{display:inline;margin-left:3px;font-size:10px}
+ .results th.tally{display:flex;gap:5px}.results thead th.tally button{font-size:11px}
+ .results tbody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:3px solid #31445b}
+ .results tbody tr td,.results tbody tr td:first-child{display:block;width:auto;max-width:none;min-width:0;position:static;padding:8px;line-height:1.45}
+ .results tbody td:first-child{grid-column:1/-1}
+ .results tbody td:not(:first-child)::before{content:attr(data-label);display:block;font-size:11px;color:var(--sub);margin-bottom:4px}
+ .results .kind{display:inline}
+ .results .spell{font-size:15px}
+ .results td.tally{grid-column:span 2}
+ .results tbody td.tally::before{display:none}
+}
+@container(max-width:540px){
+ .results tbody tr{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .results td.tally{grid-column:auto}
+ .results tbody tr td,.results tbody tr td:first-child{padding:7px}
+ .results thead tr{gap:3px;padding:5px}
+ .results thead button{font-size:11px;padding:4px}
+}
+@media(max-width:700px){main{padding-inline:9px}header,nav,.bar{gap:6px}#overview{overflow-wrap:anywhere}}
+
+#card{width:clamp(290px,22vw,338px);padding:14px;scrollbar-width:thin;scrollbar-color:#4b637c #182437}
+#card .nav{position:sticky;top:-14px;z-index:2;background:#1d3045;padding:6px 14px;margin:-6px -14px 0}
+#card .costs{display:flex;gap:4px;margin:10px 0}
+#card .costs div{flex:1;min-width:0;background:#0c1827;padding:6px 3px;border:1px solid #31445d;border-radius:6px;text-align:center}
+#card .costs small{font-size:11px}
+#card .costs b{font-size:15px;color:var(--a)}
+#card .numbers{margin:8px 0 12px}
+#card .numbers div{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-size:13px;padding:4px 0;border-bottom:1px solid #31445b}
+#card .numbers dt{color:var(--sub);font-size:12px}
+#card .numbers dd{text-align:right;margin:0;font-weight:700;max-width:62%}
+#card .numbers b{color:var(--o)}
+#card .numbers .fieldnote{font-size:11px;margin:5px 0}
+#card .desc{margin:9px 0 5px;font-size:13px}
+#card .recipeBox{margin:6px 0;display:flex;align-items:center;gap:8px}#card .recipeBox .row{flex:1}#card .recipeBox small{font-size:11px}#card #measureJump{background:none;border:none;color:var(--o);margin-left:auto;padding:2px 4px;font-size:12px}
+#card .part{padding:3px;font-size:12px}
+#card .effectName{font-size:12px;color:var(--o);font-weight:700}
+@media(max-width:1050px){#card{width:min(350px,94vw)}}
+</style>
+<main>
+<header><b>ARCANE ASCENSION　 /　 COMBAT LAB</b><a href="spell-tuning.html">마법 조정 전후 ↗</a><a href="spell-roles.html">기존 측정 기록 ↗</a></header>
+<h1>어떤 전투에서 강할까?</h1>
+<p>일반 10종 · 진화 10종 · 융합 45종　/　숫자 하나로 평가하기 어려운 마법을 상황별로 비교합니다.</p>
+<nav id="tabs"><button value="roles">상황별 순위</button><button value="elements">속성 비교</button><button value="boss">융합 보스전</button><button value="cast">시전 방식</button><button value="pairs">마법 조합</button><button value="def">원거리 방어</button></nav>
+<div class="card"><h2 id="summary"></h2><p id="desc"></p></div>
+<div class="bar">
+<select id="tier" aria-label="마법 등급"><option value="fus">융합 45종</option><option value="evo">진화 10종</option><option value="base5">일반 Lv.5</option></select>
+<select id="element" aria-label="융합 속성"></select>
+<select id="filter" aria-label="특화 분류"><option value="">모든 유형</option><option value="polar">강점과 약점 공존</option><option value="high">3개 이상 강세</option><option value="low">3개 이상 약세</option><option value="wide">다방면 강세</option></select>
+<select id="mode" aria-label="측정값 표시"><option value="rank">순위</option><option value="index">동급 지수</option><option value="raw">실측값</option></select>
+<select id="enc" aria-label="조합 상황" hidden><option>대규모 무리</option><option>정예 3마리</option><option>보스 단독</option></select>
+<input id="search" aria-label="마법명 검색" type="search" placeholder="마법명 · 재료 검색">
+<span id="count"></span></div>
+<div id="overview" hidden></div>
+<p id="info"></p>
+<div class="results"><div id="shade" hidden></div>
+<aside id="card" aria-labelledby="cardTitle" hidden><div id="cardContent" aria-live="polite"></div></aside>
+<div class="wrap"><table><thead id="head"></thead><tbody id="body"></tbody></table></div></div>
+<details><summary>시험 조건과 판정 기준</summary>
+<p><b>종합 순위</b>　전투 5종에 80%, 제어와 마나 효율에 20%를 배정했습니다. 각 열의 동급 지수는 종합 계산에만 최대 <span id="limit"></span>까지 반영합니다. 기존 30개 시드와 새 10개 시드의 지수를 3 대 1로 합친 뒤 항목별 배점을 적용하고, 같은 등급의 종합점수 중앙값을 100으로 맞춥니다. 반올림 전 점수가 같으면 공동 순위입니다. 조합과 별도 보스전, 원거리 방어 시험은 종합점수에서 제외합니다.</p>
+<p><b>속성 점수</b>　일반 Lv.5와 진화의 동급 종합점수에 각각 20%, 해당 속성을 포함한 융합들의 종합점수 중앙값에 60%를 배정합니다. 융합 하나는 두 재료 속성에 각각 포함됩니다. 속성 점수가 115 이상이고 융합 중 절반 이상이 상위 25%면 OP 후보, 90 이하이고 3분의 1 이상이 하위 25%면 약세 검토로 분류합니다. 그 외 105 이상은 강세입니다. 속성 자체의 효과와 조합 상대의 기여가 모두 반영된 검토용 지표입니다.</p>
+<p><b>강세·약세 개수</b>　전투 5종에서 민트색 칸은 강세, 주황색 칸은 약세로 셉니다. 제어와 마나 효율은 개수에서 제외합니다. ‘다방면 강세’ 유형은 순위와 관계없이 두 표본 모두 지수 120 이상인 전투를 기준으로 합니다.</p>
+<p><b>동급 비교</b>　시련 난이도에서 마법 하나만 장착했습니다. 일반은 Lv.5, 진화와 융합은 완성 단계입니다. 동일한 원형 이동·조준과 마나 규칙을 적용하고, 캐릭터 특성·각인·유물·환경 보정을 제외했습니다. 기존 30개 배치와 새 10개 배치의 중앙값을 각각 동급 내에서 비교합니다. 표본 간 순위 차이는 패치 효과가 아닙니다.</p>
+<p><b>전투 5종</b>　소규모 일반 5마리와 정예 3마리는 제거한 체력 비율을 경과 시간으로 나눕니다. 전멸시키면 처치 시간의 역수입니다. 제한은 각각 24초와 30초입니다. 하위 32마리는 30초간 보충하며 초당 처치 수를 셉니다. 감시자와 보스는 30초 이내 유효 DPS입니다. 보스 단독 시험에서는 소환을 제외합니다.</p>
+<p><b>세 번째 봉인</b>　시련 10분, 봉인 2개 해제 기준입니다. 실제 봉인 시작 시 정예가 최대 2마리 추가됩니다. 시험에서는 비교를 위해 정예 3마리(파수병·정동석·방벽 수호자)로 고정하고, 감시자 1마리는 별도로 상대합니다. 감시자는 봉인 수비의 공격 간격을 따르며 충격파, 돌진, 대지 붕괴를 씁니다. 기존 체력 보정에 정예 1.25배, 감시자 1.5배를 곱했습니다. 원소 결계와 상성은 제외합니다.</p>
+<p><b>처치 횟수와 생존</b>　마법 화력을 비교하기 위해 대시 없이 원을 그리며 이동하고 매 프레임 플레이어 체력을 채웁니다. 처치 횟수로 실전 생존율이나 봉인 해제 확률을 알 수 없습니다. 카드의 처치 시간은 전부 처치한 경우의 중앙값입니다. 시간 초과도 30초간 깎은 체력만큼 점수에 반영합니다.</p>
+<p><b>보스 단독</b>　지속 화력을 비교하기 위해 불안정·결계·소환을 제외한 보스를 사용합니다. 실제 봉인 진행에 따른 보스 체력과 다르며, 이 열의 순위는 게임 승률을 뜻하지 않습니다.</p>
+<p><b>특화</b>　두 표본에서 모두 동급 상위 25% 이내(올림, 공동 순위 포함)이고 지수 120 이상이면 민트색으로 표시합니다. 제어는 지수 범위가 좁아 110을 적용합니다. 주황색은 전투 5종 중 양쪽 모두 80 이하인 항목입니다. 제어는 행동 억제와 피격 감소, 마나 효율은 연속전의 유효 피해 ÷ 소모 마나입니다.</p>
+<p><b>검토 순서</b>　전투 4종 이상이 두 표본 모두 120 이상이고 반복 약세가 없으면 다방면 강세입니다. 전투·제어·효율 특화 또는 표본 간 강점 불일치를 먼저 확인합니다. 남은 마법 중 3종 이상이 반복 약세면 조합·회복·방어·진화 가능성을 확인합니다. 조합 강점은 시험한 조합에서 한 상황이라도 개선 시드 80% 이상이며 증가량 중앙값이 더 강한 단독 중앙값의 20% 이상인 경우입니다. 방어·회복은 회복량 중앙값이 양수이거나 원거리 피해 감소 상위 12위이면서 감소율 20% 이상인 경우입니다. 기준은 검토용이며 자동 조정에는 쓰지 않습니다.</p>
+<p><b>조합</b>　장착 순서별로 새 시드 10개에서 시험합니다. 기존 네 조합의 무리전은 이전 30개 시드에도 같은 조합을 다시 시험해 총 40개입니다. 개선 여부는 동일 시드에서 판정하며 증가량 중앙값은 각 열 중앙값의 차이와 다를 수 있습니다.</p>
+<p><b>표본 한계</b>　모든 조합과 환경을 시험하지 않았습니다. 융합 보스전은 순례 Lv.11, 15분 시점, 각인·연구·유물·추가 성장 없이 5분간 회피하는 봇의 결과입니다. 네 조건에 같은 4개 시험장을 사용했습니다. 한 판 차이가 25%p이므로 실제 플레이어 승률로 해석할 수 없습니다.</p>
+</details><footer><small id="meta"></small><small>재생성 명령　<code>npm run balance:situations</code></small></footer>
+</main>
+<script>
+const data=/*SITUATIONS*/;
+const $=id=>document.getElementById(id),{rows,pairRows}=data;
+const names=['소규모 5','하위 무리 32','정예 3','중간보스','보스 단독','제어','마나 효율'];
+const fmt=(v,n=1)=>v.toFixed(n),sign=(v,n=1)=>(v>0?'+':'')+fmt(v,n);
+const fus=rows.filter(r=>r.group==='fus');
+$('limit').textContent=data.cap;
+let tab='roles',sort=1,dir=-1;
+$('meta').textContent=(data.baseMeasurements?'감시자 재측정 '+data.hash+'　/　그 외 전투 '+data.baseMeasurements:'전체 재측정 '+data.hash)+'　/　기준 시드 1~30 · 검증 시드 31~40';
+const phase=data.tuning?.round>=2?data.tuning:null;
+const rounds=[];
+for(let step=phase;step;step=step.last)rounds.push(step);
+const filters=new Map();
+if(phase){
+ if(phase.pending.length)filters.set('pending',['이전 기준 유지',phase.pending]);
+ for(const step of [...rounds].reverse()){
+   const n=step.round??1;
+   if(step.effects?.length)filters.set('effects'+n,[n+'차 효과 개편',step.effects]);
+   filters.set('round'+n,[n+'차 수치 조정',step.adjusted??step.ids]);
+ }
+ for(const [key,[title]] of filters){
+   $('filter').add(new Option(title,key),1);
+ }
+ $('meta').textContent+='　/　'+[...rounds].reverse().map(step=>(step.round??1)+'차 '+step.hash).join('　/　');
+}else if(data.tuning){
+ $('filter').add(new Option('이번 조정','tuned'),1);
+ $('meta').textContent+='　/　'+data.tuning.ids.map(id=>rows.find(r=>r.id===id).name).join(' · ')+' 재측정, 나머지는 기존 표본 사용 '+data.tuning.hash;
+}
+const strongCount=r=>r.marks.slice(0,5).filter(m=>m.strong).length;
+const tally=r=>'<div class="tally"><span class="up">강세 '+strongCount(r)+' / 5</span><span class="down">약세 '+r.nLow+' / 5</span></div>';
+const byId=new Map(rows.map(r=>[r.id,r])),byName=new Map(rows.map(r=>[r.name,r]));
+const tierNames={base5:'일반 Lv.5',evo:'진화',fus:'융합'};
+const narrow=matchMedia('(max-width:1050px)');
+let picked=null,origin=null,trail=[];
+const spellButton=r=>'<button class="spell" data-spell="'+r.id+'" aria-controls="card" aria-pressed="'+(picked===r.id)+'">'+r.name+'</button>';
+const formula=r=>r.card.parents.map(id=>byId.get(id).name).join(' + ');
+const bases=rows.filter(r=>r.group==='base5');
+const quarter=Math.ceil(fus.length/4);
+const elements=bases.map(base=>{
+ const evo=byId.get(base.evo),el=base.card.elements[0];
+ const spells=fus.filter(r=>r.card.parents.includes(base.id)).sort((a,b)=>a.overall.rank-b.overall.rank);
+ const n=spells.length;
+ const median=(spells[Math.floor(n/2)].overall.index+spells[Math.floor((n-1)/2)].overall.index)/2;
+ const top=spells.filter(r=>r.overall.rank<=quarter).length;
+ const bottom=spells.filter(r=>r.overall.rank>fus.length-quarter).length;
+ const score=.2*base.overall.index+.2*evo.overall.index+.6*median;
+ const label=score>=115&&top/n>=.5?'OP 후보':score<=90&&bottom/n>=1/3?'약세 검토':score>=105?'강세':'보통';
+ const pending=n<bases.length-1;
+ return {id:base.id,name:el.name,color:el.color,base,evo,spells,n,median,top,bottom,score,label,pending};
+}).sort((a,b)=>b.score-a.score);
+const grade=e=>'<span class="grade '+(e.label==='OP 후보'?'op':e.label==='약세 검토'?'weak':'')+'">'+e.label+(e.pending?' · 잠정':'')+'</span>';
+const eRank=e=>elements.filter(o=>o.score>e.score).length+1;
+$('element').innerHTML='<option value="">전체 속성</option>'+elements.map(e=>'<option value="'+e.id+'">'+eRank(e)+'위 · '+e.name+' ('+e.n+'종)</option>').join('');
+function pickElement(id){
+ tab='roles';$('tier').value='fus';$('element').value=id;$('filter').value='';reset();
+ document.querySelector('.card').scrollIntoView({block:'nearest'});
+}
+function overview(e){
+ const related=(r,label)=>'<div><small>'+label+' · '+r.overall.rank+'위</small>'+spellButton(r)+'</div>';
+ return '<div><small>속성 '+eRank(e)+'위 · '+fmt(e.score,1)+'점</small><strong style="color:'+e.color+'">'+e.name+'</strong> '+grade(e)+'</div>'+
+ related(e.base,'일반')+related(e.evo,'진화')+
+ '<div><small>융합 중앙값</small>'+fmt(e.median,1)+'점</div><div><small>상위 / 하위 25%</small>'+e.top+'종 / '+e.bottom+'종</div>'+
+ '<button id="allTypes">속성 비교로</button>';
+}
+function markSelection(){
+ for(const b of $('body').querySelectorAll('[data-spell]'))b.setAttribute('aria-pressed',String(b.dataset.spell===picked));
+ for(const tr of $('body').rows)tr.classList.toggle('selected',!!tr.querySelector('[aria-pressed="true"]'));
+}
+function dismiss(focus=true){
+ picked=null;trail=[];$('card').hidden=$('shade').hidden=true;markSelection();
+ if(focus&&origin?.isConnected)origin.focus({preventScroll:true});
+ origin=null;
+}
+function changeNote(r){
+ if(phase?.pending.includes(r.id))return '<div class="section"><b>수정 중 · 이전 기준</b><p>효과 설명과 전투 수치는 개편 전 기록입니다. 순위는 현재 등급 내에서 다시 계산했습니다.</p></div>';
+ const changes=[r.previous,...(r.history??[]).slice().reverse()].filter(Boolean);
+ if(!changes.length&&data.refresh?.id===r.id)changes.push({values:data.refresh.earlier});
+ return changes.map(change=>compareRound(r,change)).join('');
+}
+function compareRound(r,change){
+ const previous=change.values;
+ if(!previous)return '';
+ const score=change.index!=null?'<div class="field">종합점수<b>'+fmt(change.index)+' → '+fmt(change.endIndex??r.overall.index)+'</b></div>':'';
+ const label=change.round===1?'1차 조정 전 → 직후':change.round?(change.round-1)+'차 표 → '+change.round+'차 표':'조정 전 → 현재';
+ const baseline=change.baseline;
+ return '<div class="section"><small>'+label+'</small>'+score+'<small>동일 시드 30개 중앙값</small>'+
+ (baseline?'<small>개편 전 → 효과 개편 → 2차 조정</small>':'')+
+ ['소규모 제거율/초','무리 처치/초','정예 제거율/초','중간보스 DPS','보스 DPS'].map((name,k)=>{
+   const rate=k===0||k===2;
+   const unit=v=>rate?fmt(v*100)+'%':fmt(v,k===1?2:1);
+   const values=[previous[k],...(baseline?[baseline[k]]:[]),change.endValues?.[k]??r.marks[k].before.value];
+   return '<div class="field"><span>'+name+'</span><b>'+values.map(unit).join(' → ')+'</b></div>';
+ }).join('')+'</div>';
+}
+function spellNumbers(r){
+ const c=r.card;
+ const costs=c.stats.map(([title,value])=>'<div><small>'+title+'</small><b>'+value+'</b></div>').join('');
+ const effects=c.effects.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('');
+ return '<div class="costs">'+costs+'</div><div class="numbers"><span class="effectName">기본 효과 · '+tierNames[r.group]+'</span>'+
+ '<dl style="margin:0">'+effects+'</dl><small class="fieldnote">각인·환경·적 방어 보정 전 기준</small></div>';
+}
+function encounterStats(r,key,name,column){
+ const t=r[key],old=r.comparison?.[key];
+ return '<div class="section"><small>'+name+' · HP '+fmt(t.pool,2)+'</small>'+
+ '<div class="field">체력 보충 · 30초 내 '+(key==='elite'?'전원 ':'')+'처치<b>'+t.kills+' / '+t.n+'회</b></div>'+
+ '<div class="field">처치 시간 중앙값<b>'+(t.kills?fmt(t.seconds,2)+'초':'미처치')+'</b></div>'+
+ (old?'<div class="field">검증 순위 · 직전 → 현재<b>'+old+'위 → '+r.marks[column].after.rank+'위</b></div>':'')+'</div>';
+}
+function measuredStats(r){
+ return '<div class="section measured"><small>전투 실측 · 30개 시드 중앙값</small>'+
+ (r.comparison?'<div class="field">직전 → 현재 종합 순위<b>'+r.comparison.rank+'위 → '+r.overall.rank+'위</b></div>':'')+
+ '<div class="field">무리 처치 속도<b>'+fmt(r.marks[1].before.value,2)+'마리/초</b></div>'+
+ '<div class="field">중간보스 DPS<b>'+fmt(r.marks[3].before.value,1)+'</b></div>'+
+ '<div class="field">보스 DPS<b>'+fmt(r.marks[4].before.value,1)+'</b></div></div>'+
+ encounterStats(r,'elite','정예 3마리 합계',2)+encounterStats(r,'warden','세 번째 봉인 · 감시자',3);
+}
+function showCard(id){
+ const r=byId.get(id),c=r.card;
+ picked=id;
+ const links=r.evo?[r.evo]:c.parents;
+ const chips=links.map(key=>{
+   const v=byId.get(key),el=v.card.elements[0];
+   return '<button class="part" data-open="'+key+'">'+v.name+'<small style="color:'+el.color+'">'+el.name+'</small></button>';
+ }).join('<b>+</b>');
+ const fields=r.marks.map((m,i)=>({...m,name:names[i]}));
+ const best=fields.slice(0,5).sort((x,y)=>x.after.rank-y.after.rank);
+ const line=(label,m,cl)=>'<div class="field"><span>'+label+' · '+m.name+'</span><b class="'+cl+'">'+m.after.rank+'위</b></div>';
+ $('cardContent').innerHTML='<div class="nav">'+(trail.length?'<button id="back">← '+byId.get(trail.at(-1)).name+'</button>':tierNames[r.group]+' 마법')+
+ '<button id="measureJump">실측값 ↓</button><button id="close" aria-label="설명 닫기">×</button></div>'+
+ '<h2 id="cardTitle">'+r.name+'</h2><div class="row">'+c.elements.map(e=>'<span style="color:'+e.color+'">'+e.name+'</span>').join(' · ')+'<small>　'+c.input+'형</small></div>'+
+ '<div class="recipeBox"><small>'+(r.evo?'진화 결과':r.group==='fus'?'융합 재료':'진화 전 마법')+'</small><div class="row">'+chips+'</div></div>'+
+ '<p class="desc">'+c.desc+'</p>'+spellNumbers(r)+
+ (c.detail&&c.detail!==c.desc?'<details><summary>'+(r.evo?'Lv.5 효과':'시전 효과')+'</summary><p>'+c.detail+'</p></details>':'')+
+ '<div class="section"><small>'+tierNames[r.group]+' · '+r.label+'</small><strong class="rating">종합 '+r.overall.rank+'위　'+fmt(r.overall.index,2)+'점</strong>'+
+ tally(r)+line('최고',best[0],'up')+line('최저',best.at(-1),'down')+'<small style="margin-top:7px">새 시드 10개 · 전투 5종 기준</small></div>'+measuredStats(r)+changeNote(r);
+ $('card').hidden=$('shade').hidden=false;
+ $('card').scrollTop=0;markSelection();
+ if(!narrow.matches)$('card').scrollIntoView({block:'nearest'});
+ $('close').focus({preventScroll:true});
+}
+$('overview').onclick=$('body').onclick=e=>{
+ if(e.target.closest('#allTypes')){tab='elements';reset();return}
+ const choice=e.target.closest('[data-element]');if(choice){pickElement(choice.dataset.element);return}
+ const b=e.target.closest('[data-spell]');if(!b)return;
+ if(picked===b.dataset.spell){dismiss();return}
+ origin=b;trail=[];showCard(b.dataset.spell);
+};
+$('card').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.id==='measureJump'){
+   const card=$('card');
+   card.scrollTop+=card.querySelector('.measured').getBoundingClientRect().top-card.getBoundingClientRect().top-50;
+ }else if(b.id==='close')dismiss();
+ else if(b.id==='back')showCard(trail.pop());
+ else if(b.dataset.open){if(trail.at(-1)===b.dataset.open)trail.pop();else trail.push(picked);showCard(b.dataset.open)}
+};
+$('shade').onclick=()=>dismiss();
+document.addEventListener('keydown',e=>{
+ if(!picked)return;
+ if(e.key==='Escape')dismiss();
+ if(narrow.matches&&e.key==='Tab'){
+   const items=[...$('card').querySelectorAll('button,summary')];
+   if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1).focus()}
+   else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0].focus()}
+ }
+});
+function render(){
+ const roles=tab==='roles',duo=tab==='pairs',filter=$('filter').value,mode=$('mode').value;
+ for(const el of $('tabs').children)el.setAttribute('aria-pressed',el.value===tab);
+ for(const id of ['tier','filter','mode'])$(id).hidden=!roles;
+ $('enc').hidden=!duo;
+ $('element').hidden=!roles||$('tier').value!=='fus';
+ const chosen=$('element').hidden?null:elements.find(e=>e.id===$('element').value);
+ $('overview').hidden=!chosen;
+ $('overview').innerHTML=chosen?overview(chosen):'';
+ let list,cols,cell,key;
+ const first=r=>'<td>'+spellButton(r)+'<span class="kind">'+(phase?.pending.includes(r.id)?'이전 기준':r.label)+'</span>'+(r.group==='fus'?'<small class="recipe">'+formula(r)+'</small>':'')+'</td>';
+ if(roles){
+   list=chosen?chosen.spells:rows.filter(r=>r.group===$('tier').value);
+   const polar=r=>r.nLow>0&&r.marks.slice(0,5).some(m=>m.strong);
+   $('summary').textContent=list.filter(polar).length+'종은 상위권인 전투와 약한 전투가 공존합니다';
+   $('desc').innerHTML='<strong>민트색</strong>은 두 번 모두 확인된 강점, <span class="bad">주황색</span>은 두 번 모두 중앙값의 80% 이하였던 전투입니다. 순위는 각 등급 안에서 매깁니다. 마법 이름을 누르면 왼쪽에 설명과 조합이 열립니다.';
+   if(chosen){
+     $('summary').textContent=chosen.name+' 속성 융합 '+chosen.n+'종 · 전체 '+fus.length+'종 기준 순위';
+     $('desc').textContent='속성 점수는 일반 20%, 진화 20%, 융합 중앙값 60%입니다. '+(chosen.pending?'측정 예정 조합은 속성 평가에서 제외했습니다.':'다른 속성과 비교하려면 속성 비교를 선택하세요.');
+   }
+   $('info').textContent='종합은 등급 내 순위와 점수입니다. 상황별 열은 위가 기존 30개 시드, 아래가 새 10개 시드이며 아래 값을 기준으로 정렬합니다. '+(mode==='raw'?'소규모·정예는 체력 제거 비율/초, 하위 무리는 마리/초, 두 보스는 DPS입니다.':'동급 지수 100이 중앙값입니다.');
+   $('info').textContent+=' 정예와 감시자는 봉인 2개 해제 기준입니다. 플레이어 체력을 보충하는 화력 시험입니다. 점수 변화는 직전 표와 비교합니다.';
+   if(filters.has(filter)){
+     const [title,ids]=filters.get(filter);
+     list=list.filter(r=>ids.includes(r.id));
+     $('summary').textContent=title+' · '+list.length+'종';
+     $('desc').textContent=filter==='pending'?'개편 전 효과와 실측값을 유지하고 순위만 다시 계산했습니다.':'표는 현재 등급 내 순위입니다. 이름을 누르면 카드 하단에서 해당 회차의 전후 수치를 확인할 수 있습니다.';
+   }else if(filter==='tuned'){
+     list=list.filter(r=>r.previous);
+     $('summary').textContent='이번 조정 · '+list.length+'종';
+     $('desc').textContent='종합점수 아래에 조정 전 대비 변화량을 표시합니다. 이름을 누르면 카드 하단에서 전투별 실측값의 변화를 확인할 수 있습니다.';
+   }else if(filter)list=list.filter(r=>filter==='polar'?polar(r):filter==='low'?r.nLow>=3:filter==='high'?strongCount(r)>=3:r.label==='다방면 강세');
+   cols=['마법 · 유형','종합 순위',...names,'강세·약세'];
+   key=(r,i)=>i===0?r.name:i===1?r.overall.index:i===cols.length-1?strongCount(r):i===cols.length?r.nLow:r.marks[i-2].after.index;
+   cell=r=>first(r)+'<td class="overall"><strong>'+r.overall.rank+'위</strong><small>'+fmt(r.overall.index,2)+'점</small>'+
+     (r.comparison?'<small title="직전 표 대비 종합점수 변화">'+sign(r.overall.index-r.comparison.index,2)+'점</small>':'')+'</td>'+r.marks.map((m,i)=>{
+     const text=t=>mode==='rank'?t.rank+'위':mode==='index'?fmt(t.index):fmt(t.value,[3,2,3,1,1,3,1][i]);
+     return '<td class="'+(m.strong?'good':m.low?'bad':'')+'"><strong>'+text(m.before)+'</strong><small>'+text(m.after)+'</small></td>';
+   }).join('')+'<td class="tally">'+tally(r)+'<small>'+(r.evo?'→ '+rows.find(e=>e.id===r.evo).name:r.pair.length?r.pair.join(' · ')+' 조합':r.def?.heal?'회복 '+fmt(r.def.heal)+' HP':'')+'</small></td>';
+ }else if(tab==='elements'){
+   list=elements;
+   const leaders=list.filter(e=>e.label==='OP 후보');
+   $('summary').textContent=leaders.length?'OP 후보　'+leaders.map(e=>e.name+(e.pending?' (잠정)':'')).join(' · '):'속성별 성장과 융합 성능';
+   $('desc').textContent='일반 Lv.5 20% + 진화 20% + 융합 중앙값 60%입니다. 한 조합만 유난히 강한 경우보다 여러 조합에서 강한 속성이 높은 점수를 받습니다.';
+   $('info').textContent='속성 이름을 누르면 관련 융합마법을 전체 순위와 함께 봅니다. 상위·하위 25%는 각각 '+quarter+'종입니다. 일부 조합이 빠진 속성은 잠정 평가입니다.';
+   cols=['속성 선택','속성 순위','일반 Lv.5','진화','융합 중앙값','상위 25%','하위 25%','최고 융합'];
+   key=(e,i)=>[e.name,e.score,e.base.overall.index,e.evo.overall.index,e.median,e.top/e.n,e.bottom/e.n,e.spells[0].overall.index][i];
+   const spellCell=r=>'<td>'+spellButton(r)+'<small>'+r.overall.rank+'위 · '+fmt(r.overall.index)+'점</small></td>';
+   cell=e=>'<td><button class="pick" style="color:'+e.color+'" data-element="'+e.id+'">'+e.name+' ›</button> '+grade(e)+'</td>'+
+    '<td class="overall"><strong>'+eRank(e)+'위</strong><small>'+fmt(e.score,2)+'점</small></td>'+spellCell(e.base)+spellCell(e.evo)+
+    '<td>'+fmt(e.median)+'점<small>'+e.n+'개 조합</small></td><td class="'+(e.top/e.n>=.5?'good':'')+'">'+e.top+' / '+e.n+'</td>'+
+    '<td class="'+(e.bottom/e.n>=1/3?'bad':'')+'">'+e.bottom+' / '+e.n+'</td>'+spellCell(e.spells[0]);
+ }else if(tab==='boss'){
+   list=fus;
+   const counts=[0,1,2,3].map(i=>fus.reduce((n,r)=>n+r.boss[i].wins,0));
+   $('summary').textContent='추가 적·보호막 없음 '+counts[0]+'승 → 둘 다 적용 '+counts[3]+'승　/　각 180전';
+   $('desc').textContent='융합 하나만 장착한 순례 보스전입니다. 추가 적은 일반 몬스터의 출현을 뜻하며 보스 자체 소환은 네 조건 모두 유지했습니다.';
+   $('info').textContent='각 칸은 4회 중 승리 수와 이긴 전투의 시간 중앙값입니다. 아래는 사망과 시간 초과 횟수입니다. 동률이면 처치 시간이 짧은 순서로 표시합니다.';
+   cols=['융합 마법','기본 · '+counts[0]+'승','보호막 2개 · '+counts[1]+'승','추가 적 · '+counts[2]+'승','둘 다 · '+counts[3]+'승'];
+   key=(r,i)=>i?r.boss[i-1].wins*1000-(r.boss[i-1].time??301):r.name;
+   cell=r=>first(r)+r.boss.map(t=>'<td class="'+(t.wins===4?'good':t.wins<=1?'bad':'')+'">'+t.wins+' / 4　'+(t.time===null?'—':fmt(t.time)+'초')+'<small>사망 '+t.dead+' · 초과 '+t.timeout+'</small></td>').join('');
+ }else if(tab==='cast'){
+   list=fus.filter(r=>r.boss[0].hold);
+   const totals=i=>list.reduce((s,r)=>s+r.boss[i].hold.wins,0);
+   const normal=i=>list.reduce((s,r)=>s+r.boss[i].wins,0);
+   $('summary').textContent='버튼을 계속 눌렀을 때　기본 '+normal(0)+' → '+totals(0)+'승　/　복합 '+normal(3)+' → '+totals(3)+'승　(각 180전)';
+   $('desc').textContent='융합 45종 모두 봇의 이동과 조준 규칙을 유지하고 시전 버튼만 계속 누르게 했습니다. 공격 시점이 달라지면 적 위치와 이후 이동도 바뀔 수 있습니다.';
+   $('info').textContent='조건별 4판의 승리 수, 이긴 판의 시간 중앙값, 전체 분당 시전 횟수 중앙값입니다. 기본은 추가 적·보호막이 없는 시험, 복합은 둘 다 있는 시험입니다.';
+   cols=['융합 마법','기본 · 봇 판단','기본 · 계속 누름','복합 · 봇 판단','복합 · 계속 누름'];
+   const series=r=>[r.boss[0],r.boss[0].hold,r.boss[3],r.boss[3].hold];
+   key=(r,i)=>i?series(r)[i-1].wins*1000-(series(r)[i-1].time??301):r.name;
+   cell=r=>first(r)+series(r).map(t=>'<td>'+t.wins+' / 4　'+(t.time===null?'—':fmt(t.time)+'초')+'<small>'+fmt(t.casts)+'회/분</small></td>').join('');
+ }else if(duo){
+   const i=$('enc').selectedIndex,n=[2,3,1][i];
+   list=pairRows.map(r=>({name:r.a+' + '+r.b,aName:r.a,bName:r.b,...r.values[i]}));
+   $('summary').textContent='마법 조합 '+pairRows.length+'개 · '+['초당 처치 수','초당 제거한 체력 비율','보스 DPS'][i];
+   $('desc').textContent='두 장착 순서의 평균에서 같은 시드의 더 강한 단독 기록을 뺀 뒤 중앙값을 구했습니다. 양수는 함께 썼을 때의 개선입니다. 마나를 공유하므로 순서에 따라 결과가 달라집니다.';
+   $('info').textContent='일반 마법은 Lv.5입니다. 두 마법의 투자 비용과 슬롯 수가 달라서 증가량만으로 조합의 가성비나 고유 시너지를 판정할 수 없습니다.';
+   cols=['A + B','A 단독','B 단독','A 먼저','B 먼저','단독 대비','개선 시드'];
+   key=(r,i)=>[r.name,r.a,r.b,r.ab,r.ba,r.delta,r.wins/r.n][i];
+   cell=r=>'<td>'+spellButton(byName.get(r.aName))+' + '+spellButton(byName.get(r.bName))+'</td>'+[r.a,r.b,r.ab,r.ba].map(x=>'<td>'+fmt(x,n)+'</td>').join('')+'<td class="'+(r.delta>0?'good':r.delta<0?'bad':'')+'">'+sign(r.delta,n)+'</td><td>'+r.wins+' / '+r.n+'</td>';
+ }else{
+   list=fus;
+   $('summary').textContent='원거리 적 12마리 · 20초간 제자리 방어';
+   $('desc').textContent='세 방향에서 공격하는 저주 정령을 매초 12마리까지 보충합니다. 처치, 방해, 투사체 차단 등으로 피한 피해를 합산합니다. 마법을 쓰지 않았을 때 피해 중앙값은 '+fmt(data.refDamage)+' HP입니다.';
+   $('info').textContent='같은 시드의 무시전 대비 피해 감소율, 회복, 처치 수 각각의 중앙값입니다. 회복 구슬을 제외하고 매 프레임 체력을 절반으로 맞췄습니다. 음수는 무시전보다 피해를 더 받은 경우입니다. 적이 다시 등장하는 시점과 피격 후 무적 시간도 영향을 줍니다.';
+   cols=['융합 마법','받은 피해','피해 감소율','회복량','처치 수'];
+   key=(r,i)=>[r.name,r.def.taken,r.def.reduction,r.def.heal,r.def.kills][i];
+   cell=r=>first(r)+'<td>'+fmt(r.def.taken)+' HP</td><td>'+fmt(r.def.reduction)+'%</td><td class="'+(r.def.heal>0?'good':'')+'">'+fmt(r.def.heal)+' HP</td><td>'+fmt(r.def.kills)+'마리</td>';
+ }
+ const q=$('search').value.replaceAll(' ','');
+ const shown=list.filter(r=>(r.name+(r.group==='fus'?' '+formula(r):'')).replaceAll(' ','').includes(q)).sort((a,b)=>{
+   const x=key(a,sort),y=key(b,sort);
+   return dir*(sort===0?x.localeCompare(y,'ko'):x-y);
+ });
+ $('count').textContent=shown.length+'개 표시';
+ const rankColumn=tab==='elements'&&sort===1||roles&&(sort===1||(mode==='rank'&&sort>=2&&sort<cols.length-1));
+ const ascending=rankColumn?-dir:dir;
+ $('head').innerHTML='<tr>'+cols.map((c,i)=>{
+   if(roles&&i===cols.length-1){
+     return '<th class="tally">'+['강세','약세'].map((title,j)=>'<button class="'+(j?'down':'up')+'" data-column="'+(i+j)+'">'+title+(sort===i+j?(dir===1?' ↑':' ↓'):'')+'</button>').join('')+'</th>';
+   }
+   const weight=roles&&i>=2&&i<cols.length-1?'<small>'+data.overallWeights[i-2]+'%</small>':'';
+   return '<th'+(roles&&i===1?' class="overall"':'')+(i===sort?' aria-sort="'+(ascending===1?'ascending':'descending')+'"':'')+'><button data-column="'+i+'">'+c+(i===sort?(ascending===1?' ↑':' ↓'):'')+weight+'</button></th>';
+ }).join('')+'</tr>';
+ $('body').innerHTML=shown.map(r=>'<tr>'+cell(r)+'</tr>').join('')||'<tr><td colspan="'+cols.length+'">검색 결과가 없습니다.</td></tr>';
+ for(const tr of $('body').rows)for(const td of tr.cells)td.dataset.label=cols[td.cellIndex];
+ if(picked)markSelection();
+}
+function reset(){
+ dismiss(false);
+ sort={roles:1,elements:1,boss:4,cast:2,pairs:5,def:2}[tab];dir=-1;
+ $('search').value='';$('search').placeholder=tab==='elements'?'속성명 검색':'마법명 · 재료 검색';render();document.querySelector('.wrap').scrollTo(0,0);
+}
+$('tabs').onclick=e=>{if(e.target.tagName==='BUTTON'){tab=e.target.value;if(tab==='roles'){$('element').value='';$('filter').value=''}reset()}};
+$('head').onclick=e=>{const btn=e.target.closest('button');if(btn){const k=+btn.dataset.column;dir=sort===k?-dir:k===0?1:-1;sort=k;render()}};
+$('tier').onchange=()=>{$('element').value='';reset()};
+$('element').onchange=()=>pickElement($('element').value);
+$('filter').onchange=$('search').oninput=()=>{dismiss(false);render()};
+$('enc').onchange=$('mode').onchange=render;
+reset();
+const initial=byId.get(location.hash.slice(1));
+if(initial){
+ $('tier').value=initial.group;reset();
+ const opener=[...$('body').querySelectorAll('[data-spell]')].find(el=>el.dataset.spell===initial.id);
+ if(opener){opener.scrollIntoView({block:'center'});opener.click()}
+}
+</script></html>

@@ -3,7 +3,10 @@ import './screens.css';
 import type { ScreenId } from '../types';
 import type { ScreenFactory } from './types';
 import { titleScreen, seedScreen } from './title';
+import { sanctuaryScreen, facilitiesScreen } from './sanctuary';
 import { characterScreen, difficultyScreen, briefingScreen } from './runSetup';
+import { starterScreen } from './starter';
+import { researchScreen } from './research';
 import { pauseScreen, settingsScreen } from './pause';
 import { spellCodexScreen, monsterCodexScreen, recordsScreen } from './codex';
 import { gameoverScreen, victoryScreen, resultsScreen } from './end';
@@ -14,10 +17,14 @@ export type { ScreenCtx, Screen, ScreenFactory, RunContext, EndInfo } from './ty
 
 export const SCREENS: Partial<Record<ScreenId, ScreenFactory>> = {
   title: titleScreen,
+  sanctuary: sanctuaryScreen,
+  facilities: facilitiesScreen,
   seed: seedScreen,
   character: characterScreen,
   difficulty: difficultyScreen,
   briefing: briefingScreen,
+  starter: starterScreen,
+  research: researchScreen,
   pause: pauseScreen,
   settings: settingsScreen,
   spellCodex: spellCodexScreen,

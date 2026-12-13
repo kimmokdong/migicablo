@@ -12,7 +12,7 @@
 // | ranged (hexwisp)     | 0 move/strafe · 1 aim                 | aim timer           | aim dir (unit)     | –          | strafe sign  |
 // | defender (bulwark,   | 0                                     | –                   | –                  | –          | –            |
 // |  geode)              |                                       |                     |                    |            |              |
-// | warden (mini-boss)   | 0 chase · 1 slam wind-up              | wind-up timer       | –                  | –          | –            |
+// | warden (mini-boss)   | 0 chase · 1 ring · 2 aim · 3 dash · 4 rupture | state timer | dash dir (unit)    | next move  | combo stage  |
 // | summoner (broodrift) | 0 move · 1 summon wind-up             | wind-up timer       | summon centre      | –          | strafe sign  |
 // | support (bloomwisp,  | 0 (pulses on aiCd)                    | –                   | –                  | –          | strafe sign  |
 // |  prismCore)          |                                       |                     |                    |            |              |
@@ -34,7 +34,7 @@
 
 import { ENEMY_AI, ENEMY_INDEX, ENEMY_TYPES, MUTATION_PARAMS } from '../data/enemies';
 import { BALANCE } from '../data/balance';
-import { HOSTILE } from '../data/director';
+import { HOSTILE, OBJECTIVES } from '../data/director';
 import { MutationFlag } from '../data/defs';
 import { EnemyState } from './api';
 import type { SimCtx } from './ctx';
@@ -44,9 +44,9 @@ import { sampleFlow } from './flowfield';
 import { damagePlayer } from './player';
 import { alliesOf, allyAggro } from './allies';
 import { groundY, isWalkable, lineOfSight } from './worldQuery';
-import { Walk, walkAt } from '../world/types';
+import { Walk, walkAt, type Poi } from '../world/types';
 import {
-  DK_CONTACT, DK_PROJECTILE, FU_BEAM, FU_BOLT, FU_RING, spawnSupportLink, spawnTelegraph, spawnZone,
+  DK_CONTACT, DK_PROJECTILE, FU_BEAM, FU_BOLT, FU_RING, FU_SUMMON, spawnSupportLink, spawnTelegraph, spawnZone,
 } from './hostile';
 
 const B_CHASE = 0, B_CHARGE = 1, B_RANGED = 2, B_DEFEND = 3, B_SUMMON = 4, B_HEAL = 5, B_PRISM = 6, B_ZONE = 7,
@@ -108,6 +108,7 @@ function cancelWindup(e: EnemyW2, i: number, beh: number): void {
     if (e.aiState[i] === 1) { e.aiState[i] = 3; e.aiT[i] = ENEMY_TYPES[e.type[i]].params.recovery * 0.6; }
   } else if (e.aiState[i] !== 0) {
     e.aiState[i] = 0;
+    if (beh === B_WARDEN) e.aiB[i] = 0;
     if (e.aiCd[i] < 0.6) e.aiCd[i] = 0.6;
   }
 }
@@ -125,7 +126,7 @@ export function updateEnemyAI(ctx: SimCtx): void {
   const blindT = (ctx.enemies as unknown as { blindT?: Float32Array }).blindT;
   const stasisT = (ctx.enemies as unknown as { stasisT?: Float32Array }).stasisT;
   // M5c: Fear (flee the player), Dazzle (half attack speed), slick ice (velocity carries), allied units (taunt)
-  const sx = ctx.enemies as unknown as { fearT: Float32Array; dazzleT: Float32Array; slickT: Float32Array };
+  const sx = ctx.enemies as unknown as { fearT: Float32Array; dazzleT: Float32Array; slickT: Float32Array; graveUntil: Float32Array };
   const fearT = sx.fearT, dazzleT = sx.dazzleT, slickT = sx.slickT;
   const allies = alliesOf(ctx);
 
@@ -134,8 +135,22 @@ export function updateEnemyAI(ctx: SimCtx): void {
     if (st === EnemyState.Dying) continue;
     if (st === EnemyState.Spawning || (e.flags[i] & (EF.Falling | EF.Sunk))) { e.wantVx[i] = 0; e.wantVz[i] = 0; e.attack[i] = 0; continue; }
     // M5b stasisHex: time stopped — no movement, no attacks, no contact damage
-    if (stasisT && stasisT[i] > 0) { e.wantVx[i] = 0; e.wantVz[i] = 0; e.attack[i] = 0; continue; }
+    if (stasisT && stasisT[i] > 0) {
+      setWant(e, i, 0, 0); e.attack[i] = 0;
+      if (e.type[i] === ENEMY_INDEX.warden) cancelWindup(e, i, B_WARDEN);
+      continue;
+    }
     const t = e.type[i], def = ENEMY_TYPES[t], beh = BEH[t], p = def.params;
+    // 손아귀에 끌려 들어간 적은 공격과 접촉 피해만 멈추고, 다른 주문의 표적으로는 남는다.
+    if (sx.graveUntil?.[i] > now) {
+      setWant(e, i, 0, 0); cancelWindup(e, i, beh); continue;
+    }
+    if (e.guardPoi[i]) {
+      const home = ctx.world.pois[e.guardPoi[i] - 1];
+      if ((px - home.x) ** 2 + (pz - home.z) ** 2 > OBJECTIVES.guardLeash ** 2) {
+        setWant(e, i, 0, 0); cancelWindup(e, i, beh); continue;
+      }
+    }
     const floating = (e.flags[i] & EF.Floating) !== 0;
     if (e.aiCd[i] > 0) e.aiCd[i] -= dazzleT && dazzleT[i] > 0 ? dt * 0.5 : dt;
 
@@ -157,6 +172,8 @@ export function updateEnemyAI(ctx: SimCtx): void {
 
     if (mut) mutationTick(ctx, e, i, mut);
 
+    // dev `dummies` (spell gallery only; undefined in a normal run): stand still, never attack — knockback / pull still move it
+    if (ctx.dev.dummies && beh !== B_BOSS && !ctx.enemies.ally?.[i]) { setWant(e, i, 0, 0); cancelWindup(e, i, beh); continue; }
     const disabled = e.frozenT[i] > 0 || e.staggerT[i] > 0;
     if (disabled) {
       if (beh !== B_BOSS) setWant(e, i, 0, 0);
@@ -242,7 +259,7 @@ export function updateEnemyAI(ctx: SimCtx): void {
       const r = e.radius[i] + PR + 0.05;
       if (pd2 < r * r) {
         contactChecked = true;
-        if (damagePlayer(ctx, e.contactDmg[i] * e.dmgMul[i], undefined, e.x[i], e.z[i], 'contact') && (mut & MutationFlag.frostCore)) {
+        if (damagePlayer(ctx, e.contactDmg[i] * e.dmgMul[i], undefined, e.x[i], e.z[i], 'contact', e.id[i]) && (mut & MutationFlag.frostCore)) {
           dir.playerChillT = Math.max(dir.playerChillT, MP.frostCore.duration);
         }
       }
@@ -334,23 +351,138 @@ function ranged(ctx: SimCtx, e: EnemyW2, i: number, floating: boolean, spd: numb
   });
 }
 
+const W_RING = 1, W_AIM = 2, W_DASH = 3, W_RUPTURE = 4, W_SEAL = 5;
+const W_ROTATION = [W_RING, W_AIM, W_RING, W_RUPTURE] as const;
+
+// 감시자의 원형 공격 차례만 전장별로 바꾼다. 파괴·결빙으로 표적이 사라져도 그 차례를 소모한다.
+function sealAttack(ctx: SimCtx, e: EnemyW2, i: number, poi: Poi): void {
+  const { kind, yaw } = poi.arena!;
+  const base = { ownerIdx: i, ownerStates: 1 << W_SEAL, dmgKind: DK_CONTACT };
+  const x = e.x[i], z = e.z[i], dmg = ENEMY_TYPES[e.type[i]].params.damage * e.dmgMul[i];
+  let warn = 1.1;
+  if (kind === 'plaza') {
+    const count = Math.min(3, 5 - e.summonCount[i]);
+    for (let j = 0; j < count; j++) {
+      const a = yaw + (j * 2 + e.aiA[i] / 2) * Math.PI / 3;
+      const sx = poi.x + Math.sin(a) * 7.5, sz = poi.z + Math.cos(a) * 7.5;
+      if (!isWalkable(ctx, sx, sz, false)) continue;
+      spawnTelegraph(ctx, { ...base, kind: 'telegraphCircle', x: sx, z: sz, radius: 1.3, warn, follow: FU_SUMMON });
+    }
+  } else if (kind === 'pass') {
+    warn = 0.85;
+    spawnTelegraph(ctx, { ...base, kind: 'telegraphCircle', x, z, radius: 4.2, warn, dmg, element: 'earth' });
+  } else {
+    let targets = 0;
+    for (let j = 0; j < ctx.env.count; j++) {
+      const o = ctx.env.objs[j];
+      if (o.dynamic || !o.alive || o.consumed > 0 || (o.x - poi.x) ** 2 + (o.z - poi.z) ** 2 > 81) continue;
+      if (kind === 'flood' && o.kind === 'puddle' && o.stateKind !== 'puddleFreeze') {
+        warn = 0.95 + targets++ * 0.28;
+        spawnTelegraph(ctx, { ...base, kind: 'telegraphCircle', x: o.x, z: o.z, radius: o.r, warn,
+          dmg: dmg * 0.8, element: 'water', sourceEnv: j });
+      } else if (kind === 'prism' && o.kind === 'crystal') {
+        // 두 구간 모두 예고 시점의 위치로 고정한다.
+        const beam = (ax: number, az: number, bx: number, bz: number, extra: number) => {
+          const len = Math.hypot(bx - ax, bz - az);
+          if (len < 0.01) return;
+          spawnTelegraph(ctx, { ...base, kind: 'telegraphLine', x: ax, z: az, dx: (bx - ax) / len, dz: (bz - az) / len,
+            radius: 0.6, length: len + extra, warn, follow: FU_BEAM, followLife: 0.3, followDmg: dmg * 0.75,
+            element: 'light', sourceEnv: j });
+        };
+        beam(x, z, o.x, o.z, 0);
+        beam(o.x, o.z, ctx.player.x, ctx.player.z, 4);
+        if (++targets === 2) break;
+      }
+    }
+  }
+  e.aiState[i] = W_SEAL; e.aiT[i] = e.aiX[i] = warn;
+}
+
+// aiB: 첫 공격 전/연계 종료(0), 연계 가능(1), 후속 공격 대기·시전 중(2).
 function warden(ctx: SimCtx, e: EnemyW2, i: number, floating: boolean, spd: number, ux: number, uz: number, dist: number): void {
-  const p = ENEMY_TYPES[e.type[i]].params;
-  if (e.aiState[i] === 1) {
-    setWant(e, i, 0, 0);
+  const p = ENEMY_TYPES[e.type[i]].params, state = e.aiState[i], seal = (e.flags[i] & EF.Seal) !== 0;
+  const ruptureTime = p.ruptureWarning + 2 * p.ruptureInterval;
+  const k = e.sealPoi[i] - 1;
+  const poi = k >= 0 && ctx.pois.progress[k] < OBJECTIVES.sealSeconds ? ctx.world.pois[k] : undefined;
+  const signature = W_ROTATION[e.aiA[i]] === W_RING && poi?.arena &&
+    (ctx.player.x - poi.x) ** 2 + (ctx.player.z - poi.z) ** 2 <= 14 ** 2 ? poi.arena.kind : undefined;
+  if (state !== 0) {
+    if (state === W_DASH) {
+      // 일반 이동 판정으로 벽·절벽·감속을 적용한다. 돌진 피해도 기존 접촉 피해 한 종류만 쓴다.
+      const speed = Math.min(p.dashSpeed, e.aiT[i] * p.dashSpeed / ctx.dt);
+      setWant(e, i, e.aiX[i] * speed, e.aiZ[i] * speed);
+    } else {
+      setWant(e, i, 0, 0);
+      if (state === W_AIM && e.kx[i] ** 2 + e.kz[i] ** 2 > ENEMY_AI.minKnockbackInterrupt ** 2) {
+        cancelWindup(e, i, B_WARDEN);
+        return;
+      }
+      const duration = state === W_SEAL ? e.aiX[i] : state === W_RING ? p.warning : state === W_AIM ? p.chargeWarning : ruptureTime;
+      e.attack[i] = Math.min(1, 1 - (e.aiT[i] - ctx.dt) / duration);
+    }
     e.aiT[i] -= ctx.dt;
-    e.attack[i] = Math.min(1, 1 - e.aiT[i] / p.warning);
-    if (e.aiT[i] <= 0) { e.aiState[i] = 0; e.attack[i] = 0; e.aiCd[i] = p.cooldown; }
+    if (e.aiT[i] > 1e-6) return;
+    if (state === W_AIM) {
+      e.aiState[i] = W_DASH; e.aiT[i] = p.distance / p.dashSpeed;
+      return;
+    }
+    if (state === W_DASH && signature === 'pass') {
+      setWant(e, i, 0, 0);
+      sealAttack(ctx, e, i, poi!);
+      return;
+    }
+    e.aiState[i] = 0; e.attack[i] = 0;
+    e.aiA[i] = (e.aiA[i] + 1) % W_ROTATION.length;
+    e.aiB[i] = e.aiB[i] === 2 ? 0 : 1;
+    e.aiCd[i] = seal ? p.sealCooldown : p.cooldown;
     return;
   }
-  chase(ctx, e, i, floating, spd, ux, uz);
-  if (e.aiCd[i] <= 0 && dist <= p.range) {
-    e.aiState[i] = 1; e.aiT[i] = p.warning;
+
+  // 회복 중 절반을 넘겨 깎아도 연계한다. 두 번째 공격 뒤에는 반드시 정상 재사용 시간을 둔다.
+  if (e.aiB[i] === 1 && e.hp[i] <= e.maxHp[i] * p.comboHp) {
+    e.aiB[i] = 2;
+    e.aiCd[i] = Math.min(e.aiCd[i], seal ? p.sealComboDelay : p.comboDelay);
+  }
+  if (e.aiCd[i] > 0 || dist > p.range) {
+    chase(ctx, e, i, floating, spd, ux, uz);
+    return;
+  }
+  setWant(e, i, 0, 0);
+  if (dist > 1e-4) e.yaw[i] = Math.atan2(ux, uz);
+  const move = signature === 'pass' ? W_AIM : W_ROTATION[e.aiA[i]];
+  if (signature && signature !== 'rift' && !(signature === 'pass' && dist > e.radius[i] + PR)) {
+    sealAttack(ctx, e, i, poi!);
+    return;
+  }
+  if (move === W_RING) {
+    e.aiState[i] = W_RING; e.aiT[i] = p.warning;
     const f = spawnTelegraph(ctx, {
       kind: 'telegraphRing', x: e.x[i], z: e.z[i], radius: p.radius, warn: p.warning, ownerIdx: i, ownerStates: S1,
-      dmgKind: DK_CONTACT, follow: FU_RING, followLife: p.life, followDmg: p.damage * e.dmgMul[i], element: 'earth',
+      dmgKind: DK_CONTACT, follow: FU_RING, followLife: p.life, followDmg: p.damage * e.dmgMul[i] * (signature === 'rift' ? 0.8 : 1),
+      element: signature === 'rift' ? 'wind' : 'earth', followExtra: signature === 'rift' ? 2.6 : 0,
     });
-    if (f) f.data[0] = p.width;   // ring band width; data[1..2] = 0 → no gaps
+    if (f) f.data[0] = p.width;
+  } else if (move === W_AIM && dist > e.radius[i] + PR) {
+    // 예고한 방향을 고정한다. 예고를 생성하지 못한 경우 보이지 않는 돌진을 금지한다.
+    const line = spawnTelegraph(ctx, {
+      kind: 'telegraphLine', x: e.x[i], z: e.z[i], dx: ux, dz: uz, radius: e.radius[i], length: p.distance,
+      warn: p.chargeWarning, ownerIdx: i, ownerStates: 1 << W_AIM, dmgKind: DK_CONTACT,
+    });
+    if (!line) { e.aiCd[i] = 0.5; return; }
+    e.aiState[i] = W_AIM; e.aiT[i] = p.chargeWarning; e.aiX[i] = ux; e.aiZ[i] = uz;
+  } else {
+    // 밀착 시에도 즉시 돌진하지 않는다. 시전 시점의 표적과 양옆을 한꺼번에 예고한다.
+    e.aiState[i] = W_RUPTURE; e.aiT[i] = ruptureTime;
+    const x = e.x[i] + ux * dist, z = e.z[i] + uz * dist;
+    const sideX = dist > 1e-4 ? -uz : 1, sideZ = dist > 1e-4 ? ux : 0;
+    for (let j = 0; j < 3; j++) {
+      const offset = j === 0 ? 0 : j === 1 ? p.ruptureSpacing : -p.ruptureSpacing;
+      spawnTelegraph(ctx, {
+        kind: 'telegraphCircle', x: x + sideX * offset, z: z + sideZ * offset, radius: p.ruptureRadius,
+        warn: p.ruptureWarning + j * p.ruptureInterval, ownerIdx: i, ownerStates: 1 << W_RUPTURE,
+        dmgKind: DK_CONTACT, dmg: p.damage * e.dmgMul[i], element: 'earth',
+      });
+    }
   }
 }
 

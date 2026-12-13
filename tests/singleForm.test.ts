@@ -10,6 +10,7 @@ import { SPELLS, EVOLUTIONS, FUSIONS } from '../src/data/spells';
 import { levelUpCandidates } from '../src/sim/offers';
 import { statusColumns } from '../src/sim/statuses';
 import { levelUpSpell } from '../src/sim/spells';
+import { summonGuide } from '../src/ui/gallery/summons';
 
 function mk(seed: string, spells: Array<{ id: string; level: number }>): Sim {
   return createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true, startSpells: spells } });
@@ -23,6 +24,21 @@ function run(sim: Sim, input: InputState, steps: number): SimEvent[] {
   return ev;
 }
 const slotOf = (sim: Sim, id: string) => sim.player.spells.findIndex(v => v.id === id);
+
+test('전시장의 소환물 설명은 시연 레벨에 맞고 소환수와 설치물의 수치가 빠지지 않는다', () => {
+  for (const d of Object.values(SPELLS)) {
+    for (let level = 1; level <= d.levels.length; level++) {
+      const guide = summonGuide(d.id, level);
+      if (d.tags?.some(tag => tag === 'summon' || tag === 'construct')) assert.ok(guide, d.id);
+      if (d.id === 'umbralField' || d.id === 'stoneSpires') assert.equal(!!guide, level >= 3);
+      if (!guide) continue;
+      assert.equal(!!guide.taunt, !!d.tags?.includes('ally'), d.id);
+      assert.doesNotMatch(guide.rows.flat().join(' '), /undefined|NaN|null/, d.id);
+    }
+  }
+  assert.equal(summonGuide('stoneSpires', 4)?.rows.length, 1);
+  assert.equal(summonGuide('stoneSpires', 5)?.rows.length, 2);
+});
 
 test('every evolved and fused spell is one complete form listing all three old level lines', () => {
   const ids = [...EVOLUTIONS.map(e => e.to), ...Object.values(FUSIONS).map(f => f.result)];

@@ -1,6 +1,6 @@
 // Stage e — POIs. Seal nodes are chosen on the real walk grid (geodesic distance from the start): 5 seals on distinct
 // landmarks, nearest 60–110 m, farthest ≥ 180 m when the world allows, spread over islands / terrain kinds. Then the
-// Core, a chest/altar within ~40 m of the start, chests (some guarded), elemental altars from the run's pool,
+// Core, a single chest 30–40 m of the start, chests (some guarded), elemental altars from the run's pool,
 // crucibles (far, guarded), cursed altars, springs, tablets and resonance crystals. Each POI gets its landmark module.
 import type { Rng } from '../../core/rng';
 import type { ElementId } from '../../data/elements';
@@ -10,6 +10,7 @@ import { PI, TAU, dcos, dsin, len, yawTo } from './dmath';
 import { geodesic, nearestCell } from './grid';
 import type { GNode, Gen } from './plan';
 import { keepDisc, place } from './placer';
+import { rollRewardCounts, type RewardKind } from './rolls';
 
 export function hAt(g: Gen, x: number, z: number): number {
   const s = g.s; let fx = x + g.half, fz = z + g.half;
@@ -76,6 +77,38 @@ export function chooseSeals(g: Gen, rng: Rng, ctx: PoiContext): number[] {
   return best.map((s) => s.id);
 }
 
+export const FIRST_CHEST = { min: 30, max: 40 };
+export const REWARD_GAP: Record<RewardKind, number> = {
+  chest: 25, tablet: 25, resCrystal: 25, guardedChest: 45, altar: 45, spring: 45, cursedAltar: 70, crucible: 70,
+};
+export const isMajorReward = (kind: RewardKind) => kind !== 'tablet' && kind !== 'resCrystal';
+
+interface Site { x: number; z: number; node: GNode; distance: number }
+
+/** 시작 지점 근처는 1m, 나머지는 3m 간격으로 빈 땅을 찾는다. 길과 봉인 전투 구역은 비워 둔다. */
+function rewardSites(g: Gen, ctx: PoiContext, rng: Rng): { first?: Site; sites: Site[] } {
+  const { n, half, plan } = g, start = plan.nodes[plan.start];
+  const sites: Site[] = [];
+  let first: Site | undefined, best = -Infinity;
+  for (let i = 0; i < ctx.geo.length; i++) {
+    const distance = ctx.geo[i];
+    if (!Number.isFinite(distance) || distance < FIRST_CHEST.min) continue;
+    const cx = i % n, cz = (i - cx) / n;
+    if (distance > FIRST_CHEST.max && (cx % 3 || cz % 3)) continue;
+    const x = cx + 0.5 - half, z = cz + 0.5 - half, node = plan.nodes[g.region[i]];
+    if (!node || node.role === 'core' || !clearAround(g, x, z, 2.4)) continue;
+    const radius = len(x - start.x, z - start.z);
+    if (radius > FIRST_CHEST.max && distance > FIRST_CHEST.max) {
+      sites.push({ x, z, node, distance });
+    } else if (radius >= FIRST_CHEST.min && radius <= FIRST_CHEST.max && distance <= FIRST_CHEST.max) {
+      // 장식물 때문에 실제 이동 거리가 늘어날 여유를 둔다.
+      const score = rng.next() * 4 - Math.abs(distance - 34);
+      if (score > best) { first = { x, z, node, distance }; best = score; }
+    }
+  }
+  return { first, sites };
+}
+
 export function placePois(g: Gen, rng: Rng, ctx: PoiContext, sealIds: number[], pool: ElementId[]): void {
   const { nodes } = g.plan;
   const pois = g.pois;
@@ -86,97 +119,69 @@ export function placePois(g: Gen, rng: Rng, ctx: PoiContext, sealIds: number[], 
     if (mod) place(g, rng, mod, x, z, rotY, 1, { nodeId, keepOk: 3, overlap: true, arenaOk: true, tol: 3, ground: 'any', y: p.y - 0.03 });
     return p;
   };
-  const used = new Map<number, number>();    // node → minor POI count
-  const taken: Array<[number, number, number]> = [];
-  const free = (x: number, z: number, sep: number) => taken.every(([tx, tz, r]) => len(tx - x, tz - z) >= Math.max(sep, r));
-  /** Find a spot in node `nd` between radius fractions; must be Open, off corridors/arenas, clear around. */
-  const spot = (nd: GNode, f0: number, f1: number, clear: number, sep = 7): [number, number] | null => {
-    for (let t = 0; t < 40; t++) {
-      const a = rng.range(0, TAU), r = nd.radius * (f0 + (f1 - f0) * rng.next());
-      const x = nd.x + dsin(a) * r, z = nd.z + dcos(a) * r;
-      if (!free(x, z, sep) || !clearAround(g, x, z, clear)) continue;
-      return [x, z];
-    }
-    return null;
-  };
   // start, core, seals at node centres (arenas kept clear)
   const st = nodes[g.plan.start];
-  add('start', st.x, st.z, st.linkDirs[0] ?? 0, st.id); taken.push([st.x, st.z, 13.5]);
+  add('start', st.x, st.z, st.linkDirs[0] ?? 0, st.id);
   keepDisc(g, st.x, st.z, 12.5, 2);
   const core = nodes[g.plan.core];
   if (core) {
     keepDisc(g, core.x, core.z, Math.min(core.radius - 2, 15), 2);
     add('core', core.x, core.z, yawTo(st.x - core.x, st.z - core.z), core.id, { data: { arena: Math.round(Math.min(core.radius - 2, 15)) } });
-    taken.push([core.x, core.z, 16]);
   }
   sealIds.forEach((id, k) => {
     const nd = nodes[id];
     keepDisc(g, nd.x, nd.z, 10, 2);
     add('seal', nd.x, nd.z, yawTo(st.x - nd.x, st.z - nd.z), id, { data: { order: k, ring: 9 } });
-    taken.push([nd.x, nd.z, 11.5]);
   });
-  const byDist = nodes.filter((nd) => Number.isFinite(ctx.nodeDist[nd.id])).sort((a, b) => ctx.nodeDist[a.id] - ctx.nodeDist[b.id] || a.id - b.id);
-  const minorOk = (nd: GNode, cap = 2) => (used.get(nd.id) ?? 0) < cap && nd.role !== 'core';
-  const put = (kind: PoiKind, nd: GNode, extra: Partial<Poi> = {}, f0 = 0.25, f1 = 0.85): boolean => {
-    const centred = nd.role === '' || nd.role === 'secret';
-    const p = spot(nd, centred ? f0 : Math.max(f0, 0.62), f1, kind === 'crucible' ? 4.2 : 2.4, kind === 'crucible' ? 10 : 7);
-    if (!p) return false;
-    add(kind, p[0], p[1], yawTo(nd.x - p[0], nd.z - p[1]), nd.id, extra);
-    taken.push([p[0], p[1], kind === 'crucible' ? 10 : 7]);
-    keepDisc(g, p[0], p[1], kind === 'crucible' ? 5 : 2.6, 2);
-    used.set(nd.id, (used.get(nd.id) ?? 0) + 1);
-    return true;
+  const counts = rollRewardCounts(g.seed), elems = rng.shuffle([...pool]);
+  const { first, sites } = rewardSites(g, ctx, rng);
+  const occupied = new Set<number>();
+  const rewards: Array<{ kind: RewardKind; x: number; z: number }> = [];
+  const put = (kind: RewardKind, site: Site, index: number) => {
+    const { x, z, node } = site;
+    const extra: Partial<Poi> = {};
+    if (kind === 'altar') extra.element = elems[index];
+    if (kind === 'guardedChest' || kind === 'altar' || kind === 'cursedAltar' || kind === 'crucible') extra.data = { guarded: 1 };
+    if (kind === 'tablet') extra.data = { lore: index };
+    add(kind, x, z, yawTo(node.x - x, node.z - z), node.id, extra);
+    keepDisc(g, x, z, kind === 'crucible' ? 5 : 2.6, 2);
+    rewards.push({ kind, x, z });
+    if (isMajorReward(kind)) occupied.add(node.id);
   };
-  /** Spread pick: node far from the given points, within a distance window. */
-  const spread = (lo: number, hi: number, pref: (nd: GNode) => number, cap = 2): GNode | undefined => {
-    let best: GNode | undefined, bs = -1e9;
-    for (const nd of byDist) {
-      const d = ctx.nodeDist[nd.id]; if (d < lo || d > hi || !minorOk(nd, cap)) continue;
-      let m = 1e9; for (const [tx, tz] of taken) m = Math.min(m, len(tx - nd.x, tz - nd.z));
-      const s = Math.min(m, 60) + pref(nd) * 12 + rng.next() * 6;
-      if (s > bs) { bs = s; best = nd; }
-    }
-    return best;
-  };
-  // 1) early reward: chest (or altar) within ~40 m of the start
-  const nearStart = st.radius + 4 <= 40 ? st : undefined;
-  let early = false;
-  if (nearStart) {
-    for (let t = 0; t < 30 && !early; t++) {
-      const a = rng.range(0, TAU), r = rng.range(13.2, Math.max(13.4, st.radius + 1));
-      const x = st.x + dsin(a) * r, z = st.z + dcos(a) * r;
-      if (!free(x, z, 6) || !clearAround(g, x, z, 2.2)) continue;
-      add('chest', x, z, yawTo(st.x - x, st.z - z), st.id); taken.push([x, z, 7]); keepDisc(g, x, z, 2.6, 2); early = true;
+  if (first) put('chest', first, 0);
+  // 넓은 공간이 필요한 희귀 보상부터 배치한다. 석판과 수정은 주요 보상과 구역을 공유할 수 있다.
+  const order: RewardKind[] = ['crucible', 'cursedAltar', 'guardedChest', 'altar', 'spring', 'chest', 'tablet', 'resCrystal'];
+  for (const kind of order) {
+    for (let k = kind === 'chest' ? 1 : 0; k < counts[kind]; k++) {
+      let best: Site | undefined, score = -Infinity;
+      candidate: for (const site of sites) {
+        const { x, z, node, distance } = site;
+        if (isMajorReward(kind) && occupied.has(node.id)) continue;
+        if (kind === 'crucible' && !clearAround(g, x, z, 4.2)) continue;
+        let gap = 80;
+        for (const p of rewards) {
+          const d = len(x - p.x, z - p.z);
+          if (d < Math.min(REWARD_GAP[kind], REWARD_GAP[p.kind])) continue candidate;
+          gap = Math.min(gap, d);
+        }
+        // 분산을 기본으로 하되 도가니는 먼 곳, 첫 샘은 초중반, 일반 상자는 비밀 구역을 선호한다.
+        let s = gap + rng.next() * 20;
+        if (kind === 'crucible') s += Math.min(distance, 250) * 0.5;
+        if (kind === 'guardedChest' && distance < 90) s -= 60;
+        if (kind === 'cursedAltar' && distance < 60) s -= 60;
+        if (kind === 'altar' && distance > 170) s -= 40;
+        if (kind === 'spring' && k === 0 && distance >= 60 && distance <= 130) s += 60;
+        if (node.role === 'secret') s += kind === 'chest' ? 80 : -20;
+        if (node.role === 'seal') s -= 12;
+        if (kind === 'altar' && ['temple', 'terrace', 'highland'].includes(node.kind)) s += 12;
+        if (kind === 'tablet' && ['ruinPlaza', 'temple', 'colonnade'].includes(node.kind)) s += 12;
+        if (kind === 'resCrystal' && node.kind === 'crystalField') s += 15;
+        if (s > score) { score = s; best = site; }
+      }
+      if (!best) break; // 수량이 모자라면 검증 단계에서 같은 수량으로 재배치
+      put(kind, best, k);
     }
   }
-  if (!early) for (const nd of byDist) { if (ctx.nodeDist[nd.id] > 40 || nd.id === st.id) continue; if (put('chest', nd)) { early = true; break; } }
-  // 2) secret nodes always hide a chest
-  for (const nd of nodes) if (nd.role === 'secret') put('chest', nd, {}, 0, 0.45);
-  // 3) chests (some guarded)
-  const nChest = rng.int(6, 9), nGuard = rng.int(2, 3);
-  let chests = pois.filter((p) => p.kind === 'chest').length, guards = 0;
-  for (let t = 0; t < 30 && guards < nGuard; t++) { const nd = spread(90, 1e9, (x) => (x.role === 'seal' ? -1 : 0.4)); if (!nd || !put('guardedChest', nd, { data: { guarded: 1 } })) break; guards++; }
-  for (let t = 0; t < 40 && chests + guards < nChest; t++) { const nd = spread(28, 1e9, (x) => (x.kind === 'ruinPlaza' || x.kind === 'basin' ? 0.5 : 0)); if (!nd) break; if (put('chest', nd)) chests++; }
-  // 4) elemental altars (distinct pool elements)
-  const elems = rng.shuffle([...pool]), nAltar = rng.int(3, 4);
-  for (let k = 0, t = 0; k < nAltar && t < 20; t++) {
-    const nd = spread(30, 170, (x) => (x.kind === 'temple' || x.kind === 'terrace' || x.kind === 'highland' ? 1 : 0)); if (!nd) break;
-    if (put('altar', nd, { element: elems[k % elems.length] })) k++;
-  }
-  // 5) crucibles: far (top third of distances), guarded
-  const far = [...byDist].map((nd) => ctx.nodeDist[nd.id]).filter(Number.isFinite);
-  const farCut = far.length ? far[Math.floor(far.length * 0.62)] : 120;
-  const nCru = rng.int(1, 2);
-  for (let k = 0, t = 0; k < nCru && t < 12; t++) { const nd = spread(Math.max(110, farCut), 1e9, (x) => (x.role === 'seal' ? -1 : 0), 1) ?? spread(farCut * 0.8, 1e9, () => 0, 1); if (!nd) break; if (put('crucible', nd, { data: { guarded: 1 } }, 0, 0.7)) k++; }
-  // 6) cursed altars, springs, tablets, resonance crystals
-  const nCur = rng.int(1, 2);
-  for (let k = 0, t = 0; k < nCur && t < 10; t++) { const nd = spread(60, 1e9, (x) => (x.kind === 'basin' || x.kind === 'highland' || x.kind === 'secret' ? 1 : 0)); if (!nd) break; if (put('cursedAltar', nd)) k++; }
-  const nSpring = rng.int(2, 3);
-  for (let k = 0, t = 0; k < nSpring && t < 10; t++) { const nd = k === 0 ? spread(60, 130, () => 0) ?? spread(30, 1e9, () => 0) : spread(40, 1e9, (x) => (x.kind === 'shallows' ? 1 : 0)); if (!nd) break; if (put('spring', nd)) k++; }
-  const nTab = rng.int(3, 5);
-  for (let k = 0, t = 0; k < nTab && t < 14; t++) { const nd = spread(20, 1e9, (x) => (x.kind === 'ruinPlaza' || x.kind === 'temple' || x.kind === 'colonnade' ? 1 : 0)); if (!nd) break; if (put('tablet', nd, { data: { lore: k } })) k++; }
-  const nRes = rng.int(3, 5);
-  for (let k = 0, t = 0; k < nRes && t < 14; t++) { const nd = spread(25, 1e9, (x) => (x.kind === 'crystalField' ? 1.2 : 0)); if (!nd) break; if (put('resCrystal', nd)) k++; }
 }
 
 /** All cells within r of (x, z) are Open and unoccupied, and none are corridor / arena / deck cells. */

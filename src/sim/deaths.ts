@@ -1,4 +1,4 @@
-// [W2] Kill bookkeeping: state → Dying, kill event, XP/heal/catalyst drops (elite catalyst pity), mana gain, stats,
+// [W2] Kill bookkeeping: state → Dying, kill event, XP/heal/shard drops, mana gain, stats,
 // mutation death effects (splitting, volatile), splitter children, then ctx.hooks.onKill.
 //
 // killEnemy is the ONLY way an enemy dies (combat calls it at hp ≤ 0, movement calls it with {fell:true} when the fall
@@ -6,9 +6,7 @@
 // Drops (skipped for EF.NoXp or opts.noDrop):
 //   XP gem value = enemy xp (PickupKind.XpBig for elite ≥ 1, else Xp) at the death point, or at the last walkable
 //   ground point (safeX/safeZ) for enemies that fell off. Heal orb: LOOT.healChance (loot stream), value =
-//   LOOT.healFraction (fraction of player max HP — W1's pickup applies it). Elites (elite 1/2): catalyst with pity
-//   (chance = catalystChance + catalystGrowth × elites-without-drop; guaranteed when progress.eliteCatalystPity ≥
-//   catalystGuarantee s), shards (elite 1: LOOT.eliteShards, mini-boss: LOOT.wardenShards).
+//   LOOT.healFraction (fraction of player max HP — W1's pickup applies it). Elites (elite 1/2): shards (elite 1: LOOT.eliteShards, mini-boss: LOOT.wardenShards).
 // Mana: kills restore none (combat v3, 2026-12-12). (The ultimate charge was removed, casting model v2.)
 // Death effects (always, also for NoXp): volatile → volatileBlast telegraph; fireCore → emberZone; corrosiveHull →
 // acidPool; splitter role → children splitterlings (inherit NoXp/Summoned/Seal flags; none when the parent fell).
@@ -31,6 +29,8 @@ import { isWalkable } from './worldQuery';
 export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opts?: { noDrop?: boolean; fell?: boolean; erased?: boolean }): void {
   const e = enemyColumns(ctx.enemies);
   if (i < 0 || i >= e.count || e.state[i] === EnemyState.Dying) return;
+  // dev `undying` (spell gallery only; undefined in a normal run): a killing blow restores HP instead (dev killAll / falls still kill)
+  if (ctx.dev.undying && !opts?.noDrop && !opts?.fell && !e.ally?.[i]) { e.hp[i] = e.maxHp[i]; return; }
   const def = ENEMY_TYPES[e.type[i]];
   const fell = opts?.fell === true;
   const flags = e.flags[i], elite = e.elite[i], mut = e.mutation[i];
@@ -52,12 +52,6 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
     if (e.xp[i] > 0) spawnPickup(ctx, elite ? PickupKind.XpBig : PickupKind.Xp, x, z, e.xp[i]);
     if (loot.chance(LOOT.healChance)) spawnPickup(ctx, PickupKind.Heal, x + 0.4, z, LOOT.healFraction);
     if (elite === 1 || elite === 2) {
-      const d = ctx.director, p = ctx.progress;
-      const chance = (LOOT.catalystChance + LOOT.catalystGrowth * d.catalystMisses) * (ctx.mods.rules.has('eliteCatalystUp') ? 1.5 : 1);
-      if (p.eliteCatalystPity >= LOOT.catalystGuarantee || loot.chance(chance)) {
-        spawnPickup(ctx, PickupKind.Catalyst, x - 0.4, z, 1);
-        d.catalystMisses = 0; p.eliteCatalystPity = 0;
-      } else d.catalystMisses++;
       spawnPickup(ctx, PickupKind.Shard, x, z + 0.4, elite === 2 ? LOOT.wardenShards : LOOT.eliteShards);
     }
   }

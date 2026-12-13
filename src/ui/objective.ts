@@ -6,6 +6,8 @@
 //   done     → a short gold '봉인 해제 n/req' moment, then the panel goes away (the seals row keeps the result)
 // Idle seals have no panel (the nameplate / prompt explain them).
 import type { PoiView, SimApi } from '../sim/api';
+import type { WorldData } from '../world/types';
+import { arenaWarden } from './sealGuide';
 import type { WorldToScreen } from './damageNumbers';
 import { h, LiveText, LiveBar, LiveClass } from './dom';
 import { t } from '../i18n/index';
@@ -46,7 +48,7 @@ export class SealObjective {
   /** Re-render the emblem (painted art may have arrived). */
   refreshIcon(): void { const i = this.el.querySelector('.obj-ico'); if (i) i.innerHTML = poiEmblem('seal'); }
 
-  update(dt: number, views: readonly PoiView[], sim: SimApi, w2s: WorldToScreen | null): void {
+  update(dt: number, views: readonly PoiView[], sim: SimApi, w2s: WorldToScreen | null, world?: WorldData | null): void {
     let act: PoiView | null = null;
     for (const v of views) {
       if (v.kind !== 'seal') continue;
@@ -67,7 +69,8 @@ export class SealObjective {
       this.cls.set('on', true); this.cls.set('paused', paused); this.cls.set('done', false);
       this.title.set(t(paused ? 'objective.paused' : 'objective.channel'));
       this.time.set(t('objective.time', { cur, total }));
-      this.sub.set(t(paused ? 'objective.pausedSub' : 'objective.hold'));
+      const arena = world?.pois.find(poi => poi.id === this.activeId)?.arena;
+      this.sub.set(paused ? t('objective.pausedSub') : [t('objective.hold'), arena && arenaWarden(arena.kind)].filter(Boolean).join('  /  '));
       this.fill.set(act.progress);
       // guide arrow while outside the ring
       const d = Math.hypot(act.x - p.x, act.z - p.z);

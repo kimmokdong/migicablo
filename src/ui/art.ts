@@ -14,6 +14,12 @@ const BASE = import.meta.env.BASE_URL;
 const PRESENT = new Set(UI_FILES);
 const dir = (): string => new URL(`${BASE}assets/ui/`, document.baseURI).href;
 
+/** 실제 전시장 녹화본이 존재하는 마법만 재생한다. */
+export function spellPreviewUrl(id: string): string | null {
+  const file = `preview_${id}.webm`;
+  return PRESENT.has(file) ? dir() + file : null;
+}
+
 /** Spell ids that have a painted icon: every `spell_<id>.webp` present in public/assets/ui (from the build-time manifest),
  *  so a new icon only needs its file — no list to maintain. */
 export const SPELL_ART: ReadonlySet<string> = new Set(

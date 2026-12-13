@@ -16,6 +16,7 @@
 // Light kept moderate (a strong point light washes the enemies out).
 //   'tornadoTrail' [G]: a scorched strip segment with low flames; data[0] = 1 flaring (Lv3 expiry) → taller flames.
 //   'emberBolt' (Lv3, 8 on expiry): a glowing ember with a short flame trail and sparks; no light.
+import { sculpt } from '../core/sculpt';
 import { EntityVisual, type FxState } from '../core/visual';
 import { Geo } from '../core/geometry';
 import type { MeshFx, SurfacePreset } from '../core/meshfx';
@@ -77,7 +78,7 @@ const SKIRT_FLAME: PSpec = {
   ramp: RAMP.fire, ramp0: [0.66, 0.76], ramp1: 0.35, rampTex: 0.8, intensity: [1.8, 2.6], fadeIn: 0.2, fadeOut: 0.5, priority: 2,
 };
 const SMOKE_TOP: PSpec = {
-  blend: 'alpha', life: [1.6, 2.4], size: [1.6, 2.6], sizeEnd: [1.8, 2.4], sprite: SPRG.smoke, spin: [0.1, 0.4], speed: [0.8, 1.8], drag: 0.5, gravity: -0.8,
+  blend: 'alpha', life: [1.25, 1.9], size: [1.6, 2.6], sizeEnd: [1.5, 2.05], sprite: SPRG.smoke, spin: [0.1, 0.4], speed: [0.8, 1.8], drag: 0.5, gravity: -0.8,
   ramp: RAMP.dark, ramp0: 0.3, ramp1: 0.15, rampTex: 0.6, intensity: 1.0, alpha: [0.3, 0.45], fadeIn: 0.12, fadeOut: 0.5, priority: 2,
 };
 const SMOKE_LIT: PSpec = {        // underside of the smoke catching the fire light
@@ -124,7 +125,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     this.ribs.length = this.ribP.length = this.sweeps.length = 0;
     const rbN = this.rb / rt;                          // geometry is unit-top-radius; base radius normalised
     const add = (p: SurfacePreset, k: number, curve: number, blend: 'add' | 'alpha') => {
-      const m = this.mesh(Geo.vortex(+Math.min(0.9, rbN / k).toFixed(2), 1, curve, 0.0, 48, 40), p, blend);
+      const m = this.mesh(sculpt(Geo.vortex(+Math.min(0.9, rbN / k).toFixed(2), 1, curve, 0.0, 48, 40), 'inferno'), p, blend);
       m.seed = this.rng.next() * 10; this.shells.push(m); this.shellK.push(k);
       this.shellE.push(p.erode ? p.erode[0] : 0.3); this.shellI.push(p.intensity ?? 1);
     };
@@ -207,7 +208,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     const rise = easeOut(this.age / 0.4);               // ignition: the column shoots up
     const endT = this.ending ? this.endT : 0;
     const live = 1 - endT;
-    const breathe = 1 + 0.035 * Math.sin(t * 3.1) + 0.02 * Math.sin(t * 7.3);
+    const breathe = 1 + 0.068 * Math.sin(t * 3.1) + 0.034 * Math.sin(t * 7.3);
     // lean precesses slowly; wobble travels up the column
     this.leanA += dt * 0.5;
     const sp = Math.hypot(this.vx, this.vz), mv = Math.min(1, sp / 3);
@@ -287,7 +288,7 @@ export class InfernoTornadoVisual extends EntityVisual {
     em.size = 1;
     // smoke shearing off the top third (drifts with the wind side)
     em.at(s.x + leanX, gy + hh * 0.82 + lift, s.z + leanZ); em.vx = s.vx + 1.2; em.vz = s.vz + 0.4;
-    P.ring(SMOKE_TOP, 7 * rs, em, rt * 0.75, 0.8, 0.5, 0.6, rt * 0.2);
+    P.ring(SMOKE_TOP, 5 * rs, em, rt * 0.75, 0.8, 0.5, 0.6, rt * 0.2);
     P.ring(SMOKE_LIT, 3 * rs, em.at(s.x + leanX * 0.6, gy + hh * 0.65 + lift, s.z + leanZ * 0.6), rt * 0.7, 0.5, 0.4, 0.5);
     em.vx = em.vz = 0;
   }

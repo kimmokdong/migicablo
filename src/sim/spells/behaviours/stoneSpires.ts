@@ -1,9 +1,6 @@
-// [W3] stoneSpires 대지 송곳 — SPELL_DATABASE §1.7. Lines of `circle` eruptions toward Aim (Nearest ≤ 10 m), spacing 1.2 m
-// from 1.5 m, one every 0.06 s; [G], heavy (Shatter), Stagger; each enemy hit once per line (per pass).
-// Lv1 one line of 6 · Lv2 2 lines at ±20° (7 each) · Lv3 the last spire of each line stays as a pillar (r0.8, 4 s,
-// blocks enemies, breaks after 3 enemy contacts; max 6 alive) · Lv4 3 lines (−25°, 0°, +25°); Aftershock: 0.5 s after a
-// line completes it erupts again at 50 % · Lv5 every 4th cast a radial star of 8 lines (10 m) around the player;
-// expiring pillars explode (r2.5, 30 abs, Stagger). Earth resonance: pillars last 2× and explode for 30 (boosted 60) r2.
+// 대지 송곳 — 조준점의 중심과 고리는 본진·여진마다 한 번씩만 타격한다.
+// 5레벨의 네 번째 시전은 조준 방향과 직각 방향으로 송곳을 추가한다. 각 줄은 명중 기록을 따로 쓴다.
+// 대지 공명은 돌기둥의 지속 시간을 두 배로 늘리고 부서질 때 폭발을 일으킨다.
 // Weather lowGravity: earthDamage ×0.85.
 // fx 'stoneSpire': one spire. phase 0 pending (erupts at age ≥ data[0] = delay), 1 erupting (0.3 s spike), 3 aftershock
 //   re-eruption. data[1] = index in line, data[2] = 1 if last spire. n[0] = line leader fx id (holds the line's hit
@@ -18,12 +15,10 @@ import { queryCircle } from '../../spatial';
 import { RESONANCE } from '../../../data/environment';
 import { resonanceFactor, spawnRubble, weatherMul, worldReaction } from '../../environment';
 import { CAST, fxSpec, rot, spawnSpellFx, spawnChildFx, envelope, V, type SpellBehaviour, registerSpellFx } from '../common';
-// MANUAL CASTING (2026-12-11): the line-from-the-player design below is replaced by a ground-targeted eruption at the
-// aim point (see `cast`). The spire/pillar/aftershock fx machinery is unchanged.
 
 const ERUPT_T = 0.3;
 const PILLAR_R = 0.8, PILLAR_MAX = 6, PILLAR_HITS = 3, PILLAR_BLAST_R = 2.5, RES_BLAST_R = 2;
-const STAR_LINES = 8, STAR_LEN = 6;
+const CROSS_ARMS = 4, CROSS_LEN = 6;
 const Q = new Int32Array(2048);
 
 function markBits(f: FxRt, id: number, bit: number): number {
@@ -52,8 +47,7 @@ export const stoneSpires: SpellBehaviour = {
   // Manual casting (2026-12-11): GROUND-targeted. A player-coloured telegraph ('spireTelegraph') marks the aim point
   // for `delay` s, then one big spire erupts there (radius, dmg), followed 0.08 s later by a ring of `ring` smaller
   // spires around it (ringR, ringDmg; each enemy is hit once per pass by the centre OR the ring). Lv3 the centre
-  // stays as a pillar · Lv4 aftershock (centre + ring re-erupt 0.5 s later at 50 %) · Lv5 every 4th cast a radial
-  // star of 8 lines (6 m) out of the impact.
+  // stays as a pillar · Lv4 aftershock (centre + ring re-erupt 0.5 s later at 50 %) · Lv5 every 4th cast adds a cross.
   cast(ctx, slot, p, t) {
     const x0 = t.x, z0 = t.z;
     if (isVoid(ctx, x0, z0)) return;
@@ -76,11 +70,10 @@ export const stoneSpires: SpellBehaviour = {
       if (isVoid(ctx, x, z)) continue;
       spire(ctx, slot, x, z, V.x, V.z, ringR, (p.ringDmg ?? dmg * 0.5) * weatherMul(ctx, 'earthDamage'), ringDelay, after, lifeOf(ringDelay), false, k + 1, lead, leadIdx);
     }
-    const star = !!p.starEvery && (slot.castCount + 1) % p.starEvery === 0;
-    if (!star) return;
-    const spacing = p.spacing ?? 1.2, count = Math.floor(STAR_LEN / spacing);
-    for (let L = 0; L < STAR_LINES; L++) {
-      rot(t.dx, t.dz, L * (Math.PI * 2 / STAR_LINES) + Math.PI / STAR_LINES, V);
+    if (!p.starEvery || (slot.castCount + 1) % p.starEvery !== 0) return;
+    const spacing = p.spacing ?? 1.2, count = Math.floor(CROSS_LEN / spacing);
+    for (let arm = 0; arm < CROSS_ARMS; arm++) {
+      rot(t.dx, t.dz, arm * (Math.PI * 2 / CROSS_ARMS), V);
       const dx = V.x, dz = V.z;
       let sl: FxRt | null = null, sli = -1;
       for (let k = 0; k < count; k++) {

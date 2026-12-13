@@ -28,7 +28,7 @@ import { PARAM_SCALING, type ParamScale } from '../data/spells/scaling';
 import { DPS_REF } from '../data/spells/dpsRef';
 import { BALANCE } from '../data/balance';
 import { COMBAT } from '../data/reactions';
-import { DIRECTOR } from '../data/director';
+import { DIRECTOR, difficultyXpMultiplier } from '../data/director';
 import { MANA_PHASE } from '../data/environment';
 import { PASSIVES } from '../data/passives';
 import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
@@ -86,7 +86,7 @@ const PRIMARY = new Set(['dmg', 'count', 'pierce', 'chains', 'radius', 'width', 
 const COUNT_KEYS = new Set(['count', 'discs', 'ravens', 'skimmers', 'runes', 'vents', 'shards', 'bolts', 'comets', 'columns',
   'corridors', 'hands', 'heads', 'mirages', 'thralls', 'rays', 'planets', 'pylons', 'tethers', 'shades', 'frags', 'seeds',
   'arms', 'leaps', 'lines', 'rails', 'mirrors', 'pits', 'bombs', 'segments', 'throwN', 'hexN', 'passes', 'bounces', 'hits',
-  'maxPits', 'cells', 'spores', 'cap', 'stackCap', 'burstCap', 'perCap', 'arcMax', 'beams', 'wraiths', 'echoChain']);
+  'maxPits', 'cells', 'deathCells', 'chargeStacks', 'seedHops', 'spores', 'cap', 'stackCap', 'burstCap', 'perCap', 'arcMax', 'beams', 'wraiths', 'echoChain']);
 const STATUS_KEYS = new Set(['burn', 'chill', 'poison', 'wet', 'curse', 'slow', 'stacks', 'burstStacks', 'deathStacks',
   'seed', 'fear', 'root', 'blind', 'stasis', 'shardChill', 'heat']);
 const CHANCE_KEYS = new Set(['fork', 'restrike', 'falloff', 'exec', 'hpPct', 'mul', 'share', 'amp']);
@@ -100,6 +100,8 @@ function kindOf(key: string, sc: ParamScale | undefined, values: number[]): Stat
     case 'dur': return 'duration';
     case 'area': case 'areaSqrt': return /(radius|R$|core|corona|horizon|dilation|current)/.test(key) ? 'radius' : 'size';
   }
+  if (key === 'risePerStack' || key === 'perStack') return 'percent';
+  if (key === 'backDmg') return 'number';
   if (sc?.damage) return /[Dd]ps$/.test(key) ? 'dps' : 'damage';
   if (/[Dd]ps$/.test(key)) return 'dps';
   if (/[Dd]mg$/.test(key)) return 'damage';
@@ -108,10 +110,10 @@ function kindOf(key: string, sc: ParamScale | undefined, values: number[]): Stat
   if (COUNT_KEYS.has(key)) return 'count';
   if (STATUS_KEYS.has(key)) return 'status';
   if (CHANCE_KEYS.has(key)) return 'chance';
-  if (/^(life|dur|linger|pillar|pool)$|Life$|Dur$/.test(key)) return 'duration';
+  if (/^(life|dur|linger|pillar|pool|residue|overload)$|Life$|Dur$/.test(key)) return 'duration';
   if (/^(tick|period|interval|delay|charge|tele|lag)$|Every$|At$/.test(key)) return 'interval';
   if (/^(radius)$|R$|Radius$/.test(key)) return 'radius';
-  if (/^(reach|width|length|out|depth|thick|spacing|range|travel)$|Len$|Range$/.test(key)) return 'size';
+  if (/^(reach|width|length|out|depth|thick|spacing|range|travel|carry|backCarry|backwash)$|Len$|Range$/.test(key)) return 'size';
   if (/speed|Speed|drift|spin/.test(key)) return 'speed';
   if (values.length && values.every(v => v === 0 || v === 1)) return 'flag';
   return 'number';
@@ -218,10 +220,13 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
   for (const k of Object.keys(lv)) if (!EXCLUDED.has(k) && sc[k] && !keys.includes(k)) keys.push(k);
   for (const k of Object.keys(sc)) if (!EXCLUDED.has(k) && !keys.includes(k) && sc[k].def !== undefined && !sc[k].from && !(k in lv)) keys.push(k);
   for (const k of keys) {
+    // 기본 해일에서는 진화 전용 역류·붕괴의 기본값을 표시하지 않는다.
+    if (def.kind === 'tidalWave' && !lv.backwash && (k.startsWith('back') || k === 'breaker')) continue;
     const p = sc[k];
     const base = k in lv ? lv[k] : (p.def as number);
     const kind = kindOf(k, p, def.levels.map(l => l[k] ?? p.def ?? 0));
     let value = base, mods: StatMod[] = [], extra: Partial<StatRow> | undefined;
+    if (k === 'backDmg' || k === 'crash' || k === 'breaker') extra = { unit: 'x' };
     switch (p.mod) {
       case 'area': value = base * S.area; mods = fromSources(lo, 'area', 'pct'); break;
       case 'areaSqrt': value = base * Math.sqrt(S.area); mods = fromSources(lo, 'area', 'pct'); break;
@@ -312,7 +317,7 @@ export function spellLevelTable(ctx: SimCtx, id: string): SpellLevelTable | null
 // ---------------------------------------------------------------------------------------------------------------
 // Player rows
 
-function playerRowsFor(ctx: SimCtx, lo: Loadout, opts?: { grant?: { rerolls?: number; banishes?: number; catalysts?: number; shards?: number }; heal?: number }): StatRow[] {
+function playerRowsFor(ctx: SimCtx, lo: Loadout, opts?: { grant?: { rerolls?: number; banishes?: number; shards?: number }; heal?: number }): StatRow[] {
   const m = lo.mods, pl = ctx.player, rows: StatRow[] = [];
   const pct = (key: string, field: keyof Mods & string, base = 0, extra?: Partial<StatRow>) =>
     rows.push(row(key, 'percent', base, base + (m[field] as number), fromSources(lo, field, 'pct'), extra));
@@ -364,13 +369,17 @@ function playerRowsFor(ctx: SimCtx, lo: Loadout, opts?: { grant?: { rerolls?: nu
   // ---- progression / offers
   rows.push(row('pickupRadius', 'radius', BALANCE.pickupRadius, BALANCE.pickupRadius * (1 + m.pickupRadius), fromSources(lo, 'pickupRadius', 'pct')));
   pct('xpGain', 'xpGain');
+  const xpRate = difficultyXpMultiplier(ctx.cfg.difficulty);
+  const xpSources: StatMod[] = [];
+  if (xpRate > 1) xpSources.push({ source: 'difficulty', id: 'xp', op: 'pct', amount: xpRate - 1 });
+  rows.push(row('difficultyXp', 'number', 1, xpRate, xpSources, { unit: 'x' }));
   rows.push(row('luck', 'number', 0, m.luck, fromSources(lo, 'luck', 'add')));
   rows.push(row('offerCards', 'count', OFFER_TUNING.baseCards, OFFER_TUNING.baseCards + Math.max(0, Math.floor(m.offerCards)), fromSources(lo, 'offerCards', 'add')));
   const g = opts?.grant;
   const res = (key: string, now: number, add?: number) =>
     rows.push(row(key, 'count', now, now + (add ?? 0), add ? [{ source: 'grant', id: key, op: 'add', amount: add }] : []));
   res('rerolls', pl.rerolls, g?.rerolls); res('banishes', pl.banishes, g?.banishes);
-  res('catalysts', pl.catalysts, g?.catalysts); res('shards', pl.shards, g?.shards);
+  res('shards', pl.shards, g?.shards);
   const autoBase = ctx.cfg.difficulty === 0 ? 1 : 0;
   const auto = autoSlotCount(ctx, lo.passives);
   rows.push(row('autoSlots', 'count', autoBase, auto, auto !== autoBase ? [{ source: 'passive', id: 'autoCast', op: 'add', amount: auto - autoBase }] : []));
@@ -441,7 +450,7 @@ export function previewCard(ctx: SimCtx, cardIn: string | OfferCard): CardPrevie
         if (gr) opts = { grant: { ...gr } };
       } else {
         if (card.id === 'heal') opts = { heal: OFFER_TUNING.specialHeal };
-        else if (card.id === 'catalyst') opts = { grant: { catalysts: OFFER_TUNING.specialCatalysts } };
+        else if (card.id === 'reroll') opts = { grant: { rerolls: OFFER_TUNING.specialRerolls } };
         else if (card.id === 'shards') opts = { grant: { shards: OFFER_TUNING.specialShards } };
       }
       out.affected = [];

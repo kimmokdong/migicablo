@@ -8,7 +8,7 @@ import type { ElementId } from '../../data/elements';
 import { pairKey } from '../../data/elements';
 import { OWNER, ownerIndex } from '../statusOwner';
 import { CAST_PROFILES, EVOLUTIONS, FUSIONS, MANA, SPELLS, spellMakesHeavy, type CastProfile } from '../../data/spells';
-import { AUTO_CAST_PASSIVE } from '../../data/passives';
+import { AUTO_CAST_PASSIVE, PASSIVES } from '../../data/passives';
 import { COMBAT, REACTION_COUNT } from '../../data/reactions';
 import { RESONANCE, MANA_PHASE } from '../../data/environment';
 import { BEHAVIOURS } from './behaviours/index';
@@ -18,9 +18,8 @@ import { weatherAdd, manaPhaseElement, resonanceFactor } from '../environment';
 import { statusColumns } from '../statuses';
 import type { FxRt } from '../fx';
 
-export const MAX_SPELL_SLOTS = 5;
-/** Auto slots unlock from the LAST slot backwards (index 4, then 3, then 2). */
-export const MAX_AUTO_SLOTS = 3;
+import { MAX_SPELL_SLOTS, MAX_AUTO_SLOTS, initialAutoSlots } from '../../data/balance';
+export { MAX_SPELL_SLOTS, MAX_AUTO_SLOTS };
 
 export interface SpellRt {
   slots: SpellSlotRt[];
@@ -41,7 +40,7 @@ export function createSpells(ctx: SimCtx): SpellRt {
   return {
     slots: [], lifestealBudget: COMBAT.lifestealCapPerSecond, srcNames: [], castSeq: 0, statusEvents: 0,
     reactStepTick: -1, reactStep: 0, reactSec: -1, reactEvt: new Int32Array(REACTION_COUNT + 1),
-    autoOn: [false, false, false, false, false], autoCount: 0, manaReactSec: -1, manaReactN: 0,
+    autoOn: Array<boolean>(MAX_SPELL_SLOTS).fill(false), autoCount: 0, manaReactSec: -1, manaReactN: 0,
   };
 }
 
@@ -51,9 +50,9 @@ export function installSpellHooks(_ctx: SimCtx): void { /* no hooks needed */ }
 // ---------------------------------------------------------------------------------------------------------------
 // Auto slots (earned, slot-bound)
 
-/** Unlocked auto slots: (difficulty 0 ? 1 : 0) + level of the passive `autoCast` (2 levels), max 3. */
+/** Unlocked auto slots: (difficulty 0 ? 1 : 0) + level of the passive `autoCast` (2 levels), max 2. */
 export function autoSlotCount(ctx: SimCtx, passives: ReadonlyArray<{ id: string; level: number }> | undefined = ctx.offers?.passives): number {
-  const base = ctx.cfg?.difficulty === 0 ? 1 : 0;
+  const base = initialAutoSlots(ctx.cfg?.difficulty);
   const pas = passives?.find(p => p.id === AUTO_CAST_PASSIVE);
   return Math.min(MAX_AUTO_SLOTS, base + (pas ? pas.level : 0));
 }
@@ -103,8 +102,7 @@ export function profileOf(slot: SpellSlotRt): CastProfile { return CAST_PROFILES
  *  - channel: starts when held AND mana ≥ MANA.channelMin; while held it drains mana per second (regen keeps running)
  *    and its fx follow the aim (behaviour.steer); stops on release or at 0 mana. No cooldown. Movement × channelSlow.
  *    Channelling never blocks the other slots.
- *  - sustained: one cast starts an effect (the profile `anchor` fx kind); the cooldown is set at the cast but does not
- *    tick while the effect is alive, so it starts when the effect ends (no re-cast while active, never permanent).
+ *  - sustained: no re-cast while the anchor lives. Only the persistence bonus overlaps the cooldown.
  *  A button press that cannot cast emits `castFail` once ('mana' / 'invalid' — point aim at void). Auto slots never emit it.
  *  LEGACY (InputState.cast absent): every owned slot is held, the aim is the nearest enemy within MANA.legacyAim, mana is
  *  NOT spent (free casting) — and with no enemy within MANA.legacyAim nothing is cast (no cooldown spent). */
@@ -132,10 +130,13 @@ export function updateSpells(ctx: SimCtx): void {
     const pressed = !legacy && (ci.held & bit) !== 0;
     const held = legacy ? !legacyIdle : pressed || (isAutoSlot(ctx, s) && sp.autoOn[s]);
     const range = Math.min(prof.range, rangeCap);
-    // ---- sustained: while the effect lives the cooldown waits
+    // 지속형은 연장된 구간에만 대기 시간을 차감한다. 효과가 끝나기 전에는 재시전할 수 없다.
     if (prof.input === 'sustained' && slot.activeT > 0) {
       slot.activeT = sustainLeft(ctx, slot, prof.anchor);
-      if (slot.activeT > 0) continue;
+      if (slot.activeT > 0) {
+        if (slot.activeT <= slot.cooldownOverlap) slot.cooldown = Math.max(0, slot.cooldown - dt);
+        continue;
+      }
     }
     if (slot.cooldown > 0) slot.cooldown -= dt;
     if (ctx.dev?.noCooldown && slot.cooldown > DEV_MIN_COOLDOWN) slot.cooldown = DEV_MIN_COOLDOWN;   // playtest panel only
@@ -154,12 +155,22 @@ export function updateSpells(ctx: SimCtx): void {
     pl.faceAimT = MANA.faceAimT; pl.faceAimX = T.dx; pl.faceAimZ = T.dz;
     // relic rule: echoCast — 15 % chance to cast once more (combat stream), free (not for sustained effects)
     if (prof.input !== 'sustained' && ctx.mods?.rules.has('echoCast') && ctx.rng.combat.next() < COMBAT.echoCastChance) {
-      if (resolveAim(ctx, prof, range, T) === AIM_OK) castSlot(ctx, s, slot, range);
+      if (resolveAim(ctx, prof, range, T) === AIM_OK) castSlot(ctx, s, slot, range, true);
     }
     slot.cooldownMax = cooldownFor(ctx, slot);
     slot.cooldown += slot.cooldownMax;
     if (slot.cooldown < 0) slot.cooldown = 0;
-    if (prof.input === 'sustained') { slot.activeT = sustainLeft(ctx, slot, prof.anchor); slot.activeMax = slot.activeT; }
+    if (prof.input === 'sustained') {
+      slot.activeT = sustainLeft(ctx, slot, prof.anchor);
+      slot.activeMax = slot.activeT;
+      const seal = ctx.offers?.passives.find(p => p.id === 'persistence');
+      const bonus = seal ? PASSIVES.persistence.levels[seal.level - 1].duration ?? 0 : 0;
+      // 시전 시점에 고정한다. 준비·종료 연출과 유물로 늘어난 시간은 제외한다.
+      const params = def.levels[slot.level - 1];
+      const life = prof.anchor === 'miasmaTrail' ? params.dur ?? 5
+        : prof.anchor === 'galeStorm' ? params.dur ?? 6 : params.life ?? 0;
+      slot.cooldownOverlap = Math.min(life, slot.activeMax / (1 + (ctx.mods?.duration ?? 0))) * bonus;
+    }
   }
   pl.channelT = channelling ? 0.1 : 0;
   refreshSpellViews(ctx);
@@ -301,13 +312,13 @@ export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: nu
   return AIM_OK;
 }
 
-function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number): void {
+function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number, echo = false): void {
   const def = slot.def;
   beginCast(ctx, s, slot, range);
   const p = def.levels[slot.level - 1];
   const prevOwner = OWNER.cur;
   OWNER.cur = ownerIndex(ctx.spells.srcNames, slot.id);          // reaction ownership: the cast's own statuses
-  BEHAVIOURS[def.kind].cast(ctx, slot, p, T);
+  BEHAVIOURS[def.kind].cast(ctx, slot, p, T, echo);
   OWNER.cur = prevOwner;
   slot.castCount++;
   const pl = ctx.player;
@@ -333,6 +344,7 @@ export function fillSlotView(ctx: SimCtx, s: SpellSlotRt, v: SpellSlotView, pos 
   const prof = profileOf(s);
   s.manaCost = manaCostOf(ctx, s);
   v.manaCost = s.manaCost;
+  v.crystalCharge = s.id === 'crystalConductor' ? s.state[0] : undefined;
   const k = pos >= 0 ? pos : ctx.spells.slots.indexOf(s);
   const capable = k >= 0 && isAutoSlot(ctx, k);
   v.autoCapable = capable;
@@ -422,7 +434,7 @@ function makeSlot(ctx: SimCtx, id: string, level: number): SpellSlotRt {
   const slot: SpellSlotRt = {
     id, def, level: lv, mastered: false, cooldown: 0.25, cooldownMax: def.levels[lv - 1].cd, damageDealt: 0, castCount: 0,
     acquiredAt: ctx.time, state: new Float64Array(8), manaCost: 0,
-    activeT: 0, activeMax: 0, chan: [] as FxRt[], chanIds: [], refunded: -1,
+    activeT: 0, activeMax: 0, cooldownOverlap: 0, chan: [] as FxRt[], chanIds: [], refunded: -1,
   };
   slot.manaCost = manaCostOf(ctx, slot);
   slot.mastered = isMastered(slot);
