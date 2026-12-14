@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <defs>
+    <linearGradient id="metal" x2=".6" y2="1"><stop stop-color="#fffde2"/><stop offset=".42" stop-color="#ffdb79"/><stop offset=".72" stop-color="#ae632a"/><stop offset="1" stop-color="#ffea9f"/></linearGradient>
+    <linearGradient id="gem" x2=".5" y2="1"><stop stop-color="#ffffff"/><stop offset=".44" stop-color="#e7deff"/><stop offset="1" stop-color="#8965ec"/></linearGradient>
+  </defs>
+  <g stroke-linejoin="round">
+    <path d="M2 2 23 15 16 16 22 26 18 29 12 18 7 24Z" fill="url(#metal)" stroke="#120c21" stroke-width="2.6"/>
+    <path d="M2 2 23 15 16 16 22 26 18 29 12 18 7 24Z" fill="url(#metal)" stroke="#fff4bd" stroke-width=".9"/>
+    <path d="m5 6 13 8-6 1-4 5Z" fill="#251936"/>
+    <path d="m5 6 10 7-4 1-2 3Z" fill="url(#gem)"/>
+    <path d="m12 15 7 12" stroke="#633564" stroke-width="1.6"/>
+  </g>
+</svg>

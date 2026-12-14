@@ -7,7 +7,7 @@ import { Assets } from '../render/assets';
 import { PropRenderer } from '../render/props';
 import { FieldDetails } from '../render/fieldDetails';
 import { Grass } from '../render/grass';
-import { PlayerView } from '../render/player';
+import { PLAYER_PACK, PlayerView } from '../render/player';
 import { GU } from '../render/globals';
 import { CloudSea } from '../render/cloudsea';
 import { WeatherFx } from '../render/weather';
@@ -28,7 +28,7 @@ export async function createWorldPreview(engine: Engine, params: URLSearchParams
   const terrain = new Terrain(world);
   engine.scene.add(terrain.group);
   const assets = new Assets();
-  await Promise.all(['env_arch', 'env_nature', 'env_landmarks', 'char_player'].map((p) => assets.loadPack(p).catch(() => undefined)));
+  await Promise.all(['env_arch', 'env_nature', 'env_landmarks', PLAYER_PACK].map((p) => assets.loadPack(p).catch(() => undefined)));
   const props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
   engine.scene.add(props.group);
   const details = new FieldDetails(world);

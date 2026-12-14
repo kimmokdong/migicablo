@@ -79,17 +79,13 @@ export class VfxSystem {
     const q = engine.q.vfx;
     this.root.name = 'vfx';
     this.particles = new Particles(Math.round(32768 * q), Math.round(16384 * q), this.budget);
-    this.particles.density = 1;
+    this.particles.density = q;
     this.ribbons = new Ribbons(384, 96, this.budget);
     this.decals = new Decals(768, 384);
     this.lights = new LightPool(engine.q.maxLights, this.decals);
     this.screen = new Screen(engine.distortScene);
     this.screen.enabled = engine.q.distortion;
-    // screen distortion (shock rings, heat haze, lenses) renders in engine.distortScene with its own (empty) lighting, so
-    // its program key differs from anything in the main scene and the load-time compileAsync never builds it: keep one
-    // zero-draw-range distortion mesh in that scene so the program compiles at run load, not on the first blast. It is
-    // added on the 3rd update: the distortion pass renders before the shadow pass, and three switches the deprecated
-    // PCFSoft shadow type to PCF on the first shadow render (shadowMapType is part of the program key).
+    // 왜곡 셰이더는 첫 전투 초반에 한 번만 미리 준비한다.
     if (engine.q.distortion) {
       const wg = new THREE.PlaneGeometry(1, 1); wg.setDrawRange(0, 0);
       this.warmDistort = new THREE.Mesh(wg, new DistortFx(this.screen).mesh.material); this.warmDistort.frustumCulled = false; this.warmDistort.name = 'vfx.warmDistort';
@@ -130,6 +126,16 @@ export class VfxSystem {
   private readonly groundFn = (x: number, z: number): number => this.heightFn(x, z);
   /** the enemy store of the last sync (null when none is being synced) */
   get enemies(): EnemyStore | null { return this.enemyAge <= 3 ? this.enemyStore : null; }
+  applyQuality(): void {
+    const q = this.engine.q;
+    if (this.particles.density === q.vfx) return;
+    this.particles.density = q.vfx;
+    this.particles.add.setCapacity(Math.round(32768 * q.vfx));
+    this.particles.alpha.setCapacity(Math.round(16384 * q.vfx));
+    this.screen.enabled = q.distortion;
+    this.lights.setCount(q.maxLights);
+  }
+
   setFocus(x: number, y: number, z: number): void { this.focus.set(x, y, z); }
 
   // ---- registry ---------------------------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
-// Light pool: a FIXED set of engine.q.maxLights PointLights created once (intensity 0 when idle, no shadows) — never
-// added/removed at runtime, so scene shaders never recompile. Effects request *virtual* lights (pulses with
+// 실제 광원 수는 품질 전환 시에만 바꾼다. 개별 효과는 가상 광원을 요청한다.
+// Effects request *virtual* lights (pulses with
 // attack/hold/decay envelopes, or sustained handles); each frame the highest-scoring virtual lights
 // (priority × brightness / distance to focus) drive the real lights, the rest become cheap additive ground-glow decals.
 import * as THREE from 'three';
@@ -43,12 +43,17 @@ export class LightPool {
 
   constructor(count: number, private decals: Decals, private maxVirtual = 160, private maxFake = 48) {
     this.group.name = 'vfx.lights';
-    for (let i = 0; i < count; i++) {
+    this.setCount(count);
+    for (let i = 0; i < maxVirtual; i++) this.all.push(new VLight(this));
+  }
+
+  setCount(count: number): void {
+    while (this.real.length > count) this.real.pop()!.removeFromParent();
+    while (this.real.length < count) {
       const l = new THREE.PointLight(0xffffff, 0, 10, 2);
       l.castShadow = false; l.position.set(0, -1000, 0);
       this.real.push(l); this.group.add(l);
     }
-    for (let i = 0; i < maxVirtual; i++) this.all.push(new VLight(this));
   }
 
   private take(priority: number): VLight {

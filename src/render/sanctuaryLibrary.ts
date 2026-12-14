@@ -40,12 +40,49 @@ function manuscript(k:Masonry,p:Parent,folio:T.Texture) {
   k.box(desk,gold,.034,-.022,.845,.093,.023,.039);
 }
 
-export function furnishLibrary(k:Masonry,base:Parent,old:Parent,house:Parent,bindings:T.Texture,folio:T.Texture) {
+export function furnishLibrary(k:Masonry,base:Parent,old:Parent,interim:Parent,house:Parent,bindings:T.Texture,folio:T.Texture) {
   const covers=new T.MeshStandardMaterial({map:bindings,roughness:.51,bumpMap:bindings,bumpScale:.013,
     emissiveMap:bindings,emissive:0xffd79d,emissiveIntensity:.16});
   const spines=leather.map((_,i)=>spine(i));
   const pageBlock=new T.MeshStandardMaterial({color:0xeed3a4,roughness:.95});
   const hide=new T.MeshStandardMaterial({roughness:.57,bumpMap:k.limestone.map,bumpScale:.012});
+  // 폐허에서는 낮아진 쪽에 책이 몰리고, 일부는 선반 위로 넘어져 있다.
+  function damagedRow(g:Parent,right:boolean,row:number,floor:number) {
+    const side=right?1:-1;
+    let edge=1.183;
+    function lean(id:number,angle:number,h:number,w:number,z:number) {
+      // 회전한 책의 모서리가 선반 바닥과 옆 책에 닿도록 배치한다.
+      const span=w*Math.cos(angle)+h*Math.sin(angle);
+      const rise=h*Math.cos(angle)+w*Math.sin(angle);
+      const b=group(g,side*(edge-span/2),floor+rise/2,z);
+      b.rotation.z=-side*angle;
+      k.piece(b,k.plank,0xffffff,0,0,0,w*.89,h-.033,.41,0,0,pageBlock);
+      for(const s of [-1,1]) k.piece(b,k.plank,leather[id],s*w*.45,0,0,w*.1,h,.437,0,0,hide);
+      k.piece(b,spines[id],0xffffff,0,0,.219,w,h,w,0,0,covers);
+      edge-=span+.004;
+    }
+    if(right) {
+      if(row===0) {
+        lean(4,0,.55,.19,.08);
+        lean(1,0,.51,.24,.04);
+        lean(0,.67,.55,.17,.12);
+        volume(g,-.66,floor+.082,.13,.57,.42,.15,3,-.19);
+      } else if(row===1) {
+        volume(g,.85,floor+.091,.1,.59,.45,.17,7,.04);
+        volume(g,.79,floor+.255,.15,.52,.38,.14,2,-.14);
+      } else if(row===3) {
+        lean(3,0,.47,.17,.06);
+        lean(2,.43,.52,.2,.1);
+      }
+    } else if(row===0) {
+      volume(g,-.8,floor+.09,.07,.61,.43,.17,0,.12);
+      volume(g,.34,floor+.083,.2,.49,.39,.15,6,-.38);
+    } else if(row===1) {
+      lean(7,0,.58,.22,.07);
+      lean(4,0,.46,.16,.04);
+      lean(1,.83,.55,.21,.12);
+    }
+  }
   function shelves(parent:Parent,x:number,y:number,z:number,tilt:number,rows:number) {
     const g=group(parent,x,y,z);
     g.rotation.z=tilt;
@@ -64,7 +101,11 @@ export function furnishLibrary(k:Masonry,base:Parent,old:Parent,house:Parent,bin
       k.box(g,wood,0,py,0,2.65,.118,.815);
       k.piece(g,k.plank,0xc59555,0,py+.017,.409,2.39,.021,.017,0,0,k.brass);
       if(j===rows) break;
-      const key=(x>0?13:6)+j*31+(parent===old?4:0);
+      if(parent===old || (parent===interim && (j===2 || (x>0 && j===1)))) {
+        damagedRow(g,x>0,j,py+.059);
+        continue;
+      }
+      const key=(x>0?13:6)+j*31;
       const count=9+key%3;
       let left=-1.166;
       for(let i=0;i<count;i++) {
@@ -97,12 +138,24 @@ export function furnishLibrary(k:Masonry,base:Parent,old:Parent,house:Parent,bin
   }
   for(const s of [-1,1]){
     k.column(old,s*2.8,.03,-1.24,.385,2.75);
+    shelves(interim,s*1.36,.045,-.38,0,3);
+    k.box(interim,wood,s*1.36,2.59,-.41,2.78,.17,.95);
+    for(let i=0;i<3;i++) volume(interim,s*1.68,.12+i*.174,1.67,.77,.48,.165,i+1,i*.16);
     shelves(house,s*1.36,.045,-.38,0,5);
     k.box(house,wood,s*1.36,4.06,-.41,2.78,.18,.95);
     k.box(house,gold,s*1.36,4.01,.075,2.74,.044,.035);
-    const stack=group(base,s*1.711,.026,1.79,s*.28);
-    k.contact(base,s*1.711,.015,1.79,.95,.79);
+    const stack=group(house,s*1.711,.026,1.79,s*.28);
+    k.contact(house,s*1.711,.015,1.79,.95,.79);
     for(let i=0;i<(s<0?4:2);i++) volume(stack,.033*i,.12+.239*i,0,1.02-.045*i,.755,.232,(i*3+2+s)%8,.14*Math.sin(4*i));
+  }
+  // 떨어진 책은 복원과 함께 치워지고 양쪽에 정돈된 책 더미가 나타난다.
+  for(const [x,z,w,id,yaw] of [
+    [-1.91,1.24,.78,3,-.57],[-1.33,2.03,.67,0,.39],[-2.13,2.41,.55,5,-.25],
+    [-.47,.86,.57,2,.63],[.63,.34,.65,6,-.39],[1.68,1.52,.82,7,.75],
+    [2.08,2.27,.57,1,-.23],
+  ]) {
+    k.contact(old,x,.025,z,w*.68,w*.5);
+    volume(old,x,.036+w*.118,z,w,w*.73,w*.22,id,yaw);
   }
   k.arch(old,0,2.78,-1.24,2.8,.76);
   k.portico(house);
@@ -120,5 +173,6 @@ export function furnishLibrary(k:Masonry,base:Parent,old:Parent,house:Parent,bin
   k.box(base,wood,0,1.16,2.14,1.67,.17,.965);
   k.box(base,gold,0,1.243,2.14,1.68,.034,.98);
   volume(old,0,1.413,2.14,1.36,.934,.299,0,.21);
+  volume(interim,0,1.395,2.14,1.34,.95,.267,4,0);
   manuscript(k,house,folio);
 }

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { nearestSite, plazaHeight, walkable, siteIds, SITES, RESTORATION, investedShards, type Site } from '../data/sanctuary';
+import { nearestSite, plazaHeight, walkable, siteIds, SITES, RESTORE_PATH, investedShards, type Site } from '../data/sanctuary';
 import { BIND } from '../core/bindings';
 import { SanctuaryView } from '../render/sanctuary';
 import { GU } from '../render/globals';
@@ -111,7 +111,7 @@ export class Sanctuary {
     if (title) this.intro=0;
     else this.intro=this.reduced?1:Math.min(1,this.intro+dt/1.55);
     const t=T.MathUtils.smootherstep(this.intro,0,1);
-    const tower=this.spent>=RESTORATION[3].cost;
+    const tower=this.spent>=RESTORE_PATH.tower[3][0];
     const drift=this.reduced ? 0 : Math.sin(this.time*.085)*(tower ? .13 : .21);
     const angle=((tower ? .57 : .13)+drift)*(1-t);
     const camera=this.engine.camera;

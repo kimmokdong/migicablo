@@ -1,9 +1,10 @@
 // Public UI types shared by GameUI, screens and the save store.
 import type { Lang } from '../i18n/index';
 
-export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
+import type { Quality, GraphicsMode } from '../core/graphics';
+export type GraphicsPreset = Quality;
 export interface Settings {
-  graphics: GraphicsPreset;
+  graphics: GraphicsMode;
   resolutionScale: number;     // 0.5 .. 1
   masterVolume: number;        // 0..1
   musicVolume: number;
@@ -18,12 +19,14 @@ export interface Settings {
   keys?: Partial<Record<string, string>>;
 }
 export const DEFAULT_SETTINGS: Settings = {
-  graphics: 'high', resolutionScale: 1, masterVolume: 0.8, musicVolume: 0.6, sfxVolume: 0.8, screenShake: 0.7,
+  graphics: 'auto', resolutionScale: 1, masterVolume: 0.8, musicVolume: 0.6, sfxVolume: 0.8, screenShake: 0.7,
   flashReduction: false, damageNumbers: true, uiScale: 1, language: 'ko', keyHints: true, keys: {},
 };
 
 export interface RunRecord { seed: string; characterId: string; difficulty: number; victory: boolean; time: number; level: number; kills: number; date: number; }
 export interface MetaSave {
+  wardrobe: import('../data/skins').Wardrobe;
+  memoryGoal?: string;
   shards: number;
   research: import('../data/research').Research;
   workshop: import('../data/ornaments').Workshop;
@@ -55,10 +58,12 @@ export interface UiHooks {
   onBanish(key: string): void;
   onSkip(): void;
   onStartRun?(opts: StartRunOptions): void;
+  updateOutfit?():void;
   previewOrnament?(id?: import('../data/ornaments').Ornament): void;
   sanctuary?(): { nearest?: import('../data/sanctuary').Site; markers: Partial<Record<import('../data/sanctuary').Site, { x: number; y: number }>>; interact: boolean };
   /** 세계 관측 후 시작 마법을 확정한다. */
   onBriefingDone?(spellId: string): void;
+  currentQuality?(): Quality;
   onSettingsChanged?(settings: Settings): void;
   onPause?(paused: boolean): void;
   onAbandon?(): void;

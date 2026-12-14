@@ -206,6 +206,29 @@
 .brief-partial { display: flex; align-items: center; gap: 0.6rem; color: var(--text-2); font-family: var(--font-display); letter-spacing: 0.06em; }  /* no italic: the Korean serif has none (it would be a synthesised slant) */
 .brief-partial-ico { width: 1.3rem; height: 1.3rem; color: var(--gold); }
 .brief-objects { color: var(--text); font-size: var(--fs-m); word-break: keep-all; }
+/* 처음 보는 용어는 점선과 커서로 구별한다. */
+.brief-ring::before, .brief-ring::after { pointer-events: none; }
+.brief-card :is(.brief-row,.brief-seed) .caption,
+.brief-card :is(.brief-object,.brief-fam,.brief-cal-name,.caption.brief-help) {
+  text-decoration: underline dotted rgba(232,191,111,.65) 1px;
+  text-underline-offset: .23em;
+}
+.brief-card .brief-row-sub .term { color: var(--text); }
+.brief-card .brief-row, .brief-card .brief-calamity { position: relative; }
+.brief-card .brief-help:is(.tip-active,:focus-visible):is(.brief-row,.brief-calamity)::before {
+  content: ''; position: absolute; inset: 0 -.45rem; border-left: 2px solid var(--gold);
+  background: linear-gradient(90deg,rgba(239,189,99,.11),transparent); pointer-events: none;
+}
+.brief-card .brief-help.tip-active:is(.brief-object,.brief-fam,.caption),
+.brief-card .brief-row.tip-active .caption,
+.brief-card .brief-ring-el.tip-active .brief-ring-name { color: var(--gold-hi); }
+.brief-card .brief-ring-el.tip-active { opacity: 1; }
+.brief-card .brief-ring-el.tip-active .brief-ring-ico { filter: drop-shadow(0 0 .5rem var(--c)); }
+.brief-card .brief-partial { font: var(--fs-s)/1.5 var(--font-body); letter-spacing: normal; gap: .45rem; }
+.brief-card .brief-foot { gap: 1rem; }
+.brief-card .brief-partial-ico { flex: none; }
+.brief-card .brief-foot .btn { flex: none; }
+.brief-card .brief-ring { flex: none; }
 .brief-body { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--gold-mid) transparent; }
 .brief-card .brief-row-sub { font-size: var(--fs-s); color: var(--text-2); word-break: keep-all; }
 

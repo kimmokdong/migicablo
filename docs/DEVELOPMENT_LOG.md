@@ -16,3 +16,12 @@
   cannot be fused (and vice versa), ~38 level-up picks per run.
 - **Process notes**: Codex quota was exhausted, so implementation is done by Claude and Claude sub-agents; each agent owns disjoint
   directories; the director reviews every deliverable by looking at captures, not by trusting reports.
+
+## 2026-12-14 · 기억 계승과 각인 2차 검토
+
+- 성역, 기억의 수정, 대서고에서 도감의 기억의 별자리를 연다. 원소 두 개 또는 융합 별을 선택해 연구 목표 하나를 무료로 저장한다. 미발견 결과의 이름과 영상은 숨긴다. 저장 형식은 5이며 이전 저장에는 목표가 없다.
+- 목표가 있으면 7개 후보 원소에 재료 두 개를 포함한다. 목표 융합을 보유하기 전까지 재료 기본 마법의 레벨업 획득·강화 카드 가중치만 1.3배로 한다. 제외, 슬롯, 최대 레벨 조건은 유지한다. 목표를 바꾸면 같은 시드에서도 후보가 달라질 수 있다.
+- 수호 결계의 단계별 피해 감소를 6/12/20%에서 9/15/21%로, 처치당 보호막을 0/0.5/1에서 0/0.3/0.5로 조정했다.
+- 생존 비교는 node --import tsx tools/sim/imprintSurvival.ts 로 실행한다. 시련에서 3초마다 피해 12, 초당 처치 0/1/2/4회 순으로 수호 결계 3단계의 생존 시간이 33/48/84/180초 이상에서 33/39/48/87초로 바뀌었다. 생명의 샘 3단계는 모두 42초다. 실제 몬스터 진행이나 회피를 포함하지 않는 통제 실험이다.
+- node --import tsx tools/sim/imprintArea.ts 로 4개 조합 × 6시드 × 3상황 × 3조건을 비교했다. 무리전 평균 초당 피해는 기본 2347, 확장 술식 2881, 지속의 인장 2479다. 제어 실험의 초당 피격 피해는 같은 순서로 2.83, 2.33, 1.71이다. 각자 유효한 상황이 있어 두 각인 수치는 유지했다.
+- 빌드와 테스트 403개 통과. 임시 Edge 프로필에서 이전 저장 불러오기, 연구 목표 설정·변경·재접속·해제, 화염구 시연 재생 및 원소 반응 바로가기를 확인했다. 전체 모험의 체감 난이도는 미확인이다.

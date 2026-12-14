@@ -1,0 +1,36 @@
+.orbit-view {
+  display:grid; grid-template-columns:minmax(0,1fr) 17rem; align-items:center; gap:1rem;
+  min-height:0; padding:.5rem 1rem; border:1px solid #b2905940;
+  background:radial-gradient(ellipse at 32% 45%,#211a4099,#0a0b1df5 75%),url('/assets/textures/sanctuary_sky.webp') center/cover;
+}
+.orbit-map {position:relative; width:min(100%,93cqh); aspect-ratio:1; justify-self:center; container-type:inline-size;}
+.orbit-map>svg {position:absolute; inset:0; width:100%; fill:none; stroke:#dbc18b45; stroke-width:.18;}
+.orbit-map circle:nth-child(6) {stroke:#f1d79a85;stroke-dasharray:.3 1;}
+.orbit-star {position:absolute; translate:-50% -50%; width:6.4%; aspect-ratio:1; display:grid; place-items:center;
+  padding:0; border:0; border-radius:50%; cursor:pointer; background:transparent;}
+.orbit-star i {display:block; width:33%; aspect-ratio:1; rotate:45deg; border:1px solid #dce5ff99; background:#252345;}
+.orbit-star.base {width:7.6%;background:#171229; border:1px solid var(--a); color:var(--a);}
+.orbit-star.base svg {width:76%; height:76%;}
+.orbit-star.lit i,.orbit-star.chosen i {background:linear-gradient(135deg,var(--a),white,var(--b));box-shadow:0 0 2cqw var(--a),0 0 3cqw var(--b);}
+.orbit-star.lit.base,.orbit-star.parent {box-shadow:inset 0 0 2cqw var(--a),0 0 3cqw var(--a);}
+.orbit-star.master,.orbit-star.target {border:2px solid #ffe1a1;box-shadow:0 0 2cqw #f5c47f;}
+.orbit-star:hover,.orbit-star:focus-visible,.orbit-star.chosen {outline:1px solid white; background:#fff2;}
+.orbit-side {max-height:93cqh; text-align:center; color:var(--text-2); line-height:1.6; font-size:var(--fs-s); padding:.5rem;}
+.orbit-side strong {display:block;font-size:1.25rem;color:#ffe5ac}
+.orbit-goal {color:#95e1e4;margin:.5rem 0;}
+.orbit-info {margin:.3rem 0 1rem;}
+.orbit-side .divider {margin:1rem auto;width:80%;}
+.orbit-side .btn {width:100%; padding:.65rem .3rem; font-size:1rem;}
+.orbit-side [hidden] {display:none}
+.orbit-side small {color:#c1b5d2;}
+.orbit-mini {display:flex; align-items:center; gap:.6rem;text-align:left;}
+.orbit-mini svg {width:5rem;height:5rem;border:1px solid #dfbd7755;border-radius:50%;background:#100e20a6;box-shadow:0 0 1rem #a886ff30;}
+.orbit-mini small {display:block;color:#d9d9fa; margin-top:.2rem;}
+@media(max-aspect-ratio: 4/3){.orbit-mini svg{width:3rem;height:3rem;}}
+.sanctum .orbit-link {position:absolute;top:1rem;left:2%;font-size:1.1rem;color:#ffdf9c;background:linear-gradient(90deg,#110c23bb,transparent);padding:.45rem 1.3rem;}
+@media(max-aspect-ratio: 4/3){.sanctum .orbit-link{top:4.3rem;left:0}}
+@container (max-width: 54rem) {
+  .orbit-view {display:flex;flex-direction:column;overflow:auto;}
+  .orbit-map {flex:none; width:min(100%,66cqh);}
+  .orbit-side {overflow:visible;flex:none;max-height:none}
+}

@@ -33,6 +33,9 @@
 /* live tips (holding terms) accept the pointer so a term inside can open a nested tip; the nested tip sits above */
 .tip.live.on { pointer-events: auto; }
 .tip-nested { z-index: 61; }
+/* 관측 화면의 넓은 설명 상자가 이웃 항목을 가로막지 않게 한다. */
+.ui-root:has(.brief-screen) .tip.live.on { pointer-events: none; }
+.ui-root:has(.brief-screen) .tip.live.on .term { pointer-events: auto; }
 .tip.wide { max-width: 40rem; }
 .tip-row.mod .tip-l { color: var(--text-3); padding-left: 0.6rem; }
 .tip-row.mod .tip-v { color: #bfe8a8; font-weight: 400; }

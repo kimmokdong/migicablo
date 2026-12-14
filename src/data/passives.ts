@@ -35,7 +35,7 @@ export const PASSIVES: Record<string, PassiveDef> = {
     { moveSpeed: 0.24, dashCooldown: 0.24, dashCharges: 1 },
   ]),
   ward: passive('ward', '수호 결계', [
-    { armor: 0.06 }, { armor: 0.12, shieldOnKill: 0.5 }, { armor: 0.2, shieldOnKill: 1 },
+    { armor: 0.09 }, { armor: 0.15, shieldOnKill: 0.3 }, { armor: 0.21, shieldOnKill: 0.5 },
   ]),
   lodestone: passive('lodestone', '흡인석', [
     { pickupRadius: 0.15, xpGain: 0.06 }, { pickupRadius: 0.3, xpGain: 0.12 }, { pickupRadius: 0.5, xpGain: 0.2, rules: ['levelVacuum'] },

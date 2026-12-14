@@ -3,12 +3,14 @@ import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, passiveName, relicName } from '../../i18n/index';
 import { saveStore } from '../saveStore';
 import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon, elementIcon } from '../icons';
+import { fullscreenButton } from '../fullscreen';
 import { setTip } from '../tooltip';
 import { WORLD_LAWS } from '../../data/worldLaws';
 import { navBtn, backBtn, escBack, pips } from './common';
 import type { ScreenFactory, ScreenCtx } from './types';
 import { StatusPanel } from '../statusPanel';
-import type { Settings, GraphicsPreset } from '../types';
+import type { Settings } from '../types';
+import { QUALITY_LEVELS, type GraphicsMode } from '../../core/graphics';
 import { RELICS } from '../../data/relics';
 import { MAX_PASSIVE_SLOTS, passiveCap } from '../../data/passives';
 import { ACTIONS, BIND, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
@@ -40,6 +42,8 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   panel.rerender = () => { if (run) panel.render(run.sim.player, run.sim.stats, true); };
   const statusBtn = mi(t('panel.pauseKey'), () => togglePanel(), h('span', 'key', { text: 'Tab' }), false, !run);
   mi(t('pause.settings'), () => { ctx.sound('confirm'); ctx.nav.show('settings', undefined, true); });
+  const screenMode = fullscreenButton('menu-item');
+  menu.append(screenMode.button);
   const confirm = h('div', 'pause-confirm hidden', null,
     h('div', 'pause-confirm-text', { text: t('pause.abandonConfirm') }),
     h('div', 'pause-confirm-btns', null,
@@ -148,6 +152,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     h('div', 'pause-build plate ornate', null, build), panel.el);
   return {
     el,
+    dispose: screenMode.dispose,
     update: () => refreshBuild?.(),   // key labels follow a rebinding made in settings
     onKey: (e) => {
       if (e.key === 'Tab') { if (!e.repeat) togglePanel(); return true; }
@@ -185,12 +190,13 @@ export const settingsScreen: ScreenFactory = (ctx, params) => {
     body.scrollTop = 0;
   }
   render();
+  const screenMode = fullscreenButton('btn btn-s');
   const p = h('div', 'panel ornate settings-panel', null,
     h('div', 'panel-header', null, h('div', 'panel-title gold-text', { text: t('settings.title') }), h('div', 'divider')),
     tabs, h('div', 'rule settings-rule'), body,
-    h('div', 'panel-footer', null, backBtn(ctx)));
+    h('div', 'panel-footer', null, backBtn(ctx), screenMode.button));
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
-  return { el, onKey: escBack(ctx), dispose: () => stopCapture?.() };
+  return { el, onKey: escBack(ctx), dispose: () => { stopCapture?.(); screenMode.dispose(); } };
 };
 
 function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rerender: () => void): HTMLElement[] {
@@ -219,12 +225,21 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
   };
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   switch (tab) {
-    case 'graphics':
+    case 'graphics': {
+      const modes: GraphicsMode[] = ['auto', ...QUALITY_LEVELS];
+      const status = (mode: GraphicsMode) => mode === 'auto'
+        ? `${t('settings.automatic')} · ${t(`settings.preset.${ctx.hooks.currentQuality?.() ?? 'high'}`)}`
+        : t('settings.manual');
+      const preset = row(t('settings.preset'), seg<GraphicsMode>(modes.map((p) => [p, t(`settings.preset.${p}`)]), s.graphics, (v) => {
+        set({ graphics: v });
+        preset.querySelector('.set-desc')!.textContent = status(v);
+      }), status(s.graphics));
       return [
-        row(t('settings.preset'), seg<GraphicsPreset>((['low', 'medium', 'high', 'ultra'] as GraphicsPreset[]).map((p) => [p, t(`settings.preset.${p}`)]), s.graphics, (v) => set({ graphics: v }))),
+        preset,
         row(t('settings.resScale'), slider(s.resolutionScale, 0.5, 1, 0.05, pct, (v) => set({ resolutionScale: v }))),
         row(t('settings.flashReduce'), toggle(s.flashReduction, (v) => set({ flashReduction: v }))),
       ];
+    }
     case 'controls': {
       // Click a key button, then press the new key / mouse button / wheel notch. A key already in use swaps places.
       let map = keyMap(s.keys);
@@ -308,7 +323,7 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
         h('span', 'set-confirm-text', { text: t('settings.resetConfirm') }),
         navBtn(t('common.cancel'), () => confirmRow.classList.add('hidden'), 'btn btn-s'),
         navBtn(t('settings.reset'), () => {
-          saveStore.reset(); confirmRow.classList.add('hidden'); note.textContent = t('settings.resetDone'); ctx.applySettings({ ...saveStore.settings });
+          saveStore.reset(); ctx.hooks.updateOutfit?.(); confirmRow.classList.add('hidden'); note.textContent = t('settings.resetDone'); ctx.applySettings({ ...saveStore.settings });
         }, 'btn btn-s btn-danger'));
       const btn = navBtn(t('settings.reset'), () => { confirmRow.classList.remove('hidden'); (confirmRow.querySelector('button') as HTMLButtonElement)?.focus(); }, 'btn btn-s btn-danger');
       return [row(t('settings.reset'), h('div', 'set-reset', null, btn, note), t('settings.resetDesc')), confirmRow];

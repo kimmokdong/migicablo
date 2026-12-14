@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Rng } from '../src/core/rng';
-import { ELEMENT_IDS, type ElementId } from '../src/data/elements';
+import { ELEMENT_IDS, pairKey, type ElementId } from '../src/data/elements';
 import { SPELLS, BASE_SPELL_BY_ELEMENT } from '../src/data/spells';
 import { PASSIVES } from '../src/data/passives';
 import type { OfferCard } from '../src/sim/api';
@@ -61,6 +61,33 @@ function rollLevelUp(ctx: SimCtx): OfferCard[] {
   assert.equal(ctx.offers.pending, null);
   return cards;
 }
+
+test('기억 계승은 모든 융합의 두 원소를 7칸 안에 확보하고 잘못된 저장값은 무시한다', () => {
+  for(const a of ELEMENT_IDS) for(const b of ELEMENT_IDS) {
+    if(a===b) continue;
+    const pool=buildElementPool('별','fire','water',pairKey(a,b));
+    assert.equal(new Set(pool).size,7);
+    for(const el of [a,b,'fire','water'] as const) assert.ok(pool.includes(el));
+  }
+  assert.deepEqual(buildElementPool('별','fire','water','constructor'),buildElementPool('별','fire','water'));
+});
+
+test('기억 계승은 재료 획득과 강화만 보정하며 제외 카드와 융합 완료를 존중한다',()=>{
+  const ctx=makeCtx('연구','gravity');
+  const weights=()=>new Map(levelUpCandidates(ctx).map(({card,weight})=>[card.id,weight]));
+  const base=weights();
+  ctx.cfg.memoryGoal=pairKey('fire','gravity');
+  const after=weights();
+  for(const [id,w] of base) assert.equal(after.get(id),w*(['fireball','gravityWell'].includes(id)?1.3:1));
+  assert.ok(after.has('gravityWell') && after.has('fireball'));
+  ctx.offers.banished.add('gravityWell');
+  assert.ok(!weights().has('gravityWell'));
+  ctx.offers.banished.clear();
+  ctx.spells.slots=[slot(Object.values(SPELLS).find(s=>s.tier===3 && s.elements.includes('fire') && s.elements.includes('gravity'))!.id,1)];
+  const complete=weights();
+  ctx.cfg.memoryGoal=undefined;
+  assert.deepEqual(complete,weights());
+});
 
 test('element pool: 7 unique elements incl. character element and resonance, deterministic per seed', () => {
   for (let i = 0; i < 300; i++) {

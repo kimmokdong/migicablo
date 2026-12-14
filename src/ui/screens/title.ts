@@ -1,7 +1,8 @@
+import { enterFullscreen } from '../fullscreen';
 import { h } from '../dom';
 import { t } from '../../i18n/index';
 import { saveStore } from '../saveStore';
-import { investedShards, RESTORATION } from '../../data/sanctuary';
+import { investedShards, RESTORE_PATH } from '../../data/sanctuary';
 import { wordmark, panel, navBtn, backBtn, escBack } from './common';
 import type { ScreenFactory } from './types';
 
@@ -10,6 +11,7 @@ export const titleScreen: ScreenFactory = (ctx) => {
   const enter = () => {
     if (entering) return;
     entering = true;
+    void enterFullscreen();
     ctx.sound('confirm');
     const finish = () => { if (el.isConnected) ctx.nav.show('sanctuary'); };
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
@@ -19,7 +21,7 @@ export const titleScreen: ScreenFactory = (ctx) => {
     h('div', 'title-brand', null, wordmark('title-wordmark'),
       h('div', 'title-sub', null, h('span', 'title-sub-line'), t('game.subtitle'), h('span', 'title-sub-line r'))),
     h('button', 'enter-sanctuary', { type: 'button', 'data-nav': '' }, '아무 키나 눌러 시작'));
-  el.classList.toggle('has-tower', investedShards(saveStore.meta.research) >= RESTORATION[3].cost);
+  el.classList.toggle('has-tower', investedShards(saveStore.meta.research) >= RESTORE_PATH.tower[3][0]);
   return { el, onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Shift|Control|Alt|Meta|Tab)/.test(e.code)) return false;
     if (!e.repeat) enter();

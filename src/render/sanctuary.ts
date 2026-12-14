@@ -3,7 +3,7 @@ import { Masonry, group, stone, light, dark, gold, wood, tau, type Parent } from
 import { GU } from './globals';
 import type { Assets } from './assets';
 import { eveningSky, gateSurface, memoryShard, sparks } from './sanctuaryFx';
-import { RESTORATION, SITES } from '../data/sanctuary';
+import { RESTORE_PATH, SITES, type Site } from '../data/sanctuary';
 import { sanctuaryGardens } from './sanctuaryGardens';
 import { furnishLibrary } from './sanctuaryLibrary';
 import { ORNAMENTS, type Ornament } from '../data/ornaments';
@@ -26,7 +26,18 @@ export class SanctuaryView {
   private design?: Ornament;
   private gateway = gateSurface();
   private crystalLight = new T.PointLight(0xb851ff,14,7);
-  private steps = RESTORATION.map(() => ({ old: group(this.root), built: group(this.root), progress: 0 }));
+  private sections: {root:T.Group; from:number; until:number; lift:number; progress:number}[]=[];
+  private energy=0;
+  private constellation?:T.Group;
+  private dial?:T.Group;
+
+  // 분리된 건축물만 새로 솟아오른다. 이전 단계와 공유하는 부분은 그대로 둔다.
+  private section(parent:Parent, site:Site, level:number, until?:number, lift=4) {
+    const path=RESTORE_PATH[site],root=group(parent);
+    root.name=site+'-'+level;
+    this.sections.push({root,from:path[level-1][0],until:until?path[until-1][0]:Infinity,lift,progress:0});
+    return root;
+  }
   private bits: T.Object3D[] = [];
   private clock = 0;
 
@@ -96,7 +107,9 @@ export class SanctuaryView {
 
   private prop(p:Parent, id:string,x:number,y:number,z:number,s=1,yaw=0) {
     const obj=this.assets.instantiate(id) ?? new T.Group();
-    obj.traverse(o=>{o.userData.shared=true;});
+    // 멀리 있는 배경과 부유섬 아랫면은 플레이 공간에 그림자를 드리우지 않는다.
+    const distant = id.startsWith('DistantIsle_') || id === 'IslandUnder_A' || id === 'TempleRuin_A';
+    obj.traverse(o=>{o.userData.shared=true; if(distant) o.castShadow=false;});
     obj.position.set(x,y,z); obj.rotation.y=yaw; obj.scale.setScalar(s);
     p.add(obj);
     return obj;
@@ -115,8 +128,7 @@ export class SanctuaryView {
       [-86,-17,-69,.17],[18,-21,-61,.058],[49,-12,-15,.1],[-47,-14,-9,.16],
       [-57,-16,-122,.18],[26,-24,-117,.12],[83,-10,-142,.23],
     ].entries()) {
-      const island=this.prop(p,'DistantIsle_'+('ABC'[i%3]),x,y,z,s,.5*Math.sin(i));
-      island.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=false;});
+      this.prop(p,'DistantIsle_'+('ABC'[i%3]),x,y,z,s,.5*Math.sin(i));
       if(i%2===0) this.prop(p,'TempleRuin_A',x,y,z,s*3.2,i);
       if ([0,2,3,7].includes(i)) {
         const waterfall=new T.Mesh(new T.PlaneGeometry(1.38,29),new T.ShaderMaterial({
@@ -203,7 +215,24 @@ export class SanctuaryView {
       const a=tau*i/8;
       k.piece(p,k.trim,gold,Math.sin(a)*.57,.517,Math.cos(a)*.57,.195,.62,.24,a,0,k.brass,Math.PI/2);
     }
-    const g=this.steps[0].built;
+    const g=this.section(p,'crystal',2);
+    const garden=this.section(p,'crystal',3), spires=this.section(p,'crystal',4);
+    const constellation=this.constellation=group(this.section(p,'crystal',5),0,2.87,0);
+    for(let i=0;i<6;i++){
+      const a=i*tau/6,x=Math.sin(a),z=Math.cos(a);
+      for(const side of [-1,1]){
+        const b=a+side*.126;
+        k.piece(garden,k.gem,0x88dcff,Math.sin(b)*1.91,.68,Math.cos(b)*1.91,.18,.49,.17,b,0,k.jewel,.33);
+      }
+      k.disc(spires,light,x*2.03,.49,z*2.03,.226,.76);
+      k.disc(spires,gold,x*2.03,.91,z*2.03,.256,.11);
+      k.piece(spires,k.gem,0xb782ff,x*2.03,1.43,z*2.03,.237,.62,.237,a,0,k.jewel);
+      k.piece(constellation,k.gem,0xffc565,x*2.11,0,z*2.11,.115,.27,.115,a,0,k.glow);
+    }
+    this.circle(constellation,2.11,0,.034);
+    this.circle(constellation,2.03,0,.013);
+    constellation.rotation.z=.35;
+    this.circle(garden,2.13,.35,.034,0xaa90ff);
     for(let i=0;i<6;i++) {
       const a=(i+.5)*tau/6,x=1.67*Math.sin(a),z=1.67*Math.cos(a);
       k.disc(g,gold,x,.435,z,.195,.123);
@@ -290,6 +319,23 @@ export class SanctuaryView {
       k.box(p,light,s*1.76,.68,0,1.1,.18,1.12);
       k.lamp(p,s*2.32,0,.7);
     }
+    const beacons=this.section(p,'portal',2), halo=this.section(arch,'portal',3);
+    for(const sign of [-1,1]){
+      const x=sign*2.55;
+      k.column(beacons,x,.14,-.41,.26,2.8);
+      k.disc(beacons,gold,x,2.98,-.41,.38,.15);
+      k.piece(beacons,k.gem,0x5bedff,x,3.56,-.41,.295,.68,.295,0,0,k.jewel);
+      for(const s of [-1,1]) k.piece(beacons,k.gem,gold,x+s*.3,3.29,-.41,.093,.42,.132,0,-s*.21);
+    }
+    for(const r of [2.46,2.62]){
+      const arc=new T.TorusGeometry(r,.041,8,64,Math.PI);
+      k.piece(halo,arc,gold,0,0,-.26,1,1,1);
+    }
+    for(let i=-6;i<=6;i++){
+      const a=i*Math.PI/12, x=Math.sin(a), y=Math.cos(a);
+      k.piece(halo,k.gem,gold,x*2.54,y*2.54,-.25,.128,i%3?.225:.53,.1,0,-a);
+      if(i%3===0) k.piece(halo,k.gem,0x8eeaff,x*2.58,y*2.58,-.17,.093,.276,.071,0,-a,k.glow);
+    }
     const portalLight=new T.PointLight(0x528cff,24,6);
     portalLight.position.set(0,1.7,.75); p.add(portalLight);
   }
@@ -304,12 +350,57 @@ export class SanctuaryView {
     }
     this.paving(p,0,2.56,-29.9,8.56);
     k.box(p,stone,0,2.38,-22.16,9.2,.39,1.42);
+    const ruins=this.section(p,'tower',1,3);
+    const level=(from:number,until?:number,lift=10)=>{
+      const obj=group(this.section(p,'tower',from,until,lift),0,.32,-10.94);
+      obj.scale.setScalar(1.4);
+      return obj;
+    };
     for (const s of [-1,1]) {
       for (let i=0;i<4;i++) k.lamp(p,s*4.43,.18+i*.8,-15.25-i*2);
-      this.prop(this.steps[3].old,'Banner_A',s*5.63,2.55,-23.83,1.07);
+      this.prop(ruins,'Banner_A',s*5.63,2.55,-23.83,1.07);
     }
-    const old=group(this.steps[3].old,0,.32,-10.94), built=group(this.steps[3].built,0,.32,-10.94);
-    old.scale.setScalar(1.4); built.scale.setScalar(1.4);
+    const old=level(1,2), gate=level(2,3), hall=level(3,4), entry=level(3), built=level(4,undefined,22);
+    // 2단계에서 먼저 무너진 기둥과 아치를 잇고, 3단계에 기록 보관층과 정문을 올린다.
+    for(const sign of [-1,1]){
+      k.column(gate,sign*2.62,1.59,-11.3,.54,3.64);
+      k.column(gate,sign*3.84,1.59,-10.68,.4,2.94);
+      k.piece(gate,k.gem,0xffb651,sign*3.84,5,-10.68,.29,.57,.29,0,0,k.jewel);
+      this.prop(gate,'Brazier_A',sign*2.6,1.6,-9.8,.74);
+    }
+    k.arch(gate,0,5.23,-11.3,2.62,1.11);
+    k.piece(gate,k.gem,gold,0,7.89,-10.71,.48,.79,.18);
+    k.piece(gate,k.gem,0x75dfef,0,7.89,-10.56,.31,.6,.15,0,0,k.jewel);
+    k.piece(hall,k.cylinder,0xf1dfc6,0,4.62,-14.8,5.1,6.17,5.1,0,0,this.wall);
+    k.disc(hall,stone,0,7.66,-14.8,5.35,.39);
+    k.disc(hall,gold,0,7.91,-14.8,5.37,.13);
+    for(let j=0;j<24;j++){
+      const a=j*tau/24,x=Math.sin(a),z=Math.cos(a);
+      k.ashlar(hall,x*5,8.18,-14.8+z*5,.96,.53,.66,a);
+      if(j%2 && Math.min(j,24-j)>2){
+        k.box(hall,dark,x*5.08,4.54,-14.8+z*5.08,.87,2.39,.21,a);
+        k.piece(hall,k.cube,0xffb34c,x*5.2,4.54,-14.8+z*5.2,.62,2.13,.06,a,0,k.glow);
+        k.box(hall,gold,x*5.26,4.54,-14.8+z*5.26,.079,2.24,.056,a);
+      }
+    }
+    const sky=level(5);
+    // 5단계 천문 관측탑은 지붕뿐 아니라 광장에서 보이는 낮은 위치에도 천구와 보조 첨탑을 단다.
+    for(const sign of [-1,1]){
+      const x=sign*5.48;
+      k.column(sky,x,1.6,-13.12,.56,8.25);
+      k.disc(sky,gold,x,10,-13.12,.88,.26);
+      k.piece(sky,k.gem,0x84c6ff,x,11.35,-13.12,.67,1.62,.67,0,0,k.jewel);
+      this.circle(group(sky,x,11.3,-13.12),1.06,0,.085).rotation.x=.82;
+    }
+    const cosmos=this.dial=group(sky,0,10.2,-9.22);
+    for(const r of [1.56,2.13])this.circle(cosmos,r,0,.075).rotation.x=0;
+    for(let i=0;i<12;i++){
+      const a=tau*i/12;
+      k.piece(cosmos,k.gem,gold,1.84*Math.sin(a),1.84*Math.cos(a),0,.154,i%3?.39:.78,.115,0,-a);
+    }
+    k.piece(cosmos,k.bead,0x9a8aff,0,0,0,.78,.78,.78,0,0,k.jewel);
+    this.circle(cosmos,1.13,0,.053).rotation.z=.7;
+    this.circle(sky,6.47,15.53,.089).position.z=-14.8;
     k.column(old,-2.62,1.59,-11.3,.54,3.64);
     k.column(old,2.62,1.59,-11.3,.54,2.57,true);
     k.arch(old,0,5.23,-11.3,2.62,1.11,Math.PI,10);
@@ -377,7 +468,7 @@ export class SanctuaryView {
       }
     }
     // 석조 입구가 원통 벽에 묻히지 않게 문틀과 창살을 전면으로 내민다.
-    k.arch(built,0,5.445,-9.223,2.116,.85);
+    k.arch(entry,0,5.445,-9.223,2.116,.85);
     const cloth=new T.MeshStandardMaterial({map:standard,emissiveMap:standard,emissive:0xffd68f,
       emissiveIntensity:.21,bumpMap:standard,bumpScale:.011,side:T.DoubleSide,roughness:.84});
     const silk=new T.PlaneGeometry(1.496,3.49,28,16);
@@ -392,34 +483,34 @@ export class SanctuaryView {
     }
     silk.computeVertexNormals();
     for (const s of [-1,1]) {
-      k.piece(built,silk,0xfff6e8,s*3.9,5.007,-10.237,1,1,1,0,0,cloth);
-      k.box(built,wood,s*3.9,6.77,-10.59,.18,.159,.94);
-      k.piece(built,k.cylinder,gold,s*3.9,6.77,-10.231,.062,1.87,.062,0,Math.PI/2);
-      for(const edge of [-.94,.94]) k.piece(built,k.bead,gold,s*3.9+edge,6.77,-10.231,.102,.102,.102);
-      k.column(built,s*2.12,1.59,-9.24,.375,3.856);
-      k.column(built,s*3.9,1.6,-11,.45,6.01);
-      k.disc(built,gold,s*3.9,7.68,-11,.517,.16);
-      k.piece(built,k.gem,0xe8ac59,s*3.9,8.2,-11,.321,.55,.321,0,0,k.jewel);
+      k.piece(entry,silk,0xfff6e8,s*3.9,5.007,-10.237,1,1,1,0,0,cloth);
+      k.box(entry,wood,s*3.9,6.77,-10.59,.18,.159,.94);
+      k.piece(entry,k.cylinder,gold,s*3.9,6.77,-10.231,.062,1.87,.062,0,Math.PI/2);
+      for(const edge of [-.94,.94]) k.piece(entry,k.bead,gold,s*3.9+edge,6.77,-10.231,.102,.102,.102);
+      k.column(entry,s*2.12,1.59,-9.24,.375,3.856);
+      k.column(entry,s*3.9,1.6,-11,.45,6.01);
+      k.disc(entry,gold,s*3.9,7.68,-11,.517,.16);
+      k.piece(entry,k.gem,0xe8ac59,s*3.9,8.2,-11,.321,.55,.321,0,0,k.jewel);
     }
-    k.piece(built,k.cylinder,0x3d2932,0,5.42,-9.6,2.045,.42,2.045,0,0,k.stone,Math.PI/2);
-    k.box(built,0x372334,0,3.52,-9.6,3.99,3.86,.423);
+    k.piece(entry,k.cylinder,0x3d2932,0,5.42,-9.6,2.045,.42,2.045,0,0,k.stone,Math.PI/2);
+    k.box(entry,0x372334,0,3.52,-9.6,3.99,3.86,.423);
     const casing=new T.TorusGeometry(1.728,.101,10,48,Math.PI);
-    k.piece(built,casing,gold,0,5.42,-9.126,1,1,1);
-    k.piece(built,casing,light,0,5.42,-9.182,1.074,1.074,1,0,0,k.limestone);
+    k.piece(entry,casing,gold,0,5.42,-9.126,1,1,1);
+    k.piece(entry,casing,light,0,5.42,-9.182,1.074,1.074,1,0,0,k.limestone);
     for (let i=-6;i<=6;i++) {
       const h=3.82+Math.sqrt(1.75**2-(i*.263)**2);
-      k.box(built,wood,i*.263,1.61+h/2,-9.29,.257,h,.235);
+      k.box(entry,wood,i*.263,1.61+h/2,-9.29,.257,h,.235);
     }
-    k.box(built,gold,0,4.31,-9.139,.047,5.42,.057);
+    k.box(entry,gold,0,4.31,-9.139,.047,5.42,.057);
     for(const s of [-1,1]) {
-      k.box(built,gold,1.704*s,3.51,-9.134,.148,3.85,.171);
+      k.box(entry,gold,1.704*s,3.51,-9.134,.148,3.85,.171);
       for(const y of [2.038,3.19,5.71]) {
-        k.box(built,0x392a36,s*.9,y,-9.117,1.47,.122,.084);
-        for(const d of [.3,.8,1.4]) k.piece(built,k.bead,gold,s*d,y,-9.054,.05,.05,.05);
+        k.box(entry,0x392a36,s*.9,y,-9.117,1.47,.122,.084);
+        for(const d of [.3,.8,1.4]) k.piece(entry,k.bead,gold,s*d,y,-9.054,.05,.05,.05);
       }
-      k.piece(built,k.trim,gold,s*.287,3.577,-9.011,.142,.174,.684);
+      k.piece(entry,k.trim,gold,s*.287,3.577,-9.011,.142,.174,.684);
     }
-    const dial=group(built,0,5.186,-8.839);
+    const dial=group(entry,0,5.186,-8.839);
     k.piece(dial,k.cylinder,0x233055,0,0,-.173,1.183,.163,1.183,0,0,k.stone,Math.PI/2);
     this.circle(dial,1.15,0,.06).rotation.x=0;
     for(let j=0;j<32;j++) {
@@ -428,7 +519,7 @@ export class SanctuaryView {
     }
     this.circle(dial,.85,0,.032).rotation.x=.55;
     k.piece(dial,k.gem,0xffb240,0,0,0,.37,.59,.34,0,0,k.jewel);
-    for(const s of [-1,1]) this.prop(built,'Brazier_A',s*2.551,1.6,-8.22,.765);
+    for(const s of [-1,1]) this.prop(entry,'Brazier_A',s*2.551,1.6,-8.22,.765);
   }
   private shop(s:number) {
     const library=s<0, site=library ? SITES.library : SITES.workshop;
@@ -438,7 +529,24 @@ export class SanctuaryView {
       g.scale.setScalar(1.38); return g;
     };
     const base=place(this.root);
-    const stage=this.steps[library?1:2], old=place(stage.old), house=place(stage.built);
+    const kind=library?'library':'workshop';
+    const old=place(this.section(this.root,kind,1,2));
+    const interim=place(this.section(this.root,kind,2,3));
+    const interior=place(this.section(this.root,kind,2));
+    const house=place(this.section(this.root,kind,3,undefined,10));
+    const master=place(this.section(this.root,kind,4));
+    // 간이 시설은 노출된 들보와 석재 기초 위에서 먼저 영업을 시작한다.
+    for(const side of [-1,1]){
+      k.ashlar(interim,side*2.91,.29,-.54,.81,.55,3.43);
+      k.column(interim,side*2.88,.04,1.66,.32,2.51);
+      k.lamp(interim,side*2.87,.04,2.33);
+      k.box(interim,wood,side*2.65,1.93,-1.48,.24,3.85,.24);
+      k.box(interim,wood,side*2.65,3.16,.08,.15,.17,3.49,0,0);
+      k.box(interim,wood,side*2.65,2.88,1.61,.22,.75,.22);
+    }
+    k.box(interim,wood,0,3.78,-1.48,5.69,.24,.28);
+    k.box(interim,wood,0,3.19,1.62,5.79,.19,.23);
+    for(let i=0;i<4;i++) k.box(interim,wood,0,.39+i*.76,-1.58,5.54,.21,.16);
     this.paving(base,0,.015,0,5.05);
     k.contact(base,0,.015,-.57,4.65,2.88);
     this.circle(base,4.8,.038,.047);
@@ -459,14 +567,32 @@ export class SanctuaryView {
       k.ashlar(house,x,.19,-.72,.94,.35,3.23);
     }
     if(library) {
-      furnishLibrary(k,base,old,house,this.bindings,this.folio);
+      furnishLibrary(k,base,old,interim,house,this.bindings,this.folio);
+      // 펼쳐진 책과 청금석 깃이 지붕의 윤곽을 넓힌다.
+      for(const sign of [-1,1]){
+        const x=sign*3.63;
+        k.column(master,x,.12,.47,.38,5.86);
+        k.disc(master,gold,x,6.07,.47,.57,.17);
+        k.piece(master,k.gem,0x58dfff,x,6.79,.47,.38,.83,.38,0,0,k.jewel);
+        for(let i=0;i<5;i++){
+          const reach=2.56+i*.433;
+          const y=6.1+i*.32;
+          k.piece(master,k.gem,gold,sign*reach,y,.49,.43,1.41,.23,0,-sign*.58);
+          k.piece(master,k.gem,0x4ba0d6,sign*reach,y,.68,.29,1.23,.112,0,-sign*.58,k.jewel);
+        }
+        k.box(master,gold,sign*.59,8.76,0,1.28,.18,1.51,0,sign*.37);
+        k.box(master,0xffefd0,sign*.59,8.91,0,1.18,.17,1.36,0,sign*.37);
+        for(let i=0;i<4;i++) k.box(master,gold,sign*.59,9.01,-.41+i*.235,.77,.021,.046,0,sign*.37);
+      }
+      k.disc(master,gold,0,8.53,0,.186,.67);
+      k.piece(master,k.gem,0x78d9ff,0,9.52,0,.21,.42,.21,0,0,k.glow);
     } else {
       this.prop(old,'Wall_B',0,.02,-1.42,.58);
       k.contact(base,0,.015,1.09,3.17,1.42);
       const copper=0xc07a4e;
       const vessel=new T.LatheGeometry([[.58,0],[.65,.12],[.85,.5],[.83,.84],[.71,1.03],[.35,1.25],[.35,1.57],[.43,1.62],[.42,1.73],[.31,1.73],[.31,1.51]].map(([r,y])=>new T.Vector2(r,y)),32);
-      for(const g of [house,old]) {
-        const intact=g===house;
+      for(const g of [interior,old]) {
+        const intact=g===interior;
         const vat=group(g,intact?.26:.91,intact?.99:.52,1.11);
         vat.rotation.z=intact?0:-.38;
         k.piece(vat,vessel,copper,0,0,0,1,1,1,0,0,k.brass);
@@ -491,23 +617,23 @@ export class SanctuaryView {
         coil.push(new T.Vector3(1.473+.343*Math.sin(a),3.195-j*.022,1.25+.343*Math.cos(a)));
       }
       coil.push(new T.Vector3(1.68,2.23,1.25),new T.Vector3(1.69,1.94,.49));
-      k.piece(house,new T.TubeGeometry(new T.CatmullRomCurve3(coil),128,.053,9,false),0xf6a767,0,0,0,1,1,1,0,0,k.brass);
-      k.piece(house,k.cylinder,0x54817a,1.692,1.48,.477,.337,.952,.337,0,0,k.brass);
-      for(const y of [1.12,1.82,1.95]) k.disc(house,gold,1.692,y,.477,.365,.056);
+      k.piece(interior,new T.TubeGeometry(new T.CatmullRomCurve3(coil),128,.053,9,false),0xf6a767,0,0,0,1,1,1,0,0,k.brass);
+      k.piece(interior,k.cylinder,0x54817a,1.692,1.48,.477,.337,.952,.337,0,0,k.brass);
+      for(const y of [1.12,1.82,1.95]) k.disc(interior,gold,1.692,y,.477,.365,.056);
       for(let i=0;i<18;i++){
         const a=tau*i/18;
-        k.piece(house,k.bead,gold,.26+.855*Math.sin(a),1.819,1.11+.855*Math.cos(a),.037,.037,.037);
+        k.piece(interior,k.bead,gold,.26+.855*Math.sin(a),1.819,1.11+.855*Math.cos(a),.037,.037,.037);
       }
-      k.box(house,wood,0,.48,1.13,4.7,.97,1.2);
-      k.box(house,wood,0,.969,1.13,4.91,.11,1.482);
-      for(const y of [.16,.96]) k.box(house,gold,0,y,1.13,4.82,.079,1.26);
+      k.box(interior,wood,0,.48,1.13,4.7,.97,1.2);
+      k.box(interior,wood,0,.969,1.13,4.91,.11,1.482);
+      for(const y of [.16,.96]) k.box(interior,gold,0,y,1.13,4.82,.079,1.26);
       for(const x of [-1.59,0,1.59]) {
-        k.box(house,0x392335,x,.55,1.753,1.492,.657,.076);
-        k.box(house,wood,x,.55,1.806,1.403,.568,.094);
+        k.box(interior,0x392335,x,.55,1.753,1.492,.657,.076);
+        k.box(interior,wood,x,.55,1.806,1.403,.568,.094);
         for(const dx of [-.59,.59]) for(const dy of [-.183,.183])
-          k.piece(house,k.bead,gold,x+dx,.55+dy,1.868,.037,.037,.032);
-        k.piece(house,k.gem,gold,x,.597,1.877,.124,.123,.048);
-        k.piece(house,k.trim,gold,x,.515,1.938,.134,.132,.56);
+          k.piece(interior,k.bead,gold,x+dx,.55+dy,1.868,.037,.037,.032);
+        k.piece(interior,k.gem,gold,x,.597,1.877,.124,.123,.048);
+        k.piece(interior,k.trim,gold,x,.515,1.938,.134,.132,.56);
       }
       const flask=new T.LatheGeometry([[0,0],[.104,0],[.152,.041],[.171,.144],[.15,.257],[.082,.331],
         [.064,.377],[.064,.44],[.089,.452],[.089,.49],[0,.49]].map(([r,y])=>new T.Vector2(r,y)),16);
@@ -533,6 +659,42 @@ export class SanctuaryView {
         k.piece(house,k.trim,gold,x,h+.023,-1,.29,.29,.75,0,0,k.brass,Math.PI/2);
       }
     }
+    if(!library){
+      // 양쪽에 천을 늘어뜨리고 서로 다른 마법사 예복을 입힌 재단용 마네킹을 놓는다.
+      for(const sign of [-1,1]){
+        const fabric=sign<0?0x375cbb:0xb43759;
+        const x=sign*3.35;
+        k.box(master,wood,x,2.48,.21,.17,4.94,.17);
+        k.piece(master,k.cylinder,gold,x,4.81,.87,.061,1.73,.061,0,0,k.brass,Math.PI/2);
+        const cloth=new T.PlaneGeometry(1.42,3.07,12,13);
+        const pos=cloth.getAttribute('position');
+        for(let i=0;i<pos.count;i++){
+          const xx=pos.getX(i),yy=pos.getY(i);
+          pos.setXYZ(i,xx,yy+Math.abs(xx)*.55*Math.max(0,-yy/1.535),.095*Math.cos(xx*12));
+        }
+        cloth.computeVertexNormals();
+        k.piece(master,cloth,fabric,x,3.26,.92,1,1,1);
+        k.piece(master,k.gem,gold,x,3.48,1.05,.31,.55,.08);
+        const doll=group(master,sign*2.33,0,2.43,sign*-.23);
+        k.disc(doll,wood,0,.11,0,.5,.21);
+        k.disc(doll,gold,0,.61,0,.062,1.11);
+        const gown=new T.LatheGeometry([[.01,.58],[.53,.58],[.285,1.34],[.426,1.81],[.467,1.91],[.17,2.06],[.01,2.08]]
+          .map(([r,y])=>new T.Vector2(r,y)),24);
+        k.piece(doll,gown,fabric,0,0,0,1,1,.81);
+        for(const [y,r] of [[.63,.53],[1.35,.307],[2.05,.193]])k.disc(doll,gold,0,y,0,r,.078);
+        k.piece(doll,k.bead,0xffe3bb,0,2.26,0,.24,.28,.24);
+        k.disc(doll,fabric,0,2.45,0,.57,.065);
+        k.piece(doll,new T.ConeGeometry(.36,.85,18),fabric,0,2.84,0,1,1,1,0,sign*.18);
+        k.piece(doll,k.gem,gold,0,1.86,.393,.115,.182,.05);
+      }
+      const sign=group(master,0,5.62,1.96);
+      this.circle(sign,.85,0,.086).rotation.x=0;
+      for(const s of [-1,1]) {
+        k.piece(sign,k.cylinder,gold,0,0,0,.05,2.47,.05,0,s*.67);
+        k.piece(sign,k.gem,0xffc467,s*.71,.93,.01,.136,.356,.136,0,-s*.67,k.jewel);
+      }
+      k.piece(sign,k.gem,0x68ffcf,0,0,0,.27,.43,.22,0,0,k.glow);
+    }
     k.box(house,wood,0,2.15,-1.93,6,4.3,.38);
     k.roof(house,library,library?5.95:4.5);
     const warm=new T.PointLight(library?0xffd5a2:0xffb775,library?15:12,7.4);
@@ -548,16 +710,18 @@ export class SanctuaryView {
   }
   update(dt:number, invested:number, instant:boolean, ornament:Ornament) {
     const t=this.clock+=dt;
-    this.steps.forEach((stage,i)=>{
-      const target=invested>=RESTORATION[i].cost ? 1 : 0;
-      stage.progress=instant || !target ? target : Math.min(1,stage.progress+dt*.8);
-      stage.old.visible=stage.progress<.45;
-      stage.built.visible=stage.progress>0;
-      const q=1-stage.progress;
-      stage.built.position.y=-q*q*(i===3?21:10);
-    });
-    const size=this.steps[0].progress;
-    this.shard.scale.setScalar(.62+.41*size+.08*this.steps.slice(1).reduce((n,r)=>n+r.progress,0));
+    for(const stage of this.sections){
+      const show=invested>=stage.from&&invested<stage.until;
+      stage.root.visible=show;
+      stage.progress=!show?0:instant?1:Math.min(1,stage.progress+dt*1.16);
+      if(show) stage.root.position.y=-stage.lift*(1-stage.progress)**3;
+    }
+    const target=RESTORE_PATH.crystal.reduce<number>((n,[price],i)=>invested>=price?i:n,0);
+    this.energy=instant?target:T.MathUtils.damp(this.energy,target,5,dt);
+    const size=Math.min(1,this.energy);
+    this.shard.scale.setScalar(.62+.41*size+.08*Math.max(0,this.energy-1));
+    if(this.constellation) this.constellation.rotation.y=t*.34;
+    if(this.dial) this.dial.rotation.z=t*.16;
     this.shard.position.y=1.72+size*.8+Math.sin(t*1.8)*.13;
     this.shard.rotation.y=t*.64; this.orbit.rotation.y=-t*.47;
     this.orbit.position.y=this.shard.position.y;

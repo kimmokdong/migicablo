@@ -10,6 +10,7 @@ import { spellIcon, elementIcon, fusionIcon, evolutionIcon, uiIcon, enemySilhoue
 import { backBtn, escBack, ledger } from './common';
 import type { ScreenFactory } from './types';
 import { reactionCodexView, installReactionTips } from '../reactionView';
+import { constellation } from './constellation';
 import { spellPreviewUrl } from '../art';
 
 type State = 'discovered' | 'hinted' | 'unknown';
@@ -143,19 +144,25 @@ export const spellCodexScreen: ScreenFactory = (ctx, params) => {
   const rx = reactionCodexView(codex.reactions ?? {});
   const rxBody = h('div', 'cx-body rx-body hidden', null, rx.el);
   const sub = h('div', 'panel-sub', { text: t('codex.discovered', { n: found, total }) });
-  const tabBtn = (label: string, which: 'spells' | 'reactions') => {
+  const orbit = constellation((id,els)=>showDetail(id,known(id)?'discovered':'hinted',els),()=>ctx.sound('confirm'));
+  type Tab = 'spells' | 'reactions' | 'stars';
+  const tabBtn = (label: string, which: Tab) => {
     const b = h('button', `cx-tab${which === 'spells' ? ' on' : ''}`, { type: 'button', 'data-nav': '', text: label });
     b.addEventListener('click', () => showTab(which));
     return b;
   };
-  const tabs = h('div', 'cx-tabs', null, tabBtn(t('react.tab.spells'), 'spells'), tabBtn(t('react.tab.reactions'), 'reactions'));
-  const showTab = (which: 'spells' | 'reactions') => {
-    spellBody.classList.toggle('hidden', which !== 'spells');
+  const tabs = h('div', 'cx-tabs', null, tabBtn(t('react.tab.spells'), 'spells'), tabBtn(t('react.tab.reactions'), 'reactions'), tabBtn('기억의 별자리', 'stars'));
+  const showTab = (which: Tab) => {
+    spellBody.classList.toggle('hidden', which === 'reactions');
+    catalog.classList.toggle('hidden', which === 'stars');
+    orbit.el.classList.toggle('hidden', which !== 'stars');
+    if (which === 'stars') orbit.open();
+    if (which === 'spells') showDetail(firstBase, known(firstBase) ? 'discovered' : 'unknown');
     rxBody.classList.toggle('hidden', which !== 'reactions');
     if (which === 'reactions') video.pause();
     else if (video.hasAttribute('src')) void video.play().catch(() => {});
-    tabs.querySelectorAll('.cx-tab').forEach((b, i) => b.classList.toggle('on', (i === 0) === (which === 'spells')));
-    sub.textContent = which === 'spells' ? t('codex.discovered', { n: found, total }) : t('react.codexSub', { n: rx.found, total: rx.total });
+    tabs.querySelectorAll('.cx-tab').forEach((b, i) => b.classList.toggle('on', ['spells','reactions','stars'][i] === which));
+    sub.textContent = which !== 'reactions' ? t('codex.discovered', { n: found, total }) : t('react.codexSub', { n: rx.found, total: rx.total });
   };
   const spellBody = h('div', 'cx-body', null,
     h('div', 'cx-catalog scroll', null,
@@ -163,6 +170,9 @@ export const spellCodexScreen: ScreenFactory = (ctx, params) => {
         h('div', 'section-title', { text: `${t('codex.base')} → ${t('codex.tier.1')}` }), tree, progress, key),
       h('div', 'cx-mid', null, h('div', 'section-title', { text: `${t('codex.tier.3')} — ${fusions.length}` }), matrix)),
     plate);
+  const catalog = spellBody.firstElementChild!;
+  orbit.el.classList.add('hidden');
+  spellBody.insertBefore(orbit.el,plate);
   const p = h('div', 'panel ornate cx-panel', null,
     h('div', 'panel-header', null,
       h('div', 'panel-title gold-text', { text: t('codex.spells') }),
@@ -170,9 +180,10 @@ export const spellCodexScreen: ScreenFactory = (ctx, params) => {
       h('div', 'divider')),
     spellBody, rxBody,
     h('div', 'panel-footer', null, backBtn(ctx)));
-  if (params?.tab === 'reactions') {
-    showTab('reactions');
-    tabs.lastElementChild?.setAttribute('data-autofocus', '');
+  if (params?.tab === 'reactions' || params?.tab === 'stars') {
+    showTab(params.tab);
+    tree.querySelector('[data-autofocus]')?.removeAttribute('data-autofocus');
+    tabs.querySelector('.on')?.setAttribute('data-autofocus', '');
   }
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
   return { el, onKey: escBack(ctx), dispose: stop };

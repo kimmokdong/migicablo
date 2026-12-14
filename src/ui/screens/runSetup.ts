@@ -9,6 +9,8 @@ import { portraitSvg, elementIcon, uiIcon, timeIcon, weatherIcon, familyIcon } f
 import { terrainObjects } from '../starterNotes';
 import { navBtn, backBtn, escBack, icon } from './common';
 import type { ScreenFactory } from './types';
+import { bindBriefHelp, briefText, explain, familyHelp, objectHelp } from './briefTips';
+import { tooltip } from '../tooltip';
 import { weatherText } from '../glossary';
 import type { StructuralPattern } from '../../world/types';
 
@@ -147,74 +149,89 @@ export const briefingScreen: ScreenFactory = (ctx) => {
   const terrain = pats.map((p) => t(`pattern.${p[0]}`)).join(' · ');
   const pool = new Set(run.elementPool);
 
-  // Element ring: 10 glyphs, 3 absent ones dimmed.
+  const help = (node: HTMLElement, title: string, ...body: string[]) => explain(node, { title, body });
+  const heading = (key: string, desc: string, cls = '') =>
+    help(h('div', 'section-title ' + cls, { text: t(key) }), t(key), t(desc));
   const ring = h('div', 'brief-ring');
   ELEMENT_IDS.forEach((e, i) => {
-    const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-    const on = pool.has(e);
-    const res = e === env.resonance;
-    ring.append(h('div', `brief-ring-el${on ? '' : ' off'}${res ? ' res' : ''}`,
-      { style: `--x:${Math.cos(a).toFixed(3)};--y:${Math.sin(a).toFixed(3)};--c:${elUi(e)}`, title: elementName(e) },
+    const a = (i / ELEMENT_IDS.length) * Math.PI * 2 - Math.PI / 2;
+    const on = pool.has(e), res = e === env.resonance;
+    ring.append(explain(h('div', `brief-ring-el${on ? '' : ' off'}${res ? ' res' : ''}`,
+      { style: `--x:${Math.cos(a).toFixed(3)};--y:${Math.sin(a).toFixed(3)};--c:${elUi(e)}` },
       h('span', 'brief-ring-ico', { html: elementIcon(e) }),
-      h('span', 'brief-ring-name', { text: elementName(e) })));
+      h('span', 'brief-ring-name', { text: elementName(e) })), {
+      kicker: t(res ? 'brief.resActive' : on ? 'brief.available' : 'brief.absent'),
+      title: elementName(e), icon: elementIcon(e), accent: elUi(e),
+      body: [t('element.status.' + e), ...(res ? [t('term.res.' + e)] : [])],
+      foot: on ? undefined : t('brief.poolTip'),
+    }));
   });
-  ring.append(h('div', 'brief-ring-core', null, h('span', 'brief-ring-count display', { text: `${pool.size}` }), h('span', 'caption', { text: '/ 10' })));
+  ring.append(help(h('div', 'brief-ring-core', null, h('span', 'brief-ring-count display', { text: String(pool.size) }),
+    h('span', 'caption', { text: '/ ' + ELEMENT_IDS.length })), t('brief.pool'), t('brief.poolTip')));
 
-  const row = (label: string, svg: string, main: string, sub?: string, color?: string) =>
-    h('div', 'brief-row', null,
+  const row = (label: string, svg: string, main: string, body: string[], sub?: string, color?: string) =>
+    explain(h('div', 'brief-row', null,
       h('span', 'brief-row-ico', { html: svg, style: color ? `color:${color}` : undefined }),
-      h('div', 'brief-row-text', null, h('div', 'caption', { text: label }), h('div', 'brief-row-main', { text: main }), sub ? h('div', 'brief-row-sub', { text: sub }) : null));
+      h('div', 'brief-row-text', null, h('div', 'caption', { text: label }), h('div', 'brief-row-main', { text: main }),
+        sub ? h('div', 'brief-row-sub', null, briefText(sub)) : null)),
+      { title: label, icon: svg, body, accent: color });
 
-  const fam = (ids: string[], cls: string) => h('div', `brief-fams ${cls}`, null, ...ids.map((f) =>
-    h('span', 'brief-fam', null, h('span', 'brief-fam-ico', { html: familyIcon(f, { small: true }) }), h('span', null, { text: t(`family.${f}`) }))));
+  const fam = (ids: string[], cls: 'dom'|'minor') => h('div', `brief-fams ${cls}`, null, ...ids.map(f =>
+    explain(h('span', 'brief-fam', null, h('span', 'brief-fam-ico', { html: familyIcon(f, { small: true }) }),
+      h('span', null, { text: t('family.' + f) })), familyHelp(f, cls === 'dom', pool))));
 
-  const calName = t(`calamity.${w.calamity.type}`);
+  const calName = t('calamity.' + w.calamity.type);
   const objects = terrainObjects(w).slice(0, 3);
+  const weather = weatherText(env.weather), shift = env.shift;
   const left = h('div', 'brief-col', null,
-    h('div', 'section-title', { text: t('brief.environment') }),
-    row(t('brief.terrain'), uiIcon('eye'), terrain || '—'),
-    row(t('brief.time'), timeIcon(env.timeOfDay), t(`tod.${env.timeOfDay}`)),
-    // weather: name · headline, and the exact rule filled from the sim's WEATHER table (same pattern as resonance)
-    row(t('brief.weather'), weatherIcon(env.weather), `${t(`weather.${env.weather}`)}${weatherText(env.weather).head ? ` · ${weatherText(env.weather).head}` : ''}`, weatherText(env.weather).desc),
-    // the same facts as the in-run glossary (term.res.*): a short headline + the rule as the sim runs it
-    row(t('brief.resonance'), elementIcon(env.resonance), `${elementName(env.resonance)} · ${t(`resonance.${env.resonance}`)}`, t(`term.res.${env.resonance}`), elUi(env.resonance)),
-    env.shift?.weather ? row(t('brief.shift'), weatherIcon(env.shift.weather), t(`weather.${env.shift.weather}`),
-      env.shift.atSeal ? t('brief.afterSeals', { n: env.shift.atSeal }) : env.shift.atTime ? t('brief.afterTime', { time: fmtTime(env.shift.atTime) }) : undefined) : null,
+    heading('brief.environment', 'brief.environmentTip'),
+    row(t('brief.terrain'), uiIcon('eye'), terrain || '—', pats.map(([id]) => t('pattern.' + id) + ' · ' + t('brief.pattern.' + id))),
+    row(t('brief.time'), timeIcon(env.timeOfDay), t('tod.' + env.timeOfDay), [t('brief.timeTip')]),
+    row(t('brief.weather'), weatherIcon(env.weather), t('weather.' + env.weather) + (weather.head ? ' · ' + weather.head : ''),
+      [t('brief.weatherTip'), t('brief.weather.' + env.weather)], weather.desc),
+    row(t('brief.resonance'), elementIcon(env.resonance), elementName(env.resonance) + ' · ' + t('resonance.' + env.resonance),
+      [t('brief.resTip'), t('element.status.' + env.resonance)], t('term.res.' + env.resonance), elUi(env.resonance)),
+    shift?.weather ? row(t('brief.shift'), weatherIcon(shift.weather), t('weather.' + shift.weather),
+      [t('brief.shiftTip'), t('brief.weather.' + shift.weather), weatherText(shift.weather).desc, ...(shift.atSeal ? [t('brief.sealTip')] : [])],
+      shift.atSeal ? t('brief.afterSeals', { n: shift.atSeal }) : shift.atTime ? t('brief.afterTime', { time: fmtTime(shift.atTime) }) : undefined) : null,
   );
   const right = h('div', 'brief-col', null,
-    h('div', 'section-title', { text: t('brief.pool') }),
-    ring,
-    h('div', 'brief-pool-hint caption', { text: t('brief.poolHint') }),
+    heading('brief.pool', 'brief.poolTip'), ring,
+    help(h('div', 'brief-pool-hint caption', { text: t('brief.poolHint') }), t('brief.pool'), t('brief.poolTip')),
   );
   const third = h('div', 'brief-col', null,
-    h('div', 'section-title', { text: t('brief.ecology') }),
-    h('div', 'caption', { text: t('brief.dominant') }), fam(w.ecology.dominant, 'dom'),
-    h('div', 'caption brief-gap', { text: t('brief.minor') }), fam(w.ecology.minor, 'minor'),
-    objects.length ? h('div', 'section-title brief-gap2', { text: t('brief.objects') }) : null,
-    objects.length ? h('div', 'brief-objects', { text: objects.map(kind => t(`brief.${kind}`)).join(' · ') }) : null,
-    h('div', 'section-title brief-gap2', { text: t('brief.calamity') }),
-    h('div', 'brief-calamity', null,
+    heading('brief.ecology', 'brief.ecologyTip'),
+    help(h('div', 'caption', { text: t('brief.dominant') }), t('brief.dominant'), t('brief.domTip')), fam(w.ecology.dominant, 'dom'),
+    help(h('div', 'caption brief-gap', { text: t('brief.minor') }), t('brief.minor'), t('brief.minorTip')), fam(w.ecology.minor, 'minor'),
+    objects.length ? heading('brief.objects', 'brief.objectsTip', 'brief-gap2') : null,
+    objects.length ? h('div', 'brief-objects', null, ...objects.flatMap((kind,i) => [i ? ' · ' : '',
+      explain(h('span', 'brief-object', { text: t('brief.' + kind) }), objectHelp(kind, pool))])) : null,
+    heading('brief.calamity', 'brief.calamityTip', 'brief-gap2'),
+    explain(h('div', 'brief-calamity', null,
       h('span', 'brief-cal-ico', { html: uiIcon('core') }),
       h('div', null, null,
         h('div', 'brief-cal-name display', { text: calName }),
         h('div', 'brief-cal-aspect', null, h('span', 'caption', { text: '속성 ' }), h('span', 'brief-unknown', { text: '?' })),
         h('div', 'brief-row-sub', { text: t('brief.calamityHidden') }))),
+      { kicker: t('brief.calamity'), title: calName, icon: uiIcon('core'), body: [t('brief.calamityTip'),t('brief.sealTip'),t('brief.hiddenTip')] }),
   );
   const btn = navBtn(t('brief.begin'), () => { ctx.sound('confirm'); ctx.nav.show('starter', {}, true); }, 'btn btn-primary btn-l', { 'data-autofocus': '' });
   const card = h('div', 'panel ornate brief-card rise', null,
     h('div', 'panel-header', null,
       h('div', 'caption latin brief-kicker', { text: 'Observation' }),
-      h('div', 'panel-title gold-text', { text: t('brief.title') }),
-      h('div', 'brief-seed', null, h('span', 'caption', { text: t('brief.seed') }), h('span', 'brief-seed-v', { text: w.seed })),
+      help(h('div', 'panel-title gold-text', { text: t('brief.title') }), t('brief.title'), t('brief.about')),
+      help(h('div', 'brief-seed', null, h('span', 'caption', { text: t('brief.seed') }), h('span', 'brief-seed-v', { text: w.seed })), t('brief.seed'), t('brief.seedTip')),
       h('div', 'divider')),
     h('div', 'brief-body', null, left, h('div', 'brief-sep'), right, h('div', 'brief-sep'), third),
     h('div', 'brief-foot', null,
-      h('div', 'brief-partial', null, h('span', 'brief-partial-ico', { html: uiIcon('question') }), h('span', null, { text: t('brief.partial') })),
+      h('div', 'brief-partial', null, h('span', 'brief-partial-ico', { html: uiIcon('question') }), h('span', null, { text: t(matchMedia('(hover: none)').matches ? 'brief.helpTouch' : 'brief.help') })),
       btn));
   el.append(card);
+  bindBriefHelp(el);
   // 브리핑을 취소하면 마법 없이 전투에 진입하지 않도록 성역으로 돌아간다.
   return { el, onKey(e) {
     if (e.key !== 'Escape') return false;
+    if (tooltip()?.isOpen) { tooltip()?.hide(); return true; }
     if (!e.repeat) ctx.hooks.onQuitToTitle?.();
     return true;
   } };

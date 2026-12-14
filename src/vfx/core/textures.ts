@@ -3,8 +3,6 @@
 import * as THREE from 'three';
 import { ELEMENTS, ELEMENT_IDS, type ElementId } from '../../data/elements';
 
-const BASE = import.meta.env.BASE_URL;
-
 /** Sprite names in vfx_particles.png (8×8 atlas, index = position in this list; matches vfx_particles.json). */
 export const SPRITE_NAMES = [
   'glow_soft', 'glow_tight', 'spark_core', 'star_4pt', 'streak', 'ring', 'smoke_1', 'smoke_2',
@@ -48,7 +46,7 @@ function load(file: string, fallback: HTMLCanvasElement, srgb: boolean, repeat: 
   t.magFilter = THREE.LinearFilter; t.anisotropy = 4;
   t.needsUpdate = true;
   vfxTexturesPending.push(new Promise<void>((res) => {
-    loader.load(`${BASE}assets/textures/${file}`, (img) => { t.image = img.image; t.needsUpdate = true; res(); }, undefined,
+    loader.load(`${import.meta.env.BASE_URL}assets/textures/${file}`, (img) => { t.image = img.image; t.needsUpdate = true; res(); }, undefined,
       () => { console.warn('[vfx] missing texture, using procedural fallback:', file); res(); });
   }));
   return t;

@@ -1,19 +1,21 @@
 import { BIND, keyLabel } from '../../core/bindings';
-import { SITES, siteIds, RESTORATION, investedShards, type Site } from '../../data/sanctuary';
+import { SITES, siteIds, RESTORE_PATH, siteLevel, restorationHint, investedShards, type Site } from '../../data/sanctuary';
 import { DEFAULT_CHARACTER } from '../../data/characters';
 import { t } from '../../i18n';
 import { h } from '../dom';
+import { setTip } from '../tooltip';
 import { uiIcon } from '../icons';
 import { saveStore } from '../saveStore';
 import { backBtn, escBack, navBtn, panel } from './common';
 import type { ScreenCtx, ScreenFactory } from './types';
 import type { ScreenId } from '../types';
 import './sanctuary.css';
+import { skyMap } from './constellation';
 import { workshopScreen } from './workshop';
 
 const roles: Record<Site, string> = {
   portal: '모험 출발', crystal: '기억 연구', library: '마법 · 몬스터 도감',
-  workshop: '광장 장식 제작', tower: '모험 기록 · 난이도',
+  workshop: '스킨 · 광장 장식 제작', tower: '모험 기록 · 난이도',
 };
 
 function visit(ctx: ScreenCtx, site?: Site) {
@@ -29,7 +31,9 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
   const balance = h('b', 'num');
   const action = h('button', 'sanctum-use', { onclick: () => visit(ctx, nearby) });
   const shortcuts = h('div', 'sanctum-keys');
+  const sky=h('button','orbit-link',{onclick:()=>ctx.nav.show('spellCodex',{tab:'stars'},true)});
   const el = h('div', 'screen sanctum', null,
+    sky,
     h('div', 'sanctum-heading display', null, '마법사의 성역', h('div', 'divider')),
     h('button', 'sanctum-wallet', { title: '기억 연구', onclick: () => visit(ctx, 'crystal') },
       h('span', 'ico', { html: uiIcon('shard') }), balance), action, shortcuts);
@@ -43,6 +47,12 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
     h('button', '', { onclick: fn, disabled: !fn }, h('kbd', '', null, key), label);
   const settings = () => ctx.nav.show('settings', undefined, true);
   const refresh = () => {
+    sky.replaceChildren(skyMap());
+    const spent = investedShards(saveStore.meta.research);
+    for(const {id,b} of marks) {
+      const level = siteLevel(id,spent);
+      b.querySelector('span')!.textContent = SITES[id].name + ' · ' + level + '단계';
+    }
     balance.textContent = String(saveStore.meta.shards);
     shortcuts.replaceChildren(
       hint('WASD', '이동'), hint(keyLabel(BIND.dash[0]), '대시'),
@@ -90,7 +100,7 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
 
 export const facilitiesScreen: ScreenFactory = (ctx, params) => {
   const site = params?.site as Site | undefined;
-  if (site === 'workshop') return workshopScreen(ctx);
+  if (site === 'workshop') return workshopScreen(ctx,params);
   const meta = saveStore.meta;
   const portal = site === 'portal';
   const box = panel(site ? SITES[site].name : '성역 시설', undefined, 'sanctum-panel');
@@ -99,6 +109,7 @@ export const facilitiesScreen: ScreenFactory = (ctx, params) => {
     if (sub) b.append(h('span', 'caption', null, sub));
     b.disabled = disabled;
     box.body.append(b);
+    return b;
   };
   const show = (id: ScreenId) => () => ctx.nav.show(id, undefined, true);
   const depart = (seed?: string) => {
@@ -106,16 +117,29 @@ export const facilitiesScreen: ScreenFactory = (ctx, params) => {
     ctx.pending.characterId = DEFAULT_CHARACTER;
     ctx.nav.show('difficulty', undefined, true);
   };
+  const levels: Array<(spent:number)=>void> = [];
   if (portal) {
     item(t('menu.newWorld'), () => depart());
     item(t('menu.retryWorld'), () => depart(meta.lastSeed!), meta.lastSeed ?? t('menu.retryWorld.none'), !meta.lastSeed);
     item(t('menu.enterSeed'), show('seed'));
   } else if (site === 'library') {
-    item(t('menu.spellCodex'), show('spellCodex'));
+    item(t('menu.spellCodex'), show('spellCodex'), '발견한 마법 시연');
+    item('원소 반응', () => ctx.nav.show('spellCodex', { tab: 'reactions' }, true));
+    item('기억의 별자리', () => ctx.nav.show('spellCodex', { tab: 'stars' }, true), '기억 계승 · 연구 목표');
     item(t('menu.monsterCodex'), show('monsterCodex'));
   } else {
     for (const id of ['portal','crystal','library','workshop','tower'] as const) {
-      item(SITES[id].name, () => visit(ctx, id), roles[id]);
+      const path=RESTORE_PATH[id];
+      const b=item(SITES[id].name, () => visit(ctx, id), roles[id]);
+      const caption=b.querySelector('.caption')!;
+      levels.push(spent=>{
+        const level=siteLevel(id,spent);
+        caption.textContent=level + '/' + path.length + ' · ' + path[level-1][1];
+        setTip(b,()=>({ kicker: SITES[id].name + ' · ' + level + '단계', title:path[level-1][1],
+          body:[roles[id]], rows:path.map(([cost,name],i)=>({ label:(i+1)+'단계 · '+name,
+            value: i===0 ? '기본' : i<level ? '복원됨' : cost+' 파편', cls:i===level-1?'hi':'' })),
+          foot:'기억의 수정 연구에 쓴 파편을 합산합니다. 현재 '+spent+'개' }));
+      });
     }
     item('설정', show('settings'));
     item('타이틀로', () => ctx.nav.show('title'));
@@ -126,8 +150,8 @@ export const facilitiesScreen: ScreenFactory = (ctx, params) => {
     box.body.append(progress);
     const refresh = () => {
       const n = investedShards(saveStore.meta.research);
-      const next = RESTORATION.find(r => n < r.cost);
-      progress.textContent = next ? '다음 복원  ·  ' + SITES[next.site].name + '    ' + n + ' / ' + next.cost + ' 파편' : '성역 복원 완료';
+      levels.forEach(update=>update(n));
+      progress.textContent = restorationHint(n);
     };
     refresh();
     dispose = saveStore.onChange(refresh);

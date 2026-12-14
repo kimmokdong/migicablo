@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
+import { GU, FOG_GLSL, NOISE_GLSL, PLAYER_VIEW_GLSL, patchLights } from './globals';
 import { MINERAL_GLSL, RELIEF_GLSL } from './mineral';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -8,13 +8,18 @@ const BASE = import.meta.env.BASE_URL;
 const loader = new THREE.TextureLoader();
 const cache = new Map<string, THREE.Texture>();
 let anisotropy = 8;
-export function setTextureAnisotropy(a: number): void { anisotropy = a; for (const t of cache.values()) { t.anisotropy = a; t.needsUpdate = true; } }
+export function setTextureAnisotropy(a: number): void { if (a === anisotropy) return; anisotropy = a; for (const t of cache.values()) { t.anisotropy = a; t.needsUpdate = true; } }
 
 function flat(r: number, g: number, b: number, a = 255): HTMLCanvasElement {
   const c = document.createElement('canvas'); c.width = c.height = 2;
   const x = c.getContext('2d')!; x.fillStyle = `rgba(${r},${g},${b},${a / 255})`; x.fillRect(0, 0, 2, 2); return c;
 }
 export const texturesPending: Promise<unknown>[] = [];
+
+// 이미지 로딩 완료 후 GPU 전송까지 마쳐 첫 등장 시 텍스처 업로드로 멈추지 않게 한다.
+export function prepareTextures(renderer: THREE.WebGLRenderer): void {
+  for (const texture of cache.values()) renderer.initTexture(texture);
+}
 export function tex(file: string, srgb: boolean, fallback: [number, number, number]): THREE.Texture {
   const hit = cache.get(file); if (hit) return hit;
   const t = new THREE.Texture(flat(...fallback) as unknown as HTMLImageElement);
@@ -258,7 +263,10 @@ export function makeWorldMaterial(o: WorldMatOpts, field = false): THREE.MeshSta
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };
   const defines: string[] = [];
-  if (field) defines.push('AA_FIELD');
+  if (field) {
+    defines.push('AA_FIELD');
+    uniforms.uPlayerView = GU.uPlayerView;
+  }
   if (o.albedo === 'sanctuary_standard.webp') defines.push('AA_STANDARD');
   const mapping = o.mapping ?? 'world';
   if (mapping === 'object') defines.push('AA_OBJECT_SPACE');
@@ -278,8 +286,8 @@ export function makeWorldMaterial(o: WorldMatOpts, field = false): THREE.MeshSta
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_WIND)
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_MAIN);
     shader.fragmentShader = defs + shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-      .replace('#include <map_fragment>', FRAG_MAP)
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS + (field ? PLAYER_VIEW_GLSL : ''))
+      .replace('#include <map_fragment>', (field ? 'revealPlayer(vViewPosition, vAAWorldPos.y);\n' : '') + FRAG_MAP)
       .replace('#include <roughnessmap_fragment>', FRAG_ROUGH)
       .replace('#include <metalnessmap_fragment>', FRAG_METAL)
       .replace('#include <normal_fragment_maps>', FRAG_NORMAL + FRAG_RELIEF)

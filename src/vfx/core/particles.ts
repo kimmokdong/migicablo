@@ -250,7 +250,9 @@ class ParticlePage {
  * (measured in combat: 12.4 ms avg / p95 32 ms with one 32k buffer, 6.9 ms / p95 8.7 ms with 2k).
  */
 export class ParticlePool {
-  readonly capacity: number;
+  private pageLimit = 1;
+  private readonly material: THREE.ShaderMaterial;
+  get capacity(): number { return this.pageLimit * PAGE; }
   /** data array of the page used by the most recent alloc() */
   data: Float32Array;
   /** group holding one mesh per page (named vfx.particles.add / vfx.particles.alpha) */
@@ -261,7 +263,7 @@ export class ParticlePool {
   spawnedThisFrame = 0;
 
   constructor(capacity: number, readonly additive: boolean) {
-    const mat = new THREE.ShaderMaterial({
+    this.material = new THREE.ShaderMaterial({
       uniforms: { ...VU }, vertexShader: VERT, fragmentShader: FRAG,
       defines: additive ? { ADDITIVE: '' } : {},
       transparent: true, depthWrite: false, depthTest: true, toneMapped: false,
@@ -269,11 +271,22 @@ export class ParticlePool {
       blendSrc: THREE.OneFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     });
-    const n = Math.max(1, Math.ceil(capacity / PAGE));
-    for (let i = 0; i < n; i++) { const pg = new ParticlePage(PAGE, mat, additive, i); this.pages.push(pg); this.mesh.add(pg.mesh); }
-    this.capacity = n * PAGE;
-    this.data = this.pages[0].data;
+    this.setCapacity(capacity);
+    this.data = this.addPage().data;
     this.mesh.name = additive ? 'vfx.particles.add' : 'vfx.particles.alpha';
+  }
+
+  // 한도를 줄여도 이미 나타난 입자는 수명이 끝날 때까지 유지한다.
+  setCapacity(capacity: number): void {
+    this.pageLimit = Math.max(1, Math.ceil(capacity / PAGE));
+    this.stealPage %= this.pageLimit;
+  }
+
+  private addPage(): ParticlePage {
+    const page = new ParticlePage(PAGE, this.material, this.additive, this.pages.length);
+    this.pages.push(page);
+    this.mesh.add(page.mesh);
+    return page;
   }
 
   /** number of instances currently drawn (sum over pages) */
@@ -282,16 +295,17 @@ export class ParticlePool {
   /** Reserve a slot and return its float offset into `this.data` (caller fills STRIDE floats). */
   alloc(now: number): number {
     this.spawnedThisFrame++;
-    for (let k = this.first; k < this.pages.length; k++) {
-      const o = this.pages[k].alloc(now);
-      if (o >= 0) { this.data = this.pages[k].data; return o; }
+    for (let k = this.first; k < this.pageLimit; k++) {
+      const page = this.pages[k] ?? this.addPage();
+      const o = page.alloc(now);
+      if (o >= 0) { this.data = page.data; return o; }
       this.first = k + 1;
     }
-    const pg = this.pages[this.stealPage]; this.stealPage = (this.stealPage + 1) % this.pages.length;   // exhausted: overwrite
+    const pg = this.pages[this.stealPage]; this.stealPage = (this.stealPage + 1) % this.pageLimit;   // exhausted: overwrite
     this.data = pg.data; return pg.steal();
   }
   /** Fraction (0..1) of the pool in use — pressure for the budget manager. */
-  pressure(_now: number): number { return this.drawn / this.capacity; }
+  pressure(_now: number): number { return Math.min(1, this.drawn / this.capacity); }
   liveCount(now: number): number { let n = 0; for (const p of this.pages) n += p.liveCount(now); return n; }
   clear(): void { for (const p of this.pages) p.clear(); this.first = 0; this.stealPage = 0; }
   flush(now: number): void { this.spawnedThisFrame = 0; this.first = 0; for (const p of this.pages) p.flush(now); }

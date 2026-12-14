@@ -219,7 +219,7 @@ def build_torso():
     parts.append((P, dict()))
 
 
-def build_belt():
+def build_belt(straps=True):
     P = ac.Part("belt")
     rows = [(1.072, -0.008), (1.062, 0.0), (0.982, 0.0), (0.972, -0.008)]
     rings, wts = [], []
@@ -238,7 +238,7 @@ def build_belt():
     ac.loft_rings(P, rings, [[norm_top4(w_torso(1.02))] * 8] * 3, lambda r, c: "M_Gold", wrap=True, cap_start=True, flip=True)
     gem(P, c0 + Vector((0, -0.024, 0)), 0.016, 0.012, 0.012, w_torso(1.02))
     # hanging straps on the left hip with gold tips
-    for i, (x, l) in enumerate(((0.10, 0.26), (0.13, 0.20))):
+    for i, (x, l) in enumerate(((0.10, 0.26), (0.13, 0.20)) if straps else ()):
         pts = [Vector((x, -0.09, 0.99)), Vector((x + 0.01, -0.14, 0.92)), Vector((x + 0.015, -0.17, 0.99 - l))]
         ac.tube(P, ac.catmull(pts, 4), lambda s: (0.018, 0.005), lambda s, p: w_robe(p),
                 lambda s: "M_Gold" if s > 0.86 else "M_Leather", cols=6, cap_start=True, cap_end=True)
@@ -828,12 +828,13 @@ def cast(t):
 
 
 def castbig(t):
+    # 집중 시전은 두 팔을 바깥으로 열고 지팡이 손잡이가 큰 후드 옆을 지나도록 한다.
     rest = {}
-    gather = {"root@loc": (0, 0, -0.07), "hips": (10, 0, 0), "spine": (8, 0, 0), "chest": (10, 0, 0), "head": (14, 0, 0),
-              "upperarm.L": (-30, 10, -20), "forearm.L": (-50, 0, 0), "upperarm.R": (-25, -10, 20), "forearm.R": (-40, 0, 0), "staff": (-10, 6, 0)}
+    gather = {"root@loc": (0, 0, -0.07), "hips": (10, 0, 0), "spine": (8, 0, 0), "chest": (10, 0, 0), "head": (-8, 0, 0),
+              "upperarm.L": (-30, -8, -10), "forearm.L": (-50, 0, 0), "upperarm.R": (-25, 16, 0), "forearm.R": (-40, 0, 0), "staff": (-10, -5, 0)}
     burst = {"root@loc": (0, 0, 0.16), "hips": (-2, 0, 0), "spine": (-3, 0, 0), "chest": (-6, 0, 0), "neck": (2, 0, 0), "head": (4, 0, 0),
              "shoulder.L": (0, -12, 0), "upperarm.L": (-15, -88, 0), "forearm.L": (-10, -20, 0), "hand.L": (0, -20, 0),
-             "shoulder.R": (0, 14, 0), "upperarm.R": (-12, 122, 0), "forearm.R": (0, 25, 0), "staff": (-4, -14, 0)}
+             "shoulder.R": (0, 7, 0), "upperarm.R": (-12, 84, 0), "forearm.R": (-5, 21, 0), "staff": (-4, -7, 0)}
     hold = ac.add_pose(burst, {"root@loc": (0, 0, 0.02), "upperarm.L": (0, -5, 0), "upperarm.R": (0, 5, 0)})
     keys = [(0, rest), (0.28, gather), (0.42, burst), (0.92, hold), (1.2, rest)]
     return ac.keyed_track(keys, t)
@@ -979,4 +980,5 @@ def main():
     ac.apply_pose(arm, {})
 
 
-main()
+if __name__ == "__main__":
+    main()

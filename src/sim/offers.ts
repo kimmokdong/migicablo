@@ -15,6 +15,7 @@ import { ELEMENT_IDS, ELEMENTS, pairKey, type ElementId } from '../data/elements
 import { ENEMY_TYPES } from '../data/enemies';
 import { AUTO_CAST_PASSIVE, MAX_PASSIVE_SLOTS, PASSIVES, passiveCap } from '../data/passives';
 import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
+import { memoryRecipe, MEMORY_WEIGHT } from '../data/inheritance';
 import { BASE_SPELL_BY_ELEMENT, CAST_PROFILES, FUSIONS, SPELLS } from '../data/spells';
 import type { Weather } from '../world/types';
 import type { GrowthOption, Offer, OfferCard, PassiveView, RelicView } from './api';
@@ -105,9 +106,12 @@ export function createMasteryTracker(): MasteryTracker {
 
 /** Pure: per-run 7-element pool. Always contains the character element and the resonant element; the rest are drawn
  *  from Rng(`${seed}/pool`). Returned in element-index order. */
-export function buildElementPool(seed: string, characterElement: ElementId, resonance: ElementId): ElementId[] {
+export function buildElementPool(seed: string, characterElement: ElementId, resonance: ElementId, goal?: string): ElementId[] {
   const pool: ElementId[] = [characterElement];
   if (resonance !== characterElement) pool.push(resonance);
+  // 7칸 안에서만 재료를 확보한다. 이미 포함된 원소와 나머지 추첨 순서를 유지한다.
+  const recipe = memoryRecipe(goal);
+  if (recipe) for (const e of [recipe.a, recipe.b]) if (!pool.includes(e)) pool.push(e);
   const rest = ELEMENT_IDS.filter(e => !pool.includes(e));
   new Rng(`${seed}/pool`).shuffle(rest);
   for (const e of rest) {
@@ -118,7 +122,7 @@ export function buildElementPool(seed: string, characterElement: ElementId, reso
 }
 
 export function createOffers(ctx: SimCtx): OfferRt {
-  const pool = buildElementPool(ctx.cfg.seed, runCharacter(ctx).element, ctx.world.environment.resonance);
+  const pool = buildElementPool(ctx.cfg.seed, runCharacter(ctx).element, ctx.world.environment.resonance, ctx.cfg.memoryGoal);
   // Per-run reroll/banish budget (relics add more at grant). Only set if the player already exists.
   if (ctx.player) {
     ctx.player.rerolls = OFFER_TUNING.startRerolls;
@@ -501,7 +505,18 @@ function allowed(ctx: SimCtx, cards: WeightedCard[]): WeightedCard[] {
 
 /** Regular level-up candidates (spells + passives), weighted per §5.3, already filtered by pool/banish. */
 export function levelUpCandidates(ctx: SimCtx): WeightedCard[] {
-  return allowed(ctx, [...spellCandidates(ctx), ...passiveCandidates(ctx)]);
+  const candidates = allowed(ctx, [...spellCandidates(ctx), ...passiveCandidates(ctx)]);
+  const goal = memoryRecipe(ctx.cfg.memoryGoal);
+  if (goal && !ctx.spells.slots.some(s => s.id === goal.result)) {
+    for (const c of candidates) {
+      const {kind,id} = c.card;
+      if ((kind === 'newSpell' || kind === 'spellLevel') &&
+          (id === BASE_SPELL_BY_ELEMENT[goal.a] || id === BASE_SPELL_BY_ELEMENT[goal.b])) {
+        c.weight *= MEMORY_WEIGHT;
+      }
+    }
+  }
+  return candidates;
 }
 
 function relicCandidates(ctx: SimCtx, request: OfferRequest): WeightedCard[] {

@@ -245,7 +245,7 @@ export class MockSim implements SimApi {
     e.id[i] = this.nextId++; e.type[i] = ENEMY_IDX('shatteredGuardian'); e.state[i] = 1; e.elite[i] = 3;
     e.x[i] = this.player.x; e.z[i] = this.player.z - 18; e.maxHp[i] = 7200; e.hp[i] = 7200 * 0.64;
     this.bossActive = true; this.coreOpen = true; this.sealsActivated = 3;
-    this.events.push({ t: 'boss', stage: 'intro', phase: 0 });
+    this.events.push({ t: 'boss', stage: 'intro', phase: 1 });
   }
 
   private scriptDefault(): void {

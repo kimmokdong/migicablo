@@ -1,7 +1,12 @@
 import * as THREE from 'three';
+import { SkinView } from './skins';
+import type { Outfit } from '../data/skins';
 import type { Assets } from './assets';
 import { namedMaterial, prepGeometry } from './materials';
 import { GU } from './globals';
+
+// 기본 외형은 모든 부위를 함께 착용한다. 분리된 메시를 그대로 두어 이후 스킨 제작에 활용한다.
+export const PLAYER_PACK = 'char_pilgrim';
 
 interface Chain { bones: THREE.Bone[]; rest: THREE.Quaternion[]; ox: number; oz: number; vx: number; vz: number; gain: number; phase: number; }
 type Clip = 'Idle' | 'Move' | 'Cast' | 'CastBig' | 'Dash' | 'Hit' | 'Death' | 'Victory';
@@ -9,6 +14,8 @@ type Clip = 'Idle' | 'Move' | 'Cast' | 'CastBig' | 'Dash' | 'Hit' | 'Death' | 'V
 /** Skinned hero: authored body clips (AnimationMixer) + procedural spring chains for robe tails and cape. */
 export class PlayerView {
   readonly root = new THREE.Group();
+  private skin?:SkinView;
+  dress(outfit:Outfit){ this.skin?.apply(outfit); }
   private model: THREE.Object3D | null = null;
   private mixer: THREE.AnimationMixer | null = null;
   private actions = new Map<string, THREE.AnimationAction>();
@@ -24,8 +31,8 @@ export class PlayerView {
   readonly light = new THREE.PointLight(0xc4ccff, 7, 11, 1.7);
 
   constructor(assets: Assets) {
-    const gltf = assets.gltf.get('char_player');
-    if (!gltf) { console.warn('[player] char_player pack not loaded'); return; }
+    const gltf = assets.gltf.get(PLAYER_PACK);
+    if (!gltf) { console.warn('[player] 기본 캐릭터 모델을 불러오지 못했습니다.', PLAYER_PACK); return; }
     const model = (this.model = gltf.scene);
     model.traverse((o) => {
       const mesh = o as THREE.SkinnedMesh;
@@ -37,6 +44,7 @@ export class PlayerView {
       }
       if (o.name.startsWith('SOCKET_')) this.sockets.set(o.name, o);
     });
+    this.skin=new SkinView(model);
     this.root.add(model);
     this.light.position.set(0.3, 2.3, 0.35); this.root.add(this.light);
     this.mixer = new THREE.AnimationMixer(model);
@@ -78,6 +86,7 @@ export class PlayerView {
     this.moveW += (Math.min(1, speed01) - this.moveW) * (1 - Math.exp(-dt * 9));
     this.actions.get('Move')?.setEffectiveWeight(this.moveW); this.actions.get('Idle')?.setEffectiveWeight(1 - this.moveW);
     this.mixer.update(dt);
+    this.skin?.update(dt);
     // ---- spring chains: tails lag behind motion and flutter in the wind ---------------------------------
     const vx = (x - this.lastX) / Math.max(dt, 1e-4), vz = (z - this.lastZ) / Math.max(dt, 1e-4); this.lastX = x; this.lastZ = z;
     const wind = GU.uWind.value; const t = GU.uTime.value;

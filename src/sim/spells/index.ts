@@ -150,12 +150,12 @@ export function updateSpells(ctx: SimCtx): void {
     const cost = free ? 0 : slot.manaCost;
     if (cost > pl.mana + 1e-6) { if (pressed) castFail(ctx, s, 'mana'); continue; }
     if (resolveAim(ctx, prof, range, T) !== AIM_OK) { slot.cooldown = 0; if (pressed) castFail(ctx, s, 'invalid'); continue; }
-    castSlot(ctx, s, slot, range);
+    castSlot(ctx, s, slot, range, pressed ? 'manual' : 'auto');
     if (cost > 0) { const b = pl.mana; pl.mana = Math.max(0, pl.mana - cost); if (ctx.stats) ctx.stats.manaSpent = (ctx.stats.manaSpent ?? 0) + b - pl.mana; }
     pl.faceAimT = MANA.faceAimT; pl.faceAimX = T.dx; pl.faceAimZ = T.dz;
     // relic rule: echoCast — 15 % chance to cast once more (combat stream), free (not for sustained effects)
     if (prof.input !== 'sustained' && ctx.mods?.rules.has('echoCast') && ctx.rng.combat.next() < COMBAT.echoCastChance) {
-      if (resolveAim(ctx, prof, range, T) === AIM_OK) castSlot(ctx, s, slot, range, true);
+      if (resolveAim(ctx, prof, range, T) === AIM_OK) castSlot(ctx, s, slot, range, 'echo');
     }
     slot.cooldownMax = cooldownFor(ctx, slot);
     slot.cooldown += slot.cooldownMax;
@@ -247,7 +247,7 @@ function updateChannel(ctx: SimCtx, s: number, slot: SpellSlotRt, prof: CastProf
   if (!free && pl.mana < MANA.channelMin) { if (pressed) castFail(ctx, s, 'mana'); return false; }
   if (resolveAim(ctx, prof, range, T) !== AIM_OK) { if (pressed) castFail(ctx, s, 'invalid'); return false; }
   CHANNEL_OUT.length = 0;
-  castSlot(ctx, s, slot, range);
+  castSlot(ctx, s, slot, range, pressed ? 'manual' : 'auto');
   for (const f of CHANNEL_OUT) { slot.chan.push(f); slot.chanIds.push(f.id); steered(ctx, f); }
   CHANNEL_OUT.length = 0;
   slot.activeT = 0;
@@ -312,19 +312,19 @@ export function resolveAim(ctx: SimCtx, prof: CastProfile | undefined, range: nu
   return AIM_OK;
 }
 
-function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number, echo = false): void {
+function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number, source: 'manual' | 'auto' | 'echo'): void {
   const def = slot.def;
   beginCast(ctx, s, slot, range);
   const p = def.levels[slot.level - 1];
   const prevOwner = OWNER.cur;
   OWNER.cur = ownerIndex(ctx.spells.srcNames, slot.id);          // reaction ownership: the cast's own statuses
-  BEHAVIOURS[def.kind].cast(ctx, slot, p, T, echo);
+  BEHAVIOURS[def.kind].cast(ctx, slot, p, T, source === 'echo');
   OWNER.cur = prevOwner;
   slot.castCount++;
   const pl = ctx.player;
   pl.castPulse = 1;
   ctx.events.push({
-    t: 'cast', spellId: slot.id, kind: def.fxKind, x: pl.x, y: pl.y + 1.2, z: pl.z, dx: T.dx, dz: T.dz,
+    t: 'cast', manualSlot: source === 'manual' ? s : undefined, spellId: slot.id, kind: def.fxKind, x: pl.x, y: pl.y + 1.2, z: pl.z, dx: T.dx, dz: T.dz,
     level: slot.level, tier: def.tier, elements: def.elements,
   });
 }
@@ -344,6 +344,7 @@ export function fillSlotView(ctx: SimCtx, s: SpellSlotRt, v: SpellSlotView, pos 
   const prof = profileOf(s);
   s.manaCost = manaCostOf(ctx, s);
   v.manaCost = s.manaCost;
+  v.cooldownOverlap = prof.input === 'sustained' ? s.cooldownOverlap : undefined;
   v.crystalCharge = s.id === 'crystalConductor' ? s.state[0] : undefined;
   const k = pos >= 0 ? pos : ctx.spells.slots.indexOf(s);
   const capable = k >= 0 && isAutoSlot(ctx, k);

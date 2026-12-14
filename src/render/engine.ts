@@ -4,6 +4,8 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { GU, QUALITY, type Quality, type QualitySettings } from './globals';
+import { AutoQuality, graphicsDevice, resolutionScale, type GraphicsMode } from '../core/graphics';
+import { setTextureAnisotropy } from './materials';
 import { Sky, type TodPreset } from './sky';
 import type { TimeOfDay } from '../world/types';
 
@@ -81,7 +83,14 @@ export class Engine {
   readonly exposure = new ExposureEffect();
   private bloom!: BloomEffect;
   private distortRT: THREE.WebGLRenderTarget;
-  private distortFx!: DistortionEffect;
+  private distortPass!: EffectPass;
+  private colorPass!: EffectPass;
+  private antialias: EffectPass | null = null;
+  private auto: AutoQuality | null = null;
+  private scale = 1;
+  private shadowAge = 0;
+  private shadowFocus = new THREE.Vector3();
+  private shadowDir = new THREE.Vector3();
   private ao: N8AOPostPass | null = null;
   private tone!: ToneMappingEffect;
   private toneMode: ToneMappingMode = ToneMappingMode.ACES_FILMIC;
@@ -89,16 +98,17 @@ export class Engine {
   private clearCol = new THREE.Color(0, 0, 0);
   time = 0;
 
-  constructor(readonly canvas: HTMLCanvasElement, quality: Quality = 'high') {
+  constructor(readonly canvas: HTMLCanvasElement, mode: GraphicsMode = 'auto', scale = 1) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: true, stencil: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.info.autoReset = false;
     this.sky = new Sky(this.renderer);
     this.scene.add(this.sky.mesh);
     this.sun.castShadow = true;
+    this.sun.shadow.autoUpdate = false;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035;
     // Shadows let ~20% of the sun through: at dusk / in rain a fully black shadow hid enemies and telegraphs standing in it
     // (readability first; the look stays contrasty because the hemisphere fill is low).
@@ -106,46 +116,106 @@ export class Engine {
     this.scene.add(this.sun, this.sun.target, this.hemi, this.fill, this.fill.target);
     this.distortRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.tod = this.sky.preset;
-    this.setQuality(quality);
+    this.configureGraphics(mode, scale);
     this.setTimeOfDay('dusk');
-    this.resize();
-    addEventListener('resize', () => this.resize());
+    addEventListener('resize', () => { this.resize(); this.auto?.pause(); });
+    document.addEventListener('visibilitychange', () => this.auto?.pause());
   }
 
-  setQuality(quality: Quality): void {
+  configureGraphics(mode: GraphicsMode, scale: number): void {
+    const next = resolutionScale(scale);
+    const previous = this.auto;
+    let quality: Quality;
+    if (mode === 'auto') {
+      if (!this.auto) {
+        const gl = this.renderer.getContext();
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const device = graphicsDevice(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '');
+        this.auto = new AutoQuality(device);
+      }
+      quality = previous ? this.quality : this.auto.initial(navigator.hardwareConcurrency,
+        innerWidth * innerHeight * Math.min(devicePixelRatio || 1, 1.25) ** 2);
+    } else {
+      this.auto = null;
+      quality = mode;
+    }
+    const resized = next !== this.scale || previous !== this.auto;
+    this.scale = next;
+    if (!this.composer || quality !== this.quality) this.setQuality(quality);
+    else if (resized) this.resize();
+  }
+
+  sampleFrame(elapsed: number, playing: boolean): void {
+    if (!this.auto) return;
+    if (!playing) { this.auto.pause(); return; }
+    const oldScale = this.auto.scale;
+    const next = this.auto.sample(elapsed, this.quality);
+    if (next !== this.quality) this.setQuality(next);
+    else if (oldScale !== this.auto.scale) this.resize();
+  }
+
+  private setQuality(quality: Quality): void {
     this.quality = quality; this.q = QUALITY[quality];
+    this.canvas.dataset.quality = quality;
     const q = this.q;
-    this.sun.shadow.mapSize.set(q.shadowSize, q.shadowSize);
-    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); (this.sun.shadow as any).map = null; }
+    setTextureAnisotropy(q.anisotropy);
+    const shadow = this.sun.shadow;
+    shadow.needsUpdate = true;
+    if (shadow.mapSize.width !== q.shadowSize) {
+      shadow.mapSize.set(q.shadowSize, q.shadowSize);
+      shadow.map?.dispose(); shadow.map = null;
+    }
     const r = q.shadowRange, cam = this.sun.shadow.camera;
     cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 1; cam.far = 260; cam.updateProjectionMatrix();
-    this.buildComposer();
+    if (!this.composer) this.buildComposer();
     this.resize();
-  }
-
-  private buildComposer(): void {
-    const q = this.q;
-    if (this.composer) this.composer.dispose();
-    const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
-    composer.addPass(new RenderPass(this.scene, this.camera));
-    this.ao = null;
-    if (q.ao) {
+    // 품질 전환 중에도 기존 버퍼와 색 보정 상태는 재사용한다.
+    this.bloom.mipmapBlurPass.levels = q.bloomLevels;
+    if (q.ao && !this.ao) {
       const ao = new N8AOPostPass(this.scene, this.camera, 1, 1);
       ao.configuration.aoRadius = 2.2; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 2.3;
       ao.configuration.color = new THREE.Color(0.11, 0.07, 0.19);   // never pure black: crevices beside paths were unreadable
-      ao.configuration.halfRes = q.aoHalfRes; ao.configuration.depthAwareUpsampling = true;
+      ao.configuration.depthAwareUpsampling = true;
       ao.configuration.gammaCorrection = false;
-      ao.setQualityMode(this.quality === 'ultra' ? 'High' : 'Medium');
-      composer.addPass(ao); this.ao = ao;
+      this.composer.addPass(ao, 1);
+      this.ao = ao;
     }
-    this.distortFx = new DistortionEffect(this.distortRT.texture);
-    if (q.distortion) composer.addPass(new EffectPass(this.camera, this.distortFx));
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.85, radius: 0.72, levels: q.bloomLevels });
-    const tone = (this.tone = new ToneMappingEffect({ mode: this.toneMode }));
-    composer.addPass(new EffectPass(this.camera, this.bloom, this.exposure, tone, this.grade));
-    if (q.smaa) composer.addPass(new EffectPass(this.camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
-    this.composer = composer;
-    this.applyGrade();
+    if (this.ao) {
+      this.ao.enabled = q.ao;
+      if (q.ao) {
+        this.ao.configuration.halfRes = q.aoHalfRes;
+        this.ao.setQualityMode(quality === 'ultra' ? 'High' : quality === 'medium' ? 'Performance' : 'Medium');
+      }
+    }
+    if (q.smaa && !this.antialias) {
+      this.antialias = new EffectPass(this.camera, new SMAAEffect({ preset: SMAAPreset.HIGH }));
+      this.composer.addPass(this.antialias);
+    }
+    if (this.antialias) this.antialias.enabled = q.smaa;
+    this.colorPass.renderToScreen = !q.smaa;
+  }
+
+  private buildComposer(): void {
+    const composer = this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
+    composer.addPass(new RenderPass(this.scene, this.camera));
+    this.distortPass = new EffectPass(this.camera, new DistortionEffect(this.distortRT.texture));
+    composer.addPass(this.distortPass);
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.85, radius: 0.72, levels: this.q.bloomLevels });
+    this.tone = new ToneMappingEffect({ mode: this.toneMode });
+    this.colorPass = new EffectPass(this.camera, this.bloom, this.exposure, this.tone, this.grade);
+    composer.addPass(this.colorPass);
+  }
+
+  prepareScene(): Promise<THREE.Object3D> {
+    // 전투의 선형 HDR 버퍼와 같은 셰이더를 준비한다. 기본 화면은 sRGB라 프로그램 키가 달라진다.
+    const previous = this.renderer.getRenderTarget();
+    try {
+      this.renderer.setRenderTarget(this.composer.inputBuffer);
+      return this.renderer.compileAsync(this.scene, this.camera);
+    } finally {
+      // 비동기 완료를 기다리는 동안에도 로딩 화면을 그릴 수 있게 즉시 복구한다.
+      this.renderer.setRenderTarget(previous);
+    }
   }
 
   setToneMapping(mode: 'aces' | 'agx' | 'neutral'): void {
@@ -154,6 +224,7 @@ export class Engine {
   }
 
   setTimeOfDay(tod: TimeOfDay): void {
+    this.sun.shadow.needsUpdate = true;
     const p = (this.tod = this.sky.apply(tod, this.scene));
     this.sun.color.set(p.sunColor); this.sun.intensity = p.sunIntensity;
     this.hemi.color.set(p.hemiSky); this.hemi.groundColor.set(p.hemiGround); this.hemi.intensity = p.hemiIntensity;
@@ -169,10 +240,14 @@ export class Engine {
 
   resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || innerWidth), h = Math.max(1, this.canvas.clientHeight || innerHeight);
-    const scale = this.q.resScale * Math.min(devicePixelRatio || 1, this.quality === 'ultra' ? 2 : 1.25);
+    const dpr = Math.min(devicePixelRatio || 1, this.quality === 'ultra' ? 2 : 1.25);
+    // 작은 창에서는 같은 픽셀 예산으로 더 선명하게 그릴 수 있다.
+    const base = this.quality === 'low' || this.quality === 'medium'
+      ? Math.min(dpr, this.q.resScale * Math.sqrt(1920 * 1080 / (w * h))) : dpr;
+    const scale = this.scale * base * (this.auto?.scale ?? 1);
+    if (w === this.width && h === this.height && this.renderer.getPixelRatio() === scale) return;
     this.width = w; this.height = h;
-    this.renderer.setPixelRatio(scale);
-    this.renderer.setSize(w, h, false);
+    this.renderer.setDrawingBufferSize(w, h, scale);
     this.composer.setSize(w, h);
     this.distortRT.setSize(Math.max(2, Math.floor(w * scale * 0.5)), Math.max(2, Math.floor(h * scale * 0.5)));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -202,14 +277,25 @@ export class Engine {
     GU.uTime.value = this.time;
     GU.uWind.value.w = this.time;
     this.updateSun();
+    // 그림자 영역은 카메라보다 넓다. 작은 이동은 기존 맵을 재사용하고 대시와 광원 변화는 즉시 반영한다.
+    this.shadowAge += dt;
+    const hz = this.quality === 'low' ? 20 : this.quality === 'medium' ? 30 : 24;
+    if (this.quality === 'ultra' || this.sun.shadow.needsUpdate || this.shadowAge >= 1 / hz - .001 ||
+        this.shadowFocus.distanceToSquared(this.focus) > (this.quality === 'high' ? .0025 : .64) || !this.shadowDir.equals(this.sky.sunDir)) {
+      this.sun.shadow.needsUpdate = true;
+      this.shadowFocus.copy(this.focus); this.shadowDir.copy(this.sky.sunDir);
+      this.shadowAge = 0;
+    }
     this.sky.update(this.camera);
     this.renderer.info.reset();
-    if (this.q.distortion) {
-      const has = this.distortScene.children.length > 0;
+    const distort = this.distortScene.children;
+    this.distortPass.enabled = this.q.distortion && distort.some(o => o.visible);
+    if (this.distortPass.enabled) {
       this.renderer.setRenderTarget(this.distortRT);
       this.renderer.setClearColor(this.clearCol, 0);
       this.renderer.clear(true, false, false);
-      if (has) this.renderer.render(this.distortScene, this.camera);
+      this.renderer.render(this.distortScene, this.camera);
+      for (const o of distort) if (o.name === 'vfx.warmDistort') o.visible = false;
       this.renderer.setRenderTarget(null);
     }
     this.composer.render(dt);
@@ -225,8 +311,8 @@ export class Engine {
     const h = this.grade.u('uHurt'); h.value = Math.max(0, h.value - dt * 1.6);
   }
 
-  perf(): { calls: number; tris: number; geometries: number; textures: number; programs: number } {
+  perf() {
     const i = this.renderer.info;
-    return { calls: i.render.calls, tris: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length ?? 0 };
+    return { quality: this.quality, automatic: !!this.auto, device: this.auto?.device, autoScale: this.auto?.scale, scale: this.scale, calls: i.render.calls, tris: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures, programs: i.programs?.length ?? 0 };
   }
 }

@@ -19,6 +19,8 @@ try {
     console.log(id);
   };
   const press=key=>page.keyboard.press(key);
+  const ornaments=()=>page.locator('.fit-panel:visible header .fit-link').click();
+  const exitOrnaments=async()=>{await press('Escape');await press('Escape');await press('Escape');};
   const snap=name=>page.screenshot({path:dir+'/sanctuary-'+name+'.png'});
   const start=async(title='title')=>{
     await page.waitForFunction(()=>window.__ready,null,{timeout:60000});
@@ -78,10 +80,10 @@ try {
     // 임시 브라우저에서 기본 수정, 복원된 수정, 화단과 차원의 문을 같은 구도로 비교한다.
     const preview=async name=>{
       await press('Tab'); await screen('facilities');
-      await page.locator('.sanctum-panel:visible .menu-item').filter({hasText:'마도 공방'}).click();
+      await page.locator('.sanctum-panel:visible .menu-item').filter({hasText:'마도 공방'}).click(); await ornaments();
       await page.waitForTimeout(800);
       await snap(name);
-      await press('Escape'); await press('Escape'); await screen('sanctuary');
+      await exitOrnaments(); await screen('sanctuary');
     };
     await preview('gem');
     await page.evaluate(()=>{
@@ -121,13 +123,13 @@ try {
   assert.equal(await page.locator('.rec-unlock').count(),3);
   await snap('tower');
   await press('Escape');
-  await facility('마도 공방');
+  await facility('마도 공방'); await ornaments();
   await page.locator('[data-ornament="moon"]').click();
-  const install = page.locator('.forge-install');
+  const install = page.locator('.forge-install:visible');
   assert.equal(await install.isDisabled(),true);
   await page.waitForTimeout(650);
   await snap('moon');
-  await press('Escape'); await press('Escape'); await screen('sanctuary');
+  await exitOrnaments(); await screen('sanctuary');
   await page.mouse.wheel(0, 100);
   await page.mouse.wheel(0, 100);
   await page.waitForTimeout(600);
@@ -174,28 +176,28 @@ try {
   await page.locator('.study-status + button').click();
   await press('Escape'); await screen('sanctuary');
   assert.equal(await page.locator('.sanctum-wallet .num').textContent(),'113');
-  await press('Tab'); await facility('마도 공방');
+  await press('Tab'); await facility('마도 공방'); await ornaments();
   const choose = id => page.locator('[data-ornament="'+id+'"]').click();
   await choose('sun');
   await page.waitForTimeout(700);
   await snap('workshop');
-  assert.equal(await page.locator('.forge-shards b').innerText(),'113');
+  assert.equal(await page.locator('.forge-shards b:visible').innerText(),'113');
   await install.click();
   await choose('dawn'); await install.click();
   await choose('sun'); await install.click();
-  assert.equal(await page.locator('.forge-shards b').innerText(),'93');
+  assert.equal(await page.locator('.forge-shards b:visible').innerText(),'93');
   await choose('stars');
   await snap('stars');
-  await press('Escape'); await press('Escape');
+  await exitOrnaments();
   await page.reload();
   await page.waitForFunction(()=>window.__ready,null,{timeout:60000});
   await screen('title'); await press('Enter'); await screen('sanctuary');
   await page.waitForTimeout(1700);
   await snap('installed');
-  await press('Tab'); await facility('마도 공방');
-  assert.equal(await page.locator('.forge-shards b').innerText(),'93');
+  await press('Tab'); await facility('마도 공방'); await ornaments();
+  assert.equal(await page.locator('.forge-shards b:visible').innerText(),'93');
   assert.equal(await page.locator('[aria-pressed="true"][data-ornament]').getAttribute('data-ornament'),'sun');
-  await press('Escape'); await press('Escape');
+  await exitOrnaments();
   await press('Enter'); await screen('facilities');
   await page.locator('.sanctum-panel .menu-item').last().click(); await screen('seed');
   await page.locator('.seed-field input').fill('SANCTUARY-42'); await press('Enter');

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSim, type Sim } from '../src/sim/sim';
 import { makeArenaWorld } from '../src/world/testWorld';
-import type { InputState, SimEvent } from '../src/sim/api';
+import { cooldownFraction, type InputState, type SimEvent } from '../src/sim/api';
 import { MANA, SPELLS } from '../src/data/spells';
 import { grantPassive } from '../src/sim/mods';
 import { fxSpec } from '../src/sim/spells/common';
@@ -212,6 +212,31 @@ test('확장 술식은 전격 폭우가 넓어질 때 낙뢰 수도 늘린다', 
   assert.ok(base > 0 && bolts(true) > base);
 });
 
+test('남은 시간 게이지가 지속 시간과 쿨다운의 겹치는 부분을 중복 계산하지 않는다', () => {
+  const sim = mk('mc-meter');
+  const spell = sim.player.spells[0];
+  assert.equal(cooldownFraction({ ...spell, cooldown: 2, cooldownMax: 4 }), .5);
+  const s = { ...spell, input: 'sustained' as const, activeMax: 6, cooldownOverlap: 2, cooldownMax: 4 };
+  assert.equal(cooldownFraction({ ...s, active: 6, cooldown: 4 }), 1);
+  assert.equal(cooldownFraction({ ...s, active: 2, cooldown: 4 }), .5);
+  assert.equal(cooldownFraction({ ...s, active: 1, cooldown: 3 }), .375);
+  assert.equal(cooldownFraction({ ...s, active: 0, cooldown: 0 }), 0);
+});
+
+test('쿨다운 중에는 조준 슬롯을 바꾸지 않고 누른 채 재시전에 성공하면 바꾼다', () => {
+  const sim = mk('mc-focus', 'emberPilgrim', [{ id: 'stoneSpires', level: 1 }]);
+  run(sim, inp(0), 30); // 새로 획득한 마법의 초기 대기 시간을 넘긴다.
+  const press = (bits: number, steps = 1) => run(sim, inp(bits, sim.player.x, sim.player.z + 5), steps)
+    .flatMap(e => e.t === 'cast' && e.manualSlot !== undefined ? [e.manualSlot] : []);
+  assert.deepEqual(press(2), [1]);
+  assert.deepEqual(press(1), [0]);
+  assert.ok(sim.player.spells[1].cooldown > 0);
+  assert.deepEqual(press(2), []);
+  assert.deepEqual(press(2, Math.ceil(sim.player.spells[1].cooldown * 60) + 1), [1]);
+  sim.ctx.player.mana = 0;
+  assert.deepEqual(press(1), []);
+});
+
 test('auto slot = held button: fires with no enemy and spends mana down', () => {
   const sim = mk('mc-auto', 'emberPilgrim', [{ id: 'frostLances', level: 1 }, { id: 'prismRay', level: 1 }, { id: 'stoneSpires', level: 1 }]);
   assert.equal(sim.player.autoSlots, 1, 'difficulty 0: one auto slot');
@@ -222,6 +247,7 @@ test('auto slot = held button: fires with no enemy and spends mana down', () => 
   const ev = run(sim, inp(0, sim.player.x, sim.player.z + 6), 60 * 4, () => { low = Math.min(low, mana(sim)); });
   assert.ok(casts(ev, 'stoneSpires') >= 3, `auto casts ${casts(ev, 'stoneSpires')}`);
   assert.equal(casts(ev) - casts(ev, 'stoneSpires'), 0, 'only the auto slot casts');
+  assert.ok(ev.every(e => e.t !== 'cast' || e.manualSlot === undefined), '자동 시전은 조준 슬롯을 바꾸지 않는다');
   assert.ok(low < 75, `mana spent down (${low})`);   // third pass: stoneSpires costs 16 (was 28) per 1.3 s
   assert.equal(ev.filter(e => e.t === 'castFail').length, 0, 'auto slots never emit castFail');
   // switched off → stops

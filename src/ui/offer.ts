@@ -4,6 +4,7 @@
 import './offer.css';
 import type { Offer, OfferCard, PlayerState, RunStats } from '../sim/api';
 import type { ElementId } from '../data/elements';
+import { memoryRecipe } from '../data/inheritance';
 import { SPELLS, CAST_PROFILES } from '../data/spells/index';
 import { passiveCap } from '../data/passives';
 import { h, frag, elUi, clear } from './dom';
@@ -231,13 +232,14 @@ export class OfferView {
     // evolve / fuse / legendary = the run's power spike into a complete form (no levels, §9.8): an event, not a level-up
     const isEvent = c.kind === 'evolve' || c.kind === 'fuse' || c.kind === 'legendary';
     const isFuse = c.kind === 'fuse' || c.kind === 'legendary';
-    card.append(h('div', 'c-kind', null, tipEl(h('span', 'c-kind-t', { text: t(`offer.kind.${c.kind}`) }), `kind:${c.kind}`)));
+    const kind = h('div', 'c-kind', null, tipEl(h('span', 'c-kind-t', { text: t(`offer.kind.${c.kind}`) }), `kind:${c.kind}`));
+    card.append(kind);
     // fusion and evolution must never be mistaken for each other: the header says in words what happens to the spells
     // (two become one / this one is completed), each kind in its own colour
     if (isEvent) card.append(h('div', 'c-kind-sub', { text: t(isFuse ? 'offer.kindSub.fuse' : 'offer.kindSub.evolve') }));
     const complete = isSpell && isCompleteForm(c.id);
     if (isEvent) card.classList.add('c-event');
-    if (c.kind === 'relic') card.append(h('div', 'c-rarity', null, tipEl(h('span', null, { text: t(`offer.rarity.${c.rarity}`) }), `rarity:${c.rarity}`)));
+    if (c.kind === 'relic') kind.append(h('span', 'c-rarity', null, tipEl(h('span', null, { text: t(`offer.rarity.${c.rarity}`) }), `rarity:${c.rarity}`)));
 
     // medallion
     const medal = h('div', 'c-medal');
@@ -322,6 +324,11 @@ export class OfferView {
       const pips = h('div', 'pips');
       for (let i = 0; i < max; i++) pips.append(h('i', i < c.fromLevel && c.kind !== 'evolve' ? 'pip on' : i < c.toLevel ? 'pip next' : 'pip'));
       lvRow.append(pips);
+    }
+    const goal = memoryRecipe(statApi()?.config?.memoryGoal);
+    if (goal && (c.kind === 'newSpell' || c.kind === 'spellLevel') && SPELLS[c.id]?.tier === 0
+        && (c.elements[0] === goal.a || c.elements[0] === goal.b)) {
+      lvRow.append(h('span','new',{text:'✦',title:'기억 계승 · 연구 재료','aria-label':'연구 재료'}));
     }
     const tab = SPELL_KINDS.has(c.kind) ? statApi()?.spellLevelTable?.(c.id) ?? null : null;
     if (tab && tab.levels.length > 1 && !complete) {

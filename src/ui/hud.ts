@@ -4,7 +4,7 @@
 import './hud.css';
 import './poi.css';
 import type { SimApi, SimEvent, SpellSlotView, PoiView, GrowthOption } from '../sim/api';
-import { nearestPoiIndex } from '../sim/api';
+import { cooldownFraction, nearestPoiIndex } from '../sim/api';
 import type { WorldData } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { SPELLS } from '../data/spells/index';
@@ -57,7 +57,7 @@ export class Hud {
   private time!: LiveText; private timeCls!: LiveClass; private inst!: HTMLElement; private instLast = -1;
   private env!: HTMLElement;
   private boss!: HTMLElement; private bossFill!: LiveBar; private bossLag!: LiveBar; private bossName!: LiveText; private bossPhases!: HTMLElement;
-  private bossLagV = 1; private bossPhase = 0; private bossIdx = -1;
+  private bossLagV = 1; private bossPhase = 1; private bossIdx = -1;
   private curShard!: LiveText; private curRe!: LiveText; private curBan!: LiveText;
   private curShardEl!: HTMLElement;
   private lastShard = -1;
@@ -202,16 +202,15 @@ export class Hud {
       const root = h('div', 'slot empty');
       const wrap = h('div', 'sd-wrap');
       const icon = h('div', 'sicon');
-      // run = the 'effect running' ring outside the edge (sustained: time left · channel: channelling) — distinct from the
-      // dark cooldown wipe on the face
-      // frame = the painted filigree diamond (slot_frame.png) over icon + cooldown; edge = CSS fallback / state tint
-      wrap.append(h('i', 'glow'), h('i', 'run'), h('i', 'edge'), h('i', 'face'), icon, h('i', 'cd'), h('i', 'frame'));
+      // 지속 시간은 마름모 바깥 테두리에, 재사용 대기는 아이콘 아래에 표시한다.
+      wrap.append(h('i', 'glow'), h('i', 'run'), h('i', 'edge'), h('i', 'face'), icon, h('i', 'frame'));
+      const meter = h('i', 'cd-meter', { 'aria-hidden': 'true' });
       const lvEl = h('div', 'lv');
       const pips = h('div', 'pips');
       const keyEl = h('div', 'skey shadowed'), costEl = h('div', 'scost shadowed');
       wrap.append(keyEl, costEl, h('i', 'sauto'));
       const failEl = h('div', 'sfail shadowed');   // why the last press did nothing (castFail)
-      root.append(wrap, lvEl, pips, failEl);
+      root.append(wrap, meter, lvEl, pips, failEl);
       slots.append(root);
       this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', actVar: '', sig: '#', cls: new LiveClass(root), key: new LiveText(keyEl), cost: new LiveText(costEl), fail: failEl });
     }
@@ -422,9 +421,11 @@ export class Hud {
         for (let j = 0; j < s.pips.children.length; j++) s.pips.children[j].classList.toggle('on', j < charge);
       }
       s.cls.set('autocap', capable);
+      // 실제 대기 시간이 끝나야 색을 복구한다.
+      const f = sp ? cooldownFraction(sp) : 0;
+      s.cls.set('cooling', f > 0);
       if (sp) {
-        const f = sp.cooldownMax > 0 ? Math.min(1, Math.max(0, sp.cooldown / sp.cooldownMax)) : 0;
-        const v = (Math.round(f * 60) / 60).toFixed(3);
+        const v = (Math.ceil(f * 60) / 60).toFixed(3);
         if (v !== s.cdVar) { s.cdVar = v; s.root.style.setProperty('--cd', v); }
         const input = sp.input ?? 'tap', active = sp.active ?? 0, activeMax = sp.activeMax ?? 0;
         const channeling = input === 'channel' && active > 0, sustaining = input === 'sustained' && active > 0;
@@ -443,6 +444,7 @@ export class Hud {
         // a channel needs `manaCost` (MANA.channelMin) to START; once running it drains to 0 without the tint
         s.cls.set('nomana', cost > 0 && mana !== undefined && mana < cost && !channeling && !sustaining);
       } else {
+        if (s.cdVar) { s.root.style.removeProperty('--cd'); s.cdVar = ''; }
         s.key.set(i < unlocked ? (this.slotKeys[i] ?? '') : ''); s.cost.set('');
         for (const c of ['auto', 'nomana', 'channeling', 'sustaining', 'inchan']) s.cls.set(c, false);
       }
@@ -531,7 +533,7 @@ export class Hud {
   }
   private renderPhases(): void {
     clear(this.bossPhases);
-    for (let i = 0; i < 3; i++) this.bossPhases.append(h('i', i < this.bossPhase ? 'pp done' : 'pp'));
+    for (let i = 1; i <= 3; i++) this.bossPhases.append(h('i', i < this.bossPhase ? 'pp done' : i === this.bossPhase ? 'pp current' : 'pp'));
   }
 
   /** The prompt is the truth: it shows only where pressing interact works (PoiView.interactRadius) and says what will
@@ -592,6 +594,8 @@ export class Hud {
         const minor = e.key === 'announce.relic' || e.key === 'announce.crucibleEmpty';
         if (e.key === 'announce.runStart') break;   // the briefing card covers it
         if (e.key === 'announce.coreOpen') break;   // shown (as danger) by the seal 'done' handler below — not twice
+        // 보스 전용 이벤트가 국면 표시와 안내 문구를 함께 갱신한다.
+        if (e.key === 'announce.bossIntro' || e.key === 'announce.bossPhase') break;
         if (!has(e.key)) break;                     // never show a raw i18n key as a banner (e.g. announce.sealInsight)
         this.banner_(t(e.key, e.params), has(`${e.key}.sub`) ? t(`${e.key}.sub`, e.params) : undefined, danger ? 'danger' : minor ? 'minor' : '');
         break;
@@ -618,8 +622,8 @@ export class Hud {
         if (e.state === 'revealed') this.minimap.revealPoi(e.poi);
         break;
       case 'boss':
-        if (e.stage === 'intro') { this.bossPhase = 0; this.renderPhases(); this.banner_(t('announce.bossIntro'), t('announce.bossIntro.sub'), 'danger'); }
-        else if (e.stage === 'phase') { this.bossPhase = e.phase; this.renderPhases(); this.banner_(t('announce.bossPhase', { n: e.phase + 1 }), undefined, 'danger minor'); }
+        if (e.stage === 'intro') { this.bossPhase = e.phase; this.renderPhases(); this.banner_(t('announce.bossIntro'), t('announce.bossIntro.sub'), 'danger'); }
+        else if (e.stage === 'phase') { this.bossPhase = e.phase; this.renderPhases(); this.banner_(t('announce.bossPhase', { n: e.phase }), undefined, 'danger minor'); }
         else if (e.stage === 'defeated') this.banner_(t('announce.bossDefeated'), undefined, '');
         break;
       case 'spellChange':

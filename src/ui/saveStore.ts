@@ -1,17 +1,21 @@
 // Tiny versioned localStorage wrapper. Namespace `arcane-ascension:v1`; one JSON blob per section.
 // Bump SAVE_VERSION and add a step to MIGRATIONS when a shape changes. Corrupt data falls back to defaults.
 import { DEFAULT_SETTINGS, type CodexSave, type MetaSave, type Settings } from './types';
+import { graphicsMode, resolutionScale } from '../core/graphics';
 import { DEFAULT_CHARACTER } from '../data/characters';
 import { researchLevels } from '../data/research';
 import { workshopState } from '../data/ornaments';
 
+import { wardrobeState } from '../data/skins';
+import { memoryRecipe } from '../data/inheritance';
+
 const NS = 'arcane-ascension:v1';
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 7;
 
 interface SaveFile { version: number; settings: Settings; meta: MetaSave; codex: CodexSave; }
 
 const defaultMeta = (): MetaSave => ({
-  workshop: workshopState(),
+  wardrobe: wardrobeState(), workshop: workshopState(),
   shards: 0, research: {}, unlockedCharacters: [DEFAULT_CHARACTER], unlockedDifficulties: [0], runs: 0, wins: 0, bestWinTime: 0,
   totalKills: 0, history: [], lastSeed: null,
 });
@@ -30,6 +34,10 @@ const MIGRATIONS: Array<(d: any) => any> = [
     return { ...d, version: 3, meta: { ...d.meta, research, shards } };
   },
   (d) => ({ ...d, version: 4, meta: { ...d.meta, workshop: workshopState() } }),
+  (d) => ({ ...d, version: 5, meta: { ...d.meta, memoryGoal: undefined } }),
+  (d) => ({ ...d, version: 6, meta: { ...d.meta, wardrobe: wardrobeState() } }),
+  // 이전 기본값 High는 선택 여부가 기록되지 않아 최초 한 번 자동으로 전환한다.
+  (d) => ({ ...d, version: 7, settings: { ...d.settings, graphics: d.settings?.graphics === 'high' ? 'auto' : graphicsMode(d.settings?.graphics) } }),
 ];
 
 function storage(): Storage | null {
@@ -54,8 +62,8 @@ class SaveStore {
       const base = defaults();
       this.data = {
         version: SAVE_VERSION,
-        settings: { ...base.settings, ...(d.settings ?? {}) },
-        meta: { ...base.meta, ...(d.meta ?? {}), research: researchLevels(d.meta?.research), workshop: workshopState(d.meta?.workshop) },
+        settings: { ...base.settings, ...d.settings, graphics: graphicsMode(d.settings?.graphics), resolutionScale: resolutionScale(d.settings?.resolutionScale) },
+        meta: { ...base.meta, ...(d.meta ?? {}), wardrobe: wardrobeState(d.meta?.wardrobe), memoryGoal: memoryRecipe(d.meta?.memoryGoal) ? d.meta.memoryGoal : undefined, research: researchLevels(d.meta?.research), workshop: workshopState(d.meta?.workshop) },
         codex: { ...base.codex, ...(d.codex ?? {}) },
       };
       if (oldVersion < SAVE_VERSION && v === SAVE_VERSION) this.save();

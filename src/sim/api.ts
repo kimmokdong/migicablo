@@ -16,6 +16,7 @@ export interface RunConfig {
   world: WorldData;
   /** 일반 플레이는 세계 관측 후 시작 마법을 선택한다. 시뮬레이터와 빠른 실행은 기존 기본값을 쓴다. */
   chooseStarter?: boolean;
+  memoryGoal?: string;
   research?: import('../data/research').Research;
   dev?: { invincible?: boolean; noSpawn?: boolean; startSpells?: Array<{ id: string; level: number }>; timeScale?: number };
 }
@@ -115,7 +116,7 @@ export interface FxEntity {
 // One-shot events, appended during step(); the presentation layer drains them once per rendered frame via Sim.drainEvents().
 export const enum HitFlag { Crit = 1, Weak = 2, Resist = 4, Dot = 8, Reaction = 16, Shield = 32, Kill = 64 }
 export type SimEvent =
-  | { t: 'cast'; spellId: string; kind: string; x: number; y: number; z: number; dx: number; dz: number; level: number; tier: number; elements: ElementId[] }
+  | { t: 'cast'; manualSlot?: number; spellId: string; kind: string; x: number; y: number; z: number; dx: number; dz: number; level: number; tier: number; elements: ElementId[] }
   | { t: 'burst'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[]; power: number; dx?: number; dz?: number; hostile?: boolean }
   | { t: 'chain'; kind: string; points: number[] /* xyz triplets */; elements: ElementId[]; power: number }
   | { t: 'hit'; enemy: number /* id */; x: number; y: number; z: number; amount: number; element: ElementId; flags: number }
@@ -162,6 +163,7 @@ export interface SpellSlotView {
   crystalCharge?: number;              // 결정 전도체 0~3칸. 가득 차면 다음 기본 시전이 전도 결정
   id: string; elements: ElementId[]; level: number; maxLevel: number; tier: number; mastered: boolean;
   cooldown: number; cooldownMax: number; damageDealt: number;
+  cooldownOverlap?: number;            // 지속형 효과와 재사용 대기 시간이 동시에 흐르는 구간
   // ---- manual casting (control redesign 2026-12-11) ----
   manaCost?: number;                   // mana per cast after mods (0 for rapid; channel: the minimum mana needed to START)
   auto?: boolean;                      // this slot POSITION is an unlocked auto slot and is switched on (acts as a held button)
@@ -352,6 +354,17 @@ export function nearestPoiIndex(views: readonly PoiView[], x: number, z: number)
     }
   }
   return best;
+}
+
+/** 재시전까지 남은 비율. 지속형은 효과가 끝날 때까지 남은 시간도 세되 중복 구간은 한 번만 센다. */
+export function cooldownFraction(sp: SpellSlotView): number {
+  let left = sp.cooldown, total = sp.cooldownMax;
+  if (sp.input === 'sustained') {
+    const active = sp.active ?? 0, duration = sp.activeMax ?? 0, overlap = sp.cooldownOverlap ?? 0;
+    left += active - Math.min(active, overlap, left);
+    total += duration - Math.min(duration, overlap, total);
+  }
+  return total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;
 }
 
 /** What the presentation layer may call. Implemented by src/sim/sim.ts */

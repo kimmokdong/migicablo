@@ -56,6 +56,15 @@
   outline: none;
 }
 .o-cards.four .card { width: 16.4rem; padding-left: 1rem; padding-right: 1rem; }
+/* 낮은 품질에서는 카드 윤곽과 색을 유지하고 전체 카드의 실시간 흐림 연산만 생략한다. */
+#gl[data-quality="low"] + #ui .offer .card:not(.k-legendary):not(.chosen) {
+  animation-name: card-in-light;
+}
+@keyframes card-in-light {
+  from { opacity: 0; transform: translateY(3rem) scale(0.92); }
+  55% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
 @keyframes card-in {
   0% { opacity: 0; transform: translateY(3rem) rotateX(18deg) scale(0.92); filter: brightness(2.2) blur(2px); }
   55% { opacity: 1; filter: brightness(1.35); }
@@ -102,7 +111,9 @@
 }
 .card .c-kind::before, .card .c-kind::after { content: ''; width: 1.4rem; height: 1px; background: linear-gradient(90deg, transparent, var(--rc)); }
 .card .c-kind::after { transform: scaleX(-1); }
-.card .c-rarity { position: absolute; right: 0.9rem; top: 0.85rem; font-size: 0.6rem; letter-spacing: 0.14em; color: var(--rc); opacity: 0.85; }
+.card .c-rarity { white-space: nowrap; font-size: max(.76rem, 11px); line-height: 1.2; letter-spacing: .08em; color: var(--rc); padding-left: .55rem; border-left: 1px solid var(--rc); }
+.card.k-relic .c-kind { align-self: center; max-width: 100%; white-space: nowrap; justify-content: center; }
+.card.k-relic .c-kind::before, .card.k-relic .c-kind::after { flex-shrink: 1; min-width: 0; }
 
 /* Medallion */
 .card .c-medal { position: relative; width: 7.6rem; height: 7.6rem; margin: 0.8rem 0 0.7rem; flex: none; }
@@ -275,7 +286,7 @@ html.ui-art .card:hover > .c-frame, html.ui-art .card:focus-visible > .c-frame, 
 }
 html.ui-art .offer.banishing .card > .c-frame { box-shadow: inset 0 0 0 1px #ff6d8a, inset 0 0 2rem rgba(255, 47, 109, 0.22); }
 html.ui-art .card .key { left: calc(19 * var(--u) + 1rem); top: calc(52 * var(--u) + 0.75rem); }
-html.ui-art .card .c-rarity { right: calc(19 * var(--u) + 0.5rem); top: calc(52 * var(--u) + 0.45rem); }
+html.ui-art .card.k-relic .c-kind { padding-inline: 1.5rem; }
 /* medal: painted diamond frame over the icon; the old gradient edge is a tint for fuse / evolve / legendary only */
 .c-medal .m-frame { inset: 0; display: none; pointer-events: none; background: var(--art-slot) center / 100% 100% no-repeat; filter: drop-shadow(0 0 2px rgba(0,0,0,0.8)); }
 html.ui-art .c-medal .m-frame { display: block; }

@@ -93,6 +93,7 @@
 .hud-boss .bphases { display: flex; gap: 0.4rem; }
 .hud-boss .bphases .pp { width: 0.55rem; height: 0.55rem; transform: rotate(45deg); box-shadow: inset 0 0 0 1px #ff8fb0; }
 .hud-boss .bphases .pp.done { background: #ff8fb0; }
+.hud-boss .bphases .pp.current { background: #fff0c0; box-shadow: 0 0 .45rem #ff7199; }
 
 /* ── Top-right: currencies, minimap, seals ───────────────────────────────────────── */
 .hud-tr { position: absolute; right: 1.3rem; top: 0.9rem; display: flex; flex-direction: column; align-items: flex-end; gap: 0.45rem; }
@@ -137,14 +138,13 @@
    below. Nothing reaches into the neighbouring slot's box. */
 .slot { --c: var(--gold); --c2: var(--gold); position: relative; width: 5.6rem; display: flex; flex-direction: column; align-items: center; }
 .slot .sd-wrap { position: relative; width: 4.3rem; height: 4.3rem; }
-.slot .edge, .slot .face, .slot .cd, .slot .glow { position: absolute; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.slot .edge, .slot .face, .slot .glow { position: absolute; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .slot .edge { inset: 0; background: linear-gradient(135deg, var(--gold-hi) 0%, var(--gold-mid) 40%, var(--gold-lo) 62%, var(--gold) 100%); }
 .slot .face { inset: 2px; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c) 26%, #1c1426) 0%, #120c1a 62%, #08060c 100%); }
 .slot .sicon { position: absolute; inset: 0.95rem; color: var(--c); filter: drop-shadow(0 0 0.35rem color-mix(in srgb, var(--c) 60%, transparent)); }
 .slot .sicon svg { width: 100%; height: 100%; }
-.slot .cd { inset: 2px; background: conic-gradient(from 0deg, rgba(4,2,8,0.5) calc(var(--cd, 0) * 360deg), rgba(255,240,200,0.0) 0); mix-blend-mode: multiply; }
 .slot .lv {
-  margin-top: -0.55rem; z-index: 1; min-width: 2.4rem; padding: 0.05rem 0.4rem; text-align: center;
+  margin-top: 0.28rem; z-index: 1; min-width: 2.4rem; padding: 0.05rem 0.4rem; text-align: center;
   font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xs); letter-spacing: 0.04em; color: var(--text);
   background: linear-gradient(180deg, #24192f, #0d0913); box-shadow: inset 0 0 0 1px var(--gold-mid);
   clip-path: polygon(0.35rem 0, calc(100% - 0.35rem) 0, 100% 50%, calc(100% - 0.35rem) 100%, 0.35rem 100%, 0 50%);
@@ -208,7 +208,7 @@ html.ui-art .slot.evolved::before { display: none; }
 .hud-banner { position: absolute; left: 50%; top: 23%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.2rem; width: 44rem; text-align: center; }
 .hud-banner .bn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.6rem 4rem 0.7rem; animation: hud-banner 3.2s var(--ease-out) both; }
 .hud-banner .bn::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(6,4,10,0.72) 0%, rgba(6,4,10,0.4) 55%, transparent 100%); }
-.hud-banner .bt { font-family: var(--font-display); font-weight: 700; font-size: 2rem; letter-spacing: 0.18em; }
+.hud-banner .bt { text-shadow: none; font-family: var(--font-display); font-weight: 700; font-size: 2rem; letter-spacing: 0.18em; }
 .hud-banner .bs { font-size: var(--fs-s); color: var(--text-2); letter-spacing: 0.1em; }
 .hud-banner .divider { width: 26rem; }
 .hud-banner .bn.danger .bt { background: none; color: #ffd6df; filter: none; text-shadow: 0 0 1.1rem rgba(255,47,109,0.85), 0 0 0.3rem rgba(255,90,130,0.7), 0 1px 0 #000; }
@@ -281,7 +281,7 @@ html.ui-art .slot.evolved::before { display: none; }
 @keyframes slot-auto-tick { 50% { background: #e8ffe9; } }
 .slot.auto .glow { inset: -0.25rem; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); background: rgba(95,208,138,0.55); z-index: 0; animation: none; }
 /* effect running (sustained: time left · channel: mana left while channelling): a bright diamond ring OUTSIDE the edge
-   that drains clockwise — the cooldown is the dark wipe INSIDE the face */
+   that drains clockwise */
 .slot .run { position: absolute; inset: -0.3rem; display: none; z-index: 1;
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 7%, 7% 50%, 50% 93%, 93% 50%, 50% 7%);
   background: conic-gradient(from 0deg, color-mix(in srgb, var(--c) 55%, #fff) calc(var(--act, 0) * 360deg), rgba(0,0,0,0.55) 0); }
@@ -325,12 +325,26 @@ html.ui-art .slot .edge { inset: 0.12rem; opacity: 0; }
 html.ui-art .slot.mastered .edge, html.ui-art .slot.evolved .edge, html.ui-art .slot.fused .edge, html.ui-art .slot.legendary .edge { opacity: 0.9; inset: -0.08rem; filter: blur(1.5px); }
 html.ui-art .slot .face { inset: 0.2rem; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c) 22%, #1c1426) 0%, #120c1a 62%, #08060c 100%); }
 html.ui-art .slot.empty .face, html.ui-art .slot.locked .face { background: rgba(8,6,12,0.72); }
-html.ui-art .slot .cd { inset: 0.2rem; }
 html.ui-art .slot.locked .frame { filter: grayscale(1) brightness(0.55) drop-shadow(0 0 1px #000); }
 html.ui-art .slot.empty .frame { opacity: 0.75; }
 .slot .sicon:has(> .ico-art) { inset: 0.24rem; filter: none; }
 .slot.nomana .sicon:has(> .ico-art) { filter: grayscale(0.5) brightness(0.82); }
 .slot.channeling .sicon:has(> .ico-art), .slot.sustaining .sicon:has(> .ico-art) { filter: brightness(1.25) saturate(1.15); }
+/* 쿨다운 중에는 그림만 흑백으로 고정하고 테두리, 단축키와 지속 시간은 유지한다. */
+.slot.cooling .sicon { filter: grayscale(1) brightness(0.88) !important; }
+/* 게이지가 사라져도 아이콘과 레벨의 위치가 바뀌지 않도록 공간은 유지한다. */
+.slot .cd-meter {
+  visibility: hidden; position: relative; pointer-events: none;
+  width: 3.15rem; height: max(5px, .36rem); margin-top: .46rem;
+  border: 1px solid #090710; border-radius: 2px; overflow: hidden;
+  background: #211c29; box-shadow: 0 0 0 1px #af9468, 0 2px 4px #070510;
+}
+.slot.cooling .cd-meter { visibility: visible; }
+.slot .cd-meter::before {
+  content: ''; position: absolute; inset: 0; transform-origin: left;
+  transform: scaleX(var(--cd, 0));
+  background: linear-gradient(#fff3b0, #f3bd54 65%, #da902a);
+}
 /* portrait ring */
 .hud-portrait .pframe { position: absolute; inset: -0.05rem; display: none; pointer-events: none;
   background: var(--art-portrait) center / 100% 100% no-repeat; filter: drop-shadow(0 0 1px rgba(0,0,0,0.9)) drop-shadow(0 0 3px rgba(0,0,0,0.6)); }

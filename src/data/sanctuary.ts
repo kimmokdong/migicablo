@@ -11,12 +11,29 @@ export const SITES = {
 export type Site = keyof typeof SITES;
 export const siteIds = Object.keys(SITES) as Site[];
 
-export const RESTORATION = [
-  { cost: 10, site: 'crystal' },
-  { cost: 50, site: 'library' },
-  { cost: 120, site: 'workshop' },
-  { cost: 240, site: 'tower' },
-] as const;
+// 각 시설의 첫 모습부터 최종 외형까지 연구에 누적 투자한 파편으로 결정한다.
+export const RESTORE_PATH = {
+  crystal: [[0,'수정의 씨앗'],[10,'기억의 고리'],[80,'수정 정원'],[260,'공명 첨탑'],[500,'별의 궤도']],
+  portal: [[0,'차원문'],[40,'쌍둥이 봉화'],[180,'천체의 관문']],
+  library: [[0,'무너진 서가'],[20,'야외 열람실'],[50,'대서고'],[200,'날개 달린 서고']],
+  workshop: [[0,'버려진 실험실'],[60,'간이 작업대'],[120,'마도 공방'],[320,'왕립 의상실']],
+  tower: [[0,'무너진 문'],[90,'수호 관문'],[165,'기록 보관탑'],[240,'마법사의 탑'],[600,'천문 관측탑']],
+} as const satisfies Record<Site, readonly (readonly [number,string])[]>;
+
+export const RESTORATION = siteIds.flatMap(site => RESTORE_PATH[site].slice(1)
+  .map(([cost,name],i) => ({ site, cost, name, level:i+2 }))).sort((a,b)=>a.cost-b.cost);
+
+export function siteLevel(site:Site, spent:number) {
+  let level=1;
+  const path=RESTORE_PATH[site];
+  while (level<path.length && spent>=path[level][0]) level++;
+  return level;
+}
+
+export function restorationHint(spent:number) {
+  const next=RESTORATION.find(r=>spent<r.cost);
+  return next ? `다음 복원 · ${SITES[next.site].name} ${next.level}단계  ${spent} / ${next.cost} 파편` : '성역 복원 완료';
+}
 
 export function investedShards(research: Research): number {
   let total = 0;

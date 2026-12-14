@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Assets } from './assets';
+import { shadowInView } from './shadowBounds';
 import { namedMaterial } from './materials';
 import type { PropInstance } from '../world/types';
 
@@ -11,6 +12,7 @@ export class PropRenderer {
   readonly group = new THREE.Group();
   readonly missing = new Set<string>();
   private readonly casters: THREE.InstancedMesh[] = [];
+  private readonly devices: { bounds: THREE.Box3; meshes: THREE.Mesh[] }[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly viewProjection = new THREE.Matrix4();
   /** modules that must exist as real objects (animated children) */
@@ -24,6 +26,16 @@ export class PropRenderer {
         const object = assets.instantiate(p.module, 'field')!;
         object.position.set(p.x, p.y, p.z); object.rotation.y = p.rotY; object.scale.setScalar(p.scale);
         this.group.add(object); this.objects.push({ prop: p, object });
+        const meshes: THREE.Mesh[] = [];
+        object.traverse(o => { if (o instanceof THREE.Mesh && o.castShadow) meshes.push(o); });
+        if (meshes.length) {
+          // 회전하는 고리까지 포함하도록 장치 중심의 수평 외접 반경을 사용한다.
+          const bounds = new THREE.Box3().setFromObject(object);
+          const radius = Math.hypot(Math.max(p.x - bounds.min.x, bounds.max.x - p.x), Math.max(p.z - bounds.min.z, bounds.max.z - p.z));
+          bounds.min.x = p.x - radius; bounds.max.x = p.x + radius;
+          bounds.min.z = p.z - radius; bounds.max.z = p.z + radius;
+          this.devices.push({ bounds, meshes });
+        }
         continue;
       }
       // bucket by region so every InstancedMesh has a tight bounding sphere (frustum + shadow-frustum culling)
@@ -71,15 +83,10 @@ export class PropRenderer {
     camera.updateMatrixWorld();
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const planes = this.frustum.setFromProjectionMatrix(this.viewProjection).planes;
-    // 그림자는 -toSun 방향으로 뻗는다. 이 방향으로 더 멀어지는 평면만 제외 판정에 쓴다.
-    // 정적 인스턴스의 경계는 월드 좌표이며 천의 흔들림과 그림자 필터에 1m 여유를 둔다.
-    for (const mesh of this.casters) mesh.castShadow = true;
-    for (const plane of planes) {
-      if (plane.normal.dot(toSun) < 0) continue;
-      for (const mesh of this.casters) {
-        const sphere = mesh.boundingSphere!;
-        if (plane.distanceToPoint(sphere.center) < -sphere.radius - 1) mesh.castShadow = false;
-      }
+    for (const mesh of this.casters) mesh.castShadow = shadowInView(mesh.boundingBox!, planes, toSun);
+    for (const { bounds, meshes } of this.devices) {
+      const visible = shadowInView(bounds, planes, toSun);
+      for (const mesh of meshes) mesh.castShadow = visible;
     }
     return this.frustum;
   }

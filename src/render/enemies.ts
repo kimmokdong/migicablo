@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Assets } from './assets';
-import { GU, FOG_GLSL, NOISE_GLSL, patchLights } from './globals';
+import { GU, FOG_GLSL, NOISE_GLSL, PLAYER_VIEW_GLSL, patchLights } from './globals';
 import { tex } from './materials';
 import { MINERAL_GLSL, RELIEF_GLSL } from './mineral';
 import type { EnemyStore } from '../sim/api';
@@ -74,7 +74,7 @@ void aaAnimate(inout vec3 p, inout vec3 n) {
 function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const uniforms: Record<string, THREE.IUniform> = {
-    ...u, tDetail: { value: tex('field_obsidian.webp', true, [46, 47, 58]) },
+    ...u, uPlayerView: GU.uPlayerView, tDetail: { value: tex('field_obsidian.webp', true, [46, 47, 58]) },
     tCut: { value: tex('field_crag.webp', true, [118, 115, 112]) }, uTime: GU.uTime, uEmissiveBoost: GU.uEmissiveBoost,
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };
@@ -106,9 +106,11 @@ function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.Me
         varying vec3 vObj; varying vec3 vObjN; varying vec3 vAAWorldPos; varying vec4 vTint; varying vec4 vSurf; varying vec3 vEmis;
         varying vec4 vFx; varying vec4 vStatus; varying vec4 vStatus2; varying vec4 vITint; varying float vSeed; flat varying vec3 vPack; varying vec3 vReact;
         ${U8_GLSL}
+        ${PLAYER_VIEW_GLSL}
         uniform sampler2D tDetail, tCut; uniform float uTime, uEmissiveBoost; uniform vec4 uDim;
         ${NOISE_GLSL}\n${FOG_GLSL}\n${RELIEF_GLSL}\n${MINERAL_GLSL}`)
       .replace('#include <map_fragment>', `
+        if (vFx.w > 2.5) revealPlayer(vViewPosition, vAAWorldPos.y);
         // iFx.y is packed: > 0 death dissolve (dying enemies are never blind), < 0 = -blind
         float aaDis = max(vFx.y, 0.0), aaBlind = max(-vFx.y, 0.0), aaSpore = vStatus2.w;
         float aaDn = aaNoise3(vObj * 3.2 + vSeed * 17.0) * 0.7 + aaNoise3(vObj * 9.0) * 0.3;

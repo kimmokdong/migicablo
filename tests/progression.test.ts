@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buyResearch, RESEARCH, researchIds, researchLevels, type Research } from '../src/data/research';
 import { awardRun } from '../src/ui/progression';
 import { installOrnament, workshopState } from '../src/data/ornaments';
-import { investedShards, nearestSite, plazaHeight, siteIds, walkable } from '../src/data/sanctuary';
+import { investedShards, nearestSite, plazaHeight, siteIds, walkable, RESTORE_PATH, RESTORATION, siteLevel, restorationHint } from '../src/data/sanctuary';
 import { saveStore } from '../src/ui/saveStore';
 import { createSim } from '../src/sim/sim';
 import { grantPassive, grantRelic, recomputeMods } from '../src/sim/mods';
@@ -65,7 +65,7 @@ test('이전 저장의 시련과 누적 파편은 유지하고 새 기록은 순
     assert.equal(saveStore.meta.shards, 57);
     assert.ok(!('catalyst' in saveStore.meta.research));
     assert.equal(saveStore.meta.research.starter, 1);
-    assert.equal(JSON.parse(value).version, 4);
+    assert.equal(JSON.parse(value).version, 7);
     assert.deepEqual(saveStore.meta.workshop, { owned: ['dawn'], equipped: 'dawn' });
     saveStore.load();
     assert.equal(saveStore.meta.shards, 57);
@@ -78,6 +78,18 @@ test('이전 저장의 시련과 누적 파편은 유지하고 새 기록은 순
       saveStore.load();
       assert.equal(saveStore.meta.shards, 33);
       assert.deepEqual(saveStore.meta.workshop, { owned: ['dawn', 'moon'], equipped: 'moon' });
+    value = JSON.stringify({version:4,meta:{shards:33,research:{mana:1},workshop:{owned:['dawn','moon'],equipped:'moon'}}});
+    saveStore.load();
+    assert.equal(saveStore.meta.memoryGoal,undefined);
+    saveStore.updateMeta(m=>{m.memoryGoal='fire+gravity';});
+    saveStore.load();
+    assert.equal(saveStore.meta.memoryGoal,'fire+gravity');
+    assert.equal(saveStore.meta.shards,33);
+    assert.equal(saveStore.meta.research.mana,1);
+    assert.equal(saveStore.meta.workshop.equipped,'moon');
+    saveStore.updateMeta(m=>{m.memoryGoal='constructor';});
+    saveStore.load();
+    assert.equal(saveStore.meta.memoryGoal,undefined);
     saveStore.reset();
     assert.deepEqual(saveStore.meta.unlockedDifficulties, [0]);
     assert.equal(saveStore.meta.shards, 0);
@@ -220,4 +232,25 @@ test('보스 중첩·정예 즉사와 무한 전염이 재발하지 않는다', 
   assert.ok(elite.cleared && elite.seconds > 1);
   const horde = trial('horde', 1, [{ id: 'blackFlame', level: 1 }]);
   assert.ok(horde.kills > 150 && horde.kills < 1000, String(horde.kills));
+});
+
+test('성역 다섯 시설은 연구 누적액에 따라 순차적으로 복원되며 기존 완공 기준을 보존한다', () => {
+  const full = Object.fromEntries(researchIds.map(id => [id, RESEARCH[id].costs.length]));
+  const total = investedShards(full);
+  assert.equal(RESTORATION.length,16);
+  for (const site of siteIds) {
+    const path = RESTORE_PATH[site];
+    assert.equal(siteLevel(site,0),1);
+    path.forEach(([cost],i) => {
+      if (i) assert.equal(siteLevel(site,cost-1),i);
+      assert.equal(siteLevel(site,cost),i+1);
+    });
+    assert.equal(siteLevel(site,total),path.length);
+  }
+  assert.equal(siteLevel('crystal',10),2);
+  assert.equal(siteLevel('library',50),3);
+  assert.equal(siteLevel('workshop',120),3);
+  assert.equal(siteLevel('tower',240),4);
+  assert.match(restorationHint(49), /대서고 3단계/);
+  assert.equal(restorationHint(total),'성역 복원 완료');
 });

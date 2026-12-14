@@ -93,7 +93,7 @@ export function updateBoss(ctx: SimCtx): void {
     b.phase = want;
     b.patternT = Math.min(b.patternT, 1.5);
     ctx.events.push({ t: 'boss', stage: 'phase', phase: want });
-    ctx.events.push({ t: 'announce', key: 'announce.bossPhase', params: { phase: want } });
+    ctx.events.push({ t: 'announce', key: 'announce.bossPhase', params: { n: want } });
   }
 
   // movement: hover toward the player, leashed to the core

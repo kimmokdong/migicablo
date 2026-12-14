@@ -5,14 +5,15 @@ import type { Engine } from '../render/engine';
 import { Assets } from '../render/assets';
 import { WorldView, WORLD_PACKS } from '../render/worldView';
 import { EnemyRenderer, ENEMY_PACKS } from '../render/enemies';
-import { PlayerView } from '../render/player';
+import { PLAYER_PACK, PlayerView } from '../render/player';
 import { PickupRenderer } from '../render/pickups';
 import { FxDebug } from '../render/fxDebug';
 import { CameraRig } from '../render/camera';
 import { WeatherFx } from '../render/weather';
 import { AimReticle } from '../render/aimReticle';
-import { GU, QUALITY } from '../render/globals';
-import { texturesPending } from '../render/materials';
+import { graphicsMode } from '../core/graphics';
+import { GU } from '../render/globals';
+import { prepareTextures, texturesPending } from '../render/materials';
 import { VfxSystem } from '../vfx/system';
 import { registerAllVfx } from '../vfx/spells';
 import { vfxTexturesPending } from '../vfx/core/textures';
@@ -50,6 +51,7 @@ class Stage {
     this.rig = new CameraRig(engine.camera);
     this.enemies = new EnemyRenderer(assets, ENEMY_TYPES.map((e) => ({ model: e.id, radius: e.radius })));
     this.player = new PlayerView(assets);
+    this.player.dress(saveStore.meta.wardrobe.equipped);
     this.weather = new WeatherFx(engine);
     this.vfx = new VfxSystem(engine, { heightAt: (x, z) => (this.world ? heightAt(this.world, x, z) : 0), rig: this.rig });
     registerAllVfx(this.vfx);
@@ -90,7 +92,7 @@ class Run {
   onAutoDenied: ((slot: number) => void) | null = null;
 
   constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2; chooseStarter: boolean }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
-    this.sim = createSim({ ...opts, world, dev, research: saveStore.meta.research });
+    this.sim = createSim({ ...opts, world, dev, research: saveStore.meta.research, memoryGoal: saveStore.meta.memoryGoal });
     stage.setWorld(world);
     stage.player.revive();
     const p = this.sim.player; stage.rig.snap(p.x, p.y, p.z); stage.rig.zoomBoost = 0;
@@ -107,7 +109,7 @@ class Run {
     if (BIND.dash.includes(code)) this.edges.dash = true;
     if (BIND.interact.includes(code)) this.edges.interact = true;
     const slot = BIND.slots.indexOf(code);
-    if (slot >= 0) { this.focusSlot = slot; this.focusT = 1; this.tapBits |= 1 << slot; }   // latch: reaches the next sim step even if the button is already up again
+    if (slot >= 0) this.tapBits |= 1 << slot;   // latch: reaches the next sim step even if the button is already up again
     // 1–4: auto-cast toggle of that slot POSITION — only positions unlocked as auto slots (casting model v2)
     const at = BIND.autoToggle.indexOf(code);
     if (at >= 0 && !this.paused && performance.now() > this.toggleLockUntil) {
@@ -131,7 +133,7 @@ class Run {
       const down = bits & ~this.padBits; this.padBits = bits;
       if (down & 1) this.edges.dash = true; if (down & 4) this.edges.interact = true;
       const PAD_SLOTS = [7, 5, 6, 4];
-      for (let i = 0; i < PAD_SLOTS.length; i++) if (b(PAD_SLOTS[i])) { cast |= 1 << i; this.focusSlot = i; this.focusT = 1; }
+      for (let i = 0; i < PAD_SLOTS.length; i++) if (b(PAD_SLOTS[i])) cast |= 1 << i;
       const rx = g.axes[2] ?? 0, ry = g.axes[3] ?? 0;
       if (Math.hypot(rx, ry) > 0.3) { padAimX = rx; padAimZ = -ry; this.padAim = true; }
       break;
@@ -209,7 +211,11 @@ class Run {
     const st = this.stage; const p = this.sim.player;
     for (const e of ev) {
       switch (e.t) {
-        case 'cast': if (this.castAnimT <= 0) { st.player.play(e.tier >= 1 ? 'CastBig' : 'Cast'); this.castAnimT = e.tier >= 1 ? 1.4 : 0.7; } break;
+        case 'cast':
+          // 실제로 발동한 수동 시전만 조준 범위를 바꾼다. 자동 시전과 추가 발동은 제외한다.
+          if (e.manualSlot !== undefined) { this.focusSlot = e.manualSlot; this.focusT = 1; }
+          if (this.castAnimT <= 0) { st.player.play(e.tier >= 1 ? 'CastBig' : 'Cast'); this.castAnimT = e.tier >= 1 ? 1.4 : 0.7; }
+          break;
         case 'dash': st.player.play('Dash', 0.04); break;
         case 'playerHit': st.player.play('Hit', 0.04); st.shake(0.3); st.engine.grade.u('uHurt').value = 0.6 * st.flashScale; break;
         case 'burst': {
@@ -348,7 +354,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       // Pre-compile every material in the scene (enemy types not spawned yet, VFX layers, props of the new world) while the
       // loading screen is up — first-use shader compilation was the worst remaining hitch (100–470 ms frames).
       ui.showLoading(0.85, 'loading.world');
-      try { await engine.renderer.compileAsync(engine.scene, engine.camera); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
+      prepareTextures(engine.renderer);
+      try { await engine.prepareScene(); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
       await attachBot(run);
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
       if (quickStart) { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
@@ -362,6 +369,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     stage.vfx.root.visible = stage.reticle.group.visible = false;
     stage.enemies.sync(EMPTY_ENEMIES); stage.pickups.sync(EMPTY_PICKUPS);
     home ??= new Sanctuary(engine, assets, stage.player);
+    stage.player.dress(saveStore.meta.wardrobe.equipped);
     home.enter(returning);
     stage.weather.syncBase(); stage.weather.set('clear', 0, .25, true);
     engine.grade.u('uHurt').value = 0;
@@ -371,7 +379,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     ui.setScreen(returning ? 'sanctuary' : 'title');
   };
   const applySettings = (s: Settings): void => {
-    if (QUALITY[s.graphics] && s.graphics !== engine.quality) engine.setQuality(s.graphics);
+    engine.configureGraphics(params.has('quality') ? graphicsMode(params.get('quality')) : s.graphics, s.resolutionScale);
     // 효과음 슬라이더로 메뉴음과 환경음도 조절한다. 기본값 0.8에서 환경음은 기존 0.7을 유지한다.
     audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume,
       ui: s.sfxVolume, ambience: s.sfxVolume * (0.7 / 0.8) });
@@ -392,6 +400,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       ui.setScreen('hud');
       run.paused = false;
     },
+    currentQuality: () => engine.quality,
     onSettingsChanged: (s) => applySettings(s),
     onPause: (p) => {
       if (!run || run.ended) return;
@@ -399,6 +408,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       run.paused = p;
     },
     sanctuary: () => home!.prompt(),
+    updateOutfit: () => stage.player.dress(saveStore.meta.wardrobe.equipped),
     previewOrnament: (id) => { if (home) home.preview = id; },
     onAbandon: () => goHome(),
     onRetrySameSeed: (seed) => { void startRun({ ...last, seed }); },
@@ -409,7 +419,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   ui.showLoading(0.05, 'loading.assets');
 
   const assets = new Assets();
-  const packs = [...WORLD_PACKS, ...ENEMY_PACKS, 'char_player']; let loaded = 0;
+  const packs = [...WORLD_PACKS, ...ENEMY_PACKS, PLAYER_PACK]; let loaded = 0;
   // UI art (frames + painted spell icons) loads with the asset packs so nothing pops in later
   await Promise.all([...packs.map((p) => assets.loadPack(p).then(() => ui.showLoading(0.05 + 0.6 * (++loaded / packs.length), 'loading.assets'))), preloadUiArt()]);
   const audio = params.get('mute') === '1' ? null : new AudioDirector({ seed: 'arcane' });
@@ -506,7 +516,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
 
   let wasAiming = false;
   return {
+    choosingCard: () => !!run?.sim.pendingOffer,
+    autoQualityActive: () => run ? ui.screen === 'hud' && !run.paused && !run.ended && !run.sim.pendingOffer : ui.screen === 'sanctuary',
     update(dt: number) {
+      stage.vfx.applyQuality();
       const rig = stage.rig;
       // crosshair while aiming; normal pointer over menus / cards (buttons keep their own cursor)
       const aiming = !!run && !run.paused && !run.ended && !run.sim.pendingOffer;

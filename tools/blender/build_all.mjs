@@ -21,7 +21,7 @@ const PACKS = {
   landmarks: ['build_landmarks.py', '--no-preview'],
   enemies: ['build_enemies.py', '--no-render'],
   enemies2: ['build_enemies2.py', '--no-render'],
-  player: ['build_player.py', '--no-render'],
+  player: ['build_pilgrim.py', '--no-render'],
 };
 
 let failed = 0;

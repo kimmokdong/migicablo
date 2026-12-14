@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GU } from './globals';
+import { GU, QUALITY } from './globals';
 import type { Engine } from './engine';
 import type { Weather } from '../world/types';
 
@@ -43,11 +43,12 @@ export class WeatherFx {
   private cur: Look = { ...BASE }; private target: Look = { ...BASE };
   private baseFog = GU.uFogParams.value.x; private baseEmissive = 1; private baseExposure = 1;
   private motes: THREE.Mesh; private rain: THREE.Mesh; private snow: THREE.Mesh; private sparks: THREE.Mesh;
+  private density = 0;
   private windDir = new THREE.Vector2(0.8, 0.6);
   weather: Weather = 'clear';
 
   constructor(private engine: Engine) {
-    const scale = Math.max(0.25, engine.q.vfx);
+    const scale = QUALITY.ultra.vfx;
     const quad = new THREE.PlaneGeometry(1, 1);
     const mk = (count: number, box: [number, number, number], vs: string, fs: string, uniforms: Record<string, THREE.IUniform>, blending: THREE.Blending): THREE.Mesh => {
       const g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute('position', quad.getAttribute('position')); g.setAttribute('uv', quad.getAttribute('uv'));
@@ -114,6 +115,7 @@ export class WeatherFx {
       }`, /* glsl */ `
       void main() { float a = pow(max(0.0, 1.0 - abs(vUv.x) * 2.0), 1.5) * smoothstep(-0.5, 0.35, vUv.y) * (1.0 - smoothstep(0.35, 0.5, vUv.y)) * vA; if (a < 0.004) discard; gl_FragColor = vec4(uColor * 3.2 * a, 0.0); }`, {}, THREE.AdditiveBlending);
 
+    this.applyDensity();
     engine.scene.add(this.group);
   }
 
@@ -127,7 +129,18 @@ export class WeatherFx {
     if (instant) { this.cur = { ...this.target }; this.apply(); }
   }
 
+  private applyDensity(): void {
+    const density = this.engine.q.vfx;
+    if (density === this.density) return;
+    this.density = density;
+    for (const mesh of [this.motes, this.rain, this.snow, this.sparks]) {
+      const geometry = mesh.geometry as THREE.InstancedBufferGeometry;
+      geometry.instanceCount = Math.round(geometry.getAttribute('aSeed').count * density / QUALITY.ultra.vfx);
+    }
+  }
+
   private apply(): void {
+    this.applyDensity();
     const c = this.cur; const u = (m: THREE.Mesh) => (m.material as THREE.ShaderMaterial).uniforms;
     const night = (this.engine.tod?.sunIntensity ?? 3) < 1.2 ? 0.55 : 1;
     u(this.motes).uAmount.value = c.motes; (u(this.motes).uColor.value as THREE.Color).set(c.moteColor).multiplyScalar(0.9 * night); u(this.motes).uSize.value = c.moteSize; this.motes.visible = c.motes > 0.01;

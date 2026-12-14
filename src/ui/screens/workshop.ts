@@ -1,3 +1,4 @@
+import { skinsScreen } from './skins';
 import { ORNAMENTS, installOrnament, ornamentIds, type Ornament } from '../../data/ornaments';
 import { h } from '../dom';
 import { uiIcon } from '../icons';
@@ -5,7 +6,8 @@ import { saveStore } from '../saveStore';
 import { backBtn, escBack, navBtn } from './common';
 import type { ScreenFactory } from './types';
 
-export const workshopScreen: ScreenFactory = ctx => {
+export const workshopScreen: ScreenFactory = (ctx,params) => {
+  if(!params?.ornaments)return skinsScreen(ctx);
   let choice = saveStore.meta.workshop.equipped;
   const balance = h('b', 'num');
   const options = h('div', 'forge-options');

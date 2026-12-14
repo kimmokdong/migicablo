@@ -303,6 +303,7 @@ export class Masonry {
   finish() {
     for (const [parent,materials] of this.batches) for (const [mat,shapes] of materials) for (const [geo,parts] of shapes) {
       const m = new T.InstancedMesh(geo,mat,parts.length);
+      m.matrixAutoUpdate = false;
       parts.forEach(({matrix,color},i)=>{m.setMatrixAt(i,matrix); m.setColorAt(i,new T.Color(color));});
       m.castShadow = m.receiveShadow = mat!==this.glow && mat!==this.shade;
       parent.add(m);

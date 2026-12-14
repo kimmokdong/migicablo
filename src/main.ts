@@ -1,17 +1,17 @@
 import { Engine } from './render/engine';
-import { setTextureAnisotropy } from './render/materials';
-import { QUALITY, type Quality } from './render/globals';
+import { graphicsMode } from './core/graphics';
+import { saveStore } from './ui/saveStore';
 import type { TimeOfDay } from './world/types';
 import { DEV_TOOLS } from './core/devtools';
 
-export interface SceneController { update(dt: number): void; dispose?(): void; }
+export interface SceneController { choosingCard?(): boolean; autoQualityActive?(): boolean; update(dt: number): void; dispose?(): void; }
 
 // Release builds ignore every URL parameter (they are all development switches) and always start the game.
 const params = DEV_TOOLS ? new URLSearchParams(location.search) : new URLSearchParams();
 const canvas = document.getElementById('gl') as HTMLCanvasElement;
-const quality = (params.get('quality') as Quality) || 'high';
-setTextureAnisotropy(QUALITY[quality]?.anisotropy ?? 8);
-const engine = new Engine(canvas, QUALITY[quality] ? quality : 'high');
+const game = !params.has('scene') || params.get('scene') === 'game';
+const quality = params.has('quality') ? graphicsMode(params.get('quality')) : game ? saveStore.settings.graphics : 'high';
+const engine = new Engine(canvas, quality, game ? saveStore.settings.resolutionScale : 1);
 if (params.get('tod')) engine.setTimeOfDay(params.get('tod') as TimeOfDay);
 if (params.get('tm')) engine.setToneMapping(params.get('tm') as 'aces' | 'agx' | 'neutral');
 
@@ -40,14 +40,21 @@ async function boot(): Promise<void> {
   let last = performance.now();
   const freeze = params.get('t');
   if (freeze) engine.time = +freeze;
-  let frames = 0;
+  let frames = 0, backgroundTime = 0;
   const frame = (now: number) => {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const elapsed = (now - last) / 1000; last = now;
+    const dt = Math.min(0.05, elapsed);
+    engine.sampleFrame(elapsed, !document.hidden && !!active.autoQualityActive?.());
     const t0 = performance.now();
     active.update(dt);
     const t1 = performance.now();
     engine.decayFlash(dt);
-    engine.render(dt);
+    // 카드 선택 중 멈춰 있는 전투 배경만 낮은 빈도로 갱신한다. 입력과 카드 애니메이션은 계속 처리한다.
+    backgroundTime += dt;
+    if (!active.choosingCard?.() || backgroundTime >= .05 || frames < 3) {
+      engine.render(backgroundTime);
+      backgroundTime = 0;
+    }
     const t2 = performance.now();
     cpu.update += (t1 - t0 - cpu.update) * 0.05; cpu.render += (t2 - t1 - cpu.render) * 0.05;
     if (++frames === 3) w.__ready = true;

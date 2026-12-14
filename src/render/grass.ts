@@ -99,6 +99,7 @@ export class Grass {
   readonly group = new THREE.Group();
   private chunks: THREE.InstancedMesh[] = [];
   constructor(world: WorldData, density: number) {
+    if (!TUFTS_PER_CELL && !FLOWERS) return;
     const n = world.cells, half = (n * world.cell) / 2;
     // Bucketed into CHUNK-sized cells so each bucket is frustum-culled and distance-culled on its own (the whole world
     // can hold > 150k tufts; only what is near the camera should ever reach the GPU).

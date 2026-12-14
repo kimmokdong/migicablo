@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { Quality } from '../core/graphics';
+export type { Quality } from '../core/graphics';
 
 /** Uniforms shared by every world/VFX material (same object references → update once per frame). */
 export const GU = {
@@ -14,6 +16,8 @@ export const GU = {
   uWetness: { value: 0 },            // 0 dry … 1 soaked (rain)
   uFrost: { value: 0 },              // 0 … 1 (cold snap)
   uPlayerPos: { value: new THREE.Vector3() },
+  // 카메라 기준 캐릭터 중심(vViewPosition 좌표계)과 발밑의 월드 높이
+  uPlayerView: { value: new THREE.Vector4(0, 0, 0, 0) },
   uAmbientTint: { value: new THREE.Color(1, 1, 1) },
   uEmissiveBoost: { value: 1 },      // crystals/runes glow multiplier (time of day, mana storm)
 };
@@ -46,14 +50,29 @@ float aaFbm(vec2 p) { float v = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6)
 float aaFbm3(vec3 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * aaNoise3(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
 `;
 
-export type Quality = 'low' | 'medium' | 'high' | 'ultra';
+// 캐릭터 앞에 놓인 조각만 잘라낸다. 중심은 완전히 비우고 경계는 고정된 디더로 부드럽게 잇는다.
+// 깊이 패스와 그림자 재질에는 적용하지 않아 투명 물체 정렬이나 별도 렌더링이 필요 없다.
+export const PLAYER_VIEW_GLSL = /* glsl */ `
+uniform vec4 uPlayerView;
+void revealPlayer(vec3 viewPos, float height) {
+  float front = uPlayerView.z - viewPos.z;
+  if (front <= 0.12 || height <= uPlayerView.w + 0.10) return;
+  vec2 delta = viewPos.xy * (uPlayerView.z / viewPos.z) - uPlayerView.xy;
+  float d2 = dot(delta, delta);
+  if (d2 >= 10.24) return;
+  float fade = (1.0 - smoothstep(2.89, 10.24, d2)) * smoothstep(0.12, 0.62, front);
+  float noise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584))));
+  if (noise < fade) discard;
+}
+`;
+
 export interface QualitySettings {
   resScale: number; shadowSize: number; shadowRange: number; ao: boolean; aoHalfRes: boolean; smaa: boolean; distortion: boolean;
   bloomLevels: number; grass: number; vfx: number; maxLights: number; anisotropy: number; clouds: number; shafts: boolean;
 }
 export const QUALITY: Record<Quality, QualitySettings> = {
-  low:    { resScale: 0.75, shadowSize: 1024, shadowRange: 38, ao: false, aoHalfRes: true,  smaa: false, distortion: false, bloomLevels: 5, grass: 0.25, vfx: 0.4, maxLights: 2, anisotropy: 2,  clouds: 3, shafts: false },
-  medium: { resScale: 1.0,  shadowSize: 2048, shadowRange: 44, ao: true,  aoHalfRes: true,  smaa: true,  distortion: true,  bloomLevels: 6, grass: 0.6,  vfx: 0.7, maxLights: 4, anisotropy: 4,  clouds: 4, shafts: false },
+  low:    { resScale: 0.55, shadowSize: 1024, shadowRange: 38, ao: false, aoHalfRes: true,  smaa: false, distortion: false, bloomLevels: 5, grass: 0.25, vfx: 0.4, maxLights: 2, anisotropy: 2,  clouds: 3, shafts: false },
+  medium: { resScale: 0.8,  shadowSize: 2048, shadowRange: 44, ao: true,  aoHalfRes: true,  smaa: true,  distortion: true,  bloomLevels: 6, grass: 0.6,  vfx: 0.7, maxLights: 4, anisotropy: 4,  clouds: 4, shafts: false },
   high:   { resScale: 1.0,  shadowSize: 4096, shadowRange: 50, ao: true,  aoHalfRes: true,  smaa: true,  distortion: true,  bloomLevels: 7, grass: 1.0,  vfx: 1.0, maxLights: 6, anisotropy: 8,  clouds: 5, shafts: true },
   ultra:  { resScale: 1.0,  shadowSize: 4096, shadowRange: 56, ao: true,  aoHalfRes: false, smaa: true,  distortion: true,  bloomLevels: 8, grass: 1.5,  vfx: 1.4, maxLights: 8, anisotropy: 16, clouds: 6, shafts: true },
 };
