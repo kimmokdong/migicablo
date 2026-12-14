@@ -1,3 +1,4 @@
+import { WARD_INFO, PATTERN_KEYS, STRIKE_TIPS, PATTERN_TIPS } from '../data/calamities';
 // In-run HUD. Built once per run; update() reads SimApi state and writes only what changed (LiveText/LiveBar).
 // Layout: portrait+vitals top-left, clock top-centre, currencies+minimap+seals top-right, spell diamonds bottom-left,
 // XP bar along the bottom. Centre stays clear except transient banners (upper third) and the interact prompt.
@@ -56,6 +57,7 @@ export class Hud {
   private dashPips: Array<{ el: HTMLElement; fill: HTMLElement; last: number; cls: LiveClass }> = [];
   private time!: LiveText; private timeCls!: LiveClass; private inst!: HTMLElement; private instLast = -1;
   private env!: HTMLElement;
+  private bossCue = h('div','boss-cue');
   private boss!: HTMLElement; private bossFill!: LiveBar; private bossLag!: LiveBar; private bossName!: LiveText; private bossPhases!: HTMLElement;
   private bossLagV = 1; private bossPhase = 1; private bossIdx = -1;
   private curShard!: LiveText; private curRe!: LiveText; private curBan!: LiveText;
@@ -93,7 +95,7 @@ export class Hud {
     this.build();
     this.rx = new ReactionHud(this.slots.map((s) => s.root));
     this.plates.el.after(this.rx.layer);
-    this.el.append(this.rx.feed, this.rx.learn, this.rx.aim);
+    this.el.append(this.rx.feed, this.rx.learn, this.rx.aim, this.rx.ground);
     this.growthCard = new GrowthMoment(this.el, this.morph);
     this.el.append(this.growthCard.el);
   }
@@ -165,7 +167,7 @@ export class Hud {
     const bbar = h('div', 'bbar'); const blag = h('i', 'lag'), bfill = h('i', 'fill'); bbar.append(blag, bfill);
     this.bossFill = new LiveBar(bfill); this.bossLag = new LiveBar(blag);
     this.bossPhases = h('div', 'bphases');
-    this.boss.append(bname, bbar, this.bossPhases);
+    this.boss.append(bname, bbar, this.bossPhases, this.bossCue);
 
     // ── top-right
     const tr = h('div', 'hud-tr');
@@ -192,7 +194,8 @@ export class Hud {
     this.map.append(this.minimap.hitLayer);
     setTip(this.map, () => legendTip(this.world));
     this.arenaHelp = h('div', 'arena-help shadowed', null, t('arena.compare'), h('kbd', null, { text: 'Esc' }));
-    tr.append(cur, this.map, seals, this.arenaHelp);
+    tr.append(cur, this.map, this.minimap.goal, seals, this.arenaHelp);
+    this.el.append(this.minimap.arrow);
 
     // ── bottom-left
     const bl = h('div', 'hud-bl');
@@ -375,7 +378,10 @@ export class Hud {
     if (this.bannerT > 0) this.bannerT -= dt;
     if (this.bannerT <= 0 && this.bannerQueue.length) this.showBanner(this.bannerQueue.shift()!);
     // prompt, then the nameplates (which stay compact for the object the prompt is about)
-    this.updatePrompt(dt, views);
+    this.plates.el.hidden = sim.bossActive;
+    this.prompt.hidden = sim.bossActive;
+    this.arenaHelp.hidden = sim.bossActive;
+    this.updatePrompt(dt, sim.bossActive ? [] : views);
     this.plates.update(dt, views, sim, this.world, this.w2s, this.promptOn ? this.promptId : -1, this.el.classList.contains('dim'));
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hint.classList.remove('on'); }
   }
@@ -520,11 +526,25 @@ export class Hud {
     }
     if (!this.boss.classList.contains('on')) {
       this.boss.classList.add('on');
-      const cal = this.world?.calamity.type ?? 'shatteredGuardian';
-      this.bossName.set(has(`calamity.${cal}`) ? t(`calamity.${cal}`) : t('calamity.shatteredGuardian'));
+
       this.bossLagV = 1;
       this.renderPhases();
     }
+    const warning = sim.fx.find(f => f.ownerId === 'shatteredGuardian' && f.phase === 0 && f.kind.startsWith('telegraph'));
+    const wardText=(sim.bossWards ?? []).map(w=>WARD_INFO[w.key]?.[0]).filter(Boolean).join(' · ');
+    const wardLine = this.boss.querySelector('.boss-ward-info') ?? this.boss.appendChild(h('div','boss-ward-info'));
+    const active = sim.bossArena;
+    const cal = active?.type || this.world?.calamity.type || 'shatteredGuardian';
+    this.bossName.set((has('calamity.'+cal) ? t('calamity.'+cal) : t('calamity.shatteredGuardian'))+'  '+(active?.phase ?? 1)+'단계');
+    const power = active && (active.type==='elementalEngine' || wardText.includes('원소의 장막')) ? t('element.'+active.element) : '';
+    const shield = e.shield?.[this.bossIdx] ?? 0;
+    const text = [power,active?.drill?'고유기 연습':wardText,shield>0?'보호막 '+Math.ceil(shield):''].filter(Boolean).join('  ·  ');
+    if (wardLine.textContent!==text) wardLine.textContent=text;
+    const strike=active?.strike;
+    const hint = strike?.exposed ? '피스톤 고착 · 지금 반격하세요  +35%' :
+      strike && strike.age<strike.end-.46 ? STRIKE_TIPS[strike.id] : warning ? (PATTERN_TIPS[PATTERN_KEYS[warning.data[13]-1]] || ['','돌진  ·  옆으로 회피','차원 도약  ·  낙하지점 이탈','붕괴의 인력  ·  바깥으로 대시','잔상 광선','차원문  ·  증원 소환','반사의 수정 · 옆으로 회피','잔상 폭발 · 자리 이탈'][warning.data[12]]
+      || (warning.kind === 'telegraphCone' ? '회전 광선  ·  시작선 주의' : warning.kind === 'telegraphRing' ? '충격파  ·  청록색 틈으로 이동' : '파편 낙하  ·  이동 유지')) : '';
+    if (this.bossCue.textContent !== hint) this.bossCue.textContent = hint;
     const i = this.bossIdx;
     const f = Math.max(0, e.hp[i]) / Math.max(1, e.maxHp[i]);
     this.bossLagV += (f - this.bossLagV) * Math.min(1, dt * 2.5);
@@ -553,7 +573,8 @@ export class Hud {
         if (best.usable) {
           const arena = this.world?.pois.find(p => p.id === best.id)?.arena?.kind;
           const main = arena ? t('arena.start', { name: arenaName(arena) }) : poiVerb(best.kind);
-          const sub = arena ? arenaHint(arena) + '  ·  ' + poiGives(best, ctx) : poiGives(best, ctx);
+          const ward = this.sim?.bossWards?.find(w=>w.seal===best.id);
+          const sub = ward && WARD_INFO[ward.key] ? WARD_INFO[ward.key][0]+' 제거 · '+WARD_INFO[ward.key][1] : arena ? arenaHint(arena) + '  ·  ' + poiGives(best, ctx) : poiGives(best, ctx);
           this.setPrompt(`u|${best.kind}|${sub}|${key}`, best.kind, main, sub, true, key, false);
           on = true;
         } else {
@@ -596,6 +617,11 @@ export class Hud {
         if (e.key === 'announce.coreOpen') break;   // shown (as danger) by the seal 'done' handler below — not twice
         // 보스 전용 이벤트가 국면 표시와 안내 문구를 함께 갱신한다.
         if (e.key === 'announce.bossIntro' || e.key === 'announce.bossPhase') break;
+        if(e.key==='announce.wardRemoved') {
+          const info=WARD_INFO[String(e.params?.ward)];
+          if(info) this.banner_(info[0]+' 해제','재앙의 능력이 사라졌습니다.','');
+          break;
+        }
         if (!has(e.key)) break;                     // never show a raw i18n key as a banner (e.g. announce.sealInsight)
         this.banner_(t(e.key, e.params), has(`${e.key}.sub`) ? t(`${e.key}.sub`, e.params) : undefined, danger ? 'danger' : minor ? 'minor' : '');
         break;

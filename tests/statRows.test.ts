@@ -64,7 +64,7 @@ test('projectile (fireball): count and radius rows equal the fireballs a cast sp
     const st = sim.spellStats!('fireball')!;
     const count = st.rows.find(r => r.key === 'count')!;
     if (extra) {
-      assert.equal(count.value, count.base + 2, 'relic +1 and multicast Lv2 +1');
+      assert.equal(count.value, count.base * 2, '유물 50% + 분열 2레벨 50%');
       assert.deepEqual(count.mods.map(m => `${m.source}:${m.id}`).sort(), ['passive:multicast', 'relic:hollowScepter']);
     } else assert.equal(count.value, count.base);
     run(sim, inp(0), 20);

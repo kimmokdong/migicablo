@@ -38,7 +38,7 @@ function launch(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, t: Target): void 
   const speed = (p.speed ?? 16) * CAST.speed;
   const T = Math.min(MAX_FLIGHT, Math.max(0.2, dist / speed));
   const f = spawnSpellFx(ctx, slot, {
-    kind: 'fireball', beh: 'hellfireOrb', x: pl.x, y: START_Y, z: pl.z, radius: p.radius * CAST.area, life: T + 1,
+    kind: 'fireball', beh: 'hellfireOrb', x: pl.x, y: START_Y, z: pl.z, radius: p.radius * CAST.area * Math.sqrt(CAST.thickness), life: T + 1,
     dmg: p.dmg, dx: dist > 0 ? (tx - pl.x) / dist : t.dx, dz: dist > 0 ? (tz - pl.z) / dist : t.dz, phase: 0,
   });
   if (!f) return;
@@ -55,13 +55,13 @@ export const hellfire: SpellBehaviour = {
 };
 
 /** Remove this spell's oldest burning grounds until fewer than `max` remain. */
-function capGrounds(ctx: SimCtx, spellId: string, max: number): void {
+function capGrounds(ctx: SimCtx, spellId: string, max: number, bonus: boolean): void {
   const a = ctx.fx.active;
   for (;;) {
     let n = 0, oldest: FxRt | null = null;
     for (let k = 0; k < a.length; k++) {
       const o = a[k];
-      if (!o.alive || o.beh !== 'hellfirePit' || o.spellId !== spellId) continue;
+      if (!o.alive || !!o.splitPower !== bonus || o.beh !== 'hellfirePit' || o.spellId !== spellId) continue;
       n++;
       if (!oldest || o.age > oldest.age) oldest = o;
     }
@@ -80,10 +80,10 @@ function explode(ctx: SimCtx, f: FxRt): void {
   hitCircle(ctx, x, z, r, s, null);
   worldReaction(ctx, x, z, r, 'fire', f.depth, true);
   if (!p) return;
-  capGrounds(ctx, f.spellId, p.maxPits ?? 3);
+  capGrounds(ctx, f.spellId, f.splitPower ? 1 : p.maxPits ?? 3, !!f.splitPower);
   const g = spawnChildFx(ctx, f, {
     kind: 'hellfirePit', beh: 'hellfirePit', x, y: 0.05, z, radius: (p.pitR ?? 3) * f.n[8], life: (p.pitLife ?? 3) * (f.n[6] || 1),
-    dmg: (p.pitDps ?? 14) * 0.5, phase: 1,
+    dmg: (p.pitDps ?? 14) * (f.splitPower ? 0.24 : 0.5), phase: 1,
   });
   if (g) { g.tickT = 0.25; g.n[0] = ENV_EVERY; }
 }

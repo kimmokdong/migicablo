@@ -191,6 +191,11 @@ function pickup(sys: VfxSystem, ev: Extract<SimEvent, { t: 'pickup' }>): void {
 // FxEntity kinds: telegraphCircle (radius), telegraphRing (radius, data[0] = inner fraction), telegraphLine
 // (radius = half width, length, dx/dz), telegraphCone (radius = range, data[0] = half-angle rad, dx/dz).
 // power 0..1 = wind-up progress → fill grows; the outline is crisp from the first frame.
+// 활성 보스 패턴은 BossEffects가 판정과 같은 위치에 직접 그린다.
+class ArenaVisual extends EntityVisual {
+  protected onInit() {}
+  protected onUpdate() {}
+}
 class TelegraphVisual extends EntityVisual {
   private d!: Decal; private glow!: Decal;
   constructor(private type: DecalType) { super(); }
@@ -201,6 +206,9 @@ class TelegraphVisual extends EntityVisual {
     this.place(s);
   }
   private place(s: FxState): void {
+    if (this.type === DecalType.TeleRing && s.data[2] > 0) {
+      this.d.alpha = this.glow.alpha = 0; this.d.commit(); this.glow.commit(); return;
+    }
     const d = this.d, rot = Math.atan2(-s.dx, s.dz);
     if (this.type === DecalType.TeleRect) {
       const L = Math.max(0.5, s.length);
@@ -274,6 +282,7 @@ export function registerGeneric(sys: VfxSystem): void {
   sys.on('hit', '*', hit);
   sys.on('kill', '*', kill);
   sys.on('pickup', '*', pickup);
+  for (const id of ['sweepBeam','ringShock','fragmentFall']) sys.register(id, () => new ArenaVisual());
   sys.register('telegraphCircle', () => new TelegraphVisual(DecalType.TeleCircle));
   sys.register('telegraphRing', () => new TelegraphVisual(DecalType.TeleRing));
   sys.register('telegraphLine', () => new TelegraphVisual(DecalType.TeleRect));

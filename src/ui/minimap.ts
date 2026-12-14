@@ -1,3 +1,4 @@
+import { SealRoute } from './sealRoute';
 // Round minimap on a <canvas>. The land mask (WorldData.walk) is rasterised ONCE into an offscreen canvas; the
 // exploration fog is a low-res mask grown from the player position. Redraws at ~20 Hz; north-up, player-centred.
 // Object marks come from sim.poiViews() every redraw (no event bookkeeping) and use the same emblems as the HUD; each
@@ -16,6 +17,9 @@ const REWARD_REVEAL_R = 26;      // 가까이 탐색한 보상만 아이콘으�
 const VIEW_R = 72;               // metres from centre to the map edge
 
 export class Minimap {
+  readonly route = new SealRoute();
+  readonly goal = document.createElement('div');
+  readonly arrow = document.createElement('div');
   readonly canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private land: HTMLCanvasElement | null = null;
@@ -46,6 +50,8 @@ export class Minimap {
 
   bind(world: WorldData): void {
     this.world = world;
+    this.route.select(world); this.goal.className = 'route-goal'; this.arrow.className = 'route-arrow';
+    this.arrow.hidden = true; this.goal.textContent = '';
     const n = world.cells;
     // land raster: 1 px per cell
     const land = document.createElement('canvas');
@@ -191,6 +197,18 @@ export class Minimap {
     const views = poiViewsOf(sim, w);
     const iconPx = Math.round(15 * dpr);
     const time = performance.now() / 1000;
+    const edges: number[] = [];
+    const pending = w.pois.filter((q,k) => q.arena && views[k]?.state !== 'done');
+    const distance = (q: {x:number; z:number}) => Math.hypot(q.x-p.x,q.z-p.z);
+    const picked = pending.find(q => q.id === this.route.target);
+    if (!picked && this.route.target !== -1) this.route.select(w);
+    const goal = picked ?? pending.sort((a,b) => distance(a)-distance(b))[0];
+    this.goal.textContent = goal && !sim.bossActive ? (picked ? '추적' : '가까운 봉인') + ' · ' + arenaName(goal.arena!.kind) + ' ' + Math.ceil(distance(goal)) + 'm' : '';
+    this.arrow.hidden = !picked || distance(picked) < 7 || !!sim.bossActive;
+    if (picked && !sim.bossActive) {
+      const angle = this.route.draw(c,w,p.x,p.z,R,scale,dpr) ?? Math.atan2(picked.z-p.z,picked.x-p.x);
+      this.arrow.style.transform = 'rotate(' + angle + 'rad) translateX(5.8rem)';
+    }
     let nh = 0;
     for (let k = 0; k < w.pois.length; k++) {
       const poi = w.pois[k], v = views[k];
@@ -202,8 +220,13 @@ export class Minimap {
       const edge = R - iconPx * 0.6;
       if (dist > edge) {
         if (poi.kind !== 'seal' && poi.kind !== 'core') continue;
-        const e2 = R - 7 * dpr;
-        sx = R + (dx / dist) * e2; sy = R + (dy / dist) * e2;
+        if (v.state === 'done') continue;
+        const e2 = R - 9 * dpr, bearing = Math.atan2(dy, dx);
+        let a = bearing;
+        for (let step = 1; step < 16 && edges.some(b => Math.cos(b-a) > 0.981); step++)
+          a = bearing + (step%2 ? 1 : -1)*Math.ceil(step/2)*0.20;
+        edges.push(a);
+        sx = R + Math.cos(a) * e2; sy = R + Math.sin(a) * e2;
         this.drawEdgeMarker(c, v, sx, sy, Math.atan2(dy, dx), dpr, time, accent);
         nh = this.placeHit(nh, k, sx, sy, px, 9);
         continue;
@@ -237,13 +260,18 @@ export class Minimap {
   private drawEdgeMarker(c: CanvasRenderingContext2D, v: PoiView, x: number, y: number, ang: number, dpr: number, time: number, accent?: string): void {
     const st = markState(v);
     c.save();
-    c.translate(x, y); c.rotate(ang + Math.PI / 4);
+    c.translate(x, y); c.rotate(v.kind === 'seal' ? ang : ang + Math.PI / 4);
     const s = (v.kind === 'core' ? 5 : 4) * dpr;
     c.fillStyle = st === 'idle' && accent ? accent : MARK_COL[st] ?? '#e8d4a0';
     if (st === 'paused') c.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(time * 4));
     c.strokeStyle = '#1a1208'; c.lineWidth = 1.2 * dpr;
     c.shadowColor = 'rgba(255,210,120,0.7)'; c.shadowBlur = 4 * dpr;
-    c.beginPath(); c.rect(-s, -s, s * 2, s * 2); c.fill(); c.stroke();
+    c.beginPath();
+    if (v.kind === 'seal') {
+      c.moveTo(2*s, 0); c.lineTo(-1.6*s,-1.55*s); c.lineTo(-0.7*s,0); c.lineTo(-1.6*s,1.55*s); c.closePath();
+      if (v.id === this.route.target) { c.strokeStyle = '#fff3ba'; c.shadowColor = '#ffb822'; }
+    } else c.rect(-s, -s, s * 2, s * 2);
+    c.fill(); c.stroke();
     if (st === 'done' || st === 'used') { c.shadowBlur = 0; c.fillStyle = '#1a1208'; c.fillRect(-s * 0.4, -s * 0.4, s * 0.8, s * 0.8); }
     c.restore();
   }

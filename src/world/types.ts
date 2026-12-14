@@ -37,6 +37,15 @@ export interface PropInstance {
   fadeWhenOccluding?: boolean;   // tall props that may hide the player → renderer dithers them out
 }
 
+/** 생성·판정·표시가 같은 전투 반경을 사용한다. */
+export const ARENA_RADII = [21,20,18] as const;
+
+/** 결계가 활성화되면 중심 기관의 구조물을 지면 아래로 내린다. 해당 모듈은 중심 좌표에 충돌체가 있다. */
+export function retractsInArena(p: PropInstance, core?: Poi): boolean {
+  return !!core && p.module!=='Brazier_A' && ((core.nodeId===p.nodeId && /^(CoreEngine|RingGate|Obelisk)_/.test(p.module))
+    || Math.hypot(core.x-p.x,core.z-p.z)<ARENA_RADII[0]+1.8);
+}
+
 /** Static colliders for player/enemies (in addition to the Blocked cells). */
 export type Collider =
   | { t: 'circle'; x: number; z: number; r: number; h: number }

@@ -20,11 +20,11 @@ export const PASSIVES: Record<string, PassiveDef> = {
     { duration: 0.1, statusDuration: 0.08 }, { duration: 0.2, statusDuration: 0.16 }, { duration: 0.32, statusDuration: 0.26 },
   ]),
   multicast: passive('multicast', '분열 술식', [
-    { projSpeed: 0.12 }, { projSpeed: 0.12, projectiles: 1 }, { projSpeed: 0.2, projectiles: 2 },
+    { projectiles: 0.25, projectileWidth: 0.1 }, { projectiles: 0.5, projectileWidth: 0.2 }, { projectiles: 0.75, projectileWidth: 0.3 },
   ]),
   amplifier: passive('amplifier', '원소 증폭', [{ damage: 0.1 }, { damage: 0.22 }, { damage: 0.36 }]),
   resonantChain: passive('resonantChain', '연쇄 공명', [
-    { damage: 0.05, chains: 1, pierce: 1 }, { damage: 0.1, chains: 2, pierce: 2 }, { damage: 0.15, chains: 3, pierce: 3 },
+    { damage: 0.05, chains: 0.25, pierce: 0.25 }, { damage: 0.1, chains: 0.5, pierce: 0.5 }, { damage: 0.15, chains: 0.75, pierce: 0.75 },
   ]),
   reactionCatalyst: passive('reactionCatalyst', '반응 촉매', [
     { reactionPotency: 0.3, statusPotency: 0.12 }, { reactionPotency: 0.6, statusPotency: 0.25 },
@@ -38,7 +38,7 @@ export const PASSIVES: Record<string, PassiveDef> = {
     { armor: 0.09 }, { armor: 0.15, shieldOnKill: 0.3 }, { armor: 0.21, shieldOnKill: 0.5 },
   ]),
   lodestone: passive('lodestone', '흡인석', [
-    { pickupRadius: 0.15, xpGain: 0.06 }, { pickupRadius: 0.3, xpGain: 0.12 }, { pickupRadius: 0.5, xpGain: 0.2, rules: ['levelVacuum'] },
+    { pickupRadius: 0.5, xpGain: 0.06 }, { pickupRadius: 1, xpGain: 0.12 }, { pickupRadius: 1.5, xpGain: 0.2, rules: ['levelVacuum'] },
   ]),
   vitality: passive('vitality', '생명의 샘', [
     { maxHp: 12, regen: 0.15 }, { maxHp: 24, regen: 0.32 }, { maxHp: 40, regen: 0.55 },

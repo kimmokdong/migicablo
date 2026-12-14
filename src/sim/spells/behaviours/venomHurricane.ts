@@ -37,7 +37,7 @@ export const venomHurricane: SpellBehaviour = {
     hub.data[0] = 0; hub.data[1] = 0; hub.data[2] = n; hub.tickT = 0.5;
     LAST.clear();
     for (let k = 0; k < n; k++) {
-      const a = spawnChildFx(ctx, hub, { kind: 'venomArm', x: pl.x, y: 0.5, z: pl.z, radius: (p.armW ?? 2) * 0.5, life: hub.life, dmg: p.dmg, phase: 1, hitEvery: 0.6 });
+      const a = spawnChildFx(ctx, hub, { kind: 'venomArm', x: pl.x, y: 0.5, z: pl.z, radius: (p.armW ?? 2) * CAST.area * 0.5, life: hub.life, dmg: p.dmg, phase: 1, hitEvery: 0.6 });
       if (a) { a.targetId = hub.id; a.data[0] = k * (Math.PI * 2 / n); }
     }
   },
@@ -98,7 +98,7 @@ registerSpellFx('venomArm', (ctx, arm) => {
   if (!hub) { ctx.fx.kill(arm); return; }
   const p = arm.params;
   arm.power = hub.power;
-  arm.radius = ((p?.armW ?? 2) + hub.data[1] + (ctx.env?.weather === 'fog' ? 1 : 0)) * 0.5;
+  arm.radius = ((p?.armW ?? 2) * CAST.area + hub.data[1] + (ctx.env?.weather === 'fog' ? 1 : 0)) * 0.5;
   layout(arm, hub);
   const e = statusColumns(ctx.enemies);
   const sign = 1;

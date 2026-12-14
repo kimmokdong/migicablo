@@ -4,7 +4,7 @@
 // crucibles (far, guarded), cursed altars, springs, tablets and resonance crystals. Each POI gets its landmark module.
 import type { Rng } from '../../core/rng';
 import type { ElementId } from '../../data/elements';
-import { Walk, type Poi, type PoiKind } from '../types';
+import { ARENA_RADII, Walk, type Poi, type PoiKind } from '../types';
 import { has } from './catalogue';
 import { PI, TAU, dcos, dsin, len, yawTo } from './dmath';
 import { geodesic, nearestCell } from './grid';
@@ -125,8 +125,8 @@ export function placePois(g: Gen, rng: Rng, ctx: PoiContext, sealIds: number[], 
   keepDisc(g, st.x, st.z, 12.5, 2);
   const core = nodes[g.plan.core];
   if (core) {
-    keepDisc(g, core.x, core.z, Math.min(core.radius - 2, 15), 2);
-    add('core', core.x, core.z, yawTo(st.x - core.x, st.z - core.z), core.id, { data: { arena: Math.round(Math.min(core.radius - 2, 15)) } });
+    keepDisc(g, core.x, core.z, ARENA_RADII[0]+1, 2);
+    add('core', core.x, core.z, yawTo(st.x - core.x, st.z - core.z), core.id, { data: { arena: ARENA_RADII[0] } });
   }
   sealIds.forEach((id, k) => {
     const nd = nodes[id];

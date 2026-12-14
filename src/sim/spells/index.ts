@@ -12,7 +12,7 @@ import { AUTO_CAST_PASSIVE, PASSIVES } from '../../data/passives';
 import { COMBAT, REACTION_COUNT } from '../../data/reactions';
 import { RESONANCE, MANA_PHASE } from '../../data/environment';
 import { BEHAVIOURS } from './behaviours/index';
-import { beginCast, CHANNEL_OUT, steered, type Target } from './common';
+import { sideOffset, CAST, beginCast, CHANNEL_OUT, steered, type Target } from './common';
 import { nearestEnemy } from '../spatial';
 import { weatherAdd, manaPhaseElement, resonanceFactor } from '../environment';
 import { statusColumns } from '../statuses';
@@ -319,6 +319,15 @@ function castSlot(ctx: SimCtx, s: number, slot: SpellSlotRt, range: number, sour
   const prevOwner = OWNER.cur;
   OWNER.cur = ownerIndex(ctx.spells.srcNames, slot.id);          // reaction ownership: the cast's own statuses
   BEHAVIOURS[def.kind].cast(ctx, slot, p, T, source === 'echo');
+  if (slot.id === 'hellfire' || slot.id === 'blackFlame' || slot.id === 'crystalConductor') {
+    // 부가 발사는 전도탑 카운터, 마나, 에코, 시전 횟수를 진행하지 않는다.
+    for (let k = 0; k < CAST.extra; k++) {
+      const off = sideOffset(k), a = off * (slot.id === 'crystalConductor' ? 0.07 : 0.13), c = Math.cos(a), sn = Math.sin(a);
+      BEHAVIOURS[def.kind].cast(ctx, slot, p, { ...T,
+        x: T.x + T.dz * off * 1.7, z: T.z - T.dx * off * 1.7,
+        dx: c * T.dx + sn * T.dz, dz: c * T.dz - sn * T.dx }, true);
+    }
+  }
   OWNER.cur = prevOwner;
   slot.castCount++;
   const pl = ctx.player;
@@ -374,7 +383,8 @@ export function reticleAoe(prof: CastProfile, def: SpellDef, level: number, mods
   if (aoe > 0) {
     const lvR = def.levels[level - 1].radius;
     if (lvR !== undefined && prof.prototype) aoe = lvR;
-    aoe *= 1 + (mods ? mods.area : 0);
+    const area = 1 + (mods ? mods.area : 0);
+    aoe *= ['eyeOfStorm','eclipse','toxicCondensate','sanctuaryMonolith'].includes(def.id) ? Math.sqrt(area) : area;
   }
   return aoe;
 }

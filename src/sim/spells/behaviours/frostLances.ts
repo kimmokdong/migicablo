@@ -15,7 +15,7 @@ import { hitEnemy } from '../../combat';
 import { applyStatus } from '../../statuses';
 import { queryCapsule } from '../../spatial';
 import { worldReaction } from '../../environment';
-import { CAST, splitPower, fxSpec, rot, spawnSpellFx, spawnChildFx, envelope, V, Q, type SpellBehaviour, registerSpellFx } from '../common';
+import { CAST, shotAngle, fxSpec, rot, spawnSpellFx, spawnChildFx, envelope, V, Q, type SpellBehaviour, registerSpellFx } from '../common';
 
 const LANCE_LEN = 1.4;
 const ST_SPEAR = 0;            // slot.state[0] = casts counted for the Glacier Spear
@@ -29,16 +29,15 @@ export const frostLances: SpellBehaviour = {
     const speed = p.speed * CAST.speed;
     const reach = p.reach;
     for (let k = 0; k < n; k++) {
-      const a = n === 1 ? 0 : (k / (n - 1) - 0.5) * fan;
+      const a = shotAngle(k, fan);
       rot(t.dx, t.dz, a, V);
       const f = spawnSpellFx(ctx, slot, {
-        splitPower: splitPower(ctx, k, n, 0.25, true),
         kind: 'frostLance', beh: 'frostLance', x: pl.x + V.x * 0.6, y: 1.2, z: pl.z + V.z * 0.6, dx: V.x, dz: V.z,
-        radius: p.width * CAST.area, length: LANCE_LEN, life: reach / speed + 0.1, dmg: p.dmg,
+        radius: p.width, length: LANCE_LEN, life: reach / speed + 0.1, dmg: p.dmg,
         pierce: (p.pierce ?? 0) + CAST.pierce,
       });
       if (!f) continue;
-      f.n[0] = reach; f.n[1] = speed; f.n[2] = p.splinter ?? 0; f.n[4] = f.x; f.n[5] = f.z;
+      f.n[0] = reach; f.n[1] = speed; f.n[2] = f.splitPower ? 0 : p.splinter ?? 0; f.n[4] = f.x; f.n[5] = f.z;
     }
     if (p.glacierEvery) {
       slot.state[ST_SPEAR] += 1;

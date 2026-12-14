@@ -29,7 +29,7 @@ export const thunderRavens: SpellBehaviour = {
   cast(ctx, slot, p, t) {
     const pl = ctx.player;
     const tod = ctx.world.environment?.timeOfDay;
-    const n = (p.ravens ?? 6) + CAST.extra + (tod === 'blueNight' || tod === 'starNight' || tod === 'eclipse' ? 1 : 0);
+    const n = (p.ravens ?? 6) + (tod === 'blueNight' || tod === 'starNight' || tod === 'eclipse' ? 1 : 0);
     let flock = -1;
     for (let k = 0; k < n; k++) {
       const f = spawnSpellFx(ctx, slot, { kind: 'thunderRaven', x: pl.x + t.dx, y: 2.5, z: pl.z + t.dz, dx: t.dx, dz: t.dz, radius: 0.4, life: (p.life ?? 6) * CAST.dur, dmg: p.dmg, phase: 0 });

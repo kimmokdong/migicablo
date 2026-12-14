@@ -186,6 +186,18 @@ export function updatePlayer(ctx: SimCtx, input: InputState): void {
     p.x = tmpA.x; p.z = tmpA.z; p.pushT -= step;
   }
 
+  // 결정 결계는 대시와 넉백에도 같은 경계를 쓴다. 벽을 따라 옆으로 이동할 수 있다.
+  const b = ctx.boss;
+  if (b.active) {
+    const dx = p.x - b.coreX, dz = p.z - b.coreZ, d = Math.hypot(dx, dz);
+    if (d > b.radius - r) {
+      const k = (b.radius - r) / d;
+      resolveCircle(ctx, b.coreX + dx * k, b.coreZ + dz * k, r, false, false, tmpA);
+      if (Math.hypot(tmpA.x - b.coreX, tmpA.z - b.coreZ) <= b.radius) { p.x = tmpA.x; p.z = tmpA.z; }
+      else { p.x = ox; p.z = oz; }
+    }
+  }
+
   // ---- safety: never stand in Void/Blocked (e.g. after a dev teleport)
   if (walkAt(ctx.world, p.x, p.z) === Walk.Open) { p.lastSafeX = p.x; p.lastSafeZ = p.z; }
   else {
@@ -237,6 +249,7 @@ export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | u
   const hs = ctx.hooks.onPlayerHit;
   for (let k = 0; k < hs.length; k++) hs[k](ctx, dmg);
   if (p.hp <= 0) {
+    ctx.stats.fatalHit = { source, attack, kind, damage: dmg - absorbed };
     p.hp = 0;
     p.alive = false;
     p.vx = 0; p.vz = 0; p.dashT = 0; p.dashing = 0;

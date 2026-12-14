@@ -31,7 +31,7 @@ export const sanctuaryMonolith: SpellBehaviour = {
   kind: 'sanctuaryMonolith',
   cast(ctx, slot, p, t) {
     const life = (p.life ?? 10) * CAST.dur;
-    const f = spawnSpellFx(ctx, slot, { kind: 'sanctuaryMonolith', x: t.x, y: 0, z: t.z, dx: t.dx, dz: t.dz, radius: (p.radius ?? 6) * CAST.area, length: 4, life: life + TOPPLE_T, dmg: p.dmg, phase: 1 });
+    const f = spawnSpellFx(ctx, slot, { kind: 'sanctuaryMonolith', x: t.x, y: 0, z: t.z, dx: t.dx, dz: t.dz, radius: (p.radius ?? 6) * Math.sqrt(CAST.area), length: 4, life: life + TOPPLE_T, dmg: p.dmg, phase: 1 });
     if (!f) return;
     f.n[0] = life; f.n[1] = 2; f.tickT = 0.5; f.n[2] = 0; f.n[3] = -1; f.n[4] = 0;
     worldReaction(ctx, t.x, t.z, 2, 'earth', 0, true);

@@ -17,7 +17,7 @@ import { nearestEnemy, queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
 import { registerDeathRule } from '../../statuses';
 import { hitEnemy, type HitSpec } from '../../combat';
-import { CAST, splitPower, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, type Target, registerSpellFx, gy, Y_OFF } from '../common';
+import { CAST, sideOffset, fxSpec, hitCircle, hitRing, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, type Target, registerSpellFx, gy, Y_OFF } from '../common';
 
 const ARC_H = 0.7;            // manual casting: low, readable arc
 const IMPACT_R = 0.9;
@@ -33,7 +33,6 @@ function launch(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, tx: number, tz: n
   const T = Math.min(MAX_FLIGHT, Math.max(0.2, dist / speed));
   const radius = (great ? p.greatR : p.radius) * CAST.area;
   const f = spawnSpellFx(ctx, slot, {
-    splitPower: splitPower(ctx, k, (p.count ?? 1) + CAST.extra, 0.25),
     kind: great ? 'fireballGreat' : 'fireball', beh: 'fireball', x: pl.x, y: START_Y, z: pl.z, radius, life: T + 1,
     dmg: great ? p.greatDmg : p.dmg, dx: dist > 0 ? (tx - pl.x) / dist : 0, dz: dist > 0 ? (tz - pl.z) / dist : 1, phase: 0,
   });
@@ -55,9 +54,9 @@ export const fireball: SpellBehaviour = {
       slot.state[ST_GREAT] += 1;
       if (slot.state[ST_GREAT] >= p.greatEvery) { slot.state[ST_GREAT] = 0; great = true; }
     }
-    const sp = p.spread ?? 1.5;
+    const sp = Math.min(p.spread ?? 1.5, 1.1);
     for (let k = 0; k < n; k++) {
-      const off = k === 0 ? 0 : (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * sp;
+      const off = k === 0 ? 0 : sideOffset(k - 1) * sp;
       launch(ctx, slot, p, t.x + t.dz * off, t.z - t.dx * off, -1, k, great && k === 0);
     }
   },
@@ -74,7 +73,7 @@ function explode(ctx: SimCtx, f: FxRt): void {
   hitCircle(ctx, x, z, r, s, null);
   worldReaction(ctx, x, z, r, 'fire', f.depth);
   const dur = f.n[6] || 1;
-  if (p.pool) spawnChildFx(ctx, f, { kind: 'emberPool', x, z, radius: 2 * CAST.area, life: p.pool * dur, dmg: p.poolDps * 0.5, hitEvery: 0 });
+  if (p.pool && !f.splitPower) spawnChildFx(ctx, f, { kind: 'emberPool', x, z, radius: 2 * CAST.area, life: p.pool * dur, dmg: p.poolDps * 0.5, hitEvery: 0 });
   // the ring sits on the Great Orb's blast edge (outer radius = greatR; combat v3 made the orb r3.5, was a fixed 5 m)
   if (great && p.ring) spawnChildFx(ctx, f, { kind: 'fireRing', x, z, radius: (p.greatR ?? 5) * CAST.area, length: 0.5 * CAST.area, life: p.ring * dur, dmg: p.ringDps * 0.5, hitEvery: 0 });
 }
@@ -92,7 +91,7 @@ registerSpellFx('fireball', (ctx, f) => {
   f.data[0] = f.n[0]; f.data[1] = f.n[1]; f.data[2] = T;
   f.power = 1;
   // impact: the first enemy body the orb touches (after a short arming distance so it never pops on the caster)
-  const hit = f.age > 0.05 && nearestEnemy(ctx, f.x, f.z, IMPACT_R) >= 0;
+  const hit = f.age > 0.05 && nearestEnemy(ctx, f.x, f.z, IMPACT_R * (f.thickness ?? 1)) >= 0;
   if (u >= 1 || hit) {
     explode(ctx, f);
     f.phase = 1; f.n[Y_OFF] = 0.6; f.life = f.age + 0.25;

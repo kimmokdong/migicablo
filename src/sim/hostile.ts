@@ -1,3 +1,4 @@
+import { PATTERN_KEYS } from '../data/calamities';
 // [W2] Hostile FxEntity behaviours (registered with registerFx at module load): enemy bolts, telegraphs, hostile zones,
 // boss attacks. Every hostile attack is preceded by a telegraph FxEntity with hostile = true.
 //
@@ -22,7 +23,7 @@ import { ELEMENT_IDS, type ElementId } from '../data/elements';
 import type { SimCtx } from './ctx';
 import { EF, resolveEnemy } from './enemyStore';
 import { enemyColumns, spawnEnemyOfType } from './director';
-import { ENEMY_INDEX } from '../data/enemies';
+import { ENEMY_INDEX, ENEMY_TYPES } from '../data/enemies';
 import { registerFx, type FxRt } from './fx';
 import { damagePlayer } from './player';
 import { Walk, walkAt } from '../world/types';
@@ -74,6 +75,7 @@ export interface TeleSpec {
   radius: number; length?: number; warn: number;
   dmg?: number; dmgKind?: number; element?: ElementId;
   ownerIdx?: number; ownerStates?: number;          // owner-bound cancel (bitmask of allowed aiState values)
+  strikeTail?: number; // 타격 후 잔광만 유지한다. 추가 판정은 없다.
   follow?: number; followLife?: number; followDmg?: number; followExtra?: number;
   sourceEnv?: number; // 고정 물웅덩이·수정이 예고 도중 무력화되면 공격 취소
   ownerId?: string;
@@ -84,8 +86,8 @@ export function spawnTelegraph(ctx: SimCtx, s: TeleSpec): FxRt | null {
   const oi = s.ownerIdx ?? -1;
   const f = ctx.fx.spawn(0, {
     kind: s.kind, x: s.x, y: s.y ?? groundY(ctx, s.x, s.z), z: s.z, dx: s.dx ?? 0, dz: s.dz ?? 1, radius: s.radius, length: s.length ?? 0,
-    life: s.warn + HOSTILE.strikeFlash, power: 0, phase: 0, hostile: true, dmg: s.dmg ?? 0,
-    owner: oi >= 0 ? e.id[oi] : -1, ownerId: s.ownerId ?? (oi >= 0 ? 'enemy' : 'world'),
+    life: s.warn + (s.strikeTail ?? HOSTILE.strikeFlash), power: 0, phase: 0, hostile: true, dmg: s.dmg ?? 0,
+    owner: oi >= 0 ? e.id[oi] : -1, ownerId: s.ownerId ?? (oi >= 0 ? ENEMY_TYPES[e.type[oi]].id : 'world'),
   });
   if (!f) return null;
   seedFor(f);
@@ -130,7 +132,8 @@ export function spawnSupportLink(ctx: SimCtx, ownerIdx: number, targetIdx: numbe
 
 function hurt(ctx: SimCtx, f: FxRt, amount: number, kindCode: number): boolean {
   if (amount <= 0) return false;
-  return damagePlayer(ctx, amount, elOf(f.n[10]), f.x, f.z, DK_NAMES[kindCode] ?? 'zone', f.owner, f.ownerId, f.kind);
+  const attack = f.ownerId === 'shatteredGuardian' ? PATTERN_KEYS[f.data[13]-1] || ['','bossDash','bossBlink','bossPull','bossEcho','','bossReflect','bossAfter','solarDive'][f.data[12]] : '';
+  return damagePlayer(ctx, amount, elOf(f.n[10]), f.x, f.z, DK_NAMES[kindCode] ?? 'zone', f.owner, f.ownerId, attack || f.kind);
 }
 
 function playerInShape(ctx: SimCtx, f: FxRt): boolean {
@@ -180,7 +183,7 @@ function updTelegraph(ctx: SimCtx, f: FxRt): void {
     if (f.kind === 'volatileBlast') ctx.events.push({ t: 'burst', kind: 'volatileBlast', x: f.x, y: f.y, z: f.z, radius: f.radius, elements: f.elements, power: 1, hostile: true });
     if (n[6] !== FU_NONE) followUp(ctx, f);
   } else {
-    f.power = Math.max(0, 1 - (f.age - n[0]) / HOSTILE.strikeFlash);
+    f.power = Math.max(0, 1 - (f.age - n[0]) / Math.max(1e-3, f.life - n[0]));
   }
 }
 
@@ -213,6 +216,7 @@ function followUp(ctx: SimCtx, t: FxRt): void {
   }
   if (!f) return;
   seedFor(f);
+  f.data[13]=t.data[13];
   f.n[5] = n[5]; f.n[10] = n[10]; f.elements = t.elements;
 }
 

@@ -22,7 +22,7 @@ import { applyPull, applyStatus } from '../../statuses';
 import { queryCapsule, queryCircle } from '../../spatial';
 import { RESONANCE } from '../../../data/environment';
 import { resonanceFactor, weatherMul, worldReaction } from '../../environment';
-import { CAST, splitPower, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
+import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx, Y_OFF } from '../common';
 
 const THROW_T = 0.5, IMPLODE_T = 0.3, REPULSE_DELAY = 0.4, REPULSE_T = 0.3;
 const DEBRIS_RANGE = 6, DEBRIS_SPEED = 16, DEBRIS_PIERCE = 2;
@@ -55,7 +55,7 @@ export const gravityWell: SpellBehaviour = {
   kind: 'gravityWell',
   cast(ctx, slot, p, t) {
     const pl = ctx.player;
-    const n = (p.count ?? 1) + CAST.extra;
+    const n = (p.count ?? 1);
     const r = (p.radius ?? 5) * CAST.area * weatherMul(ctx, 'gravityRadius');
     const ir = (p.implR ?? 2.5) * CAST.area * weatherMul(ctx, 'implosionRadius');
     const life = (p.life ?? 2.5) * CAST.dur;
@@ -68,7 +68,6 @@ export const gravityWell: SpellBehaviour = {
         else { const s = k % 2 ? 1 : -1; x = t.x + t.dz * SECOND_MIN * s; z = t.z - t.dx * SECOND_MIN * s; }
       }
       const f = spawnSpellFx(ctx, slot, {
-        splitPower: splitPower(ctx, k, n, 0.4),
         kind: 'gravityWell', x: pl.x, y: 1.2, z: pl.z, radius: r, life: THROW_T + life + tail, dmg: p.dmg, phase: 0,
       });
       if (!f) continue;
@@ -82,7 +81,8 @@ export const gravityWell: SpellBehaviour = {
           kind: 'debrisShard', beh: 'orbitDebris', x: pl.x, y: 1, z: pl.z, radius: 0.45, life: f.life, dmg: p.orbitDmg ?? 8,
           hitEvery: ORBIT_REHIT, pierce: DEBRIS_PIERCE,
         });
-        if (d) { d.targetId = f.id; d.data[0] = o * (Math.PI * 2 / p.orbit!); d.data[1] = (p.orbitR ?? 3.5) * CAST.area; }
+        if (d) { d.targetId = f.id; d.data[0] = o * (Math.PI * 2 / p.orbit!); // 확장해도 잔해가 중심의 적을 벗어나지 않도록 궤도를 유지한다.
+          d.data[1] = p.orbitR ?? 3.5; d.radius *= Math.sqrt(CAST.area); }
       }
     }
     // Lv4 tethers between wells ≤ 10 m apart (active while pulling)

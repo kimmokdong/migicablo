@@ -1,3 +1,4 @@
+import { PATTERN_KEYS } from '../data/calamities';
 // AudioDirector: the only audio entry point the game uses. Maps SimEvents and FxEntities to sounds, aggregates
 // same-frame repeats, drives loops per FxEntity id, ambience per environment and the adaptive score.
 // Steady-state frames allocate nothing beyond Web Audio nodes (all lookups are cached in typed arrays / maps).
@@ -47,6 +48,7 @@ export const ONSET_MAP: Record<string, string> = {
   fragmentFall: 'sig.hellfire.fall', ringShock: 'hostile.telegraph',
 };
 export const ENV_MAP: Record<string, string> = {
+  puddleFreeze:'env.freeze', puddleElectrify:'env.electrify', flammableIgnite:'env.ignite',
   puddleFrozen: 'env.freeze', puddleElectrified: 'env.electrify', puddleSteam: 'env.steam', steamVent: 'env.steam', brushfire: 'env.ignite',
   gasSpread: 'env.gasSpread', crystalPrism: 'env.crystalPrism', weatherShift: 'env.weatherShift', gasExplosion: '', crystalArc: '', rubbleBarrage: '',
 };
@@ -85,6 +87,8 @@ export class AudioDirector {
   private hitI = new Int32Array(10); private loopI = new Int32Array(10);
   private pairI = new Int32Array(10 * 10 * 3).fill(-1);
   private idCache = new Map<string, number>();
+  private warnTime = -10;
+  private finishTime = -10;
   private killI = new Int32Array(256).fill(-2);
   // per-frame aggregation
   private aggN = new Float32Array(MAXS); private aggX = new Float32Array(MAXS); private aggZ = new Float32Array(MAXS);
@@ -167,6 +171,7 @@ export class AudioDirector {
     this.sim = sim;
     this.autoMusic = true;
     this.sealChannel = false;
+    this.finishTime=this.warnTime=-10;
     this.lastFxId = this.heartT = this.intensityT = this.xpCombo = 0;
     this.xpLast = -10;
     if (this.music) this.music.bossPhase = 0;
@@ -307,6 +312,12 @@ export class AudioDirector {
             i = this.lib.index('kill.' + mat); if (i < 0) i = this.lib.index('kill.stone');
             this.killI[ev.enemyType & 255] = i;
           }
+          if (ev.deathElement && ev.elite<3 && this.clock-this.finishTime>.13) {
+            this.finishTime=this.clock;
+            if(ev.frozen)i=this.idx('kill.crystal');
+            else if(ev.deathElement==='dark')i=this.idx('kill.void');
+            else if(ev.deathElement==='lightning')this.queue(this.idx('env.crystalArc'),.33,1.16,ev.x,ev.z);
+          }
           this.queue(i, 0.8 + Math.min(0.4, ev.radius * 0.2), 1.08 - Math.min(0.25, ev.radius * 0.08), ev.x, ev.z);
           if (ev.elite >= 1) { this.queue(this.idx('death.elite'), ev.elite >= 2 ? 1.2 : 1, ev.elite >= 2 ? 0.85 : 1, ev.x, ev.z); e?.duck(0.3, 0.4); }
           break;
@@ -314,7 +325,9 @@ export class AudioDirector {
         case 'reaction': {
           let i = this.idxP('rx.', ev.kind);
           if (i < 0) i = this.idx('rx.generic');
-          this.queue(i, Math.min(1.2, 0.7 + ev.radius * 0.08), Math.max(0.85, 1.08 - ev.radius * 0.03), ev.x, ev.z);
+          const pack = Math.min(1, ((ev.count??1)-1)/6);
+          this.queue(i, ev.minor ? .37 : Math.min(1.08, .64 + ev.radius*.055 + pack*.15),
+            Math.max(.80,1.08-ev.radius*.03-pack*.09), ev.x, ev.z);
           break;
         }
         case 'status': this.queue(this.idxP('status.', ev.status), 0.7, 1, ev.x, ev.z); break;
@@ -408,7 +421,18 @@ export class AudioDirector {
       if (f.id > this.lastFxId) {   // onset
         if (f.id > maxId) maxId = f.id;
         const o = ONSET_MAP[f.kind];
-        if (o) this.queue(this.idx(o), f.kind === 'fragmentFall' ? 0.5 : 0.8, 1, f.x, f.z);
+        if(f.ownerId==='shatteredGuardian' && f.kind.startsWith('telegraph')){
+          // 다중 타격도 경고음은 한 번만 내고 방향은 위험 영역의 첫 위치에 맞춘다.
+          if(this.clock-this.warnTime>.24){
+            this.warnTime=this.clock;
+            const signature=PATTERN_KEYS[f.data[13]-1] ?? '';
+            const sound=/solar|sunspot|heat|corona|prominence/.test(signature)?'env.ignite':
+              /rift|Spiral|Horizon|Blink|Rift/.test(signature)?'kill.void':
+              /piston|Cycle|conduit|Vent|gear/.test(signature)?'kill.metal':'kill.crystal';
+            this.queue(this.idx('hostile.telegraph'),.85,1,NaN,NaN);
+            this.queue(this.idx(sound),.53,.78,f.x,f.z);
+          }
+        }else if (o) this.queue(this.idx(o), f.kind === 'fragmentFall' ? 0.5 : 0.8, 1, f.x, f.z);
       }
       const li = this.loopFor(f);
       if (li < 0) continue;

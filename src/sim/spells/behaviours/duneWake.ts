@@ -40,7 +40,7 @@ function raise(ctx: SimCtx, f: FxRt, x: number, z: number, ring: number): void {
   if (walkAt(ctx.world, x, z) !== Walk.Open) return;
   if (ring) { if (countRing(ctx, f.spellId) >= 8) return; }
   else capFx(ctx, 'dune', f.spellId, 20 + countRing(ctx, f.spellId));
-  const d = spawnChildFx(ctx, f, { kind: 'dune', x, y: 0.02, z, radius: 1.3, life: 5 * f.life / (f.params?.life ?? 10), dmg: f.dmg, phase: 1 });
+  const d = spawnChildFx(ctx, f, { kind: 'dune', x, y: 0.02, z, radius: 1.3 * CAST.area, life: 5 * f.life / (f.params?.life ?? 10), dmg: f.dmg, phase: 1 });
   if (!d) return;
   d.targetId = f.id; d.data[0] = ring; d.data[1] = ctx.env?.weather === 'rain' || onPuddle(ctx, x, z) ? 1 : 0;
   // 원형 배치에서는 바깥쪽, 달릴 때는 이동 방향을 향하는 모래 능선.
@@ -68,7 +68,7 @@ function gusts(ctx: SimCtx, f: FxRt): void {
 
 function gust(ctx: SimCtx, d: FxRt): void {
   const e = statusColumns(ctx.enemies);
-  const reach = 4 + (ctx.env?.weather === 'gale' ? 2 : 0);
+  const reach = 4 * Math.sqrt(CAST.area) + (ctx.env?.weather === 'gale' ? 2 : 0);
   const amt = d.dmg * (ctx.env?.weather === 'heatWave' ? 1.2 : 1);
   const i = nearestEnemy(ctx, d.x, d.z, reach);
   if (i < 0) return;
@@ -102,7 +102,7 @@ registerSpellFx('duneWake', (ctx, f) => {
     }
     if (f.phase === 2 && f.age >= f.life - 0.38 && f.n[5] > 0) {
       f.phase = 3;
-      spawnChildFx(ctx, f, { kind: 'sandstorm', x: pl.x, y: 0, z: pl.z, radius: 6, life: 3, dmg: p.storm, phase: 1 });
+      spawnChildFx(ctx, f, { kind: 'sandstorm', x: pl.x, y: 0, z: pl.z, radius: 6 * Math.sqrt(CAST.area), life: 3, dmg: p.storm, phase: 1 });
     }
     return;
   }

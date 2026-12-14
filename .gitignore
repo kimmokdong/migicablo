@@ -14,3 +14,5 @@ tools/sim/out/
 tools/world/out/
 # private design reference (not for the public repo)
 docs/reference/
+supabase/.temp/
+.env*.local

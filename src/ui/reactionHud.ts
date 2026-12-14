@@ -44,7 +44,63 @@ interface WardMark { el: HTMLElement; st: HTMLElement; elm: HTMLElement; i: numb
 interface Label { el: HTMLElement; kind: string; x: number; y: number; z: number; n: number; ev: number; ids: Set<number>; age: number; life: number; on: boolean; text: string }
 interface FeedItem { el: HTMLElement; num: HTMLElement; kind: string; n: number; age: number }
 
+// 이름과 원인을 함께 보여 준다. 이미 끝난 반응 흔적은 활성 장판보다 우선순위가 낮다.
+const FIELDS: Record<string, [string, string, string]> = {
+  puddleElectrify: ['전류 웅덩이', '물 + 번개 · 감전과 연쇄 피해', '#97ceff'],
+  puddleFreeze: ['빙판', '물 + 얼음 또는 한파 · 감속과 냉기', '#a9f4ff'],
+  puddleToxic: ['부식 웅덩이', '물 + 독 · 물로 확산, 불로 독연 생성', '#beef88'],
+  puddleMud: ['진흙탕', '물 + 대지 · 지상의 적 감속', '#edbd88'],
+  puddleLift: ['떠오른 물방울', '물 + 중력 · 낙하 시 주변에 물을 뿌림', '#8adfff'],
+  puddleSteam: ['수증기', '물 + 불 · 웅덩이 증발', '#c1f5ff'],
+  steamCloud: ['증기 구름', '연소 + 물 · 증기 폭발의 흔적', '#c1f5ff'],
+  flammableIgnite: ['불길', '가연물 점화 · 주변에 연소', '#ffab72'],
+  toxicSmoke: ['독연', '중독 유발 · 불로 폭발, 바람으로 이동', '#bef679'],
+  sporeCloud: ['포자 구름', '포자낭 + 바람 · 중독 유발', '#bef679'],
+  crystalRefract: ['수정 굴절', '수정 + 빛 · 충전 후 섬광', '#ffe180'],
+  crystalCapacitor: ['축전 수정', '수정 + 번개 · 충전 후 방전', '#babaff'],
+  deviceCharge: ['장치 충전', '장치 근처에서 재사용 대기 시간 감소', '#8edcff'],
+  deviceBeam: ['장치 광선', '빛으로 활성화 · 적을 향해 광선 발사', '#ffe180'],
+  puddle: ['웅덩이', '습윤 부여 · 번개로 감전, 얼음으로 빙판', '#8adfff'],
+};
+
 export class ReactionHud {
+  readonly ground = h('div', 'rx-ground');
+  private fieldId = '';
+  private fieldW = 0;
+  clearGround(): void {
+    if (this.fieldId) { this.fieldId = ''; this.ground.classList.remove('on'); }
+  }
+  groundAt(x: number, z: number, fx: SimApi['fx'],
+    marks: readonly { id: string; x: number; z: number; radius: number; until: number }[], now: number): void {
+    let id = '', dist = Infinity;
+    for (const f of fx) {
+      if (f.hostile || !FIELDS[f.kind] || f.age >= f.life) continue;
+      const d = (x - f.x) ** 2 + (z - f.z) ** 2;
+      if (d > f.radius ** 2) continue;
+      const rank = d / (f.radius ** 2 || 1) + (f.kind === 'puddle' ? 4 : 0);
+      if (rank < dist) { dist = rank; id = f.kind; }
+    }
+    for (const m of marks) {
+      if (m.until <= now) continue;
+      const d = ((x - m.x) ** 2 + (z - m.z) ** 2) / (m.radius ** 2 || 1);
+      if (d <= 1 && d + 2 < dist) { dist = d + 2; id = m.id; }
+    }
+    if (!id || this.mouse.x < 0) return this.clearGround();
+    if (id !== this.fieldId) {
+      const r = reactionInfo(id);
+      const [title, desc, color] = r
+        ? [reactionName(id) + ' · 흔적', statusNeedName(r.status) + ' + ' + triggerName(r.element) + ' · 효과 종료',
+          r.element === 'heavy' ? '#ffe0aa' : elUi(r.element)] : FIELDS[id] ?? [];
+      if (!title) return this.clearGround();
+      this.ground.replaceChildren(h('b', null, { text: title }), h('span', null, { text: desc }));
+      this.ground.style.setProperty('--field', color);
+      this.ground.classList.add('on'); this.fieldId = id;
+      this.fieldW = this.ground.offsetWidth;
+    }
+    const left = this.mouse.x + this.fieldW + 24 < innerWidth ? this.mouse.x + 20 : this.mouse.x - this.fieldW - 16;
+    const top = this.mouse.y + 90 < innerHeight ? this.mouse.y + 18 : this.mouse.y - 80;
+    this.ground.style.transform = `translate(${Math.max(4, left)}px, ${Math.max(4, top)}px)`;
+  }
   readonly layer: HTMLElement;
   readonly feed: HTMLElement;
   readonly learn: HTMLElement;
@@ -356,13 +412,16 @@ export class ReactionHud {
         const cand = held >= 0 ? [held] : this.cues.map((c, k) => (c.lit && !c.dim ? k : -1)).filter((k) => k >= 0);
         for (const k of cand) {
           const sv = spells[k];
-          if (!sv || sv.auto) continue;
+          if (!sv || sv.auto || sv.cooldown > 0) continue;
           const res = this.aimHits(sv, k, sim);
           // a reaction with its own effect (has an event: 전도 방전, 과부하 …) beats a quiet hit modifier (증발); then more enemies
           if (res && (!this.aimPick || rank(res.r, res.n) > rank(this.aimPick.r, this.aimPick.n))) this.aimPick = { slot: k, r: res.r, n: res.n };
         }
       }
       this.rankCues();
+    }
+    if (this.aimPick && (sim.player.spells[this.aimPick.slot]?.cooldown ?? 0) > 0) {
+      this.aimPick = null; this.showAim(false);
     }
     const pick = this.aimPick;
     if (pick) {

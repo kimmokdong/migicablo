@@ -37,7 +37,7 @@ export const eclipse: SpellBehaviour = {
   cast(ctx, slot, p, t) {
     const n = p.twin ? 2 : 1;
     for (let k = 0; k < n; k++) {
-      const f = spawnSpellFx(ctx, slot, { kind: 'eclipse', x: t.x, y: 2, z: t.z, radius: (p.corona ?? 6) * CAST.area, length: UMIN, life: (p.life ?? 8) * CAST.dur, dmg: p.umbraDmg ?? 20, phase: 1, hitEvery: 1.5 });
+      const f = spawnSpellFx(ctx, slot, { kind: 'eclipse', x: t.x, y: 2, z: t.z, radius: (p.corona ?? 6) * Math.sqrt(CAST.area), length: UMIN, life: (p.life ?? 8) * CAST.dur, dmg: p.umbraDmg ?? 20, phase: 1, hitEvery: 1.5 });
       if (!f) continue;
       f.data[2] = k; f.n[0] = t.x; f.n[1] = t.z; f.n[2] = k * Math.PI; f.tickT = 0.5; f.n[3] = 0;
     }
@@ -98,8 +98,8 @@ registerSpellFx('eclipse', (ctx, f) => {
   const b = 0.5 - 0.5 * Math.cos(ph * Math.PI * 2);           // 0 → 1 (totality at ph = 0.5) → 0
   const big = (tod === 'eclipse' ? 1 : 0);
   f.data[0] = b;
-  f.length = (UMIN + (UMAX - UMIN) * b + big) * (tod === 'blueNight' || tod === 'starNight' ? 1.2 : 1) * CAST.area;
-  f.radius = ((p?.corona ?? 6) + big) * (tod === 'noon' ? 1.2 : 1) * CAST.area;
+  f.length = (UMIN + (UMAX - UMIN) * b + big) * (tod === 'blueNight' || tod === 'starNight' ? 1.2 : 1) * Math.sqrt(CAST.area);
+  f.radius = ((p?.corona ?? 6) + big) * (tod === 'noon' ? 1.2 : 1) * Math.sqrt(CAST.area);
   const tot = Math.floor((f.age / PERIOD) + (f.data[2] ? 0.5 : 0) - 0.5);
   if (tot >= 0 && tot + 1 > f.n[3]) { f.n[3] = tot + 1; totality(ctx, f); }
   f.tickT -= dt;

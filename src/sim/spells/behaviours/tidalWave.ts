@@ -27,7 +27,7 @@ export function wave(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, dx: number, 
   const pl = ctx.player;
   const size = CAST.area * weatherMul(ctx, 'waterSize');
   const reach = p.reach ?? 18;
-  const speed = (p.speed ?? 11) * CAST.speed;
+  const speed = (p.speed ?? 11);
   const f = spawnSpellFx(ctx, slot, {
     kind: 'tidalWave', beh: 'tidalWave', x: pl.x + dx * START, z: pl.z + dz * START, dx, dz,
     radius: (p.width ?? 2.5) * size, length: p.thick ?? 1.4, life: (reach - START) / speed + 0.2, dmg: p.dmg, hitEvery: 0,
@@ -85,7 +85,8 @@ registerSpellFx('tidalWave', (ctx, f) => {
     // first contact: damage + Wet (once per wave)
     const first = fxCanHit(f, e.id[i], ctx.time);
     // fifth pass (greatTsunami `crash`): the wall BREAKS on a body it cannot carry (boss / elite) — ×crash on that hit
-    if (first && p.crash && ((e.flags[i] & EF.Boss) !== 0 || e.elite[i] > 0)) { const a = s.amount; s.amount = a * p.crash; hitEnemy(ctx, i, s); s.amount = a; }
+    const crash = p.crash ?? (f.spellId === 'tidalWave' && (e.flags[i] & EF.Boss) ? 1.45 : 0);
+    if (first && crash && ((e.flags[i] & EF.Boss) !== 0 || e.elite[i] > 0)) { const a = s.amount; s.amount = a * crash; hitEnemy(ctx, i, s); s.amount = a; }
     else if (first) hitEnemy(ctx, i, s);
     if (!moving || e.state[i] !== EnemyState.Alive || (e.flags[i] & EF.Boss) !== 0) continue;
     // sweep: carried with the wall for `carry` m after the first contact

@@ -11,6 +11,7 @@ import { GameUI } from '../ui/index';
 import { MockSim, makeMockWorld, sampleOffer, mockEndInfo, type MockOfferKind } from '../ui/mock';
 import { saveStore } from '../ui/saveStore';
 import { BASE_SPELLS, SPELL_IDS } from '../data/spells';
+import { ENEMY_TYPES } from '../data/enemies';
 import { REACTION_INFO } from '../ui/reactionInfo';
 import { buildIconSheet } from '../ui/iconSheet';
 import type { ScreenId } from '../ui/types';
@@ -49,12 +50,13 @@ export async function createUiSandbox(engine: Engine, params: URLSearchParams): 
     },
   });
 
-  // ?scene=ui&show=codex&full=1 또는 show=reactions. 전체 발견 상태는 이 탭에서만 유지한다.
+  // ?scene=ui&show=monsterCodex&full=1 등 도감의 전체 발견 상태는 이 탭에서만 유지한다.
   if (params.get('full') === '1') {
     saveStore.readOnly = true;
     saveStore.inject({ codex: {
       ...saveStore.codex, mastered: BASE_SPELLS.map(({ id }) => id),
       spells: Object.fromEntries(SPELL_IDS.map(id => [id, 2 as const])),
+      enemies: Object.fromEntries(ENEMY_TYPES.map(({ id }) => [id, saveStore.codex.enemies[id] ?? 1])),
       reactions: Object.fromEntries(REACTION_INFO.map(({ id }) => [id, 1])),
     } });
   }

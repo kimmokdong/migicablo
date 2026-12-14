@@ -1,6 +1,7 @@
+import { WARD_INFO } from '../data/calamities';
 // Map legend: what each minimap mark means. Two places use it:
 //   - hovering the minimap (outside a mark) opens it as a tooltip (marks themselves open their own object tip);
-//   - the pause screen shows it as a compact panel under the menu (index.ts appends it).
+//   - pause shows only the seal guide.
 // Every icon is drawn by the minimap's own drawPoiMark, so the legend can never disagree with the map.
 import type { PoiView, SimApi } from '../sim/api';
 import { ARENA_COLORS, arenaDirection, arenaEscorts, arenaHint, arenaMatches, arenaName, arenaWarden } from './sealGuide';
@@ -39,11 +40,6 @@ function givesLine(kind: string): string {
   const v = { kind, state: 'idle', element: null, secondsTotal: OBJECTIVES.sealSeconds, usable: true } as unknown as PoiView;
   return poiGives(v, { sim: null, world: null });
 }
-/** True once every emblem the legend draws has decoded (else the swatches would be empty rings). */
-function emblemsReady(kinds: string[]): boolean {
-  return ['seal', 'core', ...kinds].every((k) => { const i = poiEmblemImage(k); return i.complete && i.naturalWidth > 0; });
-}
-
 /** Tooltip content for hovering the minimap. */
 export function legendTip(world: WorldData | null): TipContent {
   const kinds = kindsOf(world);
@@ -57,8 +53,7 @@ export function legendTip(world: WorldData | null): TipContent {
 }
 
 /** Compact legend panel for the pause screen. */
-export function legendPanel(world: WorldData | null, sim?: SimApi): HTMLElement {
-  const kinds = kindsOf(world);
+export function legendPanel(world: WorldData | null, sim?: SimApi, route?: import('./sealRoute').SealRoute): HTMLElement {
   const el = h('div', 'poi-legend');
   const guide = h('div', 'arena-guide');
   if (sim && world) {
@@ -68,27 +63,27 @@ export function legendPanel(world: WorldData | null, sim?: SimApi): HTMLElement 
       const kind = p.arena.kind, v = views.find(v => v.id === p.id);
       const done = v?.state === 'done';
       const spells = arenaMatches(kind, sim);
+      const ward=sim.bossWards?.find(w=>w.seal===p.id);
+      const info=ward && WARD_INFO[ward.key];
       const label = v && v.state !== 'idle' ? poiStateLabel(v) : '';
-      guide.append(h('div', 'arena-row' + (done ? ' done' : ''), { style: '--arena:' + ARENA_COLORS[kind] },
+      const row = h('button', 'arena-row' + (done ? ' done' : ''), { style: '--arena:' + ARENA_COLORS[kind] },
         h('div', 'arena-head', null, h('b', null, { text: arenaName(kind) }),
-          h('span', 'arena-spell', { text: done ? '' : spells, title: spells }),
+          h('span', 'arena-spell', { text: done ? '' : info ? info[0]+' 제거' : spells, title: info?.[1] ?? spells }),
           h('span', 'num', { text: [label, done ? '' : arenaDirection(p, sim)].filter(Boolean).join(' · ') })),
-        done ? null : h('div', 'arena-hint', { text: arenaHint(kind) }),
+        done ? null : h('div', 'arena-hint', { text: info ? info[1] : arenaHint(kind) }),
         done ? null : h('div', 'arena-hint arena-threat', null,
-          h('span', null, { text: arenaEscorts(kind) }), h('span', null, { text: arenaWarden(kind) }))));
+          h('span', null, { text: arenaEscorts(kind) }), h('span', null, { text: arenaWarden(kind) })));
+      row.disabled = !!done || !route;
+      row.setAttribute('aria-pressed', String(!done && route?.target === p.id));
+      row.onclick = () => {
+        if (!route) return;
+        route.select(world, route.target === p.id ? undefined : p);
+        for (const sibling of guide.children) sibling.setAttribute('aria-pressed', String(row === sibling && route.target === p.id));
+      };
+      guide.append(row);
     }
   }
-  const render = (): void => {
-    el.replaceChildren(
-      ...(guide.childElementCount ? [h('div', 'section-title', null, t('arena.compare'),
-        h('span', 'section-aside caption', { text: t('arena.owned') })), guide] : []),
-      h('div', 'section-title', { text: t('poi.legend.title') }),
-      h('div', 'lg-grid', null, ...STATE_ROWS.map(([k, st, pr, key]) => h('div', 'lg-row', null, h('span', 'lg-ico', { html: img(swatch(k, st, pr)) }), h('span', 'lg-l', { text: t(key) })))),
-      h('div', 'lg-grid lg-objs', null, ...kinds.map((k) => h('div', 'lg-row', null, h('span', 'lg-ico', { html: img(swatch(k, 'idle', 0)) }),
-        h('span', 'lg-l', null, h('b', null, { text: poiName(k) }), h('span', 'lg-n', { text: givesLine(k) }))))),
-    );
-  };
-  render();
-  if (!emblemsReady(kinds)) { let n = 0; const tick = (): void => { if (emblemsReady(kinds) || ++n > 20) render(); else setTimeout(tick, 100); }; setTimeout(tick, 100); }
+  if (guide.childElementCount) el.append(h('div', 'section-title', null, t('arena.compare'),
+    h('span', 'section-aside caption', { text: '선택하면 경로 추적' })), guide);
   return el;
 }

@@ -166,15 +166,17 @@ test('마력 가속은 마나 소모와 재사용 대기를 함께 줄인다', (
   assert.ok(Math.abs(sim.player.spells[0].cooldownMax - cd * 0.76) < 0.001);
 });
 
-test('분열 술식은 화염구의 기본탄을 보존하고 추가탄만 감쇠한다', () => {
+test('분열 술식 75%는 4회 시전마다 3발을 더하며 기본탄을 보존한다', () => {
   const sim = mk('mc-split');
   for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'multicast'));
-  run(sim, inp(0), 20);
-  run(sim, inp(1, sim.player.x, sim.player.z + 10), 1);
-  const balls = sim.ctx.fx.active.filter(f => f.alive && f.beh === 'fireball');
-  const damage = balls.map(f => fxSpec(f).amount).sort((a, b) => b - a);
   const base = SPELLS.fireball.levels[0].dmg;
-  assert.deepEqual(damage, [base, base * 0.25, base * 0.25]);
+  for (let k = 0; k < 4; k++) {
+    run(sim, inp(0), k === 0 ? 20 : 110);
+    run(sim, inp(1, sim.player.x, sim.player.z + 10), 1);
+    const balls = sim.ctx.fx.active.filter(f => f.alive && f.beh === 'fireball');
+    const damage = balls.map(f => fxSpec(f).amount).sort((a, b) => b - a);
+    assert.deepEqual(damage, k ? [base, base * 0.65] : [base]);
+  }
 });
 
 test('지속의 인장은 효과를 연장하되 연장 구간에는 대기 시간이 흐른다', () => {

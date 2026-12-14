@@ -239,6 +239,7 @@ export class PoiBeacons {
           continue;
         }
         if (st === S_USED) {
+          if (p.kind === 'core') continue;
           this.push(p.x, p.y, p.z, 3, Math.max(1.1, L.foot), 0, cell, 0.8, col, 1, 0);
           this.push(p.x, p.y + L.top + 0.6, p.z, 2, big * 0.7, 0, cell, 0.55, col, 1, 1);
         } else if (st === S_LOCKED) {

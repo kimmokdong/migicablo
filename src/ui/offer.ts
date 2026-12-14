@@ -1,3 +1,5 @@
+import { spellTraits, shotCount, jumps, pierces } from '../data/spellTraits';
+import { PARAM_SCALING } from '../data/spells/scaling';
 // Offer screen: renders Offer/OfferCard (sim contract) as ornate cards. Information only — never a recommendation.
 // Keys: 1–9 / 0 choose · Z reroll · X banish mode (then 1–4 / click) · C skip · Esc cancels banish mode / closes the panel ·
 // Tab opens / closes the 내 상태 panel · F steps through the glossary terms and chips of the focused card (tooltips).
@@ -451,10 +453,47 @@ export class OfferView {
     let rows = 0;
     // event cards (evolve / fuse) keep the face for the jump: footer = the reactions only (pattern, weather and enemy
     // matchups stay on ordinary spell cards; the spell's own tooltip still has them)
-    if (isSpell && SPELLS[c.id] && !isEvent) {
+    if (isSpell && SPELLS[c.id]) {
       const pid = spellPatternId(c.id);
-      foot.append(h('div', 'row', null, frag(patternIcon(pid, { color: '#cbbfa8' })), tipEl(h('span', 'lbl tipped', { text: t(`pattern.${pid}`) }), `pattern:${pid}`)));
+      foot.append(h('div', 'row', null, frag(patternIcon(pid, { color: '#cbbfa8' })), tipEl(h('span', 'lbl tipped', { text: spellTraits(c.id).join(" · ") }), `pattern:${pid}`)));
       rows++;
+    }
+    if ((c.kind === 'newPassive' || c.kind === 'passiveLevel') && this.player) {
+      const tags: string[] = [];
+      const multiplier = c.toLevel * 0.25;
+      const before = (key:string) => pv?.player?.before.find(r=>r.key===key)?.value ?? Math.max(0,multiplier-.25);
+      const after = (key:string) => pv?.player?.after.find(r=>r.key===key)?.value ?? multiplier;
+      for (const sp of this.player.spells) {
+        const def = SPELLS[sp.id], p = def?.levels[sp.level-1];
+        if (!p) continue;
+        const mod = Object.values(PARAM_SCALING[def.kind] ?? {}).map(x => x.mod);
+        const n = shotCount(sp.id,p), jump = jumps(sp.id,p), pass = pierces(sp.id,p);
+        let detail = '';
+        if (c.id === 'multicast' && n) {
+          const from = n*(1+before('projectiles')), to = n*(1+after('projectiles'));
+          detail = `평균 ${from} → ${to}발`;
+        }
+        if (c.id === 'resonantChain' && (jump || pass)) {
+          const key = jump ? 'chains' : 'pierce', base = jump || pass;
+          detail = (jump ? '평균 연쇄 ' : '평균 관통 ') + base*(1+before(key)) + ' → ' + base*(1+after(key));
+        }
+        if (c.id === 'expansion') {
+          if (sp.id === 'thunderDiscs') detail = '전류 거리·폭';
+          else if (sp.id === 'plagueThralls') detail = '표식 범위';
+          else if (sp.id === 'toxicCondensate') detail = '흡입 범위';
+          else if (sp.id === 'blackFlame') detail = '폭발·전염 거리·횟수';
+          else if (sp.id === 'wailingGale') detail = '부채꼴 각도';
+          else if ((sp.id === 'frostLances' && p.splinter) || sp.id === 'glacierLances') detail = p.frostLine ? '파편·서리길 너비' : '파편 너비';
+          else if (mod.includes('area') || mod.includes('areaSqrt') || spellTraits(sp.id).includes('범위')) detail = p.width ? '너비' : '범위';
+        }
+        if (c.id === 'persistence' && (mod.includes('dur') || def.statuses?.length)) detail = mod.includes('dur') ? '지속' : '상태';
+        if (detail) tags.push(spellName(sp.id) + ' ' + detail);
+      }
+      if (tags.length || ['multicast','resonantChain','expansion','persistence'].includes(c.id)) {
+        const label = c.id === 'resonantChain' ? '추가 연쇄·관통' : '현재 적용';
+        foot.append(h('div','trait-impact', {text: label + '  ·  ' + (tags.join(' / ') || '해당 마법 없음')}));
+        rows++;
+      }
     }
     const syn = c.synergy;
     if (syn?.partners?.length && c.kind !== 'fuse' && c.kind !== 'evolve' && c.kind !== 'legendary') {

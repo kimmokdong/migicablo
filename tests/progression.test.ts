@@ -139,8 +139,11 @@ test('공방 장식은 첫 제작 때만 파편을 쓰고 연구 진행도와 �
 test('전투 파편과 정산 보너스를 합치고 난이도만 한 번씩 해금한다', () => {
   const meta = { ...saveStore.meta, unlockedDifficulties: [0], unlockedCharacters: ['emberPilgrim'], shards: 0 };
   const run = { difficulty: 0, victory: false, collected: 7, kills: 301, seconds: 479, seals: 3, hasIce: true };
-  assert.deepEqual(awardRun(meta, run), { shards: 42, unlocked: [] });
-  assert.equal(meta.shards, 42);
+  const result = awardRun(meta, run);
+  assert.deepEqual(result.unlocked, []);
+  assert.equal(result.shards, 24);
+  assert.equal(meta.shards, 24);
+  assert.match(result.summary, /봉인 15/);
   run.victory = true;
   assert.deepEqual(awardRun(meta, run).unlocked, ['diff.1']);
   assert.deepEqual(awardRun(meta, run).unlocked, []);

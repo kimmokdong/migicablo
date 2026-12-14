@@ -75,7 +75,17 @@ export class Tooltip {
       this.layers.push({ el, anchor: null });
     }
     root.addEventListener('pointerover', (e) => this.onOver(e));
-    root.addEventListener('pointerout', () => this.scheduleCheck());
+    root.addEventListener('pointerout', (e) => {
+      this.over = e.relatedTarget instanceof Element ? e.relatedTarget : null;
+      const map = e.target instanceof Element && e.target.closest('.hud-map');
+      if (map && !map.contains(this.over)) {
+        // 지도 밖으로 나가면 열기 예약까지 취소한다. 메뉴의 중첩 툴팁만 이동 유예를 둔다.
+        window.clearTimeout(this.timer);
+        if (this.anchor && map.contains(this.anchor)) this.hide();
+        return;
+      }
+      this.scheduleCheck();
+    });
     root.addEventListener('focusin', (e) => this.onFocus(e));
     root.addEventListener('focusout', () => this.scheduleCheck(0));
     window.addEventListener('blur', () => this.hide());
@@ -139,6 +149,7 @@ export class Tooltip {
     L.anchor?.classList.remove('tip-active');
     L.anchor = anchor;
     anchor.classList.add('tip-active');
+    L.el.classList.toggle('map-tip', !!anchor.closest('.hud-map'));
     this.render(L.el, c, d);
     L.el.classList.add('on');
     this.place(L.el, anchor, d);

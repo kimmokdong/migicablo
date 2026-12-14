@@ -1,3 +1,7 @@
+import { WARD_INFO, FORMS } from '../data/calamities';
+import { reactionInfo, reactionName } from './reactionInfo';
+import { SPELLS } from '../data/spells';
+import { spellName } from '../i18n/index';
 // GameUI — the single entry point the game scene talks to. Plain DOM over the WebGL canvas.
 //
 //   const ui = new GameUI(document.getElementById('ui')!, hooks);
@@ -17,6 +21,7 @@ import { installTheme, setUiScale } from './theme';
 import { h, prefersReducedMotion } from './dom';
 import { setLang, t } from '../i18n/index';
 import { saveStore } from './saveStore';
+import { finishRun } from './cloud';
 import { awardRun } from './progression';
 import { Hud } from './hud';
 import { OfferView } from './offer';
@@ -54,6 +59,18 @@ export class GameUI {
   private codexKills = new Map<string, number>();
   private codexSeen = new Set<string>();
   private codexFlushT = 0;
+  private discoveries = 0;
+  private reward(kind: 'spell' | 'reaction', id: string): boolean {
+    if (!saveStore.discoverReward(kind, id)) return false;
+    this.discoveries++;
+    const note = document.createElement('div');
+    note.className = 'discovery-reward';
+    note.textContent = '✦ ' + (kind === 'spell' ? spellName(id) : reactionName(id)) + ' 발견 · 기억의 파편 +1';
+    this.hud.el.querySelector('.discovery-reward')?.remove();
+    this.hud.el.append(note);
+    setTimeout(() => note.remove(), 2600);
+    return true;
+  }
   private pad = { prev: [] as boolean[], axisT: 0 };
   private fsT = 0;
   private keyHandler = (e: KeyboardEvent) => this.handleKey(e);
@@ -98,8 +115,8 @@ export class GameUI {
     try { screen = f(this.ctx, params); }
     catch (err) { console.error(err); if (id !== 'error') this.showError(err); return; }
     screen.el.dataset.screen = id;
-    // pause: the map legend (what every minimap mark means) under the menu
-    if (id === 'pause' && this.run) screen.el.querySelector('.pause-left')?.append(legendPanel(this.run.world, this.run.sim));
+    // pause: show just the seal guide under the menu
+    if (id === 'pause' && this.run) screen.el.querySelector('.pause-left')?.append(legendPanel(this.run.world, this.run.sim, this.hud.minimap.route));
     this.stack.push({ id, screen, params });
     this.screensLayer.append(screen.el);
     this.refreshHud();
@@ -144,7 +161,7 @@ export class GameUI {
     if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
     this.hud.bind(sim, world, { characterId, unlockedSlots: opts.unlockedSlots });
     this.damage.clearAll();
-    this.codexKills.clear();
+    this.codexKills.clear(); this.codexSeen.clear(); this.discoveries = 0;
     this.codexReactSeen = { ...(sim.stats?.reactionCounts ?? {}) };
     saveStore.updateMeta(m => { m.lastSeed = world.seed; });
     this.refreshHud();
@@ -201,6 +218,9 @@ export class GameUI {
           if (id) this.codexKills.set(id, (this.codexKills.get(id) ?? 0) + 1);
           break;
         }
+        case 'reaction':
+          if (reactionInfo(e.kind) && this.reward('reaction', e.kind)) this.codexReactSeen[e.kind] = 1;
+          break;
         case 'runEnd': this.onRunEnd(e.victory); break;
         default: break;
       }
@@ -210,7 +230,7 @@ export class GameUI {
   private discover(id: string): void {
     if (!id || this.codexSeen.has(id)) return;
     this.codexSeen.add(id);
-    saveStore.discoverSpell(id, 2);
+    if (SPELLS[id]) this.reward('spell', id);
   }
   /** reactionCounts already written to the codex (per run: deltas since the last flush). */
   private codexReactSeen: Record<string, number> = {};
@@ -219,7 +239,8 @@ export class GameUI {
     const rc = this.run?.sim.stats.reactionCounts;
     if (rc) {
       const add: Array<[string, number]> = [];
-      for (const [id, n] of Object.entries(rc)) { const d = n - (this.codexReactSeen[id] ?? 0); if (d > 0) add.push([id, d]); }
+      for (const [id, n] of Object.entries(rc)) { if (n > 0 && reactionInfo(id) && this.reward('reaction', id)) this.codexReactSeen[id] = 1;
+        const d = n - (this.codexReactSeen[id] ?? 0); if (d > 0) add.push([id, d]); }
       if (add.length) {
         this.codexReactSeen = { ...rc };
         saveStore.updateCodex(c => { c.reactions ??= {}; for (const [id, d] of add) c.reactions[id] = (c.reactions[id] ?? 0) + d; });
@@ -242,13 +263,14 @@ export class GameUI {
       });
       this.end = {
         victory, seed: run.world.seed, stats: s, player: run.sim.player, world: run.world, elementPool: run.elementPool,
-        shardsEarned: result.shards, unlocked: result.unlocked, characterId: run.characterId, difficulty: run.difficulty,
+        shardsEarned: result.shards + this.discoveries, rewardSummary: result.summary + ` · 첫 발견 +${this.discoveries}`, unlocked: result.unlocked, characterId: run.characterId, difficulty: run.difficulty,
       };
       m.runs++; m.totalKills += s.kills; m.lastSeed = run.world.seed;
       if (victory) { m.wins++; if (!m.bestWinTime || s.time < m.bestWinTime) m.bestWinTime = s.time; }
       m.history.unshift({ seed: run.world.seed, characterId: run.characterId, difficulty: run.difficulty, victory, time: s.time, level: s.level, kills: s.kills, date: Date.now() });
       if (m.history.length > HISTORY_CAP) m.history.length = HISTORY_CAP;
     });
+    if (this.end) void finishRun(this.end);
     if (this.autoEndScreens) {
       this.endTimer = setTimeout(() => { this.offer.hide(); this.setScreen(victory ? 'victory' : 'gameover'); }, victory ? 2200 : 1400);
     }
@@ -273,7 +295,40 @@ export class GameUI {
   // ── Input: keyboard + gamepad, spatial focus navigation ─────────────────────────
   private sound(cue: string): void { this.hooks.onUiSound?.(cue); }
 
+  private gate: HTMLDialogElement | null = null;
+  askCore(reply: (yes: boolean) => void): void {
+    const boss=this.run?.world.calamity;
+    const wards=this.run?.sim.bossWards ?? [];
+    const dialog = this.gate = h('dialog', 'core-confirm', { 'aria-labelledby':'core-heading' },
+      h('div','caption',{text:'◆  '+ (boss?t('calamity.'+boss.type)+' · '+t('element.'+boss.aspect):'중심 기관') +'  ◆'}),
+      h('h2',null,{id:'core-heading',text:'재앙에 도전하시겠습니까?'}),
+      h('p',null,{text:'결계가 닫히면 전투가 끝날 때까지 탐험할 수 없습니다.'}),
+      h('p','caption',{text:'남은 경험치는 자동으로 흡수합니다. 소환된 적은 경험치를 주지 않습니다.'}),
+      boss ? h('div','core-wards',null,
+        h('b',null,{text:FORMS[boss.type]?.hint ?? ''}),
+        h('div','caption',{text:wards.length?'남은 결계 '+wards.length+'개 · 결계마다 최대 체력 +4%':'모든 결계 해제'}),
+        ...wards.map(({key})=>h('p',null,{text:(WARD_INFO[key]?.[0] ?? '결계')+'  ·  '+(WARD_INFO[key]?.[1]??'')}))) : null,
+      h('div','core-actions',null,
+        h('button','btn',{text:'더 탐험하기',onclick:()=>dialog.close()}),
+        h('button','btn btn-primary',{text:'진입하기',onclick:()=>dialog.close('go')})));
+    dialog.onclose = () => {
+      dialog.remove(); this.gate = null;
+      reply(dialog.returnValue === 'go');
+    };
+    this.root.append(dialog);
+    dialog.showModal();
+  }
+
   handleKey(e: KeyboardEvent): void {
+    if (this.gate) {
+      const btns = this.gate.querySelectorAll('button');
+      if (e.key === 'Escape') this.gate.close();
+      else if (e.key === 'ArrowLeft') btns[0].focus();
+      else if (e.key === 'ArrowRight') btns[1].focus();
+      else if (e.key === 'Enter' || e.key === ' ') (this.gate.querySelector('button:focus') as HTMLButtonElement)?.click();
+      else return;
+      e.preventDefault(); return;
+    }
     const target = e.target as HTMLElement | null;
     const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') && (target as HTMLInputElement).type !== 'range';
     const top = this.stack[this.stack.length - 1];

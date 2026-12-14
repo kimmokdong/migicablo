@@ -18,6 +18,8 @@ export interface FxRt extends FxEntity {
   ownerId: string;                     // spell id or enemy type id for stats
   vx: number; vy: number; vz: number;
   dmg: number;                         // damage per hit (pre-mods snapshot at cast time)
+  volley?: Set<number>;
+  thickness?: number;
   splitPower?: number;                 // 분열 추가탄과 그 파생 효과의 피해 배율
   hitEvery: number;                    // seconds between re-hits of the same target (0 = once per entity)
   tickT: number;                       // generic accumulator
@@ -70,6 +72,7 @@ export class FxPool {
     else f.data.fill(0);
     f.owner = s.owner ?? -1; f.ownerId = s.ownerId ?? s.spellId ?? '';
     f.vx = s.vx ?? 0; f.vy = s.vy ?? 0; f.vz = s.vz ?? 0; f.dmg = s.dmg ?? 0; f.hitEvery = s.hitEvery ?? 0; f.tickT = 0;
+    f.volley = undefined; f.thickness = 1;
     f.splitPower = s.splitPower;
     f.targetId = -1; f.targetIdx = -1; f.pierce = s.pierce ?? 0; f.depth = s.depth ?? 0;
     f.n.fill(0); f.hitN = 0; f.params = s.params ?? null;

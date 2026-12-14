@@ -1,3 +1,4 @@
+import { breakdown, damageTip, damageSources, sourceName as damageSourceName } from './damageView';
 // "내 상태" panel (offer screen and pause screen): what the player owns right now, so a card can be compared before it
 // is picked (layer 3 of the offer screen: the card shows what matters, tooltips the detail, this panel the comparison).
 // - 나: the player's numbers from sim.playerStats() grouped 공격 / 생존 / 이동·마나 / 성장 / 특수 규칙; rows that differ
@@ -31,7 +32,7 @@ function lvText(s: { tier: number; level: number; maxLevel: number }): string {
 
 type Group = 'attack' | 'survival' | 'move' | 'growth' | 'rules';
 const GROUP_OF: Record<string, Group> = {
-  damage: 'attack', cooldownReduction: 'attack', area: 'attack', duration: 'attack', projSpeed: 'attack', projectiles: 'attack',
+  damage: 'attack', cooldownReduction: 'attack', area: 'attack', duration: 'attack', projSpeed: 'attack', projectileWidth: 'attack', projectiles: 'attack',
   pierce: 'attack', chains: 'attack', critChance: 'attack', critDamage: 'attack', statusPotency: 'attack', statusDuration: 'attack',
   reactionPotency: 'attack', elemDamage: 'attack',
   maxHp: 'survival', hp: 'survival', regen: 'survival', armor: 'survival', shield: 'survival', maxShield: 'survival',
@@ -98,9 +99,10 @@ export class StatusPanel {
     for (const s of spells) {
       const rec = recOf.get(s.id) ?? null;
       const dmg = rec?.damage ?? s.damageDealt;
+      const split = stats && breakdown(stats, s.id, dmg);
       const c = elUi((s.elements[0] ?? 'fire') as ElementId);
       const cost = !(s.manaCost || s.manaPerSec) ? t('cast.free') : s.input === 'channel' ? t('cast.manaPerSec', { n: Math.round(s.manaPerSec ?? 0) }) : t('cast.mana', { n: Math.round(s.manaCost ?? 0) });
-      const sub2 = rec ? `${t('panel.dps')} ${fmtDmg(rec.dps)} · ${t('panel.casts')} ${rec.casts.toLocaleString('ko-KR')} · ${t('panel.kills')} ${rec.kills.toLocaleString('ko-KR')}` : '';
+      const sub2 = rec ? `${t('panel.dps')} ${fmtDmg(rec.dps)} · 반응 ${split?.percent ?? 0}% · ${t('panel.kills')} ${rec.kills.toLocaleString('ko-KR')}` : '';
       const row = h('div', 'sp-row sp-spell', { 'data-nav': '', tabindex: '-1', style: `--c:${c}`, 'data-spk': s.id },
         h('span', 'sp-ico', { html: spellIcon(s.id) }),
         h('span', 'sp-main', null,
@@ -112,9 +114,9 @@ export class StatusPanel {
         h('span', 'sp-dmg', null,
           h('b', 'num', { text: fmtDmg(dmg) }),
           h('span', 'sp-pct num', { text: `${Math.round(dmg / total * 100)}%` }),
-          h('i', 'sp-bar', null, h('i', null, { style: `width:${Math.round(dmg / top * 100)}%` }))),
+          h('i', 'sp-bar', null, h('i', null, { style: `width:${dmg / top * 100}%;background:linear-gradient(90deg,var(--c) ${100 - (split?.percent ?? 0)}%,#ffbd62 0)` }))),
         h('span', 'sp-flag'));
-      setTip(row, () => this.spellRowTip(s, rec, total));
+      setTip(row, () => this.spellRowTip(s, rec, total, stats));
       this.rows.set(s.id, row);
       list.append(row);
     }
@@ -122,15 +124,13 @@ export class StatusPanel {
     b.append(list);
 
     // ── 그 밖의 피해: spells no longer owned, DoTs, world, reactions ──
-    const past: Array<{ id: string; damage: number; spell: boolean }> = record
-      ? record.other.filter((o) => o.damage > 0).map((o) => ({ id: o.id, damage: o.damage, spell: !['dot', 'world', 'reaction'].includes(o.id) }))
-      : stats ? Object.entries(stats.damageBySpell).filter(([id, v]) => !owned.has(id) && v > 0).map(([id, v]) => ({ id, damage: v, spell: true })) : [];
+    const past: Array<{ id: string; damage: number; spell: boolean }> = stats ? damageSources(stats).filter(([id]) => !owned.has(id)).map(([id,damage])=>({ id, damage, spell:id !== 'world' })) : [];
     past.sort((a, z) => z.damage - a.damage);
     if (past.length) {
       const pl = h('div', 'sp-past');
       pl.append(h('span', 'sp-past-l', { text: t('panel.otherDmg') }));
       for (const o of past.slice(0, 7)) {
-        const name = o.spell ? spellName(o.id) : t(`panel.src.${o.id}`);
+        const name = damageSourceName(o.id);
         const it = h('span', 'sp-past-i', o.spell ? { 'data-tip': `spell:${o.id}` } : null,
           o.spell ? h('span', 'sp-past-ico', { html: spellIcon(o.id) }) : null, `${name} ${fmtDmg(o.damage)} (${Math.round(o.damage / total * 100)}%)`);
         pl.append(it);
@@ -254,7 +254,7 @@ export class StatusPanel {
   }
 
   /** Spell row tooltip: the spell (description, cast, live numbers) + this run's record. */
-  private spellRowTip(s: SpellSlotView, rec: SpellRecord | null, total: number): TipContent {
+  private spellRowTip(s: SpellSlotView, rec: SpellRecord | null, total: number, stats: RunStats | null): TipContent {
     const base = spellTip(s.id, s, total);
     if (!rec) return base;
     const recRows: TipRow[] = [
@@ -269,7 +269,9 @@ export class StatusPanel {
     const re = Object.entries(rec.reactions).filter(([, n]) => n > 0).sort((a, z) => z[1] - a[1]);
     const sections = [...(base.sections ?? []), { title: t('panel.dmgTotal'), rows: recRows }];
     if (st.length) sections.push({ title: t('panel.statuses'), rows: st.map(([id, n]) => ({ label: label(id, 'status') ?? label(id, 'term') ?? id, value: n.toLocaleString('ko-KR'), icon: termStyle(id).icon })) });
-    if (re.length) sections.push({ title: t('panel.reactions'), rows: re.map(([id, n]) => ({ label: label(id, 'reaction') ?? id, value: n.toLocaleString('ko-KR') })) });
+    const detail = stats && damageTip(stats, s.id, breakdown(stats,s.id));
+    if (detail?.sections?.length) sections.push(...detail.sections);
+    else if (re.length) sections.push({ title: t('panel.reactions'), rows: re.map(([id, n]) => ({ label: label(id, 'reaction') ?? id, value: n.toLocaleString('ko-KR') })) });
     // the record replaces the slot view's single damage row
     return { ...base, rows: (base.rows ?? []).filter((r) => r.label !== t('tip.spell.damage')), sections };
   }

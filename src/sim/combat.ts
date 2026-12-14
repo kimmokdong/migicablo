@@ -11,7 +11,7 @@ import type { ElementId } from '../data/elements';
 import { ELEMENTS } from '../data/elements';
 import { MutationFlag, type SpellDef } from '../data/defs';
 import { elementMultiplier, CONDUCTIVE_CHAIN_FLAG } from '../data/enemies';
-import { COMBAT, REACTION_PARAMS, STATUS, type ExtStatusId } from '../data/reactions';
+import { REACTIONS, COMBAT, REACTION_PARAMS, STATUS, type ExtStatusId } from '../data/reactions';
 import { RESONANCE } from '../data/environment';
 import { SPELLS, CAST_PROFILES, MANA } from '../data/spells';
 import { EnemyState, HitFlag } from './api';
@@ -43,6 +43,9 @@ export interface HitSpec {
   reaction?: boolean;                  // damage produced by a reaction (HitFlag.Reaction)
   lifesteal?: number;                  // extra lifesteal fraction vs cursed targets
   status2?: ExtStatusId; status2Power?: number; status2Dur?: number; // second status (fusions apply both)
+  volley?: Set<number>;
+  bonusShot?: boolean;
+  reactionId?: string;
   fromReaction?: number;               // REACTIONS index that produced this hit (never re-triggers itself)
   world?: boolean;                     // world-object damage (stats key 'world')
   chain?: boolean;                     // lightning chain / strike (ignores the bulwark frontal shield)
@@ -175,6 +178,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     // M5c toxicCurrent Corroded: resistances become neutral, weaknesses +10 %
     if (corroded) PART_MUL[p] = PART_MUL[p] < 1 ? 1 : PART_MUL[p] > 1 ? PART_MUL[p] + 0.1 : 1;
     // M5c wailingGale: Terrified enemies take +15 % from Wind
+    if (ctx.boss?.active && e.id[i]===ctx.boss.enemyId && ctx.boss.wardKeys.has('elementalVeil') && el===ctx.boss.element) PART_MUL[p] *= .75;
     if (el === 'wind' && feared) PART_MUL[p] *= 1.15;
     PART_BONUS[p] = mods ? mods.elemDamage[ELEMENTS[el].index] : 0;
     PART_SPLIT[p] = spec.split && spec.split.length === np ? spec.split[p] : 1 / np;
@@ -208,10 +212,17 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   }
   // ---- reaction check against PRE-hit statuses (modifier reactions scale this hit)
   const rk = pickReaction(ctx, i, spec, spec.amount);
-  spellMul *= reactionHitMul(ctx, rk);
+  const reactionMul = reactionHitMul(ctx, rk);
+  spellMul *= reactionMul;
+  if(ctx.boss?.strike?.exposed && e.id[i]===ctx.boss.enemyId) spellMul*=1.35;
   const floating = ((flagsE & EF.Floating) !== 0 && (flagsE & EF.Boss) === 0) || e.airT[i] > 0;   // fifth pass: the Calamity is not 'floating' for ground-only damage (hovers())
   const eligibleCrit = !spec.dot && !spec.noCrit;
-  ARGS.amount = spec.amount;
+  // 동시 발사한 추가탄만 중복 피해를 줄인다. 나중에 도착한 기본탄은 항상 100%.
+  const repeat = spec.bonusShot && spec.volley?.has(e.id[i]);
+  spec.volley?.add(e.id[i]);
+  // 탑·잔불·빙판 등 주 피해를 복제하지 않는 마법은 중첩 직격의 감쇠를 완화한다.
+  const residual = spec.spellId === 'crystalConductor' || spec.spellId === 'rimeSkimmer' ? 0.52 : spec.spellId === 'fireball' ? 0.38 : 0.28;
+  ARGS.amount = spec.amount * (repeat ? residual / 0.65 : 1);
   ARGS.partMul = PART_VIEW[np - 1]; ARGS.partBonus = BONUS_VIEW[np - 1]; ARGS.partSplit = SPLIT_VIEW[np - 1];
   ARGS.damageMod = mods ? mods.damage : 0;
   ARGS.statusMul = 1 + vulnerability(e, i); ARGS.envMul = phase; ARGS.spellMul = spellMul;
@@ -245,16 +256,31 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     if (absorb < e.shield[i]) { e.shield[i] -= absorb; hpDmg = 0; }
     else { hpDmg = (absorb - e.shield[i]) / strip; e.shield[i] = 0; broke = lightHit; }
   }
+  if (boss && dmg>0 && ctx.boss?.active && e.id[i]===ctx.boss.enemyId && ctx.boss.introT<=0 &&
+      ctx.boss.wardKeys.has('reflectPrism') && ctx.boss.fightT>=ctx.boss.reflectAt) {
+    ctx.boss.reflectPending=true; ctx.boss.reflectAt=ctx.boss.fightT+6;
+  }
   e.hp[i] -= hpDmg;
   e.hitFlash[i] = 1;
   e.lastEl[i] = ELEMENTS[els[0]].index;
 
   // ---- stats
   const st = ctx.stats;
-  const key = spec.spellId || (spec.dot ? 'dot' : spec.world ? 'world' : 'reaction');
+  const key = spec.spellId || (spec.dot ? 'dot' : spec.world ? 'world' : spec.reaction ? 'reaction' : 'other');
   if (st) {
     st.damageBySpell[key] = (st.damageBySpell[key] ?? 0) + dmg;
     if (st.hitsBySpell) st.hitsBySpell[key] = (st.hitsBySpell[key] ?? 0) + 1;
+    // 반응 자체의 타격은 전액, 증폭형은 같은 치명타·방어 보정 후 증가분만 분리한다.
+    const extra = spec.reaction ? dmg : reactionMul > 1 ? dmg - dmg / reactionMul : 0;
+    if (extra > 0 && st.reactionDamageBySpell) {
+      const bySpell = st.reactionDamageBySpell;
+      bySpell[key] = (bySpell[key] ?? 0) + extra;
+      const id = spec.reaction ? spec.reactionId ?? REACTIONS[spec.fromReaction ?? -1]?.id : REACTIONS[rk]?.id;
+      if (id && st.reactionDetails) {
+        const detail = (st.reactionDetails[key] ??= {});
+        (detail[id] ??= { damage: 0, targets: 0 }).damage += extra;
+      }
+    }
     if (spec.reaction) st.damageReaction = (st.damageReaction ?? 0) + dmg;
     else if (spec.dot) st.damageDot = (st.damageDot ?? 0) + dmg;
   }
@@ -302,7 +328,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
 
   const dead = e.hp[i] <= 0;
   if (dead) flags |= HitFlag.Kill;
-  ctx.events.push({ t: 'hit', enemy: e.id[i], x: e.x[i], y: e.y[i] + 1, z: e.z[i], amount: dmg, element: els[0], flags });
+  ctx.events.push({ t: 'hit', dx:spec.knockX ?? e.x[i]-ox, dz:spec.knockZ ?? e.z[i]-oz, enemy: e.id[i], x: e.x[i], y: e.y[i] + 1, z: e.z[i], amount: dmg, element: els[0], flags });
 
   // ---- reaction effect, barrier break
   const depth = spec.depth ?? 0;

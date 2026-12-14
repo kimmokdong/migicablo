@@ -26,7 +26,7 @@ export const BALANCE = {
   // ---- damage intake
   hitInvuln: 0.5,            // invulnerability after any damage taken
   // ---- pickups
-  pickupRadius: 3,           // magnet radius (× (1 + mods.pickupRadius))
+  pickupRadius: 6,           // magnet radius (× (1 + mods.pickupRadius))
   pickupCollectRadius: 0.6,
   pickupSpeed: 25,           // max attraction speed (m/s)
   pickupAcceleration: 60,    // m/s²

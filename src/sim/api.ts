@@ -94,6 +94,8 @@ export interface PickupStore {
 // Persistent spell/effect entities: anything that lives longer than one step and needs a visual (projectile, zone, beam, tornado…).
 // The VFX layer keeps one visual object per FxEntity id, created from `kind`.
 export interface FxEntity {
+  ownerId?: string;
+  thickness?: number;
   id: number;
   kind: string;                        // VFX key, e.g. 'fireball', 'tidalWave', 'infernoTornado', 'enemyBolt', 'telegraphCircle'
   spellId: string;                     // owning spell id ('' for enemy/world effects)
@@ -119,13 +121,13 @@ export type SimEvent =
   | { t: 'cast'; manualSlot?: number; spellId: string; kind: string; x: number; y: number; z: number; dx: number; dz: number; level: number; tier: number; elements: ElementId[] }
   | { t: 'burst'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[]; power: number; dx?: number; dz?: number; hostile?: boolean }
   | { t: 'chain'; kind: string; points: number[] /* xyz triplets */; elements: ElementId[]; power: number }
-  | { t: 'hit'; enemy: number /* id */; x: number; y: number; z: number; amount: number; element: ElementId; flags: number }
-  | { t: 'kill'; enemyType: number; x: number; y: number; z: number; element: ElementId; elite: number; radius: number }
+  | { t: 'hit'; dx?:number; dz?:number; enemy: number /* id */; x: number; y: number; z: number; amount: number; element: ElementId; flags: number }
+  | { t: 'kill'; enemy?:number; deathElement?:ElementId; frozen?:boolean; enemyType: number; x: number; y: number; z: number; element: ElementId; elite: number; radius: number }
   /** count (combat v3, optional for old emitters): enemies the reaction affected — the struck one + the primed crowd it
    *  detonated + the ones its burst / chain / spread reached. One event per reaction, centred on the struck enemy. */
   | { t: 'reaction'; kind: string; x: number; y: number; z: number; radius: number; elements: ElementId[]; count?: number;
       /** 2026-12-12: a small modifier reaction (evaporate) — show the burst, keep it out of the HUD reaction feed */
-      minor?: boolean }
+      minor?: boolean; targets?: number[] }
   | { t: 'status'; enemy: number; status: string; x: number; y: number; z: number }
   | { t: 'playerHit'; amount: number; x: number; z: number; element?: ElementId }
   | { t: 'playerHeal'; amount: number }
@@ -245,6 +247,9 @@ export interface RunStats {
    *  hit = on-hit refund, kill = on-kill refund, reaction = reaction refund, other. */
   manaIn?: Record<ManaSource, number>;
   manaSpent?: number;                            // mana actually paid (casts + channel drain)
+  reactionDamageBySpell?: Record<string, number>; // damageBySpell 중 반응 타격 및 타격 증폭분 (중복 합산 금지)
+  reactionDetails?: Record<string, Record<string, { damage: number; targets: number }>>;
+  fatalHit?: { source: string; attack: string; kind: string; damage: number };
   damageReaction?: number;                       // damage dealt by reaction hits (also counted in damageBySpell)
   damageDot?: number;                            // damage dealt by DoT ticks (burn / poison …; damageBySpell.dot)
 }
@@ -384,6 +389,9 @@ export interface SimApi {
   readonly sealsActivated: number; readonly sealsRequired: number;
   readonly worldLaws?: readonly WorldLawId[];
   readonly coreOpen: boolean; readonly bossActive: boolean;
+  readonly bossDefeated?: boolean;
+  readonly bossWards?: readonly import('../data/calamities').BossWard[];
+  readonly bossArena?: Readonly<Pick<import('./boss').BossRt, 'phase' | 'radius' | 'coreX' | 'coreZ' | 'hint' | 'type' | 'element' | 'enemyId' | 'enraged' | 'fightT' | 'introT' | 'pose' | 'poseT' | 'strike' | 'drill'>> | null;
   readonly pendingOffer: Offer | null;
   readonly stats: RunStats;
   /** additive (sim v1): this run's 7-element pool (세계의 마력), fixed at run start. */
@@ -427,7 +435,7 @@ export interface SimApi {
      *  normal roll (elites only) · innate = 0 none · 1 wet · 2 burn · 3 frost (INNATE_STATUS), absent = the normal roll. */
     spawnEnemy(type: string, x: number, z: number, opts?: { mutation?: number; elite?: number; flags?: number; ward?: number; innate?: number; galleryHp?: number }): void;
     // triggerBoss(x, z) (playtest panel): centre the fight there instead of the core
-    killAll(): void; setTime(seconds: number): void; triggerBoss(x?: number, z?: number): void; setInvincible(v: boolean): void;
+    killAll(): void; setTime(seconds: number): void; triggerBoss(x?: number, z?: number, type?: string, drill?: boolean): void; setInvincible(v: boolean): void;
     grantRelic(id: string): void; forceOffer(reason: Offer['reason']): void;
     // ---- playtest panel (src/ui/playtest, dev / QA builds only; FX_CONTRACT § playtest dev hooks). Optional so mocks stay valid.
     /** Put spell `id` at slot position `slot` (swap if owned elsewhere; past the end appends). Returns the position or -1. */

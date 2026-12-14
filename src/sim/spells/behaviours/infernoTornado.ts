@@ -28,7 +28,7 @@ const BINARY_R = 5;
 export const infernoTornado: SpellBehaviour = {
   kind: 'infernoTornado',
   cast(ctx, slot, p, t) {
-    const n = (p.count ?? 1) + Math.min(1, CAST.extra);
+    const n = (p.count ?? 1);
     const pl = ctx.player;
     for (let k = 0; k < n; k++) {
       // first: 6 m toward Densest; second: 8 m off to the side (next cluster)

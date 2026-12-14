@@ -97,3 +97,8 @@
   70% { scale: 1.05; opacity: 1; }
   100% { scale: 1; opacity: 0; translate: -50% -160%; }
 }
+.rx-ground { position:absolute; top:0; left:0; display:none; pointer-events:none; z-index:6; white-space:nowrap;
+  border-left:2px solid var(--field); background:linear-gradient(110deg,#151224f2,#0b0916db);
+  box-shadow:0 .18rem .65rem #05020c66; padding:.4rem .72rem; font-size:var(--fs-xs); color:#ece7db; }
+.rx-ground.on { display:grid; gap:.12rem; }
+.rx-ground b { font-size:var(--fs-s); color:var(--field); }

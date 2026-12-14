@@ -178,7 +178,7 @@ function spawnRegular(ctx: SimCtx, type: number, arc?: number, halfArc?: number)
 export function updateDirector(ctx: SimCtx): void {
   const s = ctx.director;
   const p = ctx.progress;
-  if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn || p.runOver) return;
+  if (ctx.dev.noSpawn || ctx.cfg.dev?.noSpawn || p.runOver || p.bossActive) return;
   if (!s.warned && ctx.time >= D.collapseWarningAt && !p.bossActive && !p.bossDefeated) {
     s.warned = true;
     ctx.events.push({ t: 'announce', key: 'announce.collapseWarning' });

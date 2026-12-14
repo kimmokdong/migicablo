@@ -1,15 +1,30 @@
+import { STRIKE_TIPS, PATTERN_TIPS } from '../../data/calamities';
 // Game over, victory and the results / build-analysis screen.
 import { h, elUi, fmtNum, fmtTime } from '../dom';
-import { t, spellName, relicName, anyName, has, characterName } from '../../i18n/index';
+import { t, enemyName, relicName, anyName, has, characterName } from '../../i18n/index';
 import { SPELLS } from '../../data/spells/index';
 import { RELICS } from '../../data/relics';
-import { spellIcon, relicIcon, passiveIcon, uiIcon, familyIcon } from '../icons';
+import { spellIcon, roleIcon, relicIcon, passiveIcon, uiIcon, familyIcon } from '../icons';
 import { catalogEntry } from '../catalog';
-import { navBtn } from './common';
+import { navBtn, pagedSection } from './common';
+import { setTip } from '../tooltip';
+import { breakdown, damageBar, damageLegend, damageTip, leadingReaction, damageSources, sourceName, sourceIcon } from '../damageView';
 import { saveStore } from '../saveStore';
+import { rankSummary } from './rankings';
 import { reactionResultLine } from '../reactionView';
 import type { ScreenFactory, ScreenCtx, EndInfo } from './types';
 import type { ElementId } from '../../data/elements';
+
+function deathLine(end: EndInfo): string {
+  const hit = end.stats.fatalHit;
+  if (!hit) return '';
+  const enemy = enemyName(hit.source);
+  const name = hit.source==='shatteredGuardian' && end.world?.calamity ? t('calamity.'+end.world.calamity.type) : enemy === hit.source ? (hit.kind === 'boss' ? '재앙' : '전장') : enemy;
+  const attacks: Record<string,string> = { contact:'접촉', projectile:'투사체', zone:'범위 공격', boss:'재앙의 공격',
+    sweepBeam:'회전 광선', fragmentFall:'파편 낙하', ringShock:'고리 충격파', enemyBeam:'광선', telegraphLine:'직선 공격',
+    telegraphCircle:'범위 공격', enemyBolt:'마력탄', bossReflect:'수정 반격', bossAfter:'잔상 폭발', bossDash:'돌진', bossBlink:'차원 도약', bossPull:'붕괴의 인력', bossEcho:'잔상 광선' };
+  return `마지막 피격 · ${name} · ${(STRIKE_TIPS[hit.attack] ?? PATTERN_TIPS[hit.attack])?.split(' · ')[0] ?? attacks[hit.attack] ?? attacks[hit.kind] ?? '공격'} · ${Math.ceil(hit.damage)} 피해`;
+}
 
 function spellEls(id: string): ElementId[] {
   return SPELLS[id]?.elements ?? catalogEntry(id)?.elements ?? ['light'];
@@ -29,12 +44,14 @@ function endScreen(victory: boolean): ScreenFactory {
     const end = ctx.getEnd();
     const el = h('div', `screen center end-screen ${victory ? 'victory' : 'defeat'}`, null, h('div', 'end-backdrop'));
     const s = end?.stats;
+    const ranking = victory && end ? rankSummary(ctx,end) : null;
     const stat = (label: string, v: string) => h('div', 'end-stat', null, h('div', 'end-stat-v display', { text: v }), h('div', 'caption', { text: label }));
     const sep = () => h('span', 'end-stat-sep');
     const col = h('div', 'end-col rise', null,
       h('div', 'end-kicker latin', { text: victory ? 'World Restored' : 'Echo Fades' }),
       h('div', 'end-headline display', { text: t(victory ? 'end.victory' : 'end.defeat') }),
       h('div', 'end-sub', { text: t(victory ? 'end.victory.sub' : 'end.defeat.sub') }),
+      end && !victory && deathLine(end) ? h('div','death-line',{text: deathLine(end)}) : null,
       h('div', 'divider end-divider'),
       s ? h('div', 'end-stats', null,
         stat(t('end.time'), fmtTime(s.time)), sep(),
@@ -43,11 +60,12 @@ function endScreen(victory: boolean): ScreenFactory {
         stat(t('end.seals'), `${s.sealsActivated}`), sep(),
         stat(t('end.explored'), `${Math.round(s.exploredPct * (s.exploredPct <= 1 ? 100 : 1))}%`)) : null,
       end ? h('div', 'end-shards', null, h('span', 'ico-inline', { html: uiIcon('shard') }), h('span', 'caption', { text: t('end.shardsEarned') }), h('b', 'num', { text: `+${end.shardsEarned}` })) : null,
+      end?.rewardSummary ? h('div','caption reward-line',{text:end.rewardSummary}) : null,
       h('div', 'end-unlocks scroll', null, end?.unlocked?.length ? h('div', 'gold-text', { text: '새로 해금 · ' + end.unlocked.map(key =>
         key.startsWith('character.') ? characterName(key.slice(10)) : t(key)).join(' / ') }) : null),
-      end ? endButtons(ctx, end, true) : null);
+      ranking?.el, end ? endButtons(ctx, end, true) : null);
     el.append(col);
-    return { el, onKey(e) {
+    return { el, dispose: ranking?.dispose, onKey(e) {
       if (e.key !== 'Escape') return false;
       if (!e.repeat) ctx.hooks.onQuitToTitle?.();
       return true;
@@ -65,19 +83,23 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   const s = end.stats;
 
   // Damage per spell
-  const dmg = Object.entries(s.damageBySpell).sort((a, b) => b[1] - a[1]);
+  const dmg = damageSources(s);
   const total = dmg.reduce((a, [, v]) => a + v, 0) || 1;
   const max = dmg[0]?.[1] || 1;
   const dmgList = h('div', 'res-dmg');
-  for (const [id, v] of dmg.slice(0, 8)) {
-    const els = spellEls(id);
-    dmgList.append(h('div', 'res-dmg-row', { style: `--c:${elUi(els[0])};--c2:${elUi(els[1] ?? els[0])}` },
-      h('span', 'res-dmg-ico', { html: spellIcon(id) }),
+  for (const [id, v] of dmg) {
+    const els = spellEls(id), d = breakdown(s, id);
+    const row = h('div', 'res-dmg-row', { 'data-nav': '', tabindex: '0', style: `--c:${elUi(els[0])};--c2:${elUi(els[1] ?? els[0])}` },
+      h('span', 'res-dmg-ico', { html: sourceIcon(id) }),
       h('div', 'res-dmg-main', null,
-        h('div', 'res-dmg-top', null, h('span', 'res-dmg-name', { text: spellName(id) }),
+        h('div', 'res-dmg-top', null, h('span', 'res-dmg-name', { text: sourceName(id) }),
+          id !== 'world' ? h('span','dmg-leading',{text:leadingReaction(s,id)}) : null,
+          id !== 'world' ? h('span', 'dmg-ratio num', { text: `반응 ${d.percent}%` }) : null,
           h('span', 'num res-dmg-v', { text: fmtNum(v) }), h('span', 'num caption res-dmg-pct', { text: `${Math.round((v / total) * 100)}%` })),
-        h('span', 'res-dmg-bar', null, h('span', 'res-dmg-fill', { style: `transform:scaleX(${(v / max).toFixed(3)})` })))));
+        damageBar(d, max)));
+    dmgList.append(setTip(row, () => damageTip(s, id, d)));
   }
+  if (!dmg.length) dmgList.append(h('span', 'caption', { text: '기록된 피해가 없습니다.' }));
 
   // Timeline
   // level-ups (spell / passive) would crowd the line; the milestones stay
@@ -89,14 +111,15 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   const GAP = 9.5;   // % of the axis one label card needs
   const laneEnd = { up: -100, down: -100 };
   tl.forEach((e) => {
-    const x = (e.time / span) * 100;
-    const lane: 'up' | 'down' | null = x - laneEnd.up >= GAP && laneEnd.up <= laneEnd.down ? 'up' : x - laneEnd.down >= GAP ? 'down' : x - laneEnd.up >= GAP ? 'up' : null;
+    const x = Math.min(100, (e.time / span) * 100);
+    const lane: 'up' | 'down' | null = x > 89 ? null : x - laneEnd.up >= GAP && laneEnd.up <= laneEnd.down ? 'up' : x - laneEnd.down >= GAP ? 'down' : x - laneEnd.up >= GAP ? 'up' : null;
     if (lane) laneEnd[lane] = x;
     const els = SPELLS[e.id]?.elements ?? catalogEntry(e.id)?.elements;
     const c = els ? elUi(els[0]) : 'var(--gold-hi)';
-    const ico = e.type === 'seal' ? uiIcon('seal') : e.type === 'relic' ? relicIcon(e.id) : e.type === 'passive' ? passiveIcon(e.id) : spellIcon(e.id);
+    const boss = e.type === 'boss' || e.type === 'bossDefeated';
+    const ico = boss ? roleIcon('boss') : e.type === 'seal' ? uiIcon('seal') : e.type === 'relic' ? relicIcon(e.id) : e.type === 'passive' ? passiveIcon(e.id) : spellIcon(e.id);
     const label = `${has(`results.timeline.${e.type}`) ? t(`results.timeline.${e.type}`) : e.type}`;
-    const name = e.type === 'seal' ? t('poi.seal') : anyName(e.id);
+    const name = boss ? t('calamity.' + (e.id || 'shatteredGuardian')) : e.type === 'seal' ? t('poi.seal') : anyName(e.id);
     axis.append(h('div', `res-mark ${e.type} ${lane ?? 'up compact'}`, { style: `left:${x}%;--c:${c}`, title: `${fmtTime(e.time)} · ${label} · ${name}` },
       h('span', 'res-mark-dia'),
       lane === null ? null : h('span', 'res-mark-card', null,
@@ -109,11 +132,12 @@ export const resultsScreen: ScreenFactory = (ctx) => {
     const list = h('div', 'res-counts');
     const entries = Object.entries(obj).sort((a, b) => b[1] - a[1]);
     if (!entries.length) list.append(h('span', 'caption', { text: '—' }));
-    for (const [k, v] of entries.slice(0, 8)) {
+    for (const [k, v] of entries) {
       let label = has(`${prefix}.${k}`) ? t(`${prefix}.${k}`) : k;
       if (prefix === 'reaction') label = label.replace(/!$/, '');
       list.append(h('div', 'ledger', null, h('span', 'ledger-l', { text: label }), h('span', 'ledger-dots'), h('span', 'ledger-v num', { text: fmtNum(v) })));
     }
+    if (entries.length > 7) list.classList.add('two');
     return list;
   };
   const fams = h('div', 'res-fams');
@@ -127,7 +151,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   }
   const relics = h('div', 'res-relics');
   if (!end.player.relics.length) relics.append(h('span', 'caption', { text: t('pause.noRelics') }));
-  for (const r of end.player.relics) relics.append(h('span', `res-relic r${RELICS[r.id]?.rarity ?? 0}`, { title: relicName(r.id) },
+  for (const r of end.player.relics) relics.append(h('span', `res-relic r${RELICS[r.id]?.rarity ?? 0}`, { 'data-tip': 'relic:' + r.id },
     h('span', 'res-relic-ico', { html: relicIcon(r.id) }), h('span', 'res-relic-name', { text: relicName(r.id) })));
 
   const copyBtn = navBtn('', () => {
@@ -152,21 +176,19 @@ export const resultsScreen: ScreenFactory = (ctx) => {
 
   const p = h('div', 'panel ornate res-panel', null,
     h('div', 'panel-header res-head', null,
-      h('div', 'caption latin', { text: end.victory ? 'World Restored' : 'Echo Fades' }),
       h('div', 'panel-title gold-text', { text: t('results.title') }),
-      h('div', 'res-seed', null, h('span', 'caption', { text: t('results.seed') }), h('span', 'res-seed-v', { text: end.seed }), copyBtn),
-      h('div', 'divider')),
-    summary,
-    h('div', 'res-timeline', null, h('div', 'section-title', { text: t('results.timeline') }), axis),
-    h('div', 'res-body scroll', null,
-      h('div', 'res-col', null, h('div', 'section-title', { text: t('results.damage') }), dmgList),
+      h('div', 'res-seed', null, h('span', 'caption', { text: t('results.seed') }), h('span', 'res-seed-v', { text: end.seed }), copyBtn), summary),
+    h('div', 'res-timeline', null, h('div', 'section-title', null, t('results.timeline'),
+      h('span','section-aside caption',{text: (!end.victory && deathLine(end)) || '총피해 ' + fmtNum(dmg.length ? total : 0)})), axis),
+    h('div', 'res-body', null,
+      h('div', 'res-col', null, ...pagedSection(t('results.damage'), dmgList, 10, damageLegend())),
       h('div', 'res-col', null,
-        h('div', 'section-title', { text: t('results.reactions') }), counts(s.reactionCounts, 'reaction'),
+        ...pagedSection(t('results.reactions'), counts(s.reactionCounts, 'reaction'), 16),
         h('div', 'res-react-line caption', { text: reactionResultLine(s.reactionCounts, saveStore.codex.reactions ?? {}) }),
-        h('div', 'section-title res-gap', { text: t('results.statuses') }), counts(s.statusCounts, 'status')),
+        ...pagedSection(t('results.statuses'), counts(s.statusCounts, 'status'), 16)),
       h('div', 'res-col', null,
-        h('div', 'section-title', { text: t('results.families') }), fams,
-        h('div', 'section-title res-gap', { text: t('results.relics') }), relics)),
+        ...pagedSection(t('results.families'), fams, 6),
+        ...pagedSection(t('results.relics'), relics, 10))),
     h('div', 'panel-footer', null, endButtons(ctx, end, false)));
   el.append(p);
   return { el, onKey: (e) => { if (e.key === 'Escape') { ctx.nav.back(); return true; } return false; } };

@@ -12,7 +12,8 @@ import { memoryRecipe } from '../data/inheritance';
 const NS = 'arcane-ascension:v1';
 export const SAVE_VERSION = 7;
 
-interface SaveFile { version: number; settings: Settings; meta: MetaSave; codex: CodexSave; }
+export interface Progress { version: number; meta: MetaSave; codex: CodexSave; }
+interface SaveFile extends Progress { settings: Settings; revision?: number; dirty?: boolean; }
 
 const defaultMeta = (): MetaSave => ({
   wardrobe: wardrobeState(), workshop: workshopState(),
@@ -44,37 +45,67 @@ function storage(): Storage | null {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
 }
 
-class SaveStore {
+export class SaveStore {
   private data: SaveFile = defaults();
+  private key = NS;
   private listeners = new Set<() => void>();
 
   constructor() { this.load(); }
 
   load(): void {
     const s = storage();
-    const raw = s?.getItem(NS);
+    const raw = s?.getItem(this.key);
     if (!raw) { this.data = defaults(); return; }
     try {
-      let d = JSON.parse(raw);
+      this.restore(JSON.parse(raw));
+    } catch {
+      this.data = defaults();
+    }
+  }
+
+  private restore(d: SaveFile): void {
       let v = typeof d.version === 'number' ? d.version : 0;
       const oldVersion = v;
       while (v < SAVE_VERSION && MIGRATIONS[v]) d = MIGRATIONS[v++](d);
       const base = defaults();
       this.data = {
         version: SAVE_VERSION,
+        revision: d.revision, dirty: d.dirty,
         settings: { ...base.settings, ...d.settings, graphics: graphicsMode(d.settings?.graphics), resolutionScale: resolutionScale(d.settings?.resolutionScale) },
         meta: { ...base.meta, ...(d.meta ?? {}), wardrobe: wardrobeState(d.meta?.wardrobe), memoryGoal: memoryRecipe(d.meta?.memoryGoal) ? d.meta.memoryGoal : undefined, research: researchLevels(d.meta?.research), workshop: workshopState(d.meta?.workshop) },
         codex: { ...base.codex, ...(d.codex ?? {}) },
       };
       if (oldVersion < SAVE_VERSION && v === SAVE_VERSION) this.save();
-    } catch {
-      this.data = defaults();
+  }
+
+  get progress(): Progress { return { version: SAVE_VERSION, meta: this.meta, codex: this.codex }; }
+  get dirty(): boolean { return !!this.data.dirty; }
+  get revision(): number { return this.data.revision ?? 0; }
+
+  /** 게스트 원본은 그대로 남긴다. 그래픽, 키 설정은 기기별로 유지한다. */
+  useAccount(uid: string): void {
+    this.key = NS + ':' + uid;
+    if (storage()?.getItem(this.key)) this.load();
+    else {
+      this.data.dirty = this.meta.runs > 0 || !!this.meta.lastSeed || this.meta.shards > 0 ||
+        !!this.meta.memoryGoal || Object.keys(this.codex.spells).length > 0;
+      this.save();
     }
+  }
+  setRevision(revision: number, dirty: boolean): void {
+    this.data.revision = revision;
+    this.data.dirty = dirty;
+    this.save();
+  }
+  restoreRemote(progress: Progress, revision: number): void {
+    if (this.dirty) storage()?.setItem(this.key + ':backup', JSON.stringify(this.data));
+    this.restore({ ...progress, settings: this.settings, revision, dirty: false });
+    this.save();
   }
   /** Dev (spell gallery): keep every change in memory only, so a test run never touches the player's save. */
   readOnly = false;
   private save(): void {
-    if (!this.readOnly) try { storage()?.setItem(NS, JSON.stringify(this.data)); } catch { /* quota / private mode: keep in memory */ }
+    if (!this.readOnly) try { storage()?.setItem(this.key, JSON.stringify(this.data)); } catch { /* quota / private mode: keep in memory */ }
     for (const l of this.listeners) l();
   }
   onChange(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
@@ -84,14 +115,33 @@ class SaveStore {
   get codex(): CodexSave { return this.data.codex; }
 
   setSettings(patch: Partial<Settings>): Settings { this.data.settings = { ...this.data.settings, ...patch }; this.save(); return this.data.settings; }
-  updateMeta(fn: (m: MetaSave) => void): void { fn(this.data.meta); this.save(); }
-  updateCodex(fn: (c: CodexSave) => void): void { fn(this.data.codex); this.save(); }
+  updateMeta(fn: (m: MetaSave) => void): void { fn(this.data.meta); this.changed(); }
+  updateCodex(fn: (c: CodexSave) => void): void { fn(this.data.codex); this.changed(); }
+  private changed(): void {
+    if (this.key !== NS) this.data.dirty = true;
+    this.save();
+  }
+  /** 발견 처리와 지급을 한 번에 저장한다. 같은 도감에서 이미 해금한 항목은 제외한다. */
+  discoverReward(kind: 'spell' | 'reaction', id: string): boolean {
+    const { codex, meta } = this.data;
+    if (kind === 'spell') {
+      if (codex.spells[id] === 2) return false;
+      codex.spells[id] = 2;
+    } else {
+      codex.reactions ??= {};
+      if (codex.reactions[id]) return false;
+      codex.reactions[id] = 1;
+    }
+    meta.shards++;
+    this.changed();
+    return true;
+  }
   /** Mark a spell seen (1) or discovered (2); never downgrades. */
   discoverSpell(id: string, level: 1 | 2 = 2): void {
     if ((this.data.codex.spells[id] ?? 0) >= level) return;
     this.data.codex.spells[id] = level; this.save();
   }
-  reset(): void { this.data = defaults(); this.save(); }
+  reset(): void { this.data = { ...defaults(), revision: this.revision }; this.changed(); }
   /** Replace all data (sandbox / tests). Not persisted unless `persist`. */
   inject(d: Partial<Pick<SaveFile, 'meta' | 'codex' | 'settings'>>, persist = false): void {
     if (d.meta) this.data.meta = { ...this.data.meta, ...d.meta };

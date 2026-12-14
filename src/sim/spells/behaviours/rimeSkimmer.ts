@@ -21,7 +21,7 @@ import { applyStatus, statusColumns } from '../../statuses';
 import { queryCapsule, queryCircle } from '../../spatial';
 import { worldReaction } from '../../environment';
 import { Walk, walkAt } from '../../../world/types';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, capFx, rot, V, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
+import { CAST, shotAngle, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, capFx, rot, V, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const SPEED = 18, SEEK = 6, IDLE = 1.2, SEG = 1;
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
@@ -33,7 +33,7 @@ export const rimeSkimmer: SpellBehaviour = {
     const pl = ctx.player;
     const n = (p.skimmers ?? 2) + CAST.extra;
     for (let k = 0; k < n; k++) {
-      const a = n === 1 ? 0 : (k / (n - 1) - 0.5) * 0.42;
+      const a = shotAngle(k, 0.42);
       rot(t.dx, t.dz, a, V);
       spawnSkimmer(ctx, null, slot, pl.x + V.x * 0.6, pl.z + V.z * 0.6, V.x, V.z, p.passes ?? 10, 0, p.dmg);
     }
@@ -44,6 +44,7 @@ function spawnSkimmer(ctx: SimCtx, parent: FxRt | null, slot: Parameters<typeof 
   const s = { kind: 'rimeSkimmer', x, y: 0.3, z, dx, dz, radius: 0.5, life: 8, dmg, phase: 1 };
   const f = parent ? spawnChildFx(ctx, parent, s) : spawnSpellFx(ctx, slot!, s);
   if (!f) return;
+  f.n[11] = parent ? parent.n[11] : CAST.speed;
   f.data[0] = passes; f.data[1] = mini; f.targetId = -1; f.n[0] = 0; f.n[1] = x; f.n[2] = z; f.n[3] = -1; f.n[4] = 1;
 }
 
@@ -82,7 +83,7 @@ function pass(ctx: SimCtx, f: FxRt, i: number): void {
   f.n[3] = e.id[i];
   f.data[0]--;
   if (f.data[0] <= 0) {
-    if (f.params?.fork && f.data[1] === 0) for (let k = -1; k <= 1; k++) { rot(f.dx, f.dz, k * 0.7, V); spawnSkimmer(ctx, f, null, f.x, f.z, V.x, V.z, 4, 1, f.dmg * 0.6); }
+    if (!f.splitPower && f.params?.fork && f.data[1] === 0) for (let k = -1; k <= 1; k++) { rot(f.dx, f.dz, k * 0.7, V); spawnSkimmer(ctx, f, null, f.x, f.z, V.x, V.z, 4, 1, f.dmg * 0.6); }
     ctx.fx.kill(f);
   }
 }
@@ -105,7 +106,7 @@ registerSpellFx('rimeSkimmer', (ctx, f) => {
     if (d <= f.radius + e.radius[ti]) { f.targetId = -1; pass(ctx, f, ti); if (!f.alive) return; }
     else { f.dx = dx / d; f.dz = dz / d; }
   }
-  const st = SPEED * CAST.speed * ctx.dt;
+  const st = SPEED * f.n[11] * ctx.dt;
   const nx = f.x + f.dx * st, nz = f.z + f.dz * st;
   if (walkAt(ctx.world, nx, nz) !== Walk.Open) { ctx.fx.kill(f); return; }
   f.x = nx; f.z = nz;

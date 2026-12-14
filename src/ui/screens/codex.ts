@@ -1,3 +1,4 @@
+import { spellTraits } from '../../data/spellTraits';
 // Spell codex (base/evolution tree, fusion triangle), monster codex, records.
 import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, enemyName, elementName, characterName, has } from '../../i18n/index';
@@ -7,11 +8,11 @@ import { BASE_SPELL_BY_ELEMENT, EVOLUTIONS, FUSIONS, SPELLS } from '../../data/s
 import { ENEMY_TYPES } from '../../data/enemies';
 import type { EnemyFamily } from '../../data/defs';
 import { spellIcon, elementIcon, fusionIcon, evolutionIcon, uiIcon, enemySilhouette, familyIcon, roleIcon } from '../icons';
-import { backBtn, escBack, ledger } from './common';
+import { backBtn, escBack, ledger, navBtn } from './common';
 import type { ScreenFactory } from './types';
 import { reactionCodexView, installReactionTips } from '../reactionView';
 import { constellation } from './constellation';
-import { spellPreviewUrl } from '../art';
+import { enemyPortraitUrl, spellPreviewUrl } from '../art';
 
 type State = 'discovered' | 'hinted' | 'unknown';
 
@@ -54,6 +55,7 @@ export const spellCodexScreen: ScreenFactory = (ctx, params) => {
     detail.append(
       h('div', `cx-detail-ico ${state}`, { style: `--c:${c1};--c2:${c2}`, html: big }),
       h('div', 'cx-detail-tier caption latin', { text: t(`codex.tier.${cat.tier}`) }),
+      state === 'discovered' ? h('div', 'trait-list', { text: spellTraits(id).join(' · ') }) : '',
       h('div', 'cx-detail-name display gold-text', { text: state === 'discovered' ? spellName(id) : '???' }),
       h('div', 'divider'),
       h('div', 'cx-detail-els', null, ...(state === 'unknown' && cat.tier >= 3 ? [] : els.filter((e) => state === 'discovered' || cat.tier < 3 || hintEls.includes(e)))
@@ -192,12 +194,26 @@ export const spellCodexScreen: ScreenFactory = (ctx, params) => {
 function iconFor(id: string): string { return spellIcon(id); }
 
 // ── Monster codex ────────────────────────────────────────────────────────────────────────
-const FAMILIES: EnemyFamily[] = ['crystal', 'wisp', 'guardian', 'rift', 'construct', 'calamity'];
+const FAMILIES: EnemyFamily[] = ['crystal', 'wisp', 'guardian', 'rift', 'construct', 'calamity', 'collapse'];
+function monsterPortrait(id: string, cls: string): HTMLElement {
+  const frame = h('span', cls, { 'aria-hidden': true });
+  const fallback = () => { frame.innerHTML = enemySilhouette(id); };
+  const src = enemyPortraitUrl(id);
+  if (src) frame.append(h('img', '', { alt: '', draggable: 'false', onerror: fallback, src }));
+  else fallback();
+  return frame;
+}
+
 export const monsterCodexScreen: ScreenFactory = (ctx) => {
   const kills = saveStore.codex.enemies;
   const detail = h('div', 'cx-detail-content scroll');
   let total = 0, found = 0;
-  const show = (i: number) => {
+  let selected: HTMLButtonElement | undefined;
+  const show = (i: number, button: HTMLButtonElement) => {
+    if (button === selected) return;
+    selected?.removeAttribute('aria-current');
+    selected = button;
+    selected.setAttribute('aria-current', 'true');
     const d = ENEMY_TYPES[i];
     const k = kills[d.id] ?? 0;
     const knownE = k > 0;
@@ -209,7 +225,7 @@ export const monsterCodexScreen: ScreenFactory = (ctx) => {
       ...(list.length ? list.map(([e]) => h('span', 'el-chip', { style: `--c:${elUi(e)}`, html: elementIcon(e) }, elementName(e), h('span', 'mx-mark', { html: ico })))
         : [h('span', 'caption', { text: '—' })]));
     detail.append(
-      h('div', `mx-detail-sil${knownE ? '' : ' unknown'}`, { html: enemySilhouette(d.id) }),
+      monsterPortrait(d.id, `mx-detail-sil${knownE ? '' : ' unknown'}`),
       h('div', 'cx-detail-tier caption latin', { text: t(`family.${d.family}`) }),
       h('div', 'cx-detail-name display gold-text', { text: knownE ? enemyName(d.id) : '???' }),
       h('div', 'divider'),
@@ -222,7 +238,6 @@ export const monsterCodexScreen: ScreenFactory = (ctx) => {
         : h('div', 'cx-detail-desc', { text: t('codex.monsterUnknown') }));
   };
   const cols = h('div', 'mx-families');
-  let first: HTMLElement | null = null;
   for (const fam of FAMILIES) {
     const list = ENEMY_TYPES.filter((e) => e.family === fam);
     if (!list.length) continue;
@@ -233,12 +248,14 @@ export const monsterCodexScreen: ScreenFactory = (ctx) => {
       if (k > 0) found++;
       const b = h('button', `mx-tile${k > 0 ? '' : ' unknown'}${d.role === 'boss' ? ' boss' : ''}`, { 'data-nav': '', type: 'button' },
         h('span', 'mx-tile-frame'),
-        h('span', 'mx-tile-sil', { html: enemySilhouette(d.id) }),
+        monsterPortrait(d.id, 'mx-tile-sil'),
         h('span', 'mx-tile-name', { text: k > 0 ? enemyName(d.id) : '???' }),
         k > 0 ? h('span', 'mx-tile-kills num', { text: fmtNum(k) }) : null);
-      b.addEventListener('mouseenter', () => show(d.index));
-      b.addEventListener('focus', () => show(d.index));
-      if (!first) { first = b; b.setAttribute('data-autofocus', ''); show(d.index); }
+      const select = () => show(d.index, b);
+      b.addEventListener('mouseenter', select);
+      b.addEventListener('focus', select);
+      b.addEventListener('click', select);
+      if (!selected) { b.setAttribute('data-autofocus', ''); select(); }
       grid.append(b);
     }
     cols.append(h('div', 'mx-family', null,
@@ -289,7 +306,7 @@ export const recordsScreen: ScreenFactory = (ctx) => {
     h('div', 'rec-body scroll', null,
       h('div', 'rec-col', null, h('div', 'section-title', { text: t('records.unlocks') }), unlocks),
       h('div', 'rec-col', null, h('div', 'section-title', { text: t('records.history') }), hist)),
-    h('div', 'panel-footer', null, backBtn(ctx)));
+    h('div', 'panel-footer', null, backBtn(ctx), navBtn('명예의 전당', () => ctx.nav.show('rankings', undefined, true), 'btn btn-primary')));
   (p.querySelector('.back-btn') as HTMLElement)?.setAttribute('data-autofocus', '');
   const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
   return { el, onKey: escBack(ctx) };

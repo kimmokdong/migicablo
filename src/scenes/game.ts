@@ -1,3 +1,4 @@
+import { ImpactEffects } from '../render/impactEffects';
 // 타이틀 → 성역 → 차원의 문 → 난이도 → 세계 관측 → 전투 → 성역
 // Dev shortcuts: &run=1 (skip menus) &seed= &world=gen|arena|art &auto=1 (auto-pick offers) &god=1 &nospawn=1 &fxdebug=1 &mute=1
 import * as THREE from 'three';
@@ -10,6 +11,7 @@ import { PickupRenderer } from '../render/pickups';
 import { FxDebug } from '../render/fxDebug';
 import { CameraRig } from '../render/camera';
 import { WeatherFx } from '../render/weather';
+import { BossEffects } from '../render/bossEffects';
 import { AimReticle } from '../render/aimReticle';
 import { graphicsMode } from '../core/graphics';
 import { GU } from '../render/globals';
@@ -25,7 +27,8 @@ import { ENEMY_TYPES } from '../data/enemies';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
 import { createSim } from '../sim/sim';
 import { saveStore } from '../ui/saveStore';
-import { SIM_DT, type InputState, type SimApi, type SimEvent } from '../sim/api';
+import { connectCloud, cloud, beginRun, leaveRun } from '../ui/cloud';
+import { nearestPoiIndex, SIM_DT, type InputState, type SimApi, type SimEvent } from '../sim/api';
 import { makeArenaWorld } from '../world/testWorld';
 import { makeArtWorld } from '../world/artWorld';
 import { heightAt, type WorldData } from '../world/types';
@@ -43,6 +46,8 @@ const mark = (key: string, t0: number): number => { const t = performance.now();
 class Stage {
   readonly rig: CameraRig; readonly enemies: EnemyRenderer; readonly player: PlayerView; readonly pickups = new PickupRenderer();
   readonly vfx: VfxSystem; readonly weather: WeatherFx; readonly fxDebug: FxDebug | null = null;
+  readonly impacts=new ImpactEffects((x,z)=>this.vfx.ground(x,z));
+  readonly bossFx = new BossEffects((x,z) => this.vfx.ground(x,z));
   readonly reticle = new AimReticle();
   world: WorldData | null = null; view: WorldView | null = null;
   shakeScale = 1; flashScale = 1;
@@ -55,6 +60,7 @@ class Stage {
     this.weather = new WeatherFx(engine);
     this.vfx = new VfxSystem(engine, { heightAt: (x, z) => (this.world ? heightAt(this.world, x, z) : 0), rig: this.rig });
     registerAllVfx(this.vfx);
+    this.vfx.root.add(this.impacts.root, this.bossFx.root);
     engine.scene.add(this.enemies.group, this.player.root, this.pickups.group, this.reticle.group);
     if (params.get('fxdebug')) { this.fxDebug = new FxDebug(); engine.scene.add(this.fxDebug.group); }
   }
@@ -66,7 +72,7 @@ class Stage {
     const env = world.environment;
     this.engine.setTimeOfDay(env.timeOfDay); this.weather.syncBase(); this.weather.set(env.weather, env.windDir, env.windStrength, true);
     this.audio?.setEnvironment({ timeOfDay: env.timeOfDay, weather: env.weather, windStrength: env.windStrength });
-    this.vfx.reset(0);
+    this.vfx.reset(0); this.bossFx.reset(); this.impacts.reset();this.enemies.resetHits();
   }
   shake(a: number): void { this.rig.addShake(a * this.shakeScale); }
   flash(color: number, a: number): void { this.engine.flash(color, a * this.flashScale); }
@@ -86,9 +92,13 @@ class Run {
   mouse: { x: number; y: number } | null = null;
   private ray = new THREE.Raycaster(); private ndc = new THREE.Vector2(); private aim = new THREE.Vector3(); private hasAim = false;
   private padAim = false;
+  get mouseGround() { return this.hasAim && !this.padAim && !this.pilot ? this.aim : null; }
+  mouseMoved(): void { this.padAim = false; }
   /** slot whose button was pressed last (drives the reticle's area ring / aim line) and its fade 1→0 */
   focusSlot = 0; focusT = 0;
   /** a number key was pressed on a slot position that is not an auto slot (the HUD shows why nothing happened) */
+  private coreApproved = false;
+  onCore: ((reply: (yes: boolean) => void) => void) | null = null;
   onAutoDenied: ((slot: number) => void) | null = null;
 
   constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2; chooseStarter: boolean }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
@@ -188,25 +198,28 @@ class Run {
    *  A slot whose button is held, or a channel that is running, keeps its reticle fully visible. */
   private updateReticle(dt: number): void {
     const st = this.stage, p = this.sim.player;
-    const sp = p.spells[this.focusSlot] ?? p.spells[0];
+    const slot = p.spells[this.focusSlot];
+    // 대기 중에는 사거리 제한도 풀어 실제 마우스 위치에 커서만 남긴다.
+    const sp = slot && (slot.cooldown <= 0 || (slot.active ?? 0) > 0) ? slot : undefined;
     const held = sp && (((this.input.cast ?? 0) >> this.focusSlot) & 1) === 1;
-    const running = sp?.input === 'channel' && (sp.active ?? 0) > 0;
-    this.focusT = held || running ? 1 : Math.max(0, this.focusT - dt / 1.6);
+    const running = (sp?.active ?? 0) > 0;
+    this.focusT = !sp ? 0 : held || running ? 1 : Math.max(0, this.focusT - dt / 1.6);
     const aim = sp?.aim ?? 'direction', range = sp?.range ?? 0, shape = sp?.shape ?? 'line';
     let x = this.aim.x, z = this.aim.z;
-    if (aim === 'point' && range > 0) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d > range) { x = p.x + (dx / d) * range; z = p.z + (dz / d) * range; } }
+    if (this.focusT > 0 && aim === 'point' && range > 0) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); if (d > range) { x = p.x + (dx / d) * range; z = p.z + (dz / d) * range; } }
     const y = heightAt(this.world, x, z);
     const el = sp?.elements[0];
     st.reticle.update(dt, {
-      visible: this.hasAim && !this.paused && !this.ended && !this.pilot, x, y: Number.isFinite(y) ? y : p.y, z, px: p.x, py: p.y, pz: p.z,
+      visible: this.hasAim && !this.paused && !this.ended && !this.pilot && !this.sim.pendingOffer, x, y: Number.isFinite(y) ? y : p.y, z, px: p.x, py: p.y, pz: p.z,
       aoe: sp && aim === 'point' ? (sp.aoe ?? 0) : 0,
       line: sp && aim === 'direction' ? (range || 14) : 0,
       lineWidth: shape === 'beam' ? 1.2 : shape === 'cone' ? 3 : 0.5,
-      around: sp && aim === 'none' ? Math.max(1.5, range) : 0,
+      around: running && aim === 'none' ? Math.max(1.5, range) : 0,
       focus: this.focusT, color: el ? ELEMENTS[el].core : 0xffffff,
     });
   }
 
+  private heavyAt=-10;
   private onEvents(ev: SimEvent[]): void {
     const st = this.stage; const p = this.sim.player;
     for (const e of ev) {
@@ -216,6 +229,16 @@ class Run {
           if (e.manualSlot !== undefined) { this.focusSlot = e.manualSlot; this.focusT = 1; }
           if (this.castAnimT <= 0) { st.player.play(e.tier >= 1 ? 'CastBig' : 'Cast'); this.castAnimT = e.tier >= 1 ? 1.4 : 0.7; }
           break;
+        case 'hit': {
+          if(e.flags&8)break;
+          st.enemies.recoil(e.enemy,e.dx??0,e.dz??0,e.amount);
+          if(e.amount>=170 && this.sim.time-this.heavyAt>.28 && Math.hypot(e.x-p.x,e.z-p.z)<14){
+            this.heavyAt=this.sim.time;
+            const amount=Math.min(.22,.045+Math.sqrt(e.amount)*.005);
+            st.shake(amount);
+          }
+          break;
+        }
         case 'dash': st.player.play('Dash', 0.04); break;
         case 'playerHit': st.player.play('Hit', 0.04); st.shake(0.3); st.engine.grade.u('uHurt').value = 0.6 * st.flashScale; break;
         case 'burst': {
@@ -232,7 +255,7 @@ class Run {
             st.flash(0xffffff, 0.1); st.shake(0.5); st.player.play('CastBig');
           }
           break;
-        case 'boss': if (e.stage === 'defeated') { this.hitStop = 0.25; st.flash(0xffffff, 0.8); } else st.shake(0.6); break;
+        case 'boss': if (e.stage === 'defeated') { this.hitStop = 0.31; st.flash(0xffedc7, 0.4); st.shake(.65); } else st.shake(0.6); break;
         case 'runEnd': if (!this.ended) { this.ended = true; st.player.play(e.victory ? 'Victory' : 'Death', 0.1); } break;
       }
     }
@@ -254,6 +277,15 @@ class Run {
         this.edges.dash = this.edges.interact = false;
         if (this.tapBits) { this.input.cast = (this.input.cast ?? 0) | this.tapBits; this.tapBits = 0; }
         if (this.pilot) this.pilot.input(sim, this.input);
+        if (this.input.interact && !this.pilot && !this.coreApproved && this.onCore && sim.coreOpen && !sim.bossActive) {
+          const views = sim.poiViews?.() ?? [], v = views[nearestPoiIndex(views,p.x,p.z)];
+          if (v?.kind === 'core' && v.usable) {
+            this.paused = true; this.acc = 0; this.tapBits = 0;
+            this.onCore(yes => { this.paused = false; this.coreApproved = this.edges.interact = yes; });
+            break;
+          }
+        }
+        this.coreApproved = false;
         sim.step(this.input); this.acc -= SIM_DT; steps++;
         if (sim.pendingOffer) { this.acc = 0; break; }
       }
@@ -267,16 +299,26 @@ class Run {
     const maxSpeed = CHARACTERS[sim.config.characterId]?.moveSpeed ?? 6.5;
     st.player.update(dt, p.x, p.y, p.z, p.yaw, Math.hypot(p.vx, p.vz) / maxSpeed);
     GU.uPlayerPos.value.set(p.x, p.y, p.z);
-    st.enemies.sync(sim.enemies); st.pickups.sync(sim.pickups); st.fxDebug?.sync(sim.fx);
+    st.enemies.sync(sim.enemies, st.bossFx.custom(sim)); st.pickups.sync(sim.pickups); st.fxDebug?.sync(sim.fx);
     this.updateReticle(dtReal);
     tp = mark('sync', tp);
+    st.impacts.update(this.paused?0:dt,sim,events,st.flashScale);
+    st.bossFx.update(dt,sim,events);
     st.vfx.setFocus(p.x, p.y, p.z); st.vfx.sync(sim.fx, events, sim.enemies); st.vfx.update(dt); st.vfx.budget.reportFrame(dtReal);
     // POI beacons: an empty crucible / a locked core show dimmed (the sim caches its views; a few POIs per frame)
     const poiViews = sim.poiViews?.();
     if (poiViews) st.vfx.beacons.setViews(poiViews);
     tp = mark('vfx', tp);
-    st.rig.zoomBoost = sim.bossActive ? 6 : Math.min(5, sim.enemies.count / 90);
-    st.rig.update(dtReal, p.x, p.y, p.z, p.vx, p.vz);
+    const boss=sim.bossArena;
+    const dx=boss?sim.enemies.x[boss.hint]-p.x:0,dz=boss?sim.enemies.z[boss.hint]-p.z:0;
+    const distance=Math.hypot(dx,dz);
+    // 보스가 화면 위로 멀어질 때 왕관·날개가 HUD에 가리지 않게 한다. 수동 휠 거리는 보존한다.
+    const lean=Math.min(.41,4.4/Math.max(distance,.01)), lead=boss ? .48 : 1;
+    const grasp=boss?.strike?.id==='voidClasp'?boss.strike:null;
+    const wide=grasp?.blend ?? 0;
+    const handX=grasp?grasp.tx-p.x:0,handZ=grasp?grasp.tz-p.z:0;
+    st.rig.zoomBoost = boss ? 6+distance*.29+Math.max(0,distance-8)*.65+wide*3 : Math.min(5, sim.enemies.count / 90);
+    st.rig.update(dtReal,p.x+dx*lean+handX*.24*wide,p.y+(boss ? 1.2 : 0),p.z+dz*lean+handZ*.24*wide,p.vx*lead,p.vz*lead);
     st.engine.focus.set(p.x, p.y, p.z);
     const hurt = st.engine.grade.u('uHurt');
     hurt.value = Math.max(p.alive && p.hp / p.maxHp < 0.3 ? (0.16 + 0.06 * Math.sin(performance.now() * 0.006)) * st.flashScale : 0, hurt.value - dtReal * 2.2);
@@ -311,6 +353,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   const gallery = __DEV_TOOLS__ && !!opts.gallery;
   if (gallery) saveStore.readOnly = true;      // gallery runs never write the save (last seed, codex, run records)
   const dev = DEV_TOOLS && (!!params.get('dev') || gallery);
+  if (!dev && !['run','world','auto','bot','god','nospawn','speed'].some(k => params.has(k))) await connectCloud();
   /** spell gallery per-frame hook: after the run stepped, before the UI sees its events / offer */
   let galleryFrame: ((events: SimEvent[], dt: number) => void) | null = null;
   let run: Run | null = null; let home: Sanctuary | undefined; let busy = false;
@@ -348,6 +391,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
         gallery ? { invincible: true, noSpawn: true } : dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
       audio?.setRun(run.sim);
       audio?.setMusicState('exploration', 0.2);
+      run.onCore = reply => { keys.clear(); ui.askCore(reply); };
       run.onAutoDenied = (slot) => ui.hud.autoDenied(slot);
       aimFromCursor();   // the cursor may not move before the first cast
       await Promise.all(texturesPending);
@@ -357,6 +401,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       prepareTextures(engine.renderer);
       try { await engine.prepareScene(); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
       await attachBot(run);
+      beginRun(world.seed, o.difficulty);
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
       if (quickStart) { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
       if (DEV_TOOLS) Object.assign((window as any).__dev, { sim: run.sim, world, run });
@@ -364,6 +409,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   };
   const goHome = (returning = true): void => {
     ui.unbindRun(); run = null; keys.clear();
+    leaveRun();
     stage.view?.dispose(); stage.view = null; stage.world = null;
     stage.vfx.reset(0);
     stage.vfx.root.visible = stage.reticle.group.visible = false;
@@ -383,7 +429,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     // 효과음 슬라이더로 메뉴음과 환경음도 조절한다. 기본값 0.8에서 환경음은 기존 0.7을 유지한다.
     audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume,
       ui: s.sfxVolume, ambience: s.sfxVolume * (0.7 / 0.8) });
-    stage.shakeScale = s.screenShake; stage.flashScale = s.flashReduction ? 0.3 : 1;
+    stage.shakeScale = s.screenShake; stage.flashScale = stage.bossFx.flashScale = s.flashReduction ? 0.3 : 1;
     setBindings(s.keys);
     ui.hud.slotKeys = BIND.slots.map(keyLabel); ui.hud.dashKey = keyLabel(BIND.dash[0]); ui.hud.interactKey = keyLabel(BIND.interact[0]); ui.hud.refreshKeys();
   };
@@ -452,9 +498,11 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   };
   // mouse: cursor = aim point, buttons = spell slots (codes 'Mouse0' / 'Mouse2'); clicks on UI controls are left to the UI
   const onUi = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('button, input, select, a, [data-ui-click]');
-  const cursor = { x: 0, y: 0, seen: false };
+  const cursor = { x: 0, y: 0, seen: false, overUi: false };
   const aimFromCursor = (): void => { if (run && cursor.seen) run.mouse = { x: (cursor.x / innerWidth) * 2 - 1, y: -(cursor.y / innerHeight) * 2 + 1 }; };
   const mm = (e: MouseEvent) => {
+    cursor.overUi = onUi(e) || !!(e.target as Element)?.closest?.('[data-tip], .hud-map');
+    run?.mouseMoved();
     cursor.x = e.clientX; cursor.y = e.clientY; cursor.seen = true; aimFromCursor();
     // a button released outside the window never sends mouseup: drop it as soon as the cursor reports it is up
     if (!(e.buttons & 1)) keys.delete('Mouse0'); if (!(e.buttons & 2)) keys.delete('Mouse2'); if (!(e.buttons & 4)) keys.delete('Mouse1');
@@ -468,6 +516,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   };
   const mu = (e: MouseEvent) => keys.delete('Mouse' + e.button);
   const cm = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('input, textarea')) e.preventDefault(); };
+  const leave = () => { cursor.seen = false; ui.hud.rx.clearGround(); };
+  document.addEventListener('mouseleave', leave);
   addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
   addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true }); addEventListener('resize', aimFromCursor);
 
@@ -507,7 +557,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   else {
     home = new Sanctuary(engine, assets, stage.player);
     await home.view.ready;
-    goHome(false);
+    goHome(cloud.openAfterLogin);
+    if (cloud.openAfterLogin) ui.setScreen('rankings', { account:true }, true);
   }
   if (__DEV_TOOLS__ && gallery) {
     const { installGallery } = await import('../ui/gallery/gallery');
@@ -539,9 +590,13 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       let tp = performance.now();
       stage.view?.update(dt, run?.sim); stage.weather.update(dt);
       audio?.update(dt); tp = mark('misc', tp);
+      const ground = aiming && run && cursor.seen && !cursor.overUi && ui.screen === 'hud' ? run.mouseGround : null;
+      if (ground && run && !run.sim.pendingOffer) ui.hud.rx.groundAt(ground.x, ground.z, run.sim.fx, stage.vfx.reactionMarks, stage.vfx.time);
+      else ui.hud.rx.clearGround();
       ui.update(dt); mark('ui', tp);
     },
     dispose() {
+      document.removeEventListener('mouseleave', leave);
       removeEventListener('mousemove', mm); removeEventListener('mousedown', md); removeEventListener('mouseup', mu); removeEventListener('contextmenu', cm);
       removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); removeEventListener('wheel', wheel);
       ui.dispose(); stage.view?.dispose(); home?.dispose();

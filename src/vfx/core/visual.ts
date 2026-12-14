@@ -18,6 +18,7 @@ import type { LightningBolt } from './lightning';
 export class FxState {
   id = 0; kind = ''; spellId = ''; elements: ElementId[] = []; level = 1; tier: 0 | 1 | 2 | 3 | 4 = 0;
   x = 0; y = 0; z = 0; dx = 0; dz = 1; radius = 1; length = 0; age = 0; life = Infinity; power = 1; phase = 0; seed = 0;
+  thickness = 1;
   hostile = false; data = new Float32Array(64); dataLen = 0;
   /** world velocity estimated from position changes (m/s) */
   vx = 0; vz = 0; vy = 0;
@@ -26,7 +27,7 @@ export class FxState {
     else { this.vx = this.vy = this.vz = 0; }
     this.id = e.id; this.kind = e.kind; this.spellId = e.spellId; this.elements = e.elements; this.level = e.level; this.tier = e.tier;
     this.x = e.x; this.y = e.y; this.z = e.z; this.dx = e.dx; this.dz = e.dz; this.radius = e.radius; this.length = e.length;
-    this.age = e.age; this.life = e.life; this.power = e.power; this.phase = e.phase; this.seed = e.seed; this.hostile = e.hostile;
+    this.age = e.age; this.life = e.life; this.power = e.power; this.phase = e.phase; this.seed = e.seed; this.thickness = e.thickness ?? 1; this.hostile = e.hostile;
     const n = e.data?.length ?? 0;
     if (n > this.data.length) this.data = new Float32Array(n);
     if (n) this.data.set(e.data);

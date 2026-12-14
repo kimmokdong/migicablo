@@ -206,20 +206,19 @@ function glowEnemy(id: number, idx: number, t: number): void { const k = id & 81
 const scaleOf = (count: number): number => 1 + 0.5 * Math.log2(Math.max(1, count));
 
 // ---- capped ground marks ------------------------------------------------------------------------------------------
-const MARK_CAP = 6, MARK_LIFE = 3.5;
-const markX = new Float32Array(MARK_CAP), markZ = new Float32Array(MARK_CAP), markR = new Float32Array(MARK_CAP), markT = new Float32Array(MARK_CAP).fill(-1e9);
+const MARK_LIFE = 3.5;
 const enum Mark { Scorch, IcePuddle, Frost, Mud, Cracks }
 const CRACK_GRAV: RGB = [0.6, 0.5, 1.3];
-function groundMark(sys: VfxSystem, kind: Mark, x: number, z: number, r: number, crackRamp: number = RAMP.gravity, crackCol: RGB = CRACK_GRAV): void {
+function groundMark(sys: VfxSystem, id: string, kind: Mark, x: number, z: number, r: number, crackRamp: number = RAMP.gravity, crackCol: RGB = CRACK_GRAV): void {
   // never stack two marks: refresh nothing if one alive overlaps; otherwise take a free (expired) slot or skip
-  let slot = -1;
-  for (let i = 0; i < MARK_CAP; i++) {
-    const alive = sys.time - markT[i] < MARK_LIFE;
-    if (alive && Math.hypot(x - markX[i], z - markZ[i]) < (r + markR[i]) * 0.6) return;
-    if (!alive && slot < 0) slot = i;
+  let slot;
+  for (const m of sys.reactionMarks) {
+    if (sys.time >= m.until) { slot ??= m; continue; }
+    if (Math.hypot(x - m.x, z - m.z) < (r + m.radius) * 0.6) return;
   }
-  if (slot < 0) return;
-  markX[slot] = x; markZ[slot] = z; markR[slot] = r; markT[slot] = sys.time;
+  if (!slot) return;
+  slot.id = id; slot.x = x; slot.z = z; slot.radius = r;
+  slot.until = sys.time + (kind === Mark.Cracks ? 1.6 : MARK_LIFE);
   const rot = sys.rng.next() * TAU, seed = sys.rng.next() * 10;
   if (kind === Mark.Scorch) {
     const d = sys.decals.alloc(DecalType.Scorch); d.x = x; d.z = z; d.size(r); d.rot = rot; d.seed = seed;
@@ -265,8 +264,18 @@ export class ReactionBurst extends OneShotVisual {
 
   /** pick the nearest (count − 1) enemies inside the radius (they went off with the struck one) */
   struck = -1;
-  gather(sys: VfxSystem): void {
+  gather(sys: VfxSystem, targets?: readonly number[]): void {
     this.nt = 0; this.struck = -1;
+    if(targets?.length) {
+      this.struck=targets[0];
+      for(let j=4;j<targets.length && this.nt<MAXT;j+=4){
+        const k=this.nt++,o=k*4;
+        this.tid[k]=targets[j];
+        this.tp[o]=targets[j+1];this.tp[o+1]=targets[j+2];this.tp[o+2]=targets[j+3];
+        this.tp[o+3]=.03+.022*Math.hypot(targets[j+1]-this.x,targets[j+3]-this.z);
+      }
+      return;
+    }
     const e = sys.enemies; const want = Math.min(MAXT, this.count - 1);
     if (e) { let bd = 1.6; for (let i = 0; i < e.count; i++) { if (e.state[i] === 2) continue; const d = Math.hypot(e.x[i] - this.x, e.z[i] - this.z); if (d < bd) { bd = d; this.struck = e.id[i]; } } }
     if (!e || want <= 0) return;
@@ -307,13 +316,13 @@ export class ReactionBurst extends OneShotVisual {
         // hard outward shards, a dry crack star, ice-white cracks on the ground — no glow dome, no fog
         em.size = Math.min(4.2, 2.6 * Math.sqrt(S)); P.point(CRACK_STAR, 1, em); em.size = 1;
         P.ring(SHARD_HARD, 20 + 6 * S, em, 0.4, 1, 0.12, 0, 0.3); P.sphere(SHARD_REST, 6 + 2 * S, em, 0.4, 0.2);
-        groundMark(sys, Mark.Cracks, x, z, Math.min(5, R * 0.6 + S * 0.6), RAMP.ice, [0.9, 1.3, 1.8]);
+        groundMark(sys, k, Mark.Cracks, x, z, Math.min(5, R * 0.6 + S * 0.6), RAMP.ice, [0.9, 1.3, 1.8]);
         break;
       }
       case 'toxicDetonation': {
-        em.size = Math.min(4.5, 4.4 * Math.sqrt(S)); P.point(TOX_BLOOM, 1, em); em.size = Math.min(4.5, 3.4 * Math.sqrt(S)); P.point(TOX_FLASH, 1, em);
+        em.size = Math.min(4.5, 4.4 * Math.sqrt(S)); P.point(TOX_BLOOM, 1, em); em.size = Math.min(3.25, 2.35 * Math.sqrt(S)); P.point(TOX_FLASH, 1, em);
         em.size = 1; P.sphere(TOX_BLOB, 10 + 4 * S, em, 0.3, 0.5); P.sphere(TOX_SMOKE, 3 + 2 * S, em, R * 0.3, 0.2);
-        groundMark(sys, Mark.Scorch, x, z, Math.min(4.5, R * 0.55 + S * 0.4));
+        groundMark(sys, k, Mark.Scorch, x, z, Math.min(4.5, R * 0.55 + S * 0.4));
         break;
       }
       case 'conductiveSurge': {
@@ -324,15 +333,15 @@ export class ReactionBurst extends OneShotVisual {
           const x1 = x + Math.cos(a) * r1, z1 = z + Math.sin(a) * r1;
           sys.boltFromPool().strike(x, gy + 0.08, z, x1, sys.ground(x1, z1) + 0.08, z1, sys.time, 0.2, this.rng.next() * 100, SURGE_ARC, 2);
         }
-        glow(sys, x, z, reach, [0.12, 0.18, 0.6], 0.6);
+        glow(sys, x, z, reach, [0.12, 0.18, 0.6], 0.34);
         break;
       }
       case 'flashFreeze': {
         // a frost shell snaps inward onto the struck body (ice statue) + a dense cold fog rolls over the ground
         em.size = 1; P.ring(SNAP_IN, 16, em, 2.2, -1, 0, 0, 0.2); P.point(ICE_SHELL, 1, em);
-        em.at(x, gy + 0.35, z); em.size = Math.min(1.8, 1 + 0.2 * S); P.disc(COLD_FOG, 6 + 3 * S, em, reach * 0.7, 0.6); em.size = 1;
+        em.at(x, gy + 0.35, z); em.size = Math.min(1.45, 1 + 0.12 * S); P.disc(COLD_FOG, 4 + 2 * S, em, reach * 0.7, 0.6); em.size = 1;
         ring(sys, x, z, reach * 0.8, [0.2, 0.85, 1.1], 1.6, 0.22, 0.25);
-        groundMark(sys, Mark.IcePuddle, x, z, Math.min(5, R * 0.75 + S * 0.5));
+        groundMark(sys, k, Mark.IcePuddle, x, z, Math.min(5, R * 0.75 + S * 0.5));
         break;
       }
       case 'steamBurst': {
@@ -351,7 +360,7 @@ export class ReactionBurst extends OneShotVisual {
         em.size = Math.min(4.5, 3.4 * Math.sqrt(S)); P.point(GRAV_FLASH, 1, em);
         em.at(x, gy + 0.2, z); em.size = 1; P.ring(DUST, 8 + 3 * S, em, 0.6, 1, 0.1); P.sphere(ROCK, 6 + 2 * S, em, 0.3, 0.6);
         ring(sys, x, z, reach * 0.75, [0.45, 0.35, 1.3], 2.2, 0.3, 0.22);
-        groundMark(sys, Mark.Cracks, x, z, Math.min(5, R * 0.7 + S * 0.5));
+        groundMark(sys, k, Mark.Cracks, x, z, Math.min(5, R * 0.7 + S * 0.5));
         if (sys.budget.allow(1)) sys.screen.shock(x, gy + 0.1, z, reach * 1.2, 0.05, 0.45);
         break;
       }
@@ -364,13 +373,13 @@ export class ReactionBurst extends OneShotVisual {
           const x1 = x + Math.cos(a) * r1, z1 = z + Math.sin(a) * r1;
           sys.boltFromPool().strike(x, y, z, x1, sys.ground(x1, z1) + 0.1, z1, sys.time, 0.16, this.rng.next() * 100, OVR_ARC, 2);
         }
-        groundMark(sys, Mark.Scorch, x, z, Math.min(4, R * 0.5 + S * 0.4));
+        groundMark(sys, k, Mark.Scorch, x, z, Math.min(4, R * 0.5 + S * 0.4));
         break;
       }
       case 'mudRoot': {
         em.at(x, gy + 0.1, z); em.size = 2.8 + 0.5 * S; P.point(MUD_CROWN, 1, em); em.size = 1;
         P.ring(MUD, 18 + 6 * S, em, 0.4, 1, 0.9); P.ring(DUST, 3 + S, em, 0.5, 1, 0.1);
-        groundMark(sys, Mark.Mud, x, z, Math.min(5.5, reach * 0.8 + 0.5));
+        groundMark(sys, k, Mark.Mud, x, z, Math.min(5.5, reach * 0.8 + 0.5));
         break;
       }
       case 'refraction': {
@@ -422,7 +431,7 @@ export class ReactionBurst extends OneShotVisual {
         // the pulled enemy is crushed by the earth: rocks thrown up high, a dust ring, cracks
         em.at(x, gy + 0.2, z); em.size = 1.4; P.sphere(ROCK, 18, em, 0.4, 1.6); em.size = 1.2; P.ring(DUST, 8, em, 0.5, 1, 0.1); em.size = 1;
         ring(sys, x, z, 2.6, [0.85, 0.6, 0.3], 1.8, 0.35, 0.2);
-        groundMark(sys, Mark.Cracks, x, z, 2.2);
+        groundMark(sys, k, Mark.Cracks, x, z, 2.2);
         break;
       }
       case 'wildfire': {
@@ -465,7 +474,7 @@ export class ReactionBurst extends OneShotVisual {
     const sg = SIG[k];
     if (sg) {
       em.reset(); em.groundY = gy; em.at(x, gy + 1.3, z);
-      em.size = Math.min(2.6, 1 + 0.35 * S); P.sphere(sg.cloud, 3 + Math.round(S), em, 0.5, 0.3);
+      em.size = Math.min(2.15, 1 + 0.26 * S); P.sphere(sg.cloud, 3 + Math.round(S), em, 0.5, 0.3);
       em.size = 1; P.sphere(sg.after, 2 + Math.round(S), em, 0.6, 0.2);
       // single-target modifiers (no crowd): a short coloured column over the one enemy + more lingering wisps, so a
       // reaction that carries no burst damage still has its own clear cue
@@ -591,7 +600,7 @@ export function registerReactions(sys: VfxSystem): void {
     v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = 1; v.seed = s.rng.next();
     if (ev.kind === 'wardBreak') { const [a, b] = wardColours(s.bands.lastWardNear(s.enemies, ev.x, ev.z)); v.wardA = a; v.wardB = b; }
     else if (ev.kind === 'barrierBreak') { v.wardA = [1.3, 1.1, 0.5]; v.wardB = [1.0, 0.95, 0.8]; }
-    v.gather(s);
+    v.gather(s,ev.targets);
     v.start();
   };
   for (const k of Object.keys(LOOK)) sys.on('reaction', k, on);

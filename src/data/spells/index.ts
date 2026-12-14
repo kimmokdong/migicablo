@@ -27,17 +27,19 @@ export const AUTO_COOLDOWNS: Record<string, number[]> = Object.fromEntries(ALL_A
 
 // 단독 전투 6종과 마법 두 개의 조합 화력을 비교했다. 제어율과 피격 감소가 높은 마법은 낮은 화력을 허용한다.
 const POWER_BALANCE: Readonly<Record<string, number>> = {
+  // 제어와 보스·다수전의 역할을 보존하면서 단독 화력의 극단값만 완화한다.
+  frostLances: 1.06, sanctumPrisms: 0.95, steamGeyser: 0.84, rimeSkimmer: 1.09,
   // 기본
   fireball: 0.92, chainLightning: 0.95, miasma: 0.91, galeBlades: 0.92, stoneSpires: 1.08,
   umbralField: 0.96, gravityWell: 1.15,
   // 진화
-  hellfire: 0.98, greatTsunami: 1.04, arcLash: 1.13, plagueSpores: 1.05, eyeOfStorm: 0.92,
+  hellfire: 0.98, greatTsunami: 1.10, arcLash: 1.13, plagueSpores: 1.05, eyeOfStorm: 0.87,
   singularity: 0.82,
   // 융합
-  stormDeluge: 0.75, plasmaOrb: 0.81, steamGeyser: 0.90, rainbowLens: 0.94, solarFocus: 0.94,
+  stormDeluge: 0.75, plasmaOrb: 0.81, rainbowLens: 0.94, solarFocus: 0.94,
   blazingBile: 0.95, plagueFlood: 0.97, thermalShock: 0.97, venomHurricane: 1.07,
   artificialSun: 0.75, crystalConductor: 0.82, duneWake: 0.75, telluricSurge: 0.89,
-  thunderDiscs: 0.86, graveGrasp: 0.78, whiteout: 1.12, emSingularity: 1.10, crystalGlacier: 1.08,
+  thunderDiscs: 0.86, graveGrasp: 0.78, whiteout: 1.12, emSingularity: 1.10, crystalGlacier: 0.94,
   eventHorizon: 1.15, frozenTide: 1.14, abyssGate: 1.07, toxicRadiance: 1.15, wailingGale: 1.11,
   blackFlame: 1.09, stasisHex: 1.03, tidalLock: 1.03, sanctuaryMonolith: 1.03, plagueThralls: 1.15,
   meteorFall: 1.09, eclipse: 0.85, auroraVeil: 0.96,

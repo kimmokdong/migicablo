@@ -41,7 +41,10 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
   if (fell && !(flags & EF.Floating)) { x = e.safeX[i]; z = e.safeZ[i]; }
   if (fell) e.flags[i] |= EF.Falling;
 
-  ctx.events.push({ t: 'kill', enemyType: e.type[i], x: e.x[i], y: e.y[i], z: e.z[i], element: killEl, elite, radius: e.radius[i] });
+  // 상태가 사라지거나 여러 적이 같은 자리에 쓰러져도 정확한 대상의 사망 연출을 보낸다.
+  const frozen=e.frozenT[i]>0;
+  const deathElement=frozen?'ice':e.shockT[i]>0?'lightning':e.burnT[i]>0?'fire':e.poisonN[i]>0?'poison':e.curseT[i]>0?'dark':killEl;
+  ctx.events.push({ t: 'kill', enemy:e.id[i], frozen, deathElement, enemyType: e.type[i], x: e.x[i], y: e.y[i], z: e.z[i], element: killEl, elite, radius: e.radius[i] });
   const st = ctx.stats;
   st.kills++;
   st.killsByFamily[def.family] = (st.killsByFamily[def.family] ?? 0) + 1;
@@ -51,7 +54,7 @@ export function killEnemy(ctx: SimCtx, i: number, element: ElementId | null, opt
   if (!opts?.noDrop && !(flags & EF.NoXp)) {
     if (e.xp[i] > 0) spawnPickup(ctx, elite ? PickupKind.XpBig : PickupKind.Xp, x, z, e.xp[i]);
     if (loot.chance(LOOT.healChance)) spawnPickup(ctx, PickupKind.Heal, x + 0.4, z, LOOT.healFraction);
-    if (elite === 1 || elite === 2) {
+    if (elite === 2 || (elite === 1 && loot.chance(0.5))) {
       spawnPickup(ctx, PickupKind.Shard, x, z + 0.4, elite === 2 ? LOOT.wardenShards : LOOT.eliteShards);
     }
   }

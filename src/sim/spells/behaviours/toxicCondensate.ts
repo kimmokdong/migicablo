@@ -31,7 +31,7 @@ const QC = new Int32Array(512);
 export const toxicCondensate: SpellBehaviour = {
   kind: 'toxicCondensate',
   cast(ctx, slot, p, t) {
-    const f = spawnSpellFx(ctx, slot, { kind: 'condenser', x: t.x, y: 0.3, z: t.z, radius: 6 * CAST.area, length: ctx.env?.weather === 'gale' ? 14 : 10, life: (p.life ?? 2.5) * CAST.dur, dmg: p.dmg, phase: 1 });
+    const f = spawnSpellFx(ctx, slot, { kind: 'condenser', x: t.x, y: 0.3, z: t.z, radius: 6 * Math.sqrt(CAST.area), length: ctx.env?.weather === 'gale' ? 14 : 10, life: (p.life ?? 2.5) * CAST.dur, dmg: p.dmg, phase: 1 });
     if (f) { f.data[0] = 0; f.n[0] = 0; }
   },
 };
@@ -118,7 +118,7 @@ registerSpellFx('condensateCore', (ctx, c) => {
   const p = c.params;
   const e = statusColumns(ctx.enemies);
   ctx.events.push({ t: 'burst', kind: 'condensateBurst', x: c.x, y: gy(ctx, c.x, c.z) + 0.5, z: c.z, radius: c.radius, elements: c.elements, power: Math.min(1, c.data[0] / 60) });
-  const n = queryCircle(ctx, c.x, c.z, c.radius * CAST.area, QC);
+  const n = queryCircle(ctx, c.x, c.z, c.radius * Math.sqrt(CAST.area), QC);
   const ids: number[] = [];
   for (let j = 0; j < n; j++) if (e.state[QC[j]] === EnemyState.Alive) ids.push(QC[j]);
   const each = ids.length ? Math.min(15, Math.max(1, Math.floor(c.data[0] / ids.length))) : 0;

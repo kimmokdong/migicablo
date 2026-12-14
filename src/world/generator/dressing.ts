@@ -3,7 +3,7 @@
 // debris, distant isles). Every placement goes through placer.place(): no overlaps, link corridors / arenas / decks stay
 // clear, footprints must sit on near-level ground, colliders come from the manifest specs.
 import type { Rng } from '../../core/rng';
-import { Walk } from '../types';
+import { ARENA_RADII, Walk } from '../types';
 import { family, has, heightOf } from './catalogue';
 import { PI, TAU, clamp, dcos, dsin, len, yawTo } from './dmath';
 import type { GNode, Gen } from './plan';
@@ -320,7 +320,7 @@ const RECIPES: Partial<Record<GNode['kind'], Recipe>> = {
       const a = b + PI / 4 + (k * PI) / 2, [x, z] = at(n, a, n.radius * 0.8);
       P(g, rng, south(a) ? 'Obelisk_B' : 'Obelisk_A', x, z, a + PI, 1, n.id, { arenaOk: !south(a), keepOk: 2 });
     }
-    for (let k = 0; k < 6; k++) { const a = b + PI / 6 + (k * PI) / 3, [x, z] = at(n, a, n.radius * 0.62); P(g, rng, 'Brazier_A', x, z, a, 1, n.id, { keepOk: 2 }); }
+    for (let k = 0; k < 6; k++) { const a = b + PI / 6 + (k * PI) / 3, [x, z] = at(n, a, ARENA_RADII[0]+2.4); P(g, rng, 'Brazier_A', x, z, a, 1, n.id, { keepOk: 2 }); }
     scatter(g, rng, n, ['Banner_A', 'Banner_C'], 2, n.radius * 0.85, n.radius + 1, [1, 1]);
   },
 };

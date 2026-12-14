@@ -29,11 +29,13 @@
     "balance:roles": "node --import tsx tools/sim/reportRoles.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "n8ao": "2.1.1",
     "postprocessing": "6.39.6",
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^24.0.0",
     "@types/three": "0.187.0",
     "playwright": "1.65.2",

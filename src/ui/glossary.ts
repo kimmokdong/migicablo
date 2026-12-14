@@ -147,7 +147,7 @@ export function termTip(id: string): TipContent | null {
   return { kicker: t('tip.kicker.term'), title: t(`term.${id}`), body: [t(`term.${id}.d`, termParams())], accent: st.color, icon: st.icon, termId: id };
 }
 const STAT_TERM: Record<string, string> = {
-  cooldown: 'cooldown', area: 'area', duration: 'duration', projectiles: 'projectile', projSpeed: 'projectile', pierce: 'pierce',
+  cooldown: 'cooldown', area: 'area', duration: 'duration', projectiles: 'projectile', projectileWidth: 'projectile', projSpeed: 'projectile', pierce: 'pierce',
   chains: 'chain', critChance: 'crit', critMul: 'crit', statusPotency: 'statusPotency', statusDuration: 'statusDuration',
   reactionPotency: 'reaction', armor: 'armor', lifesteal: 'lifesteal', luck: 'luck', offerCards: 'offerCards',
   shieldOnKill: 'shieldOnKill', mana: 'mana', maxMana: 'mana', manaRegen: 'mana', manaCost: 'mana',

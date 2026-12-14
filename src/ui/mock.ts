@@ -197,9 +197,12 @@ export class MockSim implements SimApi {
     this.stats = {
       time: this.time, kills: 1764, level: 12, sealsActivated: 1, chestsOpened: 3, exploredPct: 0.42,
       killsByFamily: { crystal: 912, construct: 488, wisp: 301, guardian: 63 },
+      reactionDamageBySpell: { hellfire: 42130, infernoTornado: 23320, chainLightning: 50200, gravityWell: 6100, fireball: 14320 },
+      reactionsBySpell: { hellfire:{evaporate:31,overload:16}, chainLightning:{conductiveSurge:68}, fireball:{overload:12}, infernoTornado:{wildfire:8} },
+      reactionDetails: { hellfire:{evaporate:{damage:29480,targets:31},overload:{damage:12650,targets:71}}, chainLightning:{conductiveSurge:{damage:50200,targets:138}}, fireball:{overload:{damage:14320,targets:53}}, infernoTornado:{wildfire:{damage:23320,targets:28}} },
       damageBySpell: { hellfire: 182400, infernoTornado: 96400, chainLightning: 141200, gravityWell: 38200, fireball: 52100, galeBlades: 31800 },
       statusCounts: { burn: 2140, shock: 1622, pull: 388, airborne: 512, wet: 240 },
-      reactionCounts: { electrocute: 211, wildfire: 164, slam: 47, steamBurst: 22 },
+      reactionCounts: { conductiveSurge: 68, wildfire: 8, overload: 28, evaporate: 31, steamBurst: 22 },
       timeline: [
         { time: 0, type: 'new', id: 'fireball' }, { time: 52, type: 'new', id: 'chainLightning' }, { time: 118, type: 'new', id: 'galeBlades' },
         { time: 205, type: 'new', id: 'gravityWell' }, { time: 300, type: 'master', id: 'fireball' }, { time: 362, type: 'relic', id: 'stormEye' },

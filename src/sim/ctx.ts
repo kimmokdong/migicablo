@@ -44,6 +44,7 @@ export interface SpellSlotRt {
   cooldownMax: number;                 // last computed cooldown (after mods)
   damageDealt: number;
   castCount: number;
+  remainder?: { shots: number; pierce: number; jumps: number; side: number };
   acquiredAt: number;                  // sim time
   /** behaviour-private persistent state (e.g. orbit angle, alternating pulse phase) */
   state: Float64Array;                 // length 8

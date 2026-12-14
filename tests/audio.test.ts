@@ -55,6 +55,16 @@ test('마법·반응 샘플은 기본음에만 덧입히며 파일이 없을 때
   assert.deepEqual(offsets, new Set(Object.values(clips).map(([ms]) => ms / 1000)));
 });
 
+test('동시에 펼쳐진 보스 공격은 한 번만 경고하고 지형 변화에 맞는 소리가 난다', () => {
+  const {audio,drain}=setup();
+  audio.handleEvents(['puddleElectrify','puddleFreeze','flammableIgnite'].map(kind=>({t:'env',kind,x:0,z:0,radius:3})),null);
+  assert.deepEqual(drain(),['env.electrify','env.freeze','env.ignite']);
+  const data=new Float32Array(24);
+  const fx=Array.from({length:10},(_,i)=>({id:i+1,kind:'telegraphCircle',x:1,z:2,hostile:true,ownerId:'shatteredGuardian',data} as FxEntity));
+  audio.syncFx(fx);
+  assert.deepEqual(drain(),['hostile.telegraph','kill.crystal']);
+});
+
 test('봉인은 이탈·재개에 각각 한 번만 알리고 진행률 전체에 걸쳐 음높이가 올라간다', () => {
   const { audio, calls, drain } = setup();
   const play = (stage: Extract<SimEvent, { t: 'seal' }>['stage'], state: string) => {

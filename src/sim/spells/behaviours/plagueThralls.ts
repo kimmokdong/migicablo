@@ -34,7 +34,9 @@ export const plagueThralls: SpellBehaviour = {
     const n = queryCircle(ctx, t.x, t.z, 6 * CAST.area, QT);
     const list: number[] = [];
     for (let j = 0; j < n; j++) if (e.state[QT[j]] === EnemyState.Alive) list.push(QT[j]);
-    list.sort((a, b) => (e.poisonN[b] - e.poisonN[a]) || (e.id[a] - e.id[b]));
+    // 확장으로 추가된 외곽의 적이 원래 범위 안의 표적을 밀어내지 않게 한다.
+    const fringe = (i:number) => Number((e.x[i]-t.x)**2+(e.z[i]-t.z)**2 > (6+e.radius[i])**2);
+    list.sort((a, b) => fringe(a)-fringe(b) || (e.poisonN[b] - e.poisonN[a]) || (e.id[a] - e.id[b]));
     for (const i of list.slice(0, p.hexN ?? 5)) {
       // 직접 시전으로 첫 처치를 앞당기되 노예가 퍼뜨리는 중독은 기존 4중첩을 유지한다.
       hex(ctx, i, slot.def.elements, 0, p.hexStacks ?? 4);

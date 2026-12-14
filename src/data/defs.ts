@@ -102,9 +102,10 @@ export interface ModValues {
   area: number;            // area bonus, additive (radius × (1 + Σ))
   duration: number;        // duration bonus, additive
   projSpeed: number;       // additive bonus
-  projectiles: number;     // flat extra projectiles / blades / lances
-  pierce: number;          // flat extra pierce
-  chains: number;          // flat extra chain jumps
+  projectileWidth: number; // 투사체 충돌 두께 보너스
+  projectiles: number;     // 추가 발사 비율 (정수 미만은 다음 시전으로 이월)
+  pierce: number;
+  chains: number;
   critChance: number;      // additive (base 0.05)
   critMul: number;         // additive to base 1.5
   statusPotency: number;   // additive bonus to status damage/strength

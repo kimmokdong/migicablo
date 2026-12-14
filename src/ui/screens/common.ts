@@ -49,6 +49,27 @@ export function wordmark(cls = ''): HTMLElement {
   return el;
 }
 
+/** 긴 목록은 모든 항목을 유지하면서 한 번에 한 묶음씩 보여 준다. */
+export function pagedSection(title: string, list: HTMLElement, size: number, aside?: HTMLElement) {
+  const head = h('div', 'section-title', null, title, aside);
+  const rows = Array.from(list.children);
+  if (rows.length > size) {
+    const pages = Math.ceil(rows.length / size);
+    let page = 0;
+    const counter = h('span', 'num', { 'aria-live': 'polite' });
+    const show = (delta: number) => {
+      page = (page + delta + pages) % pages;
+      list.replaceChildren(...rows.slice(page * size, (page + 1) * size));
+      counter.textContent = `${page + 1}/${pages}`;
+    };
+    const turn = (delta: number) => h('button', null, { type: 'button', 'data-nav': '',
+      'aria-label': title + (delta < 0 ? ' 이전' : ' 다음'), onclick: () => show(delta) }, delta < 0 ? '‹' : '›');
+    head.append(h('span', 'list-pages', null, turn(-1), counter, turn(1)));
+    show(0);
+  }
+  return [head, list];
+}
+
 /** Centered panel with ornate corners, title, subtitle and divider. Returns the panel and its body. */
 export function panel(title: string, sub?: string, cls = ''): { panel: HTMLElement; body: HTMLElement; footer: HTMLElement } {
   const body = h('div', 'panel-body scroll');

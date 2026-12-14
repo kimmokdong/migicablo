@@ -658,7 +658,7 @@ export function onKillSpread(ctx: SimCtx, i: number, _element: ElementId | null)
     const m = nearestN(ctx, i, 3, 6);
     const pts: number[] = [];
     SH.amount = Math.max(6, KILL.dealt * RESONANCE.ice.deathShatter * 0.3); SH.elements = ['ice']; SH.spellId = KILL.spellId;
-    SH.slot = -1; SH.depth = depth; SH.noCrit = true; SH.reaction = true; SH.status = 'chill'; SH.statusPower = 1;
+    SH.slot = -1; SH.depth = depth; SH.noCrit = true; SH.reaction = true; SH.reactionId = 'shatter'; SH.status = 'chill'; SH.statusPower = 1;
     for (let j = 0; j < m; j++) { const k = QD[j]; pts.push(e.x[i], e.y[i] + 1, e.z[i], e.x[k], e.y[k] + 1, e.z[k]); }
     for (let j = 0; j < m; j++) hitEnemy(ctx, QD[j], SH);
     ctx.events.push({ t: 'reaction', kind: 'shatter', x: e.x[i], y: e.y[i] + 1, z: e.z[i], radius: 3, elements: ['ice'] });

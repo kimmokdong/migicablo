@@ -23,7 +23,7 @@ import { hitEnemy, type HitSpec } from '../../combat';
 import { queryCircle, randomEnemy } from '../../spatial';
 import { worldReaction } from '../../environment';
 import { Walk, walkAt } from '../../../world/types';
-import { CAST, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, rot, V, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
+import { CAST, shotAngle, fxSpec, hitCircle, spawnSpellFx, spawnChildFx, envelope, rot, V, Q, type SpellBehaviour, registerSpellFx, gy, Y_OFF } from '../common';
 
 const LIFE = 4, SEEK_R = 8, REHIT = 0.3;
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
@@ -32,10 +32,10 @@ const FIRE_LIGHTNING = { fire: 'fire', lightning: 'lightning' } as const;
 export const plasmaOrb: SpellBehaviour = {
   kind: 'plasmaOrb',
   cast(ctx, slot, p, t) {
-    const n = (p.count ?? 1) + Math.min(1, CAST.extra);
+    const n = (p.count ?? 1) + CAST.extra;
     const maxB = (p.bounces ?? 12) + (ctx.env?.weather === 'manaStorm' ? 4 : 0);
     for (let k = 0; k < n; k++) {
-      const a = n === 1 ? 0 : (k / (n - 1) - 0.5) * 0.42;
+      const a = shotAngle(k, 0.42);
       rot(t.dx, t.dz, a, V);
       const sp = (p.speed ?? 16) * CAST.speed;
       const f = spawnSpellFx(ctx, slot, { kind: 'plasmaOrb', x: ctx.player.x + V.x * 0.8, y: 1, z: ctx.player.z + V.z * 0.8, dx: V.x, dz: V.z, vx: V.x * sp, vz: V.z * sp, radius: 0.45, life: LIFE, dmg: p.dmg, phase: 1 });
@@ -71,7 +71,7 @@ function nextTarget(ctx: SimCtx, f: FxRt): number {
 
 function charge(ctx: SimCtx, f: FxRt): void {
   f.data[0]++;
-  f.radius = 0.45 + 0.05 * f.data[0];
+  f.radius = 0.45 * (f.thickness ?? 1) + 0.05 * f.data[0];
   f.data[1] = Math.min(1, f.data[0] / Math.max(1, f.n[2]));
   worldReaction(ctx, f.x, f.z, 1, FIRE_LIGHTNING.fire, f.depth);
   worldReaction(ctx, f.x, f.z, 1, FIRE_LIGHTNING.lightning, f.depth);

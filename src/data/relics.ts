@@ -39,7 +39,7 @@ function relic(id: string, nameKo: string, rarity: RelicDef['rarity'], patch: Mo
 export const RELICS: Record<string, RelicDef> = {
   fourthCard: relic('fourthCard', '네 번째 카드', 2, { offerCards: 1 }),
   emberHeart: relic('emberHeart', '불꽃의 심장', 2, { elemDamage: { fire: 0.08 }, rules: ['burnSpreadsOnDeath'] }),
-  stormEye: relic('stormEye', '폭풍의 눈', 1, { chains: 2 }),
+  stormEye: relic('stormEye', '폭풍의 눈', 1, { chains: 0.5 }),
   frostCrown: relic('frostCrown', '서리 왕관', 2, { rules: ['fastFreeze'] }),
   voidChalice: relic('voidChalice', '공허의 성배', 2, { lifesteal: 0.025 }),
   dashBoots: relic('dashBoots', '질주의 장화', 1, { dashCooldown: 0.12, rules: ['dashNova'] }),
@@ -55,7 +55,7 @@ export const RELICS: Record<string, RelicDef> = {
   wardStone: relic('wardStone', '수호석', 0, { armor: 0.06, shieldOnKill: 0.4 }),
   // Legendary tier — cursed altar only (choosing one also applies a curse cost, see offers.ts).
   cursedCrown: relic('cursedCrown', '저주받은 왕관', 3, { damage: 0.45, area: 0.22 }, CURSED),
-  hollowScepter: relic('hollowScepter', '공허의 홀', 3, { cooldown: 0.2, projectiles: 1 }, CURSED),
+  hollowScepter: relic('hollowScepter', '공허의 홀', 3, { cooldown: 0.2, projectiles: 0.5 }, CURSED),
   riftHourglass: relic('riftHourglass', '균열의 모래시계', 3, { duration: 0.3, reactionPotency: 0.4 }, CURSED),
 };
 

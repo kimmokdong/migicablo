@@ -10,7 +10,7 @@ import { RELICS, RELIC_GRANTS, RELIC_MAX_HP_MULTIPLIERS } from '../data/relics';
 import type { SimCtx, Mods } from './ctx';
 
 const ZERO = {
-  damage: 0, cooldown: 0, area: 0, duration: 0, projSpeed: 0, projectiles: 0, pierce: 0, chains: 0,
+  damage: 0, cooldown: 0, area: 0, duration: 0, projSpeed: 0, projectileWidth: 0, projectiles: 0, pierce: 0, chains: 0,
   critChance: 0, critMul: 0, statusPotency: 0, statusDuration: 0, reactionPotency: 0, moveSpeed: 0, maxHp: 0,
   armor: 0, regen: 0, pickupRadius: 0, dashCharges: 0, dashCooldown: 0, xpGain: 0, shieldOnKill: 0,
   lifesteal: 0, offerCards: 0, luck: 0, maxMana: 0, manaRegen: 0, manaCost: 0,

@@ -7,7 +7,7 @@ import type { UiHooks, ScreenId, Settings } from '../types';
 export interface RunContext { sim: SimApi; world: WorldData; elementPool: ElementId[]; characterId: string; difficulty: number; }
 export interface EndInfo {
   victory: boolean; seed: string; stats: RunStats; player: PlayerState; world: WorldData; elementPool: ElementId[];
-  shardsEarned: number; characterId: string; difficulty: number;
+  rewardSummary?: string; shardsEarned: number; characterId: string; difficulty: number;
   unlocked?: string[];
 }
 

@@ -47,7 +47,7 @@ export interface CodexSave {
 
 export type ScreenId =
   | 'none' | 'title' | 'sanctuary' | 'facilities' | 'seed' | 'character' | 'difficulty' | 'briefing' | 'starter' | 'hud' | 'pause' | 'settings'
-  | 'spellCodex' | 'monsterCodex' | 'records' | 'research' | 'gameover' | 'victory' | 'results' | 'loading' | 'error';
+  | 'spellCodex' | 'monsterCodex' | 'records' | 'rankings' | 'research' | 'gameover' | 'victory' | 'results' | 'loading' | 'error';
 
 export interface StartRunOptions { seed?: string; characterId: string; difficulty: 0 | 1 | 2; }
 

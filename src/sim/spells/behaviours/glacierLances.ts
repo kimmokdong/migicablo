@@ -23,7 +23,7 @@ import { hitEnemy } from '../../combat';
 import { queryCapsule } from '../../spatial';
 import { statusColumns } from '../../statuses';
 import { worldReaction } from '../../environment';
-import { CAST, splitPower, fxSpec, rot, spawnSpellFx, spawnChildFx, V, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, shotAngle, fxSpec, rot, spawnSpellFx, spawnChildFx, V, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
 const LANCE_LEN = 2.0;
 const SHARD_SPEED = 20;
@@ -38,12 +38,11 @@ export const glacierLances: SpellBehaviour = {
     const speed = (p.speed ?? 24) * CAST.speed;
     const reach = p.reach ?? 18;
     for (let k = 0; k < n; k++) {
-      const a = n === 1 ? 0 : (k / (n - 1) - 0.5) * fan;
+      const a = shotAngle(k, fan);
       rot(t.dx, t.dz, a, V);
       const f = spawnSpellFx(ctx, slot, {
-        splitPower: splitPower(ctx, k, n, 0.4, true),
         kind: 'frostLance', beh: 'glacierLance', x: pl.x + V.x * 0.6, y: 1.2, z: pl.z + V.z * 0.6, dx: V.x, dz: V.z,
-        radius: (p.width ?? 0.45) * CAST.area, length: LANCE_LEN, life: reach / speed + 0.1, dmg: p.dmg,
+        radius: (p.width ?? 0.45), length: LANCE_LEN, life: reach / speed + 0.1, dmg: p.dmg,
         pierce: (p.pierce ?? 0) + CAST.pierce,
       });
       if (!f) continue;
@@ -81,7 +80,7 @@ function shatter(ctx: SimCtx, f: FxRt): void {
   const range = p?.shardRange ?? 5;
   ctx.events.push({ t: 'burst', kind: 'glacierShatter', x, y, z, radius: range, elements: f.elements, power: 1 });
   worldReaction(ctx, x, z, 1.5, 'ice', f.depth);
-  const n = (p?.shards ?? 4) + CAST.extra;
+  const n = (p?.shards ?? 4);
   const off = f.seed * Math.PI * 2;
   for (let k = 0; k < n; k++) {
     const a = off + k * (Math.PI * 2 / n);

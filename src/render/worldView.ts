@@ -1,3 +1,4 @@
+import { retractsInArena } from '../world/types';
 import * as THREE from 'three';
 import type { Engine } from './engine';
 import type { Assets } from './assets';
@@ -16,13 +17,16 @@ export const WORLD_PACKS = ['env_arch', 'env_nature', 'env_landmarks'];
 export class WorldView {
   readonly group = new THREE.Group();
   readonly details: FieldDetails;
+  private retracting: THREE.Object3D[] = [];
   private rings: { object: THREE.Object3D; speed: number }[] = [];
   readonly terrain: Terrain; readonly props: PropRenderer; readonly grass: Grass; readonly cloudSea: CloudSea;
 
   constructor(private engine: Engine, readonly world: WorldData, assets: Assets) {
     this.terrain = new Terrain(world);
     this.details = new FieldDetails(world);
-    this.props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
+    const core = world.pois.find(p => p.kind === 'core');
+    this.props = new PropRenderer(assets, world.props, { separate: p => retractsInArena(p,core), objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
+    for (const o of this.props.objects) if (retractsInArena(o.prop,core)) this.retracting.push(o.object);
     for (const o of this.props.objects) o.object.traverse(c => {
       if (!c.name.startsWith('SealRing_') && !c.name.startsWith('CoreRing_')) return;
       const k = +c.name.slice(-1);
@@ -37,6 +41,7 @@ export class WorldView {
   }
 
   update(dt: number, sim?: SimApi): void {
+    for (const o of this.retracting) o.visible = !(sim?.bossActive || sim?.bossDefeated);
     const frustum = this.props.updateShadows(this.engine.camera, this.engine.sky.sunDir);
     // updateShadows에서 갱신한 카메라 행렬을 공유해 이동과 화면 흔들림도 따라간다.
     const target = GU.uPlayerView.value;

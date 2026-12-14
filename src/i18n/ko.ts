@@ -366,9 +366,10 @@ export const KO: Record<string, string> = {
   'reaction.thermalCrack': '열균열!', 'reaction.crushingSpire': '꿰뚫는 송곳!', 'reaction.windChill': '냉풍!',
   'reaction.corrosiveSpread': '부식 확산!', 'reaction.blight': '역병!', 'reaction.magnetize': '자화!', 'reaction.barrierBreak': '보호막 파쇄!',
   'reaction.mudRoot': '진흙 속박!', 'reaction.refraction': '굴절!', 'reaction.curseDischarge': '저주 방전!', 'reaction.wardBreak': '결계 파괴!',
+  'status.freezeImmunity': '빙결 면역',
   'status.burn': '연소', 'status.wet': '습윤', 'status.chill': '냉기', 'status.freeze': '빙결', 'status.shock': '감전',
   'status.poison': '중독', 'status.curse': '저주', 'status.stagger': '경직', 'status.airborne': '공중', 'status.pull': '흡인', 'status.purge': '정화',
-  'status.slow': '둔화', 'status.blackFlame': '흑염',
+  'status.slow': '둔화', 'status.grounded': '접지', 'status.crush': '압쇄', 'status.stun': '기절', 'status.tenacity': '저항', 'status.blackFlame': '흑염',
 
   // ── Offer screen ──────────────────────────────────────────────────────────────────────
   'offer.title.levelUp': '마력이 차오른다',
@@ -445,7 +446,7 @@ export const KO: Record<string, string> = {
   // ── Card line keys (W4 contract) ──────────────────────────────────────────────────────
   'stat.cooldown': '재사용 대기',
   'stat.damage': '피해',
-  'stat.area': '범위', 'stat.duration': '지속 시간', 'stat.projSpeed': '투사체 속도', 'stat.projectiles': '투사체 수', 'stat.pierce': '관통',
+  'stat.area': '범위', 'stat.duration': '지속 시간', 'stat.projectileWidth': '투사체 두께', 'stat.projSpeed': '투사체 속도', 'stat.projectiles': '투사체 수', 'stat.pierce': '관통',
   'stat.chains': '연쇄', 'stat.critChance': '치명타 확률', 'stat.critMul': '치명타 피해', 'stat.statusPotency': '상태이상 위력',
   'stat.statusDuration': '상태이상 지속', 'stat.reactionPotency': '원소 반응 위력', 'stat.moveSpeed': '이동 속도', 'stat.maxHp': '최대 생명력',
   'stat.armor': '방어', 'stat.regen': '초당 회복', 'stat.pickupRadius': '획득 반경', 'stat.dashCharges': '돌진 충전', 'stat.dashCooldown': '돌진 대기 감소',
@@ -742,7 +743,7 @@ export const KO: Record<string, string> = {
 
   // Spell short descriptions (codex)
   'spell.fireball.desc': '조준한 방향으로 작은 화염구를 빠르게 연사합니다. 처음 닿은 적이나 조준점에서 작게 폭발하고 연소를 남깁니다. 한 발마다 마나를 조금 씁니다.',
-  'spell.tidalWave.desc': '넓은 물벽이 멀리 밀고 나가며 적을 쓸어 갑니다. 지나간 자리에 웅덩이가 남습니다.',
+  'spell.tidalWave.desc': '넓은 물벽이 멀리 밀고 나가며 적을 쓸어 갑니다. 지나간 자리에 웅덩이가 남습니다. 보스를 밀지 못하는 대신 첫 타격 피해가 45% 증가합니다.',
   'spell.frostLances.desc': '조준한 방향으로 연사하는 관통 얼음 창. 마나를 조금씩 쓰며 냉기를 쌓아 빙결시킵니다.',
   'spell.chainLightning.desc': '누를 때마다 커서 방향으로 강한 번개를 쏘아 처음 닿은 적부터 적에서 적으로 도약합니다. 마나를 씁니다.',
   'spell.miasma.desc': '시전 후 잠시 동안 지나간 자리에 독안개를 남깁니다. 움직임이 곧 조준입니다.',
@@ -845,13 +846,15 @@ export const KO: Record<string, string> = {
   'passive.arcaneHaste.lv1': '재사용 대기·마나 소모 감소', 'passive.arcaneHaste.lv2': '재사용 대기·마나 소모 추가 감소', 'passive.arcaneHaste.lv3': '재사용 대기·마나 소모 대폭 감소',
   'passive.expansion.lv1': '마법 범위 증가. 전격 폭우는 낙뢰도 증가', 'passive.expansion.lv2': '범위 추가 증가', 'passive.expansion.lv3': '범위 대폭 증가',
   'passive.persistence.lv1': '마법·상태이상 지속 증가. 지속형 마법은 연장 중 재사용 대기 진행', 'passive.persistence.lv2': '지속 추가 증가', 'passive.persistence.lv3': '지속 대폭 증가',
-  'passive.multicast.lv1': '투사체 속도 증가', 'passive.multicast.lv2': '투사체 +1 (일부 마법은 추가탄 피해 감소)', 'passive.multicast.lv3': '투사체 +2 (일부 마법은 추가탄 피해 감소)',
+  'passive.multicast.desc': '소수점은 다음 시전으로 이월합니다. 추가탄은 기본 피해의 65%, 같은 적에게 겹치면 마법에 따라 28~52%입니다.',
+  'passive.multicast.lv1': '투사체 수 +25% · 두께 +10%', 'passive.multicast.lv2': '투사체 수 +50% · 두께 +20%',
+  'passive.multicast.lv3': '투사체 수 +75% · 두께 +30%',
   'passive.amplifier.lv1': '모든 피해 증가', 'passive.amplifier.lv2': '피해 추가 증가', 'passive.amplifier.lv3': '피해 대폭 증가',
-  'passive.resonantChain.lv1': '피해 증가·연쇄·관통 +1', 'passive.resonantChain.lv2': '피해 증가·연쇄·관통 +2', 'passive.resonantChain.lv3': '피해 증가·연쇄·관통 +3',
+  'passive.resonantChain.lv1': '피해 +5% · 연쇄와 관통 +25%', 'passive.resonantChain.lv2': '피해 +10% · 연쇄와 관통 +50%', 'passive.resonantChain.lv3': '피해 +15% · 연쇄와 관통 +75%',
   'passive.reactionCatalyst.lv1': '원소 반응·상태이상 위력 증가', 'passive.reactionCatalyst.lv2': '반응 위력 추가 증가', 'passive.reactionCatalyst.lv3': '반응 범위 확대',
   'passive.swiftstep.lv1': '이동 속도·돌진 대기 개선', 'passive.swiftstep.lv2': '추가 개선', 'passive.swiftstep.lv3': '돌진 충전 +1',
   'passive.ward.lv1': '받는 피해 9% 감소', 'passive.ward.lv2': '받는 피해 15% 감소 · 처치당 보호막 +0.3', 'passive.ward.lv3': '받는 피해 21% 감소 · 처치당 보호막 +0.5',
-  'passive.lodestone.lv1': '획득 반경·경험치 증가', 'passive.lodestone.lv2': '추가 증가', 'passive.lodestone.lv3': '레벨 업 시 경험치 결정 흡수',
+  'passive.lodestone.lv1': '흡수 반경 +50% · 경험치 +6%', 'passive.lodestone.lv2': '흡수 반경 +100% · 경험치 +12%', 'passive.lodestone.lv3': '흡수 반경 +150% · 경험치 +20% · 레벨 업 시 경험치 결정 흡수',
   'passive.vitality.lv1': '최대 생명력·회복 증가', 'passive.vitality.lv2': '추가 증가', 'passive.vitality.lv3': '대폭 증가',
   'passive.deadeye.lv1': '치명타 확률·피해 증가', 'passive.deadeye.lv2': '추가 증가', 'passive.deadeye.lv3': '대폭 증가',
   'passive.manaFlow.lv1': '최대 마나·마나 회복 증가', 'passive.manaFlow.lv2': '추가 증가', 'passive.manaFlow.lv3': '대폭 증가',
@@ -861,7 +864,7 @@ export const KO: Record<string, string> = {
   // ── Relics ────────────────────────────────────────────────────────────────────────────
   'relic.fourthCard.effect': '선택지에 카드가 한 장 더 나옵니다',
   'relic.emberHeart.effect': '화염 피해 증가 · 연소가 죽음과 함께 번집니다',
-  'relic.stormEye.effect': '모든 연쇄 +2',
+  'relic.stormEye.effect': '연쇄 횟수 +50%',
   'relic.frostCrown.effect': '빙결이 더 빨리 일어납니다',
   'relic.voidChalice.effect': '마법 피해의 일부를 생명력으로 흡수',
   'relic.dashBoots.effect': '돌진 대기 감소 · 돌진 시 화염 고리',
@@ -876,7 +879,7 @@ export const KO: Record<string, string> = {
   'relic.quickeningSand.effect': '재사용 대기 감소 · 투사체 속도 증가',
   'relic.wardStone.effect': '방어 증가 · 처치 시 보호막',
   'relic.cursedCrown.effect': '피해와 범위가 크게 증가',
-  'relic.hollowScepter.effect': '재사용 대기 대폭 감소 · 투사체 +1',
+  'relic.hollowScepter.effect': '재사용 대기 대폭 감소 · 투사체 수 +50%',
   'relic.riftHourglass.effect': '지속 시간·원소 반응 위력 대폭 증가',
 
   // ── Pause / build ─────────────────────────────────────────────────────────────────────
@@ -926,7 +929,7 @@ export const KO: Record<string, string> = {
   'settings.language': '언어',
   'settings.keyHints': '키 안내 표시',
   'settings.reset': '저장 데이터 초기화',
-  'settings.resetDesc': '해금, 기록, 도감, 설정이 모두 지워집니다.',
+  'settings.resetDesc': '해금, 개인 기록, 도감, 설정을 초기화합니다. 연결된 클라우드 진행도 초기화되며 세계 랭킹은 유지됩니다.',
   'settings.resetConfirm': '정말 초기화합니까? 되돌릴 수 없습니다.',
   'settings.resetDone': '초기화했습니다',
   'settings.lang.ko': '한국어', 'settings.lang.en': 'English',
@@ -946,7 +949,7 @@ export const KO: Record<string, string> = {
   'codex.family': '군집',
   'codex.role': '행동',
   'codex.kills': '처치 {n}',
-  'codex.monsterUnknown': '아직 마주치지 않은 존재입니다',
+  'codex.monsterUnknown': '한 번 처치하면 모습과 정보가 공개됩니다.',
   'codex.legend.discovered': '발견', 'codex.legend.hinted': '단서', 'codex.legend.unknown': '미발견',
 
   // ── Records ───────────────────────────────────────────────────────────────────────────
@@ -1043,7 +1046,7 @@ export const KO: Record<string, string> = {
   'term.mark': '표식', 'term.mark.d': '일부 마법이 남기는 표시입니다. 표식만으로는 아무 일도 없지만, 그 마법의 다음 공격이 표식 있는 적에게 추가 효과를 냅니다.',
   'term.reaction': '원소 반응', 'term.reaction.d': '적에게 남은 상태에 다른 원소의 공격이 닿으면 발동합니다. 같은 마법이 혼자 부여한 상태는 터뜨릴 수 없습니다. 다른 마법, 날씨, 지형이나 적의 고유 상태를 활용하세요. 직접 일으킨 반응은 대상당 최대 마나 {manaPerEnemy}을 돌려줍니다(초당 최대 {manaCap}). 반응 피해가 일으킨 후속 반응은 마나를 돌려주지 않습니다.',
   'term.pierce': '관통', 'term.pierce.d': '투사체가 적을 맞힌 뒤 사라지지 않고 뚫고 나가 뒤의 적도 맞히는 횟수입니다.',
-  'term.projectile': '투사체', 'term.projectile.d': '날아가서 맞히는 마법 탄입니다. 투사체 수가 늘면 한 번에 더 많이 날아갑니다.',
+  'term.projectile': '투사체', 'term.projectile.d': '탄속은 목표에 닿는 속도입니다. 빨라지면 적이 이동하기 전에 맞히기 쉽습니다. 투사체 수는 한 번에 날리는 탄의 개수입니다.',
   'term.area': '범위', 'term.area.d': '폭발·장판·광선 같은 효과가 닿는 넓이입니다. 범위 +10%면 반지름이 10% 커집니다.',
   'term.duration': '지속 시간', 'term.duration.d': '장판·소환·지속 효과가 남아 있는 시간입니다.',
   'term.cooldown': '재사용 대기', 'term.cooldown.d': '한 번 쓴 뒤 다시 쓸 수 있을 때까지 기다리는 시간입니다. 줄이는 효과는 모두 합쳐 최대 60%까지 적용됩니다.',
@@ -1139,7 +1142,7 @@ export const KO: Record<string, string> = {
   'statRow.poolDps': '장판 초당 피해', 'statRow.bolts': '번개 수', 'statRow.beams': '광선 수',
   'statRow.statusDuration': '{status} 지속', 'statRow.statusPotency': '{status} 위력', 'statRow.elemDamage': '{element} 피해', 'statRow.rule': '특수 규칙',
   'statRow.damage': '마법 피해', 'statRow.cooldownReduction': '재사용 대기 감소', 'statRow.area': '범위', 'statRow.duration': '지속 시간',
-  'statRow.projSpeed': '탄속', 'statRow.projectiles': '추가 투사체', 'statRow.critChance': '치명타 확률', 'statRow.critDamage': '치명타 피해',
+  'statRow.projectileWidth': '투사체 두께', 'statRow.projSpeed': '탄속', 'statRow.projectiles': '추가 투사체', 'statRow.critChance': '치명타 확률', 'statRow.critDamage': '치명타 피해',
   'statRow.statusPotency.player': '상태이상 위력', 'statRow.statusDuration.player': '상태이상 지속',
   'statRow.reactionPotency': '원소 반응 위력', 'statRow.maxHp': '최대 생명력', 'statRow.hp': '생명력', 'statRow.regen': '생명력 재생',
   'statRow.armor': '방어', 'statRow.shield': '보호막', 'statRow.maxShield': '최대 보호막', 'statRow.shieldOnKill': '처치 시 보호막',
@@ -1161,7 +1164,7 @@ export const KO: Record<string, string> = {
   'panel.grp.attack': '공격', 'panel.grp.survival': '생존', 'panel.grp.move': '이동·마나', 'panel.grp.growth': '성장', 'panel.grp.rules': '특수 규칙',
   'panel.showAll': '모든 능력치 보기 ({n})', 'panel.hideAll': '바뀐 능력치만 보기', 'panel.noMods': '아직 바뀐 능력치가 없습니다.', 'panel.dps': '초당', 'panel.casts': '시전', 'panel.hits': '적중',
   'panel.statuses': '건 상태이상', 'panel.reactions': '일으킨 반응', 'panel.ownedFor': '보유 시간', 'panel.otherDmg': '그 밖의 피해',
-  'panel.src.dot': '지속 피해', 'panel.src.world': '환경', 'panel.src.reaction': '원소 반응', 'panel.pauseKey': '내 상태',
+  'panel.src.dot': '지속 피해', 'panel.src.world': '세계 효과', 'panel.src.reaction': '기타 원소 반응', 'panel.src.other': '기타 피해', 'panel.pauseKey': '내 상태',
   // ── elemental reactions (src/ui/reactionInfo.ts): what each needs, one sentence each; {params} are read live from
   //    REACTION_PARAMS / REACTIONS (data/reactions.ts), so a retuned number never goes stale here
   'reaction.evaporate': '증발!',

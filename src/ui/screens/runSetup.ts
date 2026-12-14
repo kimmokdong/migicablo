@@ -1,3 +1,4 @@
+import { FORMS, WARD_INFO } from '../../data/calamities';
 // Character select → difficulty → run briefing.
 import { h, elUi, fmtTime } from '../dom';
 import { t, characterName, elementName } from '../../i18n/index';
@@ -211,9 +212,9 @@ export const briefingScreen: ScreenFactory = (ctx) => {
       h('span', 'brief-cal-ico', { html: uiIcon('core') }),
       h('div', null, null,
         h('div', 'brief-cal-name display', { text: calName }),
-        h('div', 'brief-cal-aspect', null, h('span', 'caption', { text: '속성 ' }), h('span', 'brief-unknown', { text: '?' })),
-        h('div', 'brief-row-sub', { text: t('brief.calamityHidden') }))),
-      { kicker: t('brief.calamity'), title: calName, icon: uiIcon('core'), body: [t('brief.calamityTip'),t('brief.sealTip'),t('brief.hiddenTip')] }),
+        h('div', 'brief-cal-aspect', null, h('span', 'caption', { text: '속성 ' }), h('span', 'brief-unknown', { text: t('element.'+w.calamity.aspect) })),
+        h('div', 'brief-row-sub', { text: w.calamity.wards.map(id=>WARD_INFO[id]?.[0]).filter(Boolean).join('  ·  ') || '결계 없음' }))),
+      { kicker: t('brief.calamity'), title: calName, icon: uiIcon('core'), body: [FORMS[w.calamity.type]?.hint ?? t('brief.calamityTip'), ...w.calamity.wards.map(id=>WARD_INFO[id]?.join(' · ') ?? '').filter(Boolean),'필수 봉인 해제 후 Esc에서 제거할 결계를 선택해 추적하세요.'] }),
   );
   const btn = navBtn(t('brief.begin'), () => { ctx.sound('confirm'); ctx.nav.show('starter', {}, true); }, 'btn btn-primary btn-l', { 'data-autofocus': '' });
   const card = h('div', 'panel ornate brief-card rise', null,

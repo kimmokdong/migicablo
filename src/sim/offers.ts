@@ -1,3 +1,4 @@
+import { isProjectile } from '../data/spellTraits';
 // [W4] Offer generation (GAME_DESIGN §5.3) + resolution: level-up, chest, altar, seal, crucible, cursed altar.
 // Every random decision here uses ONLY ctx.rng.offers (the element pool uses its own seed-derived Rng),
 // so other systems never perturb offers and vice versa.
@@ -47,7 +48,7 @@ export const OFFER_TUNING = {
   skipHeal: 0.05,               // fraction of maxHp
   specialHeal: 0.30,            // filler card: heal fraction
   specialRerolls: 1,
-  specialShards: 15,
+  specialShards: 7,
   passiveChestChance: 0.25,     // unguarded chest: chance to be a passive-upgrade chest instead of a relic choice
   relicChoices: 3,
   altarMaxCards: 3,
@@ -451,7 +452,7 @@ function passiveCandidates(ctx: SimCtx): WeightedCard[] {
     if (have) {
       if (have.level < passiveCap(id, ctx.cfg.difficulty)) cards.push(weighted(passiveCard(def, have.level), OFFER_TUNING.weightOwned));
     } else if (owned.length < MAX_PASSIVE_SLOTS) {
-      cards.push(weighted(passiveCard(def, 0), OFFER_TUNING.weightNewPassive));
+      cards.push(weighted(passiveCard(def, 0), OFFER_TUNING.weightNewPassive * (id === 'multicast' && !ctx.spells.slots.some(s => isProjectile(s.id)) ? 0.05 : 1)));
     }
   }
   return cards;

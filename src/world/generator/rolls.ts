@@ -146,13 +146,8 @@ export function rollEcology(rng: Rng, env: EnvironmentRoll, pool: ElementId[]): 
 }
 
 // ---- calamity ----------------------------------------------------------------------------------------------------------------
-export const CALAMITIES: Record<string, { aspects: ElementId[]; patterns: string[] }> = {
-  shatteredGuardian: { aspects: ['earth', 'lightning', 'ice', 'gravity'], patterns: ['fragmentRain', 'ringSweep', 'shardLance', 'orbitalCrush', 'sealEcho'] },
-  rampantSun: { aspects: ['fire', 'light'], patterns: ['solarFlare', 'coronaRing', 'sunspotMines', 'prominenceBeam', 'heatDome'] },
-  dimensionalCollapse: { aspects: ['dark', 'gravity', 'poison'], patterns: ['riftTear', 'voidSpiral', 'phaseBlink', 'eventHorizon', 'mirrorRift'] },
-  elementalEngine: { aspects: ['fire', 'water', 'ice', 'lightning', 'poison', 'wind', 'earth', 'light', 'dark', 'gravity'], patterns: ['pistonSlam', 'elementCycle', 'conduitLash', 'overloadVent', 'gearStorm'] },
-};
-export const WARDS = ['aegisShell', 'regenCore', 'elementalVeil', 'hasteSigil', 'broodCrown', 'reflectPrism'];
+import { CALAMITIES, WARDS } from '../../data/calamities';
+export { CALAMITIES, WARDS };
 
 export function rollCalamity(rng: Rng, env: EnvironmentRoll, eco: EcologyRoll, pool: ElementId[]): CalamityRoll {
   const types = Object.keys(CALAMITIES);

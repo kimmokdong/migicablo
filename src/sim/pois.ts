@@ -227,7 +227,9 @@ function completeSeal(ctx: SimCtx, k: number): void {
   });
   const required = p.sealsRequired || OBJECTIVES.requiredSeals;
   if (p.sealsActivated > required && cal.wards.length > 0 && p.wardsRemoved < cal.wards.length) {
-    const ward = cal.wards[p.wardsRemoved];
+    const list=ctx.boss.wards;
+    const idx=Math.max(0,list.findIndex(w=>w.seal===poi.id));
+    const ward=list.splice(idx,1)[0]?.key ?? cal.wards[p.wardsRemoved];
     p.wardsRemoved++;
     ctx.events.push({ t: 'announce', key: 'announce.wardRemoved', params: { ward, left: cal.wards.length - p.wardsRemoved } });
   }
@@ -239,6 +241,9 @@ function completeSeal(ctx: SimCtx, k: number): void {
 function openCore(ctx: SimCtx): void {
   const p = ctx.progress, s = ctx.pois;
   p.coreOpen = true;
+  // 필수 봉인을 끝낸 시점의 미완료 장치에 결계를 고정한다. 이후 방문 순서는 플레이어가 정한다.
+  const left=ctx.world.pois.filter((q,i)=>q.kind==='seal' && s.state[i]!==PS_DONE);
+  ctx.boss.wards=ctx.world.calamity.wards.slice(0,2).map((key,j)=>({key,seal:left[j]?.id}));
   ctx.events.push({ t: 'announce', key: 'announce.coreOpen' });
   if (s.coreIdx >= 0) {
     setState(ctx, s.coreIdx, PS_OPEN, 'open');
@@ -284,6 +289,7 @@ function useOnce(ctx: SimCtx, k: number): void {
 }
 
 export function updatePois(ctx: SimCtx, input: InputState): void {
+  if (ctx.progress.bossActive) return;
   const s = ctx.pois, pois = ctx.world.pois, p = ctx.progress;
   if (p.resonanceBoostT > 0) p.resonanceBoostT = Math.max(0, p.resonanceBoostT - ctx.dt);
   if (!s.started) {
@@ -317,6 +323,7 @@ export function updatePois(ctx: SimCtx, input: InputState): void {
 
 function enterCore(ctx: SimCtx, k: number): void {
   setState(ctx, k, PS_BOSS, 'boss');
+  vacuumXp(ctx);
   startBoss(ctx);
 }
 

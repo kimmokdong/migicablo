@@ -19,7 +19,7 @@ import { hitEnemy, type HitSpec } from '../../combat';
 import { statusColumns } from '../../statuses';
 import { queryCircle, queryCone } from '../../spatial';
 import { worldReaction } from '../../environment';
-import { fxSpec, spawnSpellFx, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, fxSpec, spawnSpellFx, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const QW = new Int32Array(512);
@@ -30,7 +30,7 @@ export const wailingGale: SpellBehaviour = {
   cast(ctx, slot, p, t) {
     const pl = ctx.player;
     const reach = (p.reach ?? 10) + (ctx.env?.weather === 'gale' ? 4 : 0);
-    const f = spawnSpellFx(ctx, slot, { kind: 'wailingGale', x: pl.x, y: 1, z: pl.z, dx: t.dx, dz: t.dz, radius: reach, length: (p.angle ?? 80) * Math.PI / 360, life: p.back ? 2.6 : 1.6, dmg: p.dmg, phase: 1 });
+    const f = spawnSpellFx(ctx, slot, { kind: 'wailingGale', x: pl.x, y: 1, z: pl.z, dx: t.dx, dz: t.dz, radius: reach, length: (p.angle ?? 80) * Math.sqrt(CAST.area) * Math.PI / 360, life: p.back ? 2.6 : 1.6, dmg: p.dmg, phase: 1 });
     if (!f) return;
     f.hitN = 0; f.n[0] = 0;
     wail(ctx, f, f.dx, f.dz);

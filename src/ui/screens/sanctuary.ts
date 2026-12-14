@@ -6,6 +6,7 @@ import { h } from '../dom';
 import { setTip } from '../tooltip';
 import { uiIcon } from '../icons';
 import { saveStore } from '../saveStore';
+import { cloud, watchCloud } from '../cloud';
 import { backBtn, escBack, navBtn, panel } from './common';
 import type { ScreenCtx, ScreenFactory } from './types';
 import type { ScreenId } from '../types';
@@ -15,7 +16,7 @@ import { workshopScreen } from './workshop';
 
 const roles: Record<Site, string> = {
   portal: '모험 출발', crystal: '기억 연구', library: '마법 · 몬스터 도감',
-  workshop: '스킨 · 광장 장식 제작', tower: '모험 기록 · 난이도',
+  workshop: '스킨 · 광장 장식 제작', tower: '모험 기록 · 명예의 전당',
 };
 
 function visit(ctx: ScreenCtx, site?: Site) {
@@ -31,9 +32,17 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
   const balance = h('b', 'num');
   const action = h('button', 'sanctum-use', { onclick: () => visit(ctx, nearby) });
   const shortcuts = h('div', 'sanctum-keys');
+  const account = h('button', '', { onclick: () => ctx.nav.show('rankings', { account:true }, true) });
+  const refreshAccount = () => {
+    account.textContent = cloud.conflict ? '저장 선택 필요' : cloud.nickname || (cloud.uid ? '닉네임 설정' : 'Google 연동');
+  };
+  refreshAccount();
+  const stopCloud = watchCloud(refreshAccount);
   const sky=h('button','orbit-link',{onclick:()=>ctx.nav.show('spellCodex',{tab:'stars'},true)});
   const el = h('div', 'screen sanctum', null,
     sky,
+    h('div','rank-links',null,
+      h('button','',{onclick:()=>ctx.nav.show('rankings',undefined,true)},'명예의 전당'),account),
     h('div', 'sanctum-heading display', null, '마법사의 성역', h('div', 'divider')),
     h('button', 'sanctum-wallet', { title: '기억 연구', onclick: () => visit(ctx, 'crystal') },
       h('span', 'ico', { html: uiIcon('shard') }), balance), action, shortcuts);
@@ -65,7 +74,7 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
   refresh();
   const unsubscribe = saveStore.onChange(refresh);
   return {
-    el, dispose: unsubscribe,
+    el, dispose() { unsubscribe(); stopCloud(); },
     onKey(e) {
       if (e.repeat && !e.code.startsWith('Arrow')) return true;
       if (e.key === 'Tab') visit(ctx);
@@ -141,6 +150,7 @@ export const facilitiesScreen: ScreenFactory = (ctx, params) => {
           foot:'기억의 수정 연구에 쓴 파편을 합산합니다. 현재 '+spent+'개' }));
       });
     }
+    item('명예의 전당', show('rankings'), '세계 랭킹 · Google 연동');
     item('설정', show('settings'));
     item('타이틀로', () => ctx.nav.show('title'));
   }

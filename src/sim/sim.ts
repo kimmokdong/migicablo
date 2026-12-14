@@ -79,7 +79,7 @@ export class Sim implements SimApi {
     };
     const stats: RunStats = {
       time: 0, kills: 0, killsByFamily: {}, damageBySpell: {}, statusCounts: {}, reactionCounts: {}, timeline: [],
-      hitsBySpell: {}, killsBySpell: {}, statusesBySpell: {}, reactionsBySpell: {},
+      hitsBySpell: {}, killsBySpell: {}, statusesBySpell: {}, reactionsBySpell: {}, reactionDamageBySpell: {}, reactionDetails: {},
       manaIn: { regen: 0, passive: 0, hit: 0, kill: 0, reaction: 0, other: 0 }, manaSpent: 0, damageReaction: 0, damageDot: 0,
       sealsActivated: 0, chestsOpened: 0, exploredPct: 0, level: 1,
     };
@@ -170,9 +170,11 @@ export class Sim implements SimApi {
         for (let i = 0; i < e.count; i++) if (e.state[i] !== EnemyState.Dying) deaths.killEnemy(ctx, i, null, { noDrop: true });
       },
       setTime(seconds) { self.timeOffset = seconds - ctx.tick * SIM_DT; ctx.time = seconds; ctx.stats.time = seconds; },
-      triggerBoss(x, z) {
+      triggerBoss(x, z, type, drill) {
+        if(ctx.boss.active)return;
         ctx.progress.coreOpen = true;
-        boss.startBoss(ctx, Number.isFinite(x) && Number.isFinite(z) ? { x: x as number, z: z as number } : undefined);
+        boss.startBoss(ctx, Number.isFinite(x) && Number.isFinite(z) ? { x: x as number, z: z as number } : undefined, type);
+        if (drill && ctx.boss.active) ctx.boss.drill=true;
       },
       setInvincible(v) { ctx.dev.invincible = v; },
       grantRelic(id) { mods.grantRelic(ctx, id); self.refreshViews(); },
@@ -241,6 +243,9 @@ export class Sim implements SimApi {
   get worldLaws(): readonly WorldLawId[] { return this.ctx.offers.laws; }
   get sealsRequired(): number { return this.ctx.progress.sealsRequired; }
   get coreOpen(): boolean { return this.ctx.progress.coreOpen; }
+  get bossDefeated() { return this.ctx.progress.bossDefeated; }
+  get bossWards() { return this.ctx.boss.wards; }
+  get bossArena() { return this.ctx.boss.active ? this.ctx.boss : null; }
   get bossActive(): boolean { return this.ctx.progress.bossActive; }
   get pendingOffer(): Offer | null { return this.ctx.offers.pending; }
   get stats(): RunStats { return this.ctx.stats; }

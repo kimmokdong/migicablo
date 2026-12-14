@@ -110,7 +110,7 @@ export class FireballVisual extends EntityVisual {
     this.lamp = this.light(s.x, s.y, s.z, 1, this.heavy ? 0.32 : 0.5, 0.1, this.heavy ? 22 : 30 + 20 * this.lv, this.heavy ? 6 : 7, 0.05, 2, 0.4);   // heavy (hellfire): dimmer, so enemies it passes keep their colour
   }
   protected onUpdate(s: FxState, dt: number): void {
-    const t = this.sys.time, sz = this.size * smooth(0, 0.08, this.age);
+    const t = this.sys.time, sz = this.size * (s.thickness ?? 1) * smooth(0, 0.08, this.age);
     if (this.tips) {
       place(this.tips, s.x, s.y, s.z, sz, sz, Math.atan2(s.dx,s.dz), 1.1);
       this.tips.mesh.rotation.z = t*5;

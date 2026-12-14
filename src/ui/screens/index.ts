@@ -9,6 +9,7 @@ import { starterScreen } from './starter';
 import { researchScreen } from './research';
 import { pauseScreen, settingsScreen } from './pause';
 import { spellCodexScreen, monsterCodexScreen, recordsScreen } from './codex';
+import { rankingsScreen } from './rankings';
 import { gameoverScreen, victoryScreen, resultsScreen } from './end';
 import { loadingScreen, errorScreen } from './system';
 
@@ -30,6 +31,7 @@ export const SCREENS: Partial<Record<ScreenId, ScreenFactory>> = {
   spellCodex: spellCodexScreen,
   monsterCodex: monsterCodexScreen,
   records: recordsScreen,
+  rankings: rankingsScreen,
   gameover: gameoverScreen,
   victory: victoryScreen,
   results: resultsScreen,

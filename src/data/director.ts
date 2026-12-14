@@ -59,7 +59,7 @@ export const HOSTILE = {
 };
 export const LOOT = {
   healChance: 0.025, healFraction: 0.2,
-  eliteShards: 1, wardenShards: 3,
+  eliteShards: 1, wardenShards: 2,
 };
 export const OBJECTIVES = {
   interactRadius: 2.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,
@@ -74,10 +74,10 @@ export function difficultyXpMultiplier(difficulty: 0 | 1 | 2): number {
 }
 
 export const CALAMITY = {
-  wardHp: 0.15, wardSlots: 2, hpScaleTime: 1200, phaseTwoAt: 0.66, phaseThreeAt: 0.33,
+  wardHp: 0.04, wardSlots: 2, hpScaleTime: 1200, phaseTwoAt: 0.66, phaseThreeAt: 0.33,
   intro: 2.4, interval: [5.8, 4.8, 3.6], sweepWarn: 1.25, sweepLife: 2.5, sweepLength: 28,
   sweepRadius: 0.8, sweepAngle: 1.9, sweepDamage: 23,
-  ringWarn: 1.1, ringLife: 1.75, ringLength: 31, ringWidth: 1.5, ringGapHalf: 0.23, ringDamage: 26,
+  ringWarn: 1.1, ringLife: 1.75, ringLength: 36, ringWidth: 1.5, ringGapHalf: 0.23, ringDamage: 26,
   fragmentsWarn: 1.2, fragmentsRadius: 2.5, fragmentsBase: 8, fragmentsGrowth: 4,
   fragmentsLead: 5, fragmentsSpread: 12, fragmentsDamage: 24,
   summonWarn: 1.05, summonRadius: 7, summonBase: 5,
@@ -94,7 +94,7 @@ export const CALAMITY = {
   enrageAfter: 120,                          // was 240
   enrageSpeed: 1.5,                          // was 0.5
   enrageDamage: 3,                           // was 0.6
-  leash: 6, moveSpeed: 0.9, sweepBeamHalfWidth: 0.8, hitEvery: 0.5,
+  leash: 13, moveSpeed: 1.9, sweepBeamHalfWidth: 0.8, hitEvery: 0.5,
   ringGapsPhase: [2, 3, 4],                  // fourth pass: phase 3 ring has 4 gaps (was [2, 3, 3])
   /** Pattern ids (also accepted from world.calamity.patterns, which are tried first in the cycle). */
   patterns: ['sweep', 'ring', 'fragments', 'summon'],

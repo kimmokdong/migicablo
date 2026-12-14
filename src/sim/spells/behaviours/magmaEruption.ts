@@ -33,7 +33,7 @@ export const magmaEruption: SpellBehaviour = {
   kind: 'magmaEruption',
   cast(ctx, slot, p, t) {
     const pts: Array<[number, number]> = [[t.x, t.z]];
-    const want = (p.vents ?? 2) + Math.min(1, CAST.extra);
+    const want = (p.vents ?? 2);
     for (let tries = 0; tries < 6 && pts.length < want; tries++) {
       const a = tries * 2.1, ox = t.x + Math.sin(a) * 6, oz = t.z + Math.cos(a) * 6;
       let x = ox, z = oz;

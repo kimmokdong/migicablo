@@ -61,3 +61,5 @@
 .term-ico svg, .term-ico img { width: 100%; height: 100%; }
 .term:focus-visible { box-shadow: 0 0 0 1px var(--term-c); }
 [data-tip]:not(.term):focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
+.tip.map-tip:not(.on) { transition: none; }
+.tip.map-tip.on { pointer-events: none; }

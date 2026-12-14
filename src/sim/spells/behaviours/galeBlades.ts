@@ -45,16 +45,17 @@ export const galeBlades: SpellBehaviour = {
   kind: 'galeBlades',
   cast(ctx, slot, p) {
     const pl = ctx.player;
-    const count = (p.count ?? 3) + CAST.extra;
+    const count = (p.count ?? 3);
     const life = (p.dur ?? 6) * CAST.dur;
-    const r = (p.radius ?? 3.2) * CAST.area;
+    const scale = slot.id === 'eyeOfStorm' ? Math.sqrt(CAST.area) : CAST.area;
+    const r = (p.radius ?? 3.2) * scale;
     const f = spawnSpellFx(ctx, slot, {
       kind: 'galeStorm', beh: 'galeStorm', x: pl.x, y: 0.9, z: pl.z, radius: r, life, dmg: p.dmg * count / 3,
       hitEvery: p.rehit ?? 0.5, phase: 1,
     });
     if (!f) return;
     LIFT.delete(f); // 풀에서 재사용된 이펙트
-    f.data[1] = count; f.n[0] = 0; f.n[1] = 0; f.n[3] = r; f.n[4] = (p.throwEvery ?? 0) * 0.5;
+    f.data[1] = count; f.n[0] = 0; f.n[1] = 0; f.n[3] = r; f.n[5] = scale; f.n[4] = (p.throwEvery ?? 0) * 0.5;
     for (let k = 0; k < count; k++) {
       const b = spawnChildFx(ctx, f, { kind: 'galeBlade', beh: 'galeOrbit', x: pl.x, y: 1, z: pl.z, radius: 0.6, life, dmg: 0 });
       if (b) { b.data[0] = k; b.data[1] = count; b.targetId = f.id; }
@@ -106,14 +107,14 @@ registerSpellFx('galeStorm', (ctx, f) => {
 
 const BLADE_SPEED = 14;
 function throwBlades(ctx: SimCtx, f: FxRt, p: Readonly<Record<string, number>>): void {
-  const n = (p.throwN ?? 6) + CAST.extra;
+  const n = (p.throwN ?? 6);
   const off = f.data[0];
   const range = p.throwRange ?? 9;
   for (let k = 0; k < n; k++) {
     const a = off + k * (Math.PI * 2 / n);
     const dx = Math.sin(a), dz = Math.cos(a);
     const b = spawnChildFx(ctx, f, {
-      kind: 'stormBlade', beh: 'stormBlade', x: f.x + dx * f.radius * 0.8, y: 1, z: f.z + dz * f.radius * 0.8, dx, dz,
+      kind: 'stormBlade', beh: 'stormBlade', x: f.x + dx * f.radius * 0.8 / f.n[5], y: 1, z: f.z + dz * f.radius * 0.8 / f.n[5], dx, dz,
       radius: 0.5, length: 1.2, life: range / BLADE_SPEED, dmg: p.throwDmg ?? 10, pierce: p.throwPierce ?? 2, hitEvery: 0,
     });
     if (b) b.n[0] = BLADE_SPEED;

@@ -1,3 +1,4 @@
+import { isProjectile, shotCount } from '../data/spellTraits';
 // Stat preview (2026-12-11; docs/FX_CONTRACT.md §9.3): the numbers the level-up cards and the pause screen show — spell
 // stat rows (base from the level table, effective after the character / passives / relics / world), per-level tables,
 // card previews (before / after), player stats and the run record.
@@ -227,19 +228,24 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
     const kind = kindOf(k, p, def.levels.map(l => l[k] ?? p.def ?? 0));
     let value = base, mods: StatMod[] = [], extra: Partial<StatRow> | undefined;
     if (k === 'backDmg' || k === 'crash' || k === 'breaker') extra = { unit: 'x' };
-    switch (p.mod) {
+    if ((def.id === 'eyeOfStorm' || def.id === 'galeBlades') && k === 'radius') {
+      value = base * (def.id === 'eyeOfStorm' ? Math.sqrt(S.area) : S.area);
+      mods = fromSources(lo,'area','pct');
+    } else if (def.id === 'hellfire' && k === 'radius') {
+      value = base * S.area * Math.sqrt(1+m.projectileWidth);
+      mods = fromSources(lo,'area','pct').concat(fromSources(lo,'projectileWidth','pct'));
+    } else if (k === 'width' && (def.id === 'frostLances' || def.id === 'glacierLances')) {
+      value = base * (1 + m.projectileWidth); mods = fromSources(lo, 'projectileWidth', 'pct');
+    } else switch (p.mod) {
       case 'area': value = base * S.area; mods = fromSources(lo, 'area', 'pct'); break;
       case 'areaSqrt': value = base * Math.sqrt(S.area); mods = fromSources(lo, 'area', 'pct'); break;
       case 'dur': value = base * S.dur; mods = fromSources(lo, 'duration', 'pct'); break;
-      case 'speed': value = base * S.speed; mods = fromSources(lo, 'projSpeed', 'pct'); break;
-      case 'extra': {
-        const add = p.cap !== undefined ? Math.min(p.cap, S.extra) : S.extra;
-        value = base + add; mods = fromSources(lo, 'projectiles', 'add');
-        if (add < S.extra) extra = { capped: true };
-        break;
-      }
-      case 'pierce': value = base + S.pierce; mods = fromSources(lo, 'pierce', 'add'); break;
-      case 'chains': value = base + S.chains; mods = fromSources(lo, 'chains', 'add'); break;
+      case 'speed': if (isProjectile(def.id)) { value = base * S.speed; mods = fromSources(lo, 'projSpeed', 'pct'); } break;
+      case 'extra': if (isProjectile(def.id) && ['count','skimmers','discs'].includes(k)) {
+        value = base * (1 + S.extra); mods = fromSources(lo, 'projectiles', 'pct');
+      } break;
+      case 'pierce': value = base * (1 + S.pierce); mods = fromSources(lo, 'pierce', 'pct'); break;
+      case 'chains': value = base * (1 + S.chains); mods = fromSources(lo, 'chains', 'pct'); break;
       default:
         if (p.damage) { value = damageValue(ctx, lo, def, level, base); mods = damageMods(ctx, lo, def, level); }
         else if (k === 'burn') { value = base * (1 + m.statusPotency); mods = fromSources(lo, 'statusPotency', 'pct'); }
@@ -248,16 +254,20 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
     if (p.mod && p.damage) { value = damageValue(ctx, lo, def, level, value); mods = mods.concat(damageMods(ctx, lo, def, level)); }
     rows.push(row(k, kind, base, value, mods, extra));
   }
+  if (shotCount(def.id, lv) && !rows.some(r => ['count','discs','skimmers'].includes(r.key))) {
+    rows.push(row('count', 'count', 1, 1 + S.extra, fromSources(lo,'projectiles','pct')));
+  }
   // ---- per-cast total (combat v3 UI request): `dmg` is per projectile / bolt when the spell has a `count` (or
   // `bolts`) that changes with level — dmg × count, so a level-up that adds a projectile never reads as a downgrade
   const dmgRow = rows.find(r => r.key === 'dmg');
-  for (const ck of ['count', 'bolts']) {
+  for (const ck of ['count', 'bolts', 'skimmers', 'discs']) {
     const cRow = rows.find(r => r.key === ck);
     if (!dmgRow || !cRow || !def.levels.some(l => (l[ck] ?? 1) !== (def.levels[0][ck] ?? 1)) && cRow.value === cRow.base) continue;
     // galeBlades / eyeOfStorm: `count` is the number of visible blades and each hit deals dmg × count / 3 (one hit
     // per enemy per `rehit` s) — the per-cast row is that per-hit value, not dmg × count (fixed 2026-12-12)
     const per = def.kind === 'galeBlades' || def.kind === 'eyeOfStorm' ? 1 / 3 : 1;
-    rows.push(row('dmgPerCast', 'damage', dmgRow.base * cRow.base * per, dmgRow.value * cRow.value * per, dmgRow.mods.concat(cRow.mods)));
+    const weight = isProjectile(def.id) ? cRow.base + (cRow.value - cRow.base) * .65 : cRow.value;
+    rows.push(row('dmgPerCast', 'damage', dmgRow.base * cRow.base * per, dmgRow.value * weight * per, dmgRow.mods.concat(cRow.mods)));
     break;
   }
   // ---- sustained damage per second (2026-12-12, FX_CONTRACT §9.10): the spell's MEASURED damage per second in the
@@ -326,9 +336,7 @@ function playerRowsFor(ctx: SimCtx, lo: Loadout, opts?: { grant?: { rerolls?: nu
   pct('damage', 'damage');
   rows.push(row('cooldownReduction', 'percent', 0, m.cooldown, fromSources(lo, 'cooldown', 'pct'), sum('cooldown') > 0.6 + 1e-9 ? { capped: true } : undefined));
   pct('area', 'area'); pct('duration', 'duration'); pct('projSpeed', 'projSpeed');
-  rows.push(row('projectiles', 'count', 0, Math.max(0, Math.round(m.projectiles)), fromSources(lo, 'projectiles', 'add')));
-  rows.push(row('pierce', 'pierce', 0, Math.max(0, Math.round(m.pierce)), fromSources(lo, 'pierce', 'add')));
-  rows.push(row('chains', 'chains', 0, Math.max(0, Math.round(m.chains)), fromSources(lo, 'chains', 'add')));
+  pct('projectiles','projectiles'); pct('projectileWidth','projectileWidth'); pct('pierce','pierce'); pct('chains','chains');
   rows.push(row('critChance', 'percent', COMBAT.critChance, Math.min(1, COMBAT.critChance + m.critChance), fromSources(lo, 'critChance', 'pct')));
   rows.push(row('critDamage', 'number', COMBAT.critMul, COMBAT.critMul + m.critMul, fromSources(lo, 'critMul', 'add'), { unit: 'x' }));
   pct('statusPotency', 'statusPotency'); pct('statusDuration', 'statusDuration'); pct('reactionPotency', 'reactionPotency');

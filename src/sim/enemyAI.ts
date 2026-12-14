@@ -255,11 +255,11 @@ export function updateEnemyAI(ctx: SimCtx): void {
     }
 
     // contact damage: at most one damagePlayer call per step (player invulnerability gates the rest anyway)
-    if (!contactChecked && !(beh === B_DEFEND && p.bash)) {
+    if (!contactChecked && !(beh===B_BOSS && ctx.boss.strike) && !(beh === B_DEFEND && p.bash)) {
       const r = e.radius[i] + PR + 0.05;
       if (pd2 < r * r) {
         contactChecked = true;
-        if (damagePlayer(ctx, e.contactDmg[i] * e.dmgMul[i], undefined, e.x[i], e.z[i], 'contact', e.id[i]) && (mut & MutationFlag.frostCore)) {
+        if (damagePlayer(ctx, e.contactDmg[i] * e.dmgMul[i], undefined, e.x[i], e.z[i], 'contact', e.id[i], ENEMY_TYPES[e.type[i]].id) && (mut & MutationFlag.frostCore)) {
           dir.playerChillT = Math.max(dir.playerChillT, MP.frostCore.duration);
         }
       }

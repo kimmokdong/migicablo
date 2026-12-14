@@ -18,11 +18,11 @@ export class PropRenderer {
   /** modules that must exist as real objects (animated children) */
   readonly objects: Array<{ prop: PropInstance; object: THREE.Object3D }> = [];
 
-  constructor(private assets: Assets, props: PropInstance[], opts: { objectModules?: RegExp } = {}) {
+  constructor(private assets: Assets, props: PropInstance[], opts: { objectModules?: RegExp; separate?: (p: PropInstance) => boolean } = {}) {
     const byModule = new Map<string, PropInstance[]>();
     for (const p of props) {
       if (!assets.has(p.module)) { this.missing.add(p.module); continue; }
-      if (opts.objectModules?.test(p.module)) {
+      if (opts.objectModules?.test(p.module) || opts.separate?.(p)) {
         const object = assets.instantiate(p.module, 'field')!;
         object.position.set(p.x, p.y, p.z); object.rotation.y = p.rotY; object.scale.setScalar(p.scale);
         this.group.add(object); this.objects.push({ prop: p, object });

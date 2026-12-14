@@ -4,9 +4,10 @@ import { t, spellName, passiveName, relicName } from '../../i18n/index';
 import { saveStore } from '../saveStore';
 import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon, elementIcon } from '../icons';
 import { fullscreenButton } from '../fullscreen';
+import { breakdown, damageBar, damageLegend, damageTip, leadingReaction } from '../damageView';
 import { setTip } from '../tooltip';
 import { WORLD_LAWS } from '../../data/worldLaws';
-import { navBtn, backBtn, escBack, pips } from './common';
+import { navBtn, backBtn, escBack, pips, pagedSection } from './common';
 import type { ScreenFactory, ScreenCtx } from './types';
 import { StatusPanel } from '../statusPanel';
 import type { Settings } from '../types';
@@ -53,7 +54,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   abandon.classList.add('danger');
   menu.append(confirm);
 
-  const build = h('div', 'build-body scroll');
+  const build = h('div', 'build-body');
   let refreshBuild: (() => void) | null = null, bindSig = BIND.slots.join();
   if (run) {
     const p = run.sim.player;
@@ -63,7 +64,10 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     const spells = h('div', 'build-spells');
     let picked = -1;
     const renderSpells = (focus = -1): void => {
-      const total = Math.max(1, ...p.spells.map((s) => s.damageDealt));
+      const stats = run.sim.stats;
+      const record = run.sim.runRecord?.();
+      const data = p.spells.map(s => breakdown(stats, s.id, s.damageDealt));
+      const total = Math.max(1, ...data.map(d => d.total));
       spells.replaceChildren();
       const autoFrom = BIND.slots.length - (p.autoSlots ?? 0);
       for (let i = 0; i < BIND.slots.length; i++) {
@@ -75,9 +79,10 @@ export const pauseScreen: ScreenFactory = (ctx) => {
             i >= autoFrom ? h('span', 'build-auto-need caption', { text: t('pause.autoSlot') }) : null));
           continue;
         }
+        const d = data[i];
         const c = elUi(s.elements[0]);
         const c2 = elUi(s.elements[1] ?? s.elements[0]);
-        const row = h('button', `build-spell tier${s.tier}${s.mastered ? ' mastered' : ''}${picked === i ? ' picked' : ''}`, { 'data-nav': '', type: 'button', style: `--c:${c};--c2:${c2}`, title: t('pause.swapHint') },
+        const row = h('button', `build-spell tier${s.tier}${s.mastered ? ' mastered' : ''}${picked === i ? ' picked' : ''}`, { 'data-nav': '', type: 'button', style: `--c:${c};--c2:${c2}` },
           keyTag,
           h('span', 'build-dia', { html: spellIcon(s.id) }),
           h('div', 'build-spell-main', null,
@@ -85,10 +90,12 @@ export const pauseScreen: ScreenFactory = (ctx) => {
               h('span', 'build-spell-name display', { text: spellName(s.id) }),
               s.tier ? h('span', 'build-tier caption', { text: t(`codex.tier.${s.tier}`) }) : null,
               s.input ? h('span', `build-input caption in-${s.input}`, { text: `${t(`input.${s.input}`)} · ${t(`aim.${s.aim ?? 'direction'}`)}` }) : null,
+              h('span', 'dmg-leading', { text: leadingReaction(stats, s.id) }),
+              h('span', 'dmg-ratio num', { text: `반응 ${fmtNum(d.reaction)} · ${d.percent}%` }),
               s.tier >= 1 ? h('span', 'build-complete caption', { text: t('form.complete') }) : pips(s.level, s.maxLevel)),
             h('div', 'build-dmg', null,
-              h('span', 'build-dmg-bar', null, h('span', 'build-dmg-fill', { style: `transform:scaleX(${(s.damageDealt / total).toFixed(3)})` })),
-              h('span', 'num build-dmg-v', { text: fmtNum(s.damageDealt) }))));
+              damageBar(d, total), h('span', 'num build-dmg-v', { text: fmtNum(d.total) }))));
+        setTip(row, () => damageTip(stats, s.id, d, record?.spells.find(r => r.id === s.id)));
         row.addEventListener('click', () => {
           if (picked < 0) { picked = i; ctx.sound('tick'); renderSpells(i); return; }
           if (picked !== i) { run.sim.swapSlots?.(picked, i); ctx.sound('confirm'); } else ctx.sound('tick');
@@ -110,15 +117,15 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     for (let i = 0; i < MAX_PASSIVE_SLOTS; i++) {
       const ps = p.passives[i];
       passives.append(ps
-        ? h('div', 'build-chip', { title: passiveName(ps.id) }, h('span', 'build-chip-ico', { html: passiveIcon(ps.id) }),
+        ? h('div', 'build-chip', { 'data-tip': `passive:${ps.id}@${ps.level}` }, h('span', 'build-chip-ico', { html: passiveIcon(ps.id) }),
             h('div', null, null, h('div', 'build-chip-name', { text: passiveName(ps.id) }), pips(ps.level, passiveCap(ps.id, run.sim.config.difficulty))))
         : h('div', 'build-chip empty', null, h('span', 'build-chip-ico'), h('span', 'caption', { text: t('hud.empty') })));
     }
-    const relics = h('div', 'build-relics');
+    const relics = h('div', 'build-relics build-loot');
     if (!p.relics.length) relics.append(h('span', 'caption', { text: t('pause.noRelics') }));
     for (const r of p.relics) {
       const rar = RELICS[r.id]?.rarity ?? 0;
-      relics.append(h('div', `build-relic r${rar}`, { title: relicName(r.id) }, h('span', 'build-relic-ico', { html: relicIcon(r.id) }), h('span', 'build-relic-name', { text: relicName(r.id) })));
+      relics.append(h('div', `build-relic r${rar}`, { 'data-tip': 'relic:' + r.id }, h('span', 'build-relic-ico', { html: relicIcon(r.id) }), h('span', 'build-relic-name', { text: relicName(r.id) })));
     }
     const env = run.world.environment;
     build.append(
@@ -129,11 +136,11 @@ export const pauseScreen: ScreenFactory = (ctx) => {
           h('span', 'build-meta-i', { html: `<span class="ico-inline">${weatherIcon(env.weather)}</span>${t('weather.' + env.weather)}` }),
           h('span', 'build-meta-i seed', { text: run.world.seed }))),
       h('div', 'divider'),
-      h('div', 'section-title', null, t('pause.spells'), h('span', 'section-aside caption', { text: t('pause.damage') })),
+      h('div', 'section-title', null, t('pause.spells'), damageLegend()),
       spells,
       h('div', 'caption build-swap-hint', { text: t('pause.swapHint') }),
       h('div', 'section-title', { text: t('pause.passives') }), passives,
-      h('div', 'section-title', { text: t('pause.relics') }), relics);
+      ...pagedSection(t('pause.relics'), relics, 10));
     if (run.sim.worldLaws?.length) {
       const laws = h('div', 'build-relics');
       for (const id of run.sim.worldLaws) {

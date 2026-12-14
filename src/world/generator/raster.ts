@@ -4,7 +4,7 @@
 // elsewhere, so terrace edges become short steep (Blocked) banks and stairs are the real access. The canyon pattern
 // raises Blocked rock ridges on non-floor land → genuine corridors. Surfaces follow node kinds with noisy borders and
 // worn cobble paths along links. Hot loops are allocation-free (≈ 30–50 ms for 385² vertices in Node).
-import { Surface, Walk } from '../types';
+import { ARENA_RADII, Surface, Walk } from '../types';
 import { clamp, fbm, lerp, segDistFast, segDistT, segT, smax, smoothstep } from './dmath';
 import type { GLink, GNode, Gen } from './plan';
 
@@ -238,6 +238,19 @@ export function rasterize(g: Gen): void {
       }
     }
     for (let v = 0; v < s * s; v++) height[v] = Math.round(height[v] * 1000) / 1000;
+  }
+  // 좁은 섬·협곡도 결계 안에서는 평탄하다. 바깥 연결로와는 완만하게 이어 준다.
+  const core=nodes[plan.core], flat=ARENA_RADII[0]+1.8, blend=flat+5;
+  for(let j=Math.max(0,Math.floor(core.z+half-blend));j<=Math.min(n,core.z+half+blend);j++){
+    for(let i=Math.max(0,Math.floor(core.x+half-blend));i<=Math.min(n,core.x+half+blend);i++){
+      const v=j*s+i,d=Math.hypot(i-half-core.x,j-half-core.z);
+      if(d>=blend)continue;
+      const k=smoothstep(flat,blend,d);
+      land[v]=Math.max(land[v],flat+1-d);
+      height[v]=Math.round(lerp(core.elevation,height[v],k)*1000)/1000;
+      vRidge[v]*=k;
+      if(d<flat){vNode[v]=plan.core;vFloor[v]=Math.min(vFloor[v],d-flat);}
+    }
   }
   // ---- cells ----------------------------------------------------------------------------------------------------------
   const { walk, surface, region, floorDist, ridge } = g;

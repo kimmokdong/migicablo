@@ -1,8 +1,6 @@
 // Element-telling deaths (combat v3): the death burst shows the STATUS the enemy died in, not only the killing element —
 // frozen → ice shards, shocked → a snap of light and arcs, burning → ash and embers, poisoned → green dissolve,
-// cursed → a dark wisp. The `kill` event carries only the killing element, so the dying enemy is looked up in the
-// enemy store (the entry that just entered Dying nearest the event; its status columns still hold the last values).
-// Frozen deaths add a bigger shard burst on top (an ice statue breaking). Falls back to the element when no status.
+// cursed → a dark wisp. The simulation snapshots the status per kill. Frozen deaths add a bigger shard burst on top (an ice statue breaking). Falls back to the element when no status.
 import type { SimEvent, EnemyStore } from '../../sim/api';
 import type { ElementId } from '../../data/elements';
 import type { VfxSystem } from '../system';
@@ -28,8 +26,8 @@ function dyingAt(e: EnemyStore, x: number, z: number): number {
 }
 
 function onKill(sys: VfxSystem, ev: KillEv): void {
-  const e = sys.enemies; let el: ElementId = ev.element; let frozen = false;
-  const i = e ? dyingAt(e, ev.x, ev.z) : -1;
+  const e = sys.enemies; let el: ElementId = ev.deathElement ?? ev.element; let frozen = !!ev.frozen;
+  const i = e && !ev.deathElement ? dyingAt(e, ev.x, ev.z) : -1;
   if (e && i >= 0) {
     if (e.frozen[i] > 0.02) { el = 'ice'; frozen = true; }
     else if (e.shock[i] > 0.05) el = 'lightning';
@@ -41,7 +39,7 @@ function onKill(sys: VfxSystem, ev: KillEv): void {
   elementKill(sys, ev2);
   const gy = sys.ground(ev.x, ev.z);
   if (frozen) { em.reset().at(ev.x, gy + Math.max(0.6, ev.radius), ev.z); em.groundY = gy; sys.particles.sphere(STATUE, 10 + (ev.elite ? 8 : 0), em, Math.max(0.3, ev.radius * 0.5), 0.5); }
-  else if (el === 'lightning' && el !== ev.element) { em.reset().at(ev.x, gy + Math.max(0.6, ev.radius), ev.z); em.groundY = gy; sys.particles.point(SNAP, 1, em); }
+  else if (el === 'lightning') { em.reset().at(ev.x, gy + Math.max(0.6, ev.radius), ev.z); em.groundY = gy; sys.particles.point(SNAP, 1, em); }
 }
 
 export function registerDeaths(sys: VfxSystem): void {

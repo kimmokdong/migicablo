@@ -5,11 +5,13 @@
 // tune per-spell damage / mana multipliers and load the watch list. Every sim change goes through sim.dev
 // (src/sim/sim.ts; docs/FX_CONTRACT.md § playtest dev hooks).
 import './playtest.css';
+import { blockTestRun } from '../cloud';
 import type { InputState, SimApi } from '../../sim/api';
 import type { GameUI } from '../index';
 import { h, clear, elUi, fmtTime, fmtNum, LiveText } from '../dom';
 import { spellIcon } from '../icons';
-import { spellName, enemyName, passiveName, elementName } from '../../i18n/index';
+import { CALAMITIES } from '../../data/calamities';
+import { t as translate, spellName, enemyName, passiveName, elementName } from '../../i18n/index';
 import { reactionName } from '../reactionInfo';
 import { SPELLS, SPELL_IDS } from '../../data/spells/index';
 import { ELEMENT_IDS, type ElementId } from '../../data/elements';
@@ -68,6 +70,7 @@ export function installPlaytest(host: PlaytestHost): void {
   // ---- per-run panel state (reset when a new run starts)
   let run: PlaytestRun | null = null;
   let open = false, tab: TabId = 'spells', selSlot = 0, pickLevel = 5, elFilter: ElementId | '' = '', query = '';
+  let bossPreview='';
   let innate = 0, ward = '', freeType = 'shardling', freeCount = 6, freeElite = false;
   let noSpawn = false, invincible = false, infMana = false, noCd = false, lastJump: number | null = null;
   const muls = new Map<string, { dmg: number; mana: number }>();
@@ -119,12 +122,13 @@ export function installPlaytest(host: PlaytestHost): void {
     return alive(s) - before;
   };
   const wardOpt = (): number | undefined => (ward === '' ? undefined : +ward);
-  const spawnBoss = (): void => {
+  const spawnBoss = (drill=false): void => {
     const s = sim(); if (!s) return;
     if (s.bossActive) { say('이미 보스전 중입니다.', true); return; }
-    const c = ahead(13);
-    s.dev.triggerBoss(c.x, c.z);
-    say(s.bossActive ? '보스 소환 — 앞쪽 13 m. 보스를 쓰러뜨리면 판이 승리로 끝납니다.' : '보스를 부를 수 없음 (이번 판에서 이미 처치했거나 자리가 없음).', !s.bossActive);
+    const c = ahead(9);
+    s.dev.triggerBoss(c.x, c.z, bossPreview,drill);
+    if(s.bossActive && drill){say('고유기만 반복합니다. F2로 닫아 보세요. 원소 폭주 기관은 피스톤과 집게를 번갈아 씁니다.');return;}
+    say(s.bossActive ? '보스 소환 — 앞쪽 9 m. 첫 공격은 고유기입니다. 보스를 쓰러뜨리면 승리합니다.' : '보스를 부를 수 없음 (이번 판에서 이미 처치했거나 자리가 없음).', !s.bossActive);
   };
   const spawnScenario = (sc: Scenario): void => {
     if (sc === 'boss') { spawnBoss(); return; }
@@ -139,6 +143,7 @@ export function installPlaytest(host: PlaytestHost): void {
   function canOpen(): boolean { const r = host.getRun(); return !!r && !r.ended && ui.screen === 'hud'; }
   function openPanel(): void {
     if (open || !canOpen()) return;
+    blockTestRun();
     run = host.getRun();
     const s = run!.sim, p = s.player, inp = run!.input;
     let dx = 0, dz = 0;
@@ -261,6 +266,9 @@ export function installPlaytest(host: PlaytestHost): void {
     const wrap = h('div');
     const innateSel = h('select', 'pt-sel', { onchange: (e: Event) => { innate = +(e.target as HTMLSelectElement).value; } },
       ...INNATE_OPTS.map(([v, l]) => h('option', null, { value: v, selected: v === innate }, l)));
+    const bossSel=h('select','pt-sel',{'aria-label':'재앙 선택',onchange:(e:Event)=>{bossPreview=(e.target as HTMLSelectElement).value;}},
+      h('option',null,{value:'',selected:!bossPreview},'이번 세계의 재앙'),
+      ...Object.keys(CALAMITIES).map(id=>h('option',null,{value:id,selected:bossPreview===id},translate('calamity.'+id))));
     const wardSel = h('select', 'pt-sel', { onchange: (e: Event) => { ward = (e.target as HTMLSelectElement).value; } },
       h('option', null, { value: '', selected: ward === '' }, '무작위 (보통 규칙)'), h('option', null, { value: '0', selected: ward === '0' }, '결계 없음'),
       ...WARD_KINDS.map(({ r, k }) => h('option', null, { value: k + 1, selected: ward === String(k + 1) }, reactionName(r.id))));
@@ -269,7 +277,8 @@ export function installPlaytest(host: PlaytestHost): void {
     wrap.append(section('빠른 소환 — 열 때 조준하던 방향 앞쪽',
       row(btn('잡몹 무리 ×12', () => spawnScenario('trash')), btn('중형 무리 ×6', () => spawnScenario('mid')),
         btn('정예 1', () => { const n = spawnPack([ELITE], 1, { elite: 1, ward: wardOpt(), innate }); say(n ? `정예 ${enemyName(ELITE)} 소환 — 결계: ${ward === '' ? '무작위' : ward === '0' ? '없음' : reactionName(REACTIONS[+ward - 1].id)}` : '소환 실패 (적 수 한도)', !n); }),
-        btn('보스 소환', () => spawnBoss())),
+        ),
+      row(h('label','pt-lbl',null,'재앙 선택'),bossSel,btn('보스 소환', () => spawnBoss()),btn('고유기 연습',()=>spawnBoss(true))),
       row(h('label', 'pt-lbl', null, '정예 결계 (깨는 반응)'), wardSel, h('label', 'pt-lbl', null, '미리 걸린 상태'), innateSel),
       note('미리 걸린 상태는 보스를 뺀 모든 소환에 붙고, 반응으로 사라져도 2.5초 뒤 다시 걸립니다 (게임의 \'흠뻑 젖은 / 불붙은 / 서리 덮인\' 적과 같은 규칙). 적 능력치는 소환하는 순간의 게임 시간으로 정해집니다.')));
 

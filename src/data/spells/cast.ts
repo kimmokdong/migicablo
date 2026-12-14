@@ -269,7 +269,7 @@ const BASE: Record<string, ProfileRow> = {
   toxicCondensate: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6, mana: [22], anchor: 'condenser' },  // mid: redistributor
   duneWake: { input: 'sustained', aim: 'none', shape: 'self', range: 4, aoe: 0, mana: [22], anchor: 'duneWake' },          // mid: kiting uptime
   mirage: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 2.5, mana: [24], anchor: 'mirageDecoy' },      // mid: decoys
-  wailingGale: { input: 'tap', aim: 'direction', shape: 'cone', range: 10, aoe: 0, mana: [16] },                        // mid, 자주 (cd 3)
+  wailingGale: { input: 'tap', aim: 'direction', shape: 'cone', range: 12, aoe: 0, mana: [16] },                        // mid, 자주 (cd 3)
   vacuumCorridor: { input: 'tap', aim: 'direction', shape: 'beam', range: 18, aoe: 0, mana: [22] },                     // mid, 자주 (cd 4.5)
   sanctuaryMonolith: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 6.5, mana: [30], anchor: 'sanctuaryMonolith' }, // high: heal + ward
   graveGrasp: { input: 'sustained', aim: 'point', shape: 'circle', range: 12, aoe: 8, mana: [24], anchor: 'graveGrasp' },     // mid: snare + execute

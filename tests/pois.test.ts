@@ -120,7 +120,7 @@ test('선택 봉인은 필드 불안정만 높이고 재앙의 결계를 벗긴�
     return { hp: e.maxHp[i], contact: e.dmgMul[i], pattern: ctx.boss.dmgMul };
   }
   const three = measure(3), four = measure(4), five = measure(5);
-  assert.deepEqual([three.hp, four.hp, five.hp], [45630, 40365, 35100]);
+  assert.deepEqual([three.hp, four.hp, five.hp], [37908, 36504, 35100]);
   for (const result of [four, five]) {
     assert.equal(result.contact, three.contact);
     assert.equal(result.pattern, three.pattern);
@@ -128,6 +128,19 @@ test('선택 봉인은 필드 불안정만 높이고 재앙의 결계를 벗긴�
   const cursed = measure(5, 1);
   assert.ok(cursed.hp > five.hp && cursed.contact > five.contact && cursed.pattern > five.pattern);
 });
+test('네 번째 봉인은 직접 고른 장치의 능력만 제거한다', () => {
+  const sim=mk('target-ward'),ctx=sim.ctx;
+  ctx.world.calamity.wards=['hasteSigil','regenCore'];
+  const keys=ctx.world.pois.flatMap((p,k)=>p.kind==='seal'?[k]:[]);
+  for(const k of [keys[0],keys[1],keys[2],keys[4]]){
+    place(sim,k,2); ctx.pois.progress[k]=OBJECTIVES.sealSeconds-ctx.dt/2;
+    step(sim,input(true),1);
+  }
+  assert.deepEqual(sim.bossWards,[{key:'hasteSigil',seal:ctx.world.pois[keys[3]].id}]);
+  sim.dev.triggerBoss();
+  assert.deepEqual([...ctx.boss.wardKeys],['hasteSigil']);
+});
+
 const sealEvents = (ev: SimEvent[], id: number) => ev.filter(e => (e.t === 'seal' || e.t === 'poi') && e.poi === id)
   .map(e => e.t === 'seal' ? `seal.${e.stage}` : `poi.${(e as { state: string }).state}`).filter(s => s !== 'seal.progress');
 

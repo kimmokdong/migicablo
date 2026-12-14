@@ -35,6 +35,8 @@ interface LiveEntry { kind: string; v: EntityVisual; e: FxEntity | null; frame: 
 export class VfxSystem {
   /** VFX clock (seconds). Drives every VFX shader (VU.uVfxTime). Deterministic: advanced only by update(dt). */
   time = 0;
+  // 렌더링에 채택된 흔적만 기록한다. 충돌 판정이 없는 장식이므로 시뮬레이션과 분리한다.
+  readonly reactionMarks = Array.from({ length: 6 }, () => ({ id: '', x: 0, z: 0, radius: 0, until: 0 }));
   readonly root = new THREE.Group();
   readonly budget = new Budget();
   readonly particles: Particles;
@@ -250,6 +252,7 @@ export class VfxSystem {
 
   /** Remove everything instantly and rewind the clock (Spell Lab seek / scene restart). */
   reset(time = 0): void {
+    for (const m of this.reactionMarks) m.until = time;
     for (const entry of this.live.values()) { entry.v.release(); this.recycle(entry.kind, entry.v); }
     this.live.clear();
     for (const it of this.ending) { it.v.release(); this.recycle(it.kind, it.v); }

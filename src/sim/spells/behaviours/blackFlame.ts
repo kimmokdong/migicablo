@@ -61,7 +61,8 @@ function burst(ctx: SimCtx, f: FxRt): void {
   Object.assign(S, fxSpec(f));
   S.status = 'curse'; S.statusPower = 0.15; S.statusDur = BF_T; S.originX = f.x; S.originZ = f.z;
   const n = queryCircle(ctx, f.x, f.z, r, QB);
-  if (n > 0) jumpsLeft.set(ctx, 32);
+  // 범위가 커져 최초 점화 대상이 늘어나도 전염 기회가 일찍 소진되지 않게 한다.
+  if (n > 0) jumpsLeft.set(ctx, Math.min(48, Math.round(32 * CAST.area)));
   // 첫 타격에 쓰러져도 사망 처리에서 전염을 발동하도록 피해보다 먼저 붙인다.
   for (let j = 0; j < n; j++) igniteBF(ctx, QB[j], 0);
   hitCircle(ctx, f.x, f.z, r, S, null);
@@ -110,7 +111,7 @@ registerDeathWatch((ctx, i, depth) => {
   const p = ownedParams(ctx, ID);
   if (!p || depth > 4) return;
   const x = e.x[i], z = e.z[i];
-  const range = (p.leapR ?? 6) + (ctx.env?.weather === 'heatWave' ? 2 : 0);
+  const range = (p.leapR ?? 6) * CAST.area + (ctx.env?.weather === 'heatWave' ? 2 : 0);
   const remaining = jumpsLeft.get(ctx) ?? 0;
   const want = Math.min(p.leaps ?? 2, remaining);
   const n = queryCircle(ctx, x, z, range, QB);
@@ -142,8 +143,8 @@ registerDeathWatch((ctx, i, depth) => {
   }
   // F3 soulfire burst from a tier-6 host
   if (p.soul && tier >= 6) {
-    ctx.events.push({ t: 'burst', kind: 'soulfireBurst', x, y: gy(ctx, x, z) + 1, z, radius: 3, elements: SPELLS[ID]?.elements ?? [], power: 1 });
-    const m = queryCircle(ctx, x, z, 3, QB);
+    ctx.events.push({ t: 'burst', kind: 'soulfireBurst', x, y: gy(ctx, x, z) + 1, z, radius: 3 * CAST.area, elements: SPELLS[ID]?.elements ?? [], power: 1 });
+    const m = queryCircle(ctx, x, z, 3 * CAST.area, QB);
     S.amount = p.soul; S.elements = SPELLS[ID]!.elements; S.split = SPLIT; S.spellId = ID; S.slot = ownedSlot(ctx, ID);
     S.depth = Math.min(3, depth + 1); S.noCrit = true; S.dot = false; S.status = 'curse'; S.statusPower = 0.15; S.statusDur = 3;
     S.status2 = undefined; S.originX = x; S.originZ = z; S.knock = 2; S.chain = false; S.release = false;

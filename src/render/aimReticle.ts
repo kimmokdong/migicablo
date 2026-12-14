@@ -91,10 +91,10 @@ export class AimReticle {
       u(this.around).uColor.value.copy(this.col); u(this.around).uAlpha.value = 0.3 + s.focus * 0.6; u(this.around).uTime.value = this.time * 0.7; u(this.around).uInner.value = 0;
     }
     // area ring for point-aimed spells
-    this.area.visible = s.aoe > 0.01;
+    this.area.visible = s.aoe > 0.01 && s.focus > 0.02;
     if (this.area.visible) {
       this.area.position.set(s.x, s.y + 0.08, s.z); this.area.scale.setScalar(s.aoe);
-      u(this.area).uColor.value.copy(this.col); u(this.area).uAlpha.value = 0.35 + s.focus * 0.65; u(this.area).uTime.value = this.time; u(this.area).uInner.value = 0;
+      u(this.area).uColor.value.copy(this.col); u(this.area).uAlpha.value = s.focus; u(this.area).uTime.value = this.time; u(this.area).uInner.value = 0;
     }
     // aim line / beam for direction-aimed spells
     this.line.visible = s.line > 0.01 && s.focus > 0.02;

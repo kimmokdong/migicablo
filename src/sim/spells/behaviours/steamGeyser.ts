@@ -43,7 +43,7 @@ export const steamGeyser: SpellBehaviour = {
     let cx = t.x, cz = t.z;
     if (densestPoint(ctx, t.x, t.z, 4, 3, DP) > 0) { cx = DP.x; cz = DP.z; }
     const pts: Array<[number, number]> = [];
-    const n = (p.runes ?? 4) + CAST.extra;
+    const n = (p.runes ?? 4);
     const a0 = ctx.rng.combat.next() * Math.PI * 2;
     for (let k = 0; k < n; k++) {
       // 확장은 폭발 범위에 적용한다. 룬 간격까지 벌리면 연쇄가 끊긴다.

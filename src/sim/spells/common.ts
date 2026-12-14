@@ -4,7 +4,7 @@ import type { Mods, SimCtx, SpellSlotRt } from '../ctx';
 import type { SpellDef, SpellLevel } from '../../data/defs';
 import type { ElementId } from '../../data/elements';
 import { SPELLS } from '../../data/spells';
-import { PASSIVES } from '../../data/passives';
+import { shotCount, pierces, jumps } from '../../data/spellTraits';
 import { EnemyState } from '../api';
 import { MutationFlag } from '../../data/defs';
 import { fxCanHit, registerFx, type FxRt, type FxSpawn, type FxUpdater } from '../fx';
@@ -49,7 +49,8 @@ export const CAST = {
   def: null as SpellDef | null,
   area: 1,                             // radius/size multiplier: 1 + mods.area
   dur: 1,                              // zone/summon lifetime multiplier: 1 + mods.duration
-  extra: 0,                            // flat extra projectiles/blades/lances (mods.projectiles)
+  baseShots: 0, nextShot: 0, side: 1, thickness: 1, volley: undefined as Set<number> | undefined,
+  extra: 0,                            // 이번 시전의 보너스 탄 수 (mods.projectiles)
   pierce: 0,                           // flat extra pierce
   chains: 0,                           // flat extra chain jumps (mods.chains)
   speed: 1,                            // projectile speed multiplier
@@ -61,15 +62,28 @@ export const CAST = {
 export function castScalars(m: Mods | null | undefined, out: { area: number; dur: number; extra: number; pierce: number; chains: number; speed: number }): void {
   out.area = 1 + (m ? m.area : 0);
   out.dur = 1 + (m ? m.duration : 0);
-  out.extra = Math.max(0, Math.round(m ? m.projectiles : 0));
-  out.pierce = Math.max(0, Math.round(m ? m.pierce : 0));
-  out.chains = Math.max(0, Math.round(m ? m.chains : 0));
+  out.extra = Math.max(0, m?.projectiles ?? 0);
+  out.pierce = Math.max(0, m?.pierce ?? 0);
+  out.chains = Math.max(0, m?.chains ?? 0);
   out.speed = 1 + (m ? m.projSpeed : 0);
 }
 
 export function beginCast(ctx: SimCtx, slotIdx: number, slot: SpellSlotRt, range: number): void {
   CAST.slotIdx = slotIdx; CAST.def = slot.def; CAST.range = range;
   castScalars(ctx.mods, CAST);
+  const p = slot.def.levels[slot.level - 1];
+  const base = shotCount(slot.id, p);
+  CAST.baseShots = base; CAST.nextShot = 0;
+  CAST.thickness = 1 + ctx.mods.projectileWidth;
+  const rem = slot.remainder ??= { shots: 0, pierce: 0, jumps: 0, side: 1 };
+  rem.shots += base * CAST.extra; rem.pierce += pierces(slot.id, p) * CAST.pierce; rem.jumps += jumps(slot.id, p) * CAST.chains;
+  CAST.extra = Math.floor(rem.shots); rem.shots -= CAST.extra;
+  CAST.pierce = Math.floor(rem.pierce); rem.pierce -= CAST.pierce;
+  CAST.chains = Math.floor(rem.jumps); rem.jumps -= CAST.chains;
+  CAST.side = rem.side;
+  if (CAST.extra % 2) rem.side *= -1;
+  CAST.volley = CAST.extra ? new Set<number>() : undefined;
+  if (!base) CAST.speed = 1;
 }
 
 /** Deterministic visual seed (no RNG stream consumption). */
@@ -98,14 +112,13 @@ function finishSpawn(ctx: SimCtx, f: FxRt | null, yOff: number): FxRt | null {
   return f;
 }
 
-/** 한 대상에 겹쳐 맞는 분열탄만 감쇠한다. 기본탄·유물탄을 먼저 배정하고 부채꼴은 중앙을 보존한다. */
-export function splitPower(ctx: SimCtx, k: number, total: number, scale: number, fan = false): number {
-  if (!CAST.extra) return 1;
-  const split = ctx.offers?.passives.find(p => p.id === 'multicast');
-  if (!split) return 1;
-  const added = Math.min(CAST.extra, PASSIVES.multicast.levels[split.level - 1].projectiles ?? 0);
-  const edge = fan ? Math.min(2 * k, 2 * (total - 1 - k) + 1) : total - 1 - k;
-  return edge < added ? scale : 1;
+// 기본 발사각을 보존하고, 홀수 보너스는 좌우 교대로 보낸다.
+export function sideOffset(i: number): number { return CAST.side * (i % 2 ? -1 : 1) * (1 + Math.floor(i / 2)); }
+export function shotAngle(k: number, fan: number): number {
+  const n = CAST.baseShots;
+  if (k < n) return n <= 1 ? 0 : (k / (n - 1) - 0.5) * fan;
+  const b = k - n;
+  return sideOffset(b) * (n === 1 ? 0.115 : Math.max(0.09, fan * 0.62));
 }
 
 /** Spawn a spell FxEntity carrying the current cast's spell metadata (overridable via `s`). `s.y` = height offset
@@ -113,7 +126,15 @@ export function splitPower(ctx: SimCtx, k: number, total: number, scale: number,
 export function spawnSpellFx(ctx: SimCtx, slot: SpellSlotRt, s: FxSpawn): FxRt | null {
   s.spellId ??= slot.id; s.elements ??= slot.def.elements; s.level ??= slot.level; s.tier ??= slot.def.tier;
   s.owner ??= CAST.slotIdx; s.ownerId ??= slot.id; s.params ??= slot.def.levels[slot.level - 1];
-  return finishSpawn(ctx, ctx.fx.spawn(visSeed(ctx), s), s.y ?? 0);
+  const f = finishSpawn(ctx, ctx.fx.spawn(visSeed(ctx), s), s.y ?? 0);
+  if (f && CAST.baseShots && CAST.nextShot < CAST.baseShots + CAST.extra && CAST.def === slot.def) {
+    f.thickness = CAST.thickness;
+    if (s.kind !== 'fireball' && s.kind !== 'fireballGreat') f.radius *= CAST.thickness;
+    f.volley = CAST.volley;
+    if (CAST.nextShot >= CAST.baseShots) f.splitPower = 0.65;
+    CAST.nextShot++;
+  }
+  return f;
 }
 /** Spawn a child fx inheriting spell metadata from a parent fx. `s.y` = height offset above the ground. */
 export function spawnChildFx(ctx: SimCtx, parent: FxRt, s: FxSpawn): FxRt | null {
@@ -128,6 +149,7 @@ export function spawnChildFx(ctx: SimCtx, parent: FxRt, s: FxSpawn): FxRt | null
 
 export const H: HitSpec = { amount: 0, elements: ['fire'], spellId: '', slot: -1 };
 function resetSpec(s: HitSpec): void {
+  s.volley = undefined; s.bonusShot = false;
   s.groundOnly = false; s.dot = false; s.noCrit = false; s.depth = 0;
   s.status = undefined; s.statusPower = undefined; s.statusDur = undefined;
   s.status2 = undefined; s.status2Power = undefined; s.status2Dur = undefined;
@@ -147,6 +169,7 @@ function splitFor(def: SpellDef | undefined, params: Readonly<Record<string, num
 /** HitSpec for damage produced by fx `fx` (amount = fx.dmg unless overridden). */
 export function fxSpec(fx: FxRt, amount = fx.dmg): HitSpec {
   resetSpec(H);
+  H.volley = fx.volley; H.bonusShot = (fx.splitPower ?? 1) < 1;
   H.amount = amount * (fx.splitPower ?? 1); H.elements = fx.elements; H.spellId = fx.spellId; H.slot = fx.owner; H.depth = fx.depth;
   const def = SPELLS[fx.spellId];
   H.groundOnly = !!def?.groundOnly;

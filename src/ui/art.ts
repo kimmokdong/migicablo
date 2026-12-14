@@ -20,6 +20,12 @@ export function spellPreviewUrl(id: string): string | null {
   return PRESENT.has(file) ? dir() + file : null;
 }
 
+/** 도감을 열 때만 전투 모델의 촬영본을 가져온다. */
+export function enemyPortraitUrl(id: string): string | null {
+  const file = `enemy_${id}.webp`;
+  return PRESENT.has(file) ? dir() + file : null;
+}
+
 /** Spell ids that have a painted icon: every `spell_<id>.webp` present in public/assets/ui (from the build-time manifest),
  *  so a new icon only needs its file — no list to maintain. */
 export const SPELL_ART: ReadonlySet<string> = new Set(

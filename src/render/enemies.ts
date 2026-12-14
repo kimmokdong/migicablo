@@ -400,6 +400,15 @@ const pack3 = (a: number | undefined, b: number | undefined, c: number | undefin
 export interface EnemyVisualInfo { id: string; radius: number; height: number; hover: number; }
 
 export class EnemyRenderer {
+  // 표시 위치에만 짧게 반동을 준다. 이동과 충돌 판정에는 영향을 주지 않는다.
+  private recoilData=new Float32Array((FLASH_MASK+1)*4);
+  resetHits(){this.recoilData.fill(0);}
+  recoil(id:number,dx:number,dz:number,damage:number){
+    const index=(id&FLASH_MASK)*4, r=this.recoilData, mag=Math.hypot(dx,dz);
+    if(mag<.01 || damage<=0)return;
+    const q=Math.min(.26,.034+.012*Math.sqrt(damage))/mag;
+    r[index]=id;r[index+1]=dx*q;r[index+2]=dz*q;r[index+3]=performance.now()*.001;
+  }
   readonly group = new THREE.Group();
   readonly info = new Map<string, EnemyVisualInfo>();
   private types: (TypeRender | null)[] = [];
@@ -498,7 +507,7 @@ export class EnemyRenderer {
   }
 
   /** Copy the sim's SoA state into instance buffers. Call once per rendered frame. */
-  sync(e: EnemyStore): void {
+  sync(e: EnemyStore, customBoss=false): void {
     for (const t of this.types) if (t) t.count = 0;
     const now = performance.now() * 0.001;
     const fdt = this.lastSync < 0 ? 0 : Math.min(0.1, now - this.lastSync); this.lastSync = now;
@@ -506,6 +515,7 @@ export class EnemyRenderer {
     const sinkV = this.sinkVis, hAnim = this.heldAnim, hAtk = this.heldAtk;
     const sunk = e.sunk, stasis = e.stasis, bf = e.blackFlame, hex = e.hex, root = e.root, fear = e.fear, corr = e.corrode, irr = e.irradiate, daz = e.dazzle, inn = e.innate, ward = e.ward;
     for (let i = 0; i < e.count; i++) {
+      if(customBoss && e.elite[i]===3) continue;
       const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
       const k = t.count++;
       const fk = e.id[i] & FLASH_MASK;
@@ -525,6 +535,14 @@ export class EnemyRenderer {
       im[o + 8] = sn; im[o + 9] = 0; im[o + 10] = c; im[o + 11] = 0;
       im[o + 12] = e.x[i] + (shake ? shake * Math.sin(now * 53 + fk * 1.7) : 0); im[o + 13] = e.y[i];
       im[o + 14] = e.z[i] + (shake ? shake * Math.sin(now * 61 + fk * 2.3) : 0); im[o + 15] = 1;
+      const ri=fk*4, recoil=this.recoilData;
+      if(e.elite[i]<3 && recoil[ri]===e.id[i]){
+        const v=(now-recoil[ri+3])/.165;
+        if(v>=0&&v<1) {
+          const ease=Math.sin(Math.sqrt(v)*Math.PI)*(e.elite[i]?.42:1);
+          im[o+12]+=recoil[ri+1]*ease; im[o+14]+=recoil[ri+2]*ease;
+        }
+      }
       const a = k * 4;
       const speed = Math.hypot(e.vx[i], e.vz[i]);
       const st = e.state[i], stT = e.stateTime[i];
