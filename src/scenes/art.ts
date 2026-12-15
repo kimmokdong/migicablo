@@ -23,6 +23,7 @@ import type { SceneController } from '../main';
 export async function createArtScene(engine: Engine, params: URLSearchParams): Promise<SceneController> {
   const world = makeArtWorld();
   const terrain = new Terrain(world);
+  terrain.setLightTerrain(engine.q.lightTerrain);
   engine.scene.add(terrain.group);
   const assets = new Assets();
   await Promise.all(['env_arch', 'env_nature', 'env_landmarks', ...ENEMY_PACKS, PLAYER_PACK].map((p) => assets.loadPack(p)));

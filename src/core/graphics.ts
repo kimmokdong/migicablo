@@ -1,7 +1,9 @@
-export const QUALITY_LEVELS = ['low', 'medium', 'high', 'ultra'] as const;
+export const QUALITY_LEVELS = ['very-low', 'low', 'medium', 'high', 'ultra'] as const;
 export type Quality = typeof QUALITY_LEVELS[number];
 export type GraphicsMode = 'auto' | Quality;
 export function graphicsMode(value: unknown): GraphicsMode {
+  if (value === 'new-low') return 'low';
+  if (value === 'new-medium') return 'medium';
   return QUALITY_LEVELS.includes(value as Quality) ? value as Quality : 'auto';
 }
 
@@ -11,7 +13,7 @@ export function resolutionScale(value: number): number {
 
 // 첫 화면에서만 쓰는 추정치. 이후에는 실제로 게임을 그린 프레임 간격으로 판단한다.
 export function initialQuality(threads: number, pixels: number): Quality {
-  if (threads > 0 && threads <= 2) return 'low';
+  if (threads > 0 && threads <= 2) return 'very-low';
   return (threads > 0 && threads <= 4) || pixels > 4_000_000 ? 'medium' : 'high';
 }
 
@@ -28,7 +30,7 @@ export class AutoQuality {
   constructor(readonly device: GraphicsDevice = 'standard') {}
 
   initial(threads: number, pixels: number): Quality {
-    if (this.device === 'entry') return 'low';
+    if (this.device === 'entry') return 'very-low';
     const estimate = initialQuality(threads, pixels);
     return this.device === 'integrated' && estimate === 'high' ? 'medium' : estimate;
   }
@@ -84,7 +86,8 @@ export class AutoQuality {
       this.reduction--;
       return quality;
     }
-    if (this.fast >= 12 && index < (integrated ? 1 : QUALITY_LEVELS.length - 1)) {
+    const ceiling = integrated ? QUALITY_LEVELS.indexOf('medium') : QUALITY_LEVELS.length - 1;
+    if (this.fast >= 12 && index < ceiling) {
       this.pause();
       return QUALITY_LEVELS[index + 1];
     }

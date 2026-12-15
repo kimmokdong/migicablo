@@ -37,6 +37,12 @@ async function boot(): Promise<void> {
   }
   if (!scene) { const { createGameScene } = await import('./scenes/game'); scene = await createGameScene(engine, params); }
   const active = scene;
+  const meter = __DEV_TOOLS__ && params.get('fps') === '1' ? document.createElement('output') : null;
+  if (meter) {
+    meter.style.cssText = 'position:fixed;top:5px;left:50%;transform:translateX(-50%);z-index:9999;background:#090813dc;color:#ffe4a7;font:600 13px monospace;padding:4px 9px;pointer-events:none;white-space:nowrap';
+    document.body.append(meter);
+  }
+  let meterStart = performance.now(), drawn = 0;
   let last = performance.now();
   const freeze = params.get('t');
   if (freeze) engine.time = +freeze;
@@ -53,6 +59,12 @@ async function boot(): Promise<void> {
     backgroundTime += dt;
     if (!active.choosingCard?.() || backgroundTime >= .05 || frames < 3) {
       engine.render(backgroundTime);
+      drawn++;
+      if (meter && now - meterStart >= 1000) {
+        meter.textContent = `${engine.quality} · ${canvas.width}×${canvas.height} · ${Math.round(drawn * 1000 / (now - meterStart))} FPS`;
+        meterStart = now;
+        drawn = 0;
+      }
       backgroundTime = 0;
     }
     const t2 = performance.now();

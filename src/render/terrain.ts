@@ -53,13 +53,22 @@ float slope = 1.0 - geoN.y;
 float patchNoise = aaNoise(wuv * 0.21 + 9.0);
 float macro = aaNoise(wuv * 0.055) * 0.55 + patchNoise * 0.45;
 float micro = aaNoise(wuv * 2.7);
-vec2 fuv = wuv * 0.14; vec2 fuv2 = mat2(0.7986, -0.6018, 0.6018, 0.7986) * wuv * 0.14 + vec2(0.37, 0.61);
+vec2 fuv = wuv * 0.14;
+#ifdef AA_LIGHT_TERRAIN
+// 바닥 무늬는 원래 해상도로 유지하고 같은 재질을 두 방향으로 겹쳐 읽는 비용을 줄인다.
+vec4 fA = texture2D(tFlagA, fuv);
+float fH = texture2D(tFlagH, fuv).r;
+vec4 cA = texture2D(tCobA, wuv * 0.19); float cH = 0.5;
+vec3 gA = texture2D(tGrassA, wuv * 0.137 + vec2(patchNoise, macro) * 0.19).rgb;
+#else
+vec2 fuv2 = mat2(0.7986, -0.6018, 0.6018, 0.7986) * wuv * 0.14 + vec2(0.37, 0.61);
 float fH1 = texture2D(tFlagH, fuv).r, fH2 = texture2D(tFlagH, fuv2).r;
 float fMix = smoothstep(-0.04, 0.04, (fH2 - fH1) + (aaNoise(wuv * 0.035 + 3.0) - 0.5) * 2.6);
 vec4 fA = mix(texture2D(tFlagA, fuv), texture2D(tFlagA, fuv2), fMix); float fH = mix(fH1, fH2, fMix);
 vec4 cA = texture2D(tCobA, wuv * 0.19); float cH = texture2D(tCobH, wuv * 0.19).r;
 vec2 pasture = wuv * 0.137 + vec2(patchNoise, macro) * 0.19;
 vec3 gA = mix(texture2D(tGrassA, pasture).rgb, texture2D(tGrassA, wuv.yx * 0.062 + 0.37).rgb, 0.32);
+#endif
 vec3 dA = texture2D(tDirtA, wuv * 0.202).rgb;
 vec3 rA = texture2D(tRockA, wuv * 0.105).rgb;
 float rockW = clamp(1.0 - (vSplat.x + vSplat.y + vSplat.z + vSplat.w), 0.0, 1.0) + smoothstep(0.2, 0.45, slope) * 1.5;
@@ -108,7 +117,12 @@ alb = mix(alb, vec3(0.80, 0.88, 0.97), uFrost * 0.55 * smoothstep(0.2, 0.8, (mic
 diffuseColor.rgb *= alb;
 `;
 const TERRAIN_FRAG_ROUGH = /* glsl */ `
-vec3 fO = mix(texture2D(tFlagO, fuv).rgb, texture2D(tFlagO, fuv2).rgb, fMix); vec3 cO = vec3(mix(0.55, 1.0, smoothstep(0.1, 0.45, cH)), 0.82, 0.0);
+#ifdef AA_LIGHT_TERRAIN
+vec3 fO = vec3(0.72 + 0.28 * fH, 0.8, 0.0);
+#else
+vec3 fO = mix(texture2D(tFlagO, fuv).rgb, texture2D(tFlagO, fuv2).rgb, fMix);
+#endif
+vec3 cO = vec3(mix(0.55, 1.0, smoothstep(0.1, 0.45, cH)), 0.82, 0.0);
 float roughnessFactor = fO.g * wF + cO.g * wC + 0.96 * (wG + wD) + 0.9 * wR;
 roughnessFactor = mix(roughnessFactor, 0.96, og);
 roughnessFactor = mix(roughnessFactor, 0.38, max(brass, crystal * 0.67));
@@ -117,10 +131,14 @@ roughnessFactor = mix(roughnessFactor, 0.15, pool);
 `;
 const TERRAIN_FRAG_NORMAL = /* glsl */ `
 {
+#ifdef AA_LIGHT_TERRAIN
+  vec3 tn = (texture2D(tFlagN, fuv).xyz * 2.0 - 1.0) * wF + vec3(0.0, 0.0, 1.0 - wF);
+#else
   vec3 fN2 = texture2D(tFlagN, fuv2).xyz * 2.0 - 1.0; fN2.xy = mat2(0.7986, 0.6018, -0.6018, 0.7986) * fN2.xy;
   vec3 tn = mix(texture2D(tFlagN, fuv).xyz * 2.0 - 1.0, fN2, fMix) * wF + (texture2D(tCobN, wuv * 0.19).xyz * 2.0 - 1.0) * wC
           + (texture2D(tGrassN, wuv * 0.3333).xyz * 2.0 - 1.0) * (wG + og * 0.6) + (texture2D(tGrassN, wuv * 0.41 + 0.5).xyz * 2.0 - 1.0) * wD * 0.6
           + (texture2D(tRockN, wuv * 0.2).xyz * 2.0 - 1.0) * wR;
+#endif
   tn = mix(tn, vec3(0.0,0.0,1.0), court * wF);
   tn.xy *= (0.96 - wet * 0.35) * (1.0 - pool * 0.92);
   vec3 wn = normalize(vec3(tn.x, 0.0, tn.y) + geoN * max(tn.z, 0.2));
@@ -335,6 +353,14 @@ export class Terrain {
       }
     }
     console.info(`[terrain] built in ${(performance.now() - t0).toFixed(0)} ms, ${this.group.children.length} meshes`);
+  }
+
+  setLightTerrain(enabled = false): void {
+    const defines = this.material.defines ??= {};
+    if (!!defines.AA_LIGHT_TERRAIN === enabled) return;
+    if (enabled) defines.AA_LIGHT_TERRAIN = 1;
+    else delete defines.AA_LIGHT_TERRAIN;
+    this.material.needsUpdate = true;
   }
 
   dispose(): void { for (const g of this.geos) g.dispose(); this.material.dispose(); this.group.removeFromParent(); }

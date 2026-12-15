@@ -26,6 +26,7 @@ export async function createWorldPreview(engine: Engine, params: URLSearchParams
   if (!params.get('tod')) engine.setTimeOfDay(env.timeOfDay);
 
   const terrain = new Terrain(world);
+  terrain.setLightTerrain(engine.q.lightTerrain);
   engine.scene.add(terrain.group);
   const assets = new Assets();
   await Promise.all(['env_arch', 'env_nature', 'env_landmarks', PLAYER_PACK].map((p) => assets.loadPack(p).catch(() => undefined)));

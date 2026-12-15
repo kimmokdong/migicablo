@@ -102,7 +102,7 @@ public/assets/       models/*.glb (+ manifest), textures/*.png
 ## 7. Dev URLs
 
 `?scene=art` (hand-built Phase-1 showcase) · `?scene=game&seed=<str>` · `?scene=lab` (spell lab) · `?scene=stress&n=500` ·
-common flags: `&quality=low|medium|high|ultra`, `&dev=1`, `&tod=dusk`, `&weather=rain`, `&nohud=1`, `&t=<seconds>` (freeze time).
+개발 옵션은 `&quality=auto|very-low|low|medium|high|ultra`, `&fps=1`(품질·렌더링 해상도·FPS), `&dev=1`, `&tod=dusk`, `&weather=rain`, `&nohud=1`, `&t=<seconds>`(시간 고정)을 사용한다.
 
 ## 8. Capture / verification recipe
 

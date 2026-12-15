@@ -384,6 +384,8 @@ button.keybind:hover, button.keybind:focus-visible { background: rgba(212, 176, 
 .set-label { display: flex; flex-direction: column; gap: 0.15rem; font-size: var(--fs-m); color: var(--text); }
 .set-desc { line-height: 1.4; }
 .set-ctl { display: flex; justify-content: flex-end; }
+.graphics-presets .seg { width: 100%; max-width: 27rem; }
+.graphics-presets .seg > button { flex: 1 0 auto; padding: 0.5rem 0.35rem; white-space: nowrap; }
 .set-slider { display: flex; align-items: center; gap: 1rem; width: 100%; max-width: 22rem; }
 .set-val { width: 3.4rem; text-align: right; color: var(--gold-hi); font-size: var(--fs-s); }
 .set-reset { display: flex; align-items: center; gap: 1rem; }

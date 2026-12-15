@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, Effect, BlendFunction,
+  EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, FXAAEffect, Effect, BlendFunction,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { GU, QUALITY, type Quality, type QualitySettings } from './globals';
@@ -85,7 +85,9 @@ export class Engine {
   private distortRT: THREE.WebGLRenderTarget;
   private distortPass!: EffectPass;
   private colorPass!: EffectPass;
+  private plainColorPass: EffectPass | null = null;
   private antialias: EffectPass | null = null;
+  private fxaa: EffectPass | null = null;
   private auto: AutoQuality | null = null;
   private scale = 1;
   private shadowAge = 0;
@@ -160,8 +162,9 @@ export class Engine {
     const q = this.q;
     setTextureAnisotropy(q.anisotropy);
     const shadow = this.sun.shadow;
-    shadow.needsUpdate = true;
-    if (shadow.mapSize.width !== q.shadowSize) {
+    this.sun.castShadow = this.renderer.shadowMap.enabled = q.shadowSize > 0;
+    shadow.needsUpdate = this.sun.castShadow;
+    if (q.shadowSize && shadow.mapSize.width !== q.shadowSize) {
       shadow.mapSize.set(q.shadowSize, q.shadowSize);
       shadow.map?.dispose(); shadow.map = null;
     }
@@ -170,7 +173,15 @@ export class Engine {
     if (!this.composer) this.buildComposer();
     this.resize();
     // 품질 전환 중에도 기존 버퍼와 색 보정 상태는 재사용한다.
-    this.bloom.mipmapBlurPass.levels = q.bloomLevels;
+    // 밝기만 0으로 두면 블러 연산이 남는다. Very Low와 Low는 색 보정만 따로 실행한다.
+    if (!q.bloomLevels && !this.plainColorPass) {
+      this.plainColorPass = new EffectPass(this.camera, this.exposure, this.tone, this.grade);
+      this.composer.addPass(this.plainColorPass);
+    }
+    if (q.bloomLevels) {
+      this.bloom.mipmapBlurPass.levels = q.bloomLevels;
+      this.resizeBloom();
+    }
     if (q.ao && !this.ao) {
       const ao = new N8AOPostPass(this.scene, this.camera, 1, 1);
       ao.configuration.aoRadius = 2.2; ao.configuration.distanceFalloff = 1.2; ao.configuration.intensity = 2.3;
@@ -184,15 +195,22 @@ export class Engine {
       this.ao.enabled = q.ao;
       if (q.ao) {
         this.ao.configuration.halfRes = q.aoHalfRes;
-        this.ao.setQualityMode(quality === 'ultra' ? 'High' : quality === 'medium' ? 'Performance' : 'Medium');
+        this.ao.setQualityMode(quality === 'ultra' ? 'High' : 'Medium');
       }
     }
     if (q.smaa && !this.antialias) {
       this.antialias = new EffectPass(this.camera, new SMAAEffect({ preset: SMAAPreset.HIGH }));
       this.composer.addPass(this.antialias);
     }
-    if (this.antialias) this.antialias.enabled = q.smaa;
-    this.colorPass.renderToScreen = !q.smaa;
+    if (q.fxaa && !this.fxaa) {
+      this.fxaa = new EffectPass(this.camera, new FXAAEffect());
+      this.composer.addPass(this.fxaa);
+    }
+    if (this.antialias) this.antialias.renderToScreen = this.antialias.enabled = q.smaa;
+    if (this.fxaa) this.fxaa.renderToScreen = this.fxaa.enabled = !!q.fxaa;
+    if (this.plainColorPass) this.plainColorPass.renderToScreen = this.plainColorPass.enabled = !q.bloomLevels;
+    this.colorPass.enabled = !!q.bloomLevels;
+    this.colorPass.renderToScreen = this.colorPass.enabled && !q.smaa && !q.fxaa;
   }
 
   private buildComposer(): void {
@@ -200,7 +218,7 @@ export class Engine {
     composer.addPass(new RenderPass(this.scene, this.camera));
     this.distortPass = new EffectPass(this.camera, new DistortionEffect(this.distortRT.texture));
     composer.addPass(this.distortPass);
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.85, radius: 0.72, levels: this.q.bloomLevels });
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, intensity: 0.85, radius: 0.72, levels: this.q.bloomLevels || 3 });
     this.tone = new ToneMappingEffect({ mode: this.toneMode });
     this.colorPass = new EffectPass(this.camera, this.bloom, this.exposure, this.tone, this.grade);
     composer.addPass(this.colorPass);
@@ -238,17 +256,21 @@ export class Engine {
     (this.grade.u('uTint').value as THREE.Color).set(p.tint);
   }
 
+  private resizeBloom(): void {
+    // Medium은 빛 번짐만 가로와 세로 절반 크기로 처리한다.
+    const scale = this.quality === 'medium' ? .5 : 1;
+    this.bloom.setSize(Math.max(1, Math.floor(this.canvas.width * scale)), Math.max(1, Math.floor(this.canvas.height * scale)));
+  }
+
   resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || innerWidth), h = Math.max(1, this.canvas.clientHeight || innerHeight);
-    const dpr = Math.min(devicePixelRatio || 1, this.quality === 'ultra' ? 2 : 1.25);
-    // 작은 창에서는 같은 픽셀 예산으로 더 선명하게 그릴 수 있다.
-    const base = this.quality === 'low' || this.quality === 'medium'
-      ? Math.min(dpr, this.q.resScale * Math.sqrt(1920 * 1080 / (w * h))) : dpr;
-    const scale = this.scale * base * (this.auto?.scale ?? 1);
+    const dpr = Math.min(devicePixelRatio || 1, this.quality === 'high' ? 1.25 : 2);
+    const scale = this.scale * this.q.resScale * dpr * (this.auto?.scale ?? 1);
     if (w === this.width && h === this.height && this.renderer.getPixelRatio() === scale) return;
     this.width = w; this.height = h;
     this.renderer.setDrawingBufferSize(w, h, scale);
     this.composer.setSize(w, h);
+    if (this.quality === 'medium') this.resizeBloom();
     this.distortRT.setSize(Math.max(2, Math.floor(w * scale * 0.5)), Math.max(2, Math.floor(h * scale * 0.5)));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
@@ -256,7 +278,7 @@ export class Engine {
   private _l = new THREE.Vector3(); private _m = new THREE.Matrix4(); private _mi = new THREE.Matrix4();
   private updateSun(): void {
     // keep the shadow frustum centred on the focus point, snapped to shadow texels to avoid shimmering
-    const dir = this.sky.sunDir, range = this.q.shadowRange, texel = (range * 2) / this.q.shadowSize;
+    const dir = this.sky.sunDir, range = this.q.shadowRange, texel = (range * 2) / (this.q.shadowSize || 1024);
     this._m.lookAt(dir, this._l.set(0, 0, 0), this.sun.up);
     // lookAt은 회전만 포함하므로 전치가 역행렬이다.
     this._mi.copy(this._m).transpose();
@@ -279,7 +301,7 @@ export class Engine {
     this.updateSun();
     // 그림자 영역은 카메라보다 넓다. 작은 이동은 기존 맵을 재사용하고 대시와 광원 변화는 즉시 반영한다.
     this.shadowAge += dt;
-    const hz = this.quality === 'low' ? 20 : this.quality === 'medium' ? 30 : 24;
+    const hz = this.quality === 'medium' ? 15 : 24;
     if (this.quality === 'ultra' || this.sun.shadow.needsUpdate || this.shadowAge >= 1 / hz - .001 ||
         this.shadowFocus.distanceToSquared(this.focus) > (this.quality === 'high' ? .0025 : .64) || !this.shadowDir.equals(this.sky.sunDir)) {
       this.sun.shadow.needsUpdate = true;

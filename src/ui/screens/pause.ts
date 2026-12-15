@@ -236,11 +236,12 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
       const modes: GraphicsMode[] = ['auto', ...QUALITY_LEVELS];
       const status = (mode: GraphicsMode) => mode === 'auto'
         ? `${t('settings.automatic')} · ${t(`settings.preset.${ctx.hooks.currentQuality?.() ?? 'high'}`)}`
-        : t('settings.manual');
+        : mode === 'very-low' || mode === 'low' || mode === 'medium' ? t(`settings.${mode}`) : t('settings.manual');
       const preset = row(t('settings.preset'), seg<GraphicsMode>(modes.map((p) => [p, t(`settings.preset.${p}`)]), s.graphics, (v) => {
         set({ graphics: v });
         preset.querySelector('.set-desc')!.textContent = status(v);
       }), status(s.graphics));
+      preset.classList.add('graphics-presets');
       return [
         preset,
         row(t('settings.resScale'), slider(s.resolutionScale, 0.5, 1, 0.05, pct, (v) => set({ resolutionScale: v }))),

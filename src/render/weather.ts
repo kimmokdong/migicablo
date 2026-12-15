@@ -43,7 +43,7 @@ export class WeatherFx {
   private cur: Look = { ...BASE }; private target: Look = { ...BASE };
   private baseFog = GU.uFogParams.value.x; private baseEmissive = 1; private baseExposure = 1;
   private motes: THREE.Mesh; private rain: THREE.Mesh; private snow: THREE.Mesh; private sparks: THREE.Mesh;
-  private density = 0;
+  private density = -1;
   private windDir = new THREE.Vector2(0.8, 0.6);
   weather: Weather = 'clear';
 
@@ -130,7 +130,7 @@ export class WeatherFx {
   }
 
   private applyDensity(): void {
-    const density = this.engine.q.vfx;
+    const density = this.engine.q.weather ?? this.engine.q.vfx;
     if (density === this.density) return;
     this.density = density;
     for (const mesh of [this.motes, this.rain, this.snow, this.sparks]) {

@@ -3,6 +3,7 @@
 //   t = deterministic seek (seconds) and freeze; omit to run live (loops every scenario period).
 // window.__dev: play(kind, opts) · seek(s) · pause(bool) · list() · stats() · stress(tornadoes, fireballs) · cam(...)
 import * as THREE from 'three';
+import { QUALITY_LEVELS } from '../core/graphics';
 import type { Engine } from '../render/engine';
 import { Terrain } from '../render/terrain';
 import { Assets } from '../render/assets';
@@ -177,6 +178,7 @@ const SCENARIOS: Record<string, Scenario> = {
 export async function createLabScene(engine: Engine, params: URLSearchParams): Promise<SceneController> {
   const world = makeArtWorld();
   const terrain = new Terrain(world);
+  terrain.setLightTerrain(engine.q.lightTerrain);
   engine.scene.add(terrain.group);
   const assets = new Assets();
   const props = new PropRenderer(assets, world.props, { objectModules: /^(SealDevice|CoreEngine|Chest|RingGate)/ });
@@ -298,7 +300,7 @@ export async function createLabScene(engine: Engine, params: URLSearchParams): P
     <select id="lab-fx" style="width:100%"></select>
     <div style="margin-top:4px">Level <input id="lab-lv" type="range" min="1" max="5" step="1" style="width:110px;vertical-align:middle"> <span id="lab-lvv"></span></div>
     <div style="margin-top:4px"><button id="lab-replay">Replay</button> <button id="lab-pause">Pause</button>
-    <select id="lab-q"><option>low</option><option>medium</option><option>high</option><option>ultra</option></select></div>
+    <select id="lab-q">${QUALITY_LEVELS.map(q => `<option>${q}</option>`).join('')}</select></div>
     <pre id="lab-stats" style="margin:6px 0 0;font:11px/1.35 ui-monospace,monospace;white-space:pre"></pre>`;
   if (params.get('ui') !== '0') document.body.appendChild(ui);
   const $ = <T extends HTMLElement>(id: string) => ui.querySelector('#' + id) as T;

@@ -57,7 +57,10 @@ export class SaveStore {
     const raw = s?.getItem(this.key);
     if (!raw) { this.data = defaults(); return; }
     try {
-      this.restore(JSON.parse(raw));
+      const local = JSON.parse(raw);
+      // 기기 설정만 이전한다. 클라우드 진행도 버전이나 다른 기기의 품질은 건드리지 않는다.
+      if (!local.graphicsVersion && local.settings?.graphics === 'low') local.settings.graphics = 'very-low';
+      this.restore(local);
     } catch {
       this.data = defaults();
     }
@@ -105,7 +108,7 @@ export class SaveStore {
   /** Dev (spell gallery): keep every change in memory only, so a test run never touches the player's save. */
   readOnly = false;
   private save(): void {
-    if (!this.readOnly) try { storage()?.setItem(this.key, JSON.stringify(this.data)); } catch { /* quota / private mode: keep in memory */ }
+    if (!this.readOnly) try { storage()?.setItem(this.key, JSON.stringify({ ...this.data, graphicsVersion: 2 })); } catch { /* quota / private mode: keep in memory */ }
     for (const l of this.listeners) l();
   }
   onChange(fn: () => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }

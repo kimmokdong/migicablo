@@ -426,6 +426,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   };
   const applySettings = (s: Settings): void => {
     engine.configureGraphics(params.has('quality') ? graphicsMode(params.get('quality')) : s.graphics, s.resolutionScale);
+    stage.player.light.visible = engine.q.maxLights > 0;
     // 효과음 슬라이더로 메뉴음과 환경음도 조절한다. 기본값 0.8에서 환경음은 기존 0.7을 유지한다.
     audio?.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume,
       ui: s.sfxVolume, ambience: s.sfxVolume * (0.7 / 0.8) });
@@ -556,7 +557,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   if (params.get('run') === '1' || gallery) await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
   else {
     home = new Sanctuary(engine, assets, stage.player);
-    await home.view.ready;
+    // 성역 소품이 추가로 요청한 공유 재질도 기다려 임시 2×2 이미지로 GPU 메모리가 고정되지 않게 한다.
+    await Promise.all([home.view.ready, ...texturesPending]);
     goHome(cloud.openAfterLogin);
     if (cloud.openAfterLogin) ui.setScreen('rankings', { account:true }, true);
   }
@@ -571,6 +573,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     autoQualityActive: () => run ? ui.screen === 'hud' && !run.paused && !run.ended && !run.sim.pendingOffer : ui.screen === 'sanctuary',
     update(dt: number) {
       stage.vfx.applyQuality();
+      stage.player.light.visible = engine.q.maxLights > 0;
       const rig = stage.rig;
       // crosshair while aiming; normal pointer over menus / cards (buttons keep their own cursor)
       const aiming = !!run && !run.paused && !run.ended && !run.sim.pendingOffer;
