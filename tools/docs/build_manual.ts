@@ -135,7 +135,7 @@ ${note('tip', '알아 두면 편한 플레이 요령입니다.')}
 <p>실행: 프로젝트 폴더에서 <code>npm run build</code> 후 <code>npm run preview</code> → 브라우저에서 <code>http://127.0.0.1:4173/</code>. 마우스와 키보드가 필요합니다.</p>`);
 
 sec('overview', '1. 한눈에 보기', `
-<p><b>ARCANE ASCENSION — 부서진 세계의 메아리</b>는 위에서 내려다보는 3D 마법 액션 로그라이트입니다. 하늘에 뜬 폐허 <b>황혼의 부유 유적</b>에 떨어져, 몰려오는 적을 마법으로 쓰러뜨리며 강해지고, 봉인 장치를 가동해 세계의 중심에 있는 <b>재앙</b>(보스)을 쓰러뜨리면 승리합니다.</p>
+<p><b>아르카노바 (ARCANOVA) — 부서진 세계의 메아리</b>는 위에서 내려다보는 3D 마법 액션 로그라이트입니다. 하늘에 뜬 폐허 <b>황혼의 부유 유적</b>에 떨어져, 몰려오는 적을 마법으로 쓰러뜨리며 강해지고, 봉인 장치를 가동해 세계의 중심에 있는 <b>재앙</b>(보스)을 쓰러뜨리면 승리합니다.</p>
 <ul>
 <li><b>한 판은 약 20분입니다.</b> 20:00이 되면 세계가 붕괴하기 시작해 더 버티기 어려워집니다.</li>
 <li><b>세계는 하나지만 판마다 다시 만들어집니다.</b> 지형, 날씨, 시간대, 등장하는 적, 쓸 수 있는 원소가 시드(세계 번호)에 따라 달라집니다. 같은 시드를 넣으면 같은 세계가 나옵니다.</li>
@@ -752,13 +752,13 @@ figcaption{color:var(--dim);font-size:14px;margin-top:6px}
 `;
 const html = `<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ARCANE ASCENSION — 게임 설명서</title><style>${css}</style></head>
+<title>ARCANOVA — 게임 설명서</title><style>${css}</style></head>
 <body><div class="layout">
-<nav><div class="brand">ARCANE ASCENSION</div><div class="sub">게임 설명서 · ${today}</div>
+<nav><div class="brand">ARCANOVA</div><div class="sub">게임 설명서 · ${today}</div>
 ${S.map((s) => `<a href="#${s.id}">${esc(s.title)}</a>`).join('\n')}</nav>
 <main>
 <h1>게임 설명서</h1>
-<p class="lead">ARCANE ASCENSION — 부서진 세계의 메아리 · 조작 시제품 빌드 (${today})</p>
+<p class="lead">아르카노바 (ARCANOVA) — 부서진 세계의 메아리 · 조작 시제품 빌드 (${today})</p>
 ${S.map((s) => `<section id="${s.id}"><h2>${esc(s.title)}</h2>${s.html}</section>`).join('\n')}
 <div class="foot">이 문서는 <code>npx tsx tools/docs/build_manual.ts</code>로 게임 데이터에서 생성됩니다. 게임 수치를 바꾼 뒤 다시 실행하면 표가 갱신됩니다.</div>
 </main></div></body></html>`;

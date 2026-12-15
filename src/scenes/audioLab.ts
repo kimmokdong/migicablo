@@ -25,7 +25,7 @@ export async function createAudioLab(_params: URLSearchParams): Promise<LabScene
 #alab pre{background:#120f18;padding:8px;max-height:260px;overflow:auto;font-size:11px}`;
   document.head.appendChild(css);
   root.id = 'alab';
-  root.innerHTML = `<div class="row"><b style="font-size:16px;color:#fff">ARCANE ASCENSION · Audio Lab</b>
+  root.innerHTML = `<div class="row"><b style="font-size:16px;color:#fff">ARCANOVA · Audio Lab</b>
     <button id="al-unlock">Unlock audio</button><span id="al-status">rendering…</span>
     <canvas id="al-meter" width="320" height="22" style="background:#120f18"></canvas><span id="al-mtxt" style="font-family:monospace"></span></div>
   <div class="row" style="margin-top:8px">

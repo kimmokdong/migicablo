@@ -1,6 +1,6 @@
 // English table skeleton. Missing keys fall back to Korean (see t()). Fill in when localisation starts.
 export const EN: Record<string, string> = {
-  'game.title': 'ARCANE ASCENSION',
+  'game.title': 'ARCANOVA',
   'game.subtitle': 'Echoes of the Shattered World',
   'menu.newWorld': 'New World',
   'menu.retryWorld': 'Retry Last World',

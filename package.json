@@ -1,9 +1,9 @@
 {
-  "name": "arcane-ascension",
+  "name": "arcanova",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "ARCANE ASCENSION — Echoes of the Shattered World. A 3D elemental-magic survivors-like roguelite (Three.js).",
+  "description": "ARCANOVA — Echoes of the Shattered World. A 3D elemental-magic survivors-like roguelite (Three.js).",
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",

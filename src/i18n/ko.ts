@@ -4,7 +4,7 @@
 
 export const KO: Record<string, string> = {
   // ── Brand ─────────────────────────────────────────────────────────────────────────────
-  'game.title': 'ARCANE ASCENSION',
+  'game.title': '아르카노바 (ARCANOVA)',
   'game.subtitle': '부서진 세계의 메아리',
   'game.worldName': '황혼의 부유 유적',
   'game.version': '프로토타입 빌드',

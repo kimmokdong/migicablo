@@ -1,8 +1,8 @@
-# 마기카 인수인계 · 새 PC에서 실행하고 Cloudflare에 배포하기
+# 아르카노바 인수인계 · 새 PC에서 실행하고 Cloudflare에 배포하기
 
 2026-12-15 · [kimmokdong/migicablo](https://github.com/kimmokdong/migicablo) · `main` · [게임 코드 기준 210732f](https://github.com/kimmokdong/migicablo/commit/210732fc0c521d19c3fa907b496f33f08be77842)
 
-[마기카 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) · 2026-12-15 · main 47e53b0 · Worker 버전 2f815b86-427b-4427-9fce-81053094f24f
+[아르카노바 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) · 2026-12-15 · main 47e53b0 · Worker 버전 2f815b86-427b-4427-9fce-81053094f24f
 
 운영 빌드와 테스트 442개가 통과했다. 운영 주소에서 게스트로 성역과 명예의 전당에 진입했고 랭킹 조회가 HTTP 200을 반환했다. 최초 조회 시 등록 기록은 0건이었다.
 
@@ -51,7 +51,7 @@ npm run preview
 
 ## 3. Google 연동과 랭킹 유지
 
-- **기존 Supabase의 todayAI 프로젝트를 유지한다.** 프로젝트 ID는 `byakdxflhsgbcjgialkx`다. 마기카는 `magica` 스키마와 전용 세션 키를 쓴다. [운영 구조와 동기화 규칙](ONLINE.md)을 참고한다.
+- **기존 Supabase의 todayAI 프로젝트를 유지한다.** 프로젝트 ID는 `byakdxflhsgbcjgialkx`다. 아르카노바는 `magica` 스키마와 전용 세션 키를 쓴다. [운영 구조와 동기화 규칙](ONLINE.md)을 참고한다.
 - [로그인 URL 설정](https://supabase.com/dashboard/project/byakdxflhsgbcjgialkx/auth/url-configuration)의 **Redirect URLs**에 [운영 주소](https://magica.maeum-signal-vote-game.workers.dev/)를 추가했다. [로그인 코드](../src/ui/cloud.ts)는 `location.origin + location.pathname`으로 돌아온다. todayAI의 **Site URL**, 기존 복귀 주소와 로컬 주소는 유지한다. 도메인이 추가되면 실제로 로그인에 쓰는 주소만 각각 허용한다.
 - Google의 승인된 리디렉션 URI는 기존 `https://byakdxflhsgbcjgialkx.supabase.co/auth/v1/callback`을 유지한다. 브라우저용 Supabase URL과 공개 키의 기본값은 이미 코드에 있다. 별도 설정이 필요할 때만 `VITE_SUPABASE_URL`과 `VITE_SUPABASE_PUBLISHABLE_KEY`를 함께 지정한다. 서비스 역할 키, Google 비밀 키, 배포 토큰은 클라이언트와 저장소에 넣지 않는다.
 - **DB 마이그레이션은 이미 적용됐다.** 서버 이력은 `20261214132021_magica_cloud_rankings`, [저장소 SQL](../supabase/migrations/20261214125729_magica_cloud_rankings.sql)의 버전은 `20261214125729`다. 이번 정적 배포에는 SQL 실행이 필요 없다. 이후 DB 변경 때 두 이력과 실제 스키마를 먼저 대조한다. 기존 SQL은 스키마 생성으로 시작하므로 그대로 재실행하지 않는다.

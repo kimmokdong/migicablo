@@ -1,6 +1,6 @@
 # 핸드오프 (HANDOFF)
 
-> **2026-12-15 · [마기카 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) 배포 완료**
+> **2026-12-15 · [아르카노바 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) 배포 완료**
 > [Cloudflare 배포 기록](CLOUDFLARE_HANDOFF.md)에서 재배포 방법과 남은 로그인 검증 항목을 확인하세요.
 > 아래 내용은 12월 11일 당시의 기록입니다. 구현 현황, 조작법과 다음 작업은 최신 안내와 현재 코드를 우선하세요.
 
@@ -11,7 +11,7 @@
 이 문서 하나만 읽고 작업을 이어받을 수 있게 쓴 안내입니다. 세부 내용은 각 문서로 연결합니다.
 
 ## 1. 지금 무엇을 만들고 있나
-**ARCANE ASCENSION — 부서진 세계의 메아리.** 브라우저에서 도는 3D 마법 액션 로그라이트(Three.js, TypeScript, Vite).
+**아르카노바 (ARCANOVA) — 부서진 세계의 메아리.** 브라우저에서 도는 3D 마법 액션 로그라이트(Three.js, TypeScript, Vite).
 세계는 하나이고 판마다 시드로 다시 만들어지며, 마법 5칸을 직접 조준해 쓰고, 마법을 Lv5까지 키워 진화·융합합니다.
 
 - 플레이어용 설명: [`GAME_MANUAL.html`](GAME_MANUAL.html) — 1~16장은 게임이 **지금 실제로 어떻게 동작하는지**(게임 데이터에서 생성), 17장은 확정됐지만 아직 안 만든 다음 설계.

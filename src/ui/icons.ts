@@ -1,4 +1,4 @@
-﻿// Original inline-SVG icon set for ARCANE ASCENSION. Every icon is drawn in a 64×64 box as a filled silhouette with a
+﻿// Original inline-SVG icon set for ARCANOVA. Every icon is drawn in a 64×64 box as a filled silhouette with a
 // thin dark outline (readable over the 3D scene) plus engraved inner detail and a soft highlight — the "engraved
 // game icon" look. Colours: `o.color` = main (default currentColor), `o.accent` = secondary (elements default to
 // their ELEMENTS colour). Functions return SVG strings; nothing here touches the DOM except iconImage().
