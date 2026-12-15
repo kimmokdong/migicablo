@@ -67,6 +67,7 @@ void revealPlayer(vec3 viewPos, float height) {
 `;
 
 export interface QualitySettings {
+  combatDetail?: 'very-low' | 'low';
   weather?: number; fxaa?: boolean; lightTerrain?: boolean;
   resScale: number; shadowSize: number; shadowRange: number; ao: boolean; aoHalfRes: boolean; smaa: boolean; distortion: boolean;
   bloomLevels: number; grass: number; vfx: number; maxLights: number; anisotropy: number; clouds: number; shafts: boolean;
@@ -76,8 +77,8 @@ const LOW: QualitySettings = {
   bloomLevels: 0, grass: 0.25, vfx: 0.35, weather: 0, maxLights: 0, anisotropy: 1, clouds: 3, shafts: false, lightTerrain: true,
 };
 export const QUALITY: Record<Quality, QualitySettings> = {
-  'very-low': { ...LOW, resScale: 0.7 },
-  low: LOW,
+  'very-low': { ...LOW, resScale: 0.7, combatDetail: 'very-low', vfx: 0.24 },
+  low: { ...LOW, combatDetail: 'low' },
   medium: { ...LOW, shadowSize: 1024, bloomLevels: 3, grass: 0.6, vfx: 0.6, weather: 0.4, maxLights: 1, clouds: 4, fxaa: true },
   high:   { resScale: 1.0,  shadowSize: 4096, shadowRange: 50, ao: true,  aoHalfRes: true,  smaa: true,  distortion: true,  bloomLevels: 7, grass: 1.0,  vfx: 1.0, maxLights: 6, anisotropy: 8,  clouds: 5, shafts: true },
   ultra:  { resScale: 1.0,  shadowSize: 4096, shadowRange: 56, ao: true,  aoHalfRes: false, smaa: true,  distortion: true,  bloomLevels: 8, grass: 1.5,  vfx: 1.4, maxLights: 8, anisotropy: 16, clouds: 6, shafts: true },

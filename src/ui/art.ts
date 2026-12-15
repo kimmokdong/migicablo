@@ -8,6 +8,7 @@
 // Paths respect Vite's `base` (import.meta.env.BASE_URL); no external requests.
 
 import UI_FILES from 'virtual:ui-art-manifest';
+import { costumeIds, styles, type Outfit } from '../data/skins';
 
 const BASE = import.meta.env.BASE_URL;
 /** files actually present in public/assets/ui (read by the Vite plugin in vite.config.ts) */
@@ -18,6 +19,24 @@ const dir = (): string => new URL(`${BASE}assets/ui/`, document.baseURI).href;
 export function spellPreviewUrl(id: string): string | null {
   const file = `preview_${id}.webm`;
   return PRESENT.has(file) ? dir() + file : null;
+}
+
+const PLAYER_PORTRAITS = 'player_portraits.webp';
+/** tools/capture/playerPortraits.mjs와 같은 순서로 후드·로브 또는 인형옷 한 칸을 고른다. */
+export function playerPortraitImage({ Hood, Robe, costume }: Outfit): HTMLImageElement | null {
+  if (!PRESENT.has(PLAYER_PORTRAITS)) return null;
+  const columns = styles.length;
+  const rows = styles.length + Math.ceil(costumeIds.length / columns);
+  const suit = costume ? costumeIds.indexOf(costume) : -1;
+  const col = suit >= 0 ? suit % columns : styles.indexOf(Robe);
+  const row = suit >= 0 ? styles.length + Math.floor(suit / columns) : styles.indexOf(Hood);
+  if (col < 0 || row < 0) return null;
+  const img = new Image();
+  img.alt = '';
+  img.draggable = false;
+  img.style.cssText = `position:absolute;width:${columns * 100}%;height:${rows * 100}%;left:${-col * 100}%;top:${-row * 100}%`;
+  img.src = dir() + PLAYER_PORTRAITS;
+  return img;
 }
 
 /** 도감을 열 때만 전투 모델의 촬영본을 가져온다. */
@@ -88,6 +107,9 @@ export function preloadUiArt(): Promise<void> {
   const frames = Object.entries(FRAMES).map(([k, f]) => load(d + f).then((img) => [k, img] as const));
   const icons = [...SPELL_ART].filter(hasArt).map((id) => load(`${d}spell_${id}.webp`).catch(() => { broken.add(id); console.warn(`[ui] spell icon missing: ${id}`); }))
     .concat([...ART_KEYS].map((k) => load(`${d}${k}.webp`).then(() => undefined).catch(() => { brokenArt.add(k); console.warn(`[ui] icon missing: ${k}`); })));
+  if (PRESENT.has(PLAYER_PORTRAITS)) {
+    icons.push(load(d + PLAYER_PORTRAITS).catch(() => { PRESENT.delete(PLAYER_PORTRAITS); }));
+  }
   ready = Promise.all([Promise.all(frames).then((list) => {
     const corner = list.find((e) => e[0] === 'corner')![1];
     st.setProperty('--art-orn-tl', mirrored(corner, false, false)); st.setProperty('--art-orn-tr', mirrored(corner, true, false));

@@ -9,7 +9,7 @@ import { VFX_COMMON } from './glsl';
 export const enum DecalType {
   Glow = 0, Sigil = 1, Scorch = 2, Frost = 3, Cracks = 4, TeleCircle = 5, TeleRing = 6, TeleRect = 7, TeleCone = 8,
   FireRing = 9, Puddle = 10, Shock = 11, Shadow = 12, GlowRing = 13, Wet = 14,
-  Cast = 15, Miasma = 16,
+  Cast = 15, Miasma = 16, Reaction = 17,
 }
 const ALPHA_TYPES = new Set<number>([DecalType.Scorch, DecalType.Frost, DecalType.TeleCircle, DecalType.TeleRing, DecalType.TeleRect, DecalType.TeleCone, DecalType.Shadow, DecalType.Wet]);
 export function decalIsAlpha(t: DecalType): boolean { return ALPHA_TYPES.has(t); }
@@ -32,7 +32,7 @@ float groundH(vec2 xz) {
 }
 void main() {
   float age = uVfxTime - d4.x;
-  if (d4.y <= 0.0 || age < 0.0 || age > d4.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (d2.a <= 0.0 || d4.y <= 0.0 || age < 0.0 || age > d4.y) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec2 l = position.xy;
   float ang = d1.x + d3.y * age;
   vec2 o = rot2(ang) * (l * d0.zw);
@@ -213,7 +213,7 @@ void main() {
     rgb = vCol.rgb * a + vCol2 * (gl + rim * 0.35 * m);
   } else if (type < 15.5) {
     rgb = castSeal(r,ang,t01,cell,vCol.rgb,vCol2);
-  } else {
+  } else if (type < 16.5) {
     // 지면을 타고 흐르는 독기. 독안개 아래쪽에서 증기가 끓어오르는 모양.
     vec2 flow = vL*1.72 + vec2(seed,0.13*t);
     float n = texture2D(tNoise,flow).r;
@@ -223,6 +223,52 @@ void main() {
     float vein = falloff((fog+0.18*n-0.63)*22.0);
     float m = (1.0-smoothstep(0.81,1.0,r))*smoothstep(0.11,0.52,r);
     rgb = vCol.rgb*m*(0.31*fog+0.64*vein*n+0.87*streak) + vCol2*streak*fog*m;
+  } else {
+    // 반응마다 진행 방향과 윤곽이 다르다. 중심을 비워 적의 공격 예고를 보존한다.
+    vec2 uv = vL*1.35 + vec2(seed,0.13*t01);
+    vec2 n = texture2D(tNoise,uv).rg;
+    float front = 0.12 + 0.81*(1.0-pow(1.0-t01,3.0));
+    float edge = (1.0-smoothstep(0.91,1.0,r))*smoothstep(0.08,0.32,r);
+    if (cell < 0.5) {
+      // 전도와 증기. 앞 물결이 벌어지며 뒤에 얇은 두 번째 물결과 반사광이 남는다.
+      float d = r-front+0.07*(n.r-0.5);
+      float crest = aaLine(d,0.009)+0.53*aaLine(d+0.21*t01+0.06,0.006);
+      float wake = falloff((d+0.07)*10.0);
+      float glint = falloff((n.g+0.32*n.r-0.67)*25.0)*wake;
+      rgb = vCol.rgb*(0.4*wake+0.45*falloff(d*29.0))+vCol2*(0.7*glint+crest*n.g);
+    } else if (cell < 1.5) {
+      // 빙결. 육각으로 접은 면에 주축과 양쪽으로 갈라진 서리 가지가 자란다.
+      float theta = mod(ang+0.523599,1.047198)-0.523599;
+      vec2 q = vec2(cos(theta),abs(sin(theta)))*r;
+      float rib = abs(fract((q.x-q.y*0.58)*6.0)-0.5)/6.0;
+      float ice = aaLine(q.y,0.01)+0.7*aaLine(rib,0.005)*(1.0-smoothstep(0.04,0.19,q.y));
+      float d = q.x+0.58*q.y-front;
+      rgb = vCol.rgb*(0.35*falloff(d*13.0)+0.18*n.g)+vCol2*(0.45*aaLine(d,0.008)+ice*(0.85-0.5*t01));
+      rgb *= 1.0-smoothstep(-0.01,0.038,d);
+    } else if (cell < 2.5) {
+      // 중력. 휘어진 세 줄의 빛이 안으로 당겨진다.
+      float phase = ang*3.0+r*11.0+t01*8.0;
+      float orbit = 0.5+0.5*cos(phase);
+      float trail = falloff((r-0.84+0.62*t01)*4.5);
+      float arm = falloff((1.0-orbit)*7.0);
+      rgb = vCol.rgb*(0.6*trail*orbit+0.08*orbit)+vCol2*(trail*arm+0.34*aaLine(r+0.57*t01-0.88,0.008));
+    } else if (cell < 3.5) {
+      // 열기와 흙. 파열한 가장자리만 밝게 남긴다.
+      float d = r-front+0.19*(n.r-0.4)+0.08*n.g;
+      rgb = vCol.rgb*falloff(d*11.0)*(0.26+0.73*n.g)+vCol2*aaLine(d,0.01)*smoothstep(0.28,0.72,n.r);
+    } else if (cell < 4.5) {
+      // 빛. 네 방향의 긴 광선과 사이에 끼는 짧은 빛살.
+      float ray = falloff(sin(ang*2.0)*r*22.0);
+      float facet = falloff((r*(1.0+0.28*abs(sin(ang*4.0)))-front)*38.0);
+      rgb = vCol.rgb*facet*0.7+vCol2*ray*(1.0-smoothstep(0.3,1.0,r));
+    } else {
+      // 냉풍. 넓이가 다른 두 바람결을 회전시킨다.
+      float a0 = ang-t01*5.0;
+      float w = r-0.61-0.18*sin(a0);
+      float sweep = smoothstep(-0.55,0.85,cos(a0*2.0+1.3*r));
+      rgb = vCol.rgb*sweep*(0.7*aaLine(w,0.02)+0.34*falloff(w*11.0)+0.43*aaLine(w-0.13,0.008));
+    }
+    rgb *= edge;
   }
   a *= vCol.a; rgb *= vCol.a;
   if (a < 0.002 && dot(rgb, rgb) < 1e-6) discard;
@@ -289,6 +335,20 @@ export class DecalPool {
     for (let s = capacity - 1; s >= 0; s--) { this.decals[s] = new Decal(this, s); this.freeList.push(s); }
     this.nullDecal = new NullDecal(this, -1);
   }
+  // 같은 17×17 정점 중 일부만 연결한다. 적의 예고 범위가 있는 알파 레이어는 항상 원본을 쓴다.
+  setDetail(detail?: 'very-low' | 'low'): void {
+    if (!this.additive) return;
+    const step = detail === 'very-low' ? 4 : detail === 'low' ? 2 : 1;
+    const geo = this.mesh.geometry, index = geo.getIndex()!;
+    let i = 0;
+    for (let y = 0; y < 16; y += step) for (let x = 0; x < 16; x += step) {
+      const a = y * 17 + x, b = a + step * 17;
+      index.array.set([a, b, a + step, b, b + step, a + step], i);
+      i += 6;
+    }
+    index.needsUpdate = true;
+    geo.setDrawRange(0, i);
+  }
   alloc(): Decal | null {
     const s = this.freeList.pop(); if (s === undefined) return null;
     const d = this.decals[s];
@@ -303,6 +363,10 @@ export class DecalPool {
     if (!d.active || d.slot < 0) return;
     d.active = false; this.data[d.slot * STRIDE + 17] = 0; this.mark(d.slot);
     this.freeList.push(d.slot); this.used--;
+    if (d.slot === this.maxUsed) {
+      while (this.maxUsed >= 0 && !this.decals[this.maxUsed].active) this.maxUsed--;
+      (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.maxUsed + 1;
+    }
     const i = this.timed.indexOf(d); if (i >= 0) { this.timed[i] = this.timed[this.timed.length - 1]; this.timed.pop(); }
   }
   autoFree(d: Decal): void { if (d.slot >= 0 && this.timed.indexOf(d) < 0) this.timed.push(d); }

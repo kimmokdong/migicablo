@@ -4,6 +4,8 @@ import { Box3, Frustum, Matrix4, Vector3 } from 'three';
 import { AutoQuality, graphicsDevice, graphicsMode, initialQuality, QUALITY_LEVELS, resolutionScale, type Quality } from '../src/core/graphics';
 import { QUALITY } from '../src/render/globals';
 import { ParticlePool } from '../src/vfx/core/particles';
+import { Decals } from '../src/vfx/core/decals';
+import { DamageNumbers } from '../src/ui/damageNumbers';
 import { shadowInView } from '../src/render/shadowBounds';
 import { DEFAULT_SETTINGS } from '../src/ui/types';
 import { saveStore } from '../src/ui/saveStore';
@@ -70,9 +72,11 @@ test('내장 그래픽 자동 상한은 Medium이고 외장 그래픽은 Ultra�
   assert.equal(graphicsDevice('AMD Radeon(TM) Graphics'), 'integrated');
 });
 
-test('Very Low는 Low의 경량 효과를 그대로 사용하고 해상도만 70%로 설정한다', () => {
+test('전투 경량화는 Very Low와 Low에만 적용하고 기존 내부 해상도를 유지한다', () => {
   assert.deepEqual(QUALITY_LEVELS, ['very-low', 'low', 'medium', 'high', 'ultra']);
-  assert.deepEqual(QUALITY['very-low'], { ...QUALITY.low, resScale: .7 });
+  assert.deepEqual(QUALITY['very-low'], { ...QUALITY.low, resScale: .7, combatDetail: 'very-low', vfx: .24 });
+  assert.equal(QUALITY.low.combatDetail, 'low');
+  for (const id of ['medium', 'high', 'ultra'] as const) assert.equal(QUALITY[id].combatDetail, undefined);
   assert.equal(play(new AutoQuality(), 'ultra', 120, 60), 'ultra');
   for (const id of ['low', 'medium'] as const) {
     assert.equal(graphicsMode(id), id);
@@ -102,6 +106,56 @@ test('입자 버퍼는 필요할 때 늘어나고 품질 하락 시 기존 입�
   assert.equal(pool.liveCount(0), slots + 1);
   pool.flush(2);
   assert.equal(pool.drawn, 0);
+});
+
+test('발광 바닥 효과만 단순화하고 품질을 올리면 원래 격자를 복원한다', () => {
+  const decals = new Decals(8, 8);
+  const geo = decals.add.mesh.geometry;
+  const original = geo.index!.array.slice();
+  for (const [detail, cells] of [['very-low', 4], ['low', 8], [undefined, 16]] as const) {
+    decals.add.setDetail(detail);
+    decals.alpha.setDetail(detail);
+    assert.equal(geo.drawRange.count, cells * cells * 6);
+    assert.equal(decals.alpha.mesh.geometry.drawRange.count, Infinity);
+    assert.deepEqual(decals.alpha.mesh.geometry.index!.array, original);
+  }
+  assert.deepEqual(geo.index!.array, original);
+  const a = decals.add.alloc()!, b = decals.add.alloc()!;
+  const instanced = geo as import('three').InstancedBufferGeometry;
+  a.release();
+  assert.equal(instanced.instanceCount, 2);
+  b.release();
+  assert.equal(instanced.instanceCount, 0);
+});
+
+test('피해 숫자는 같은 적의 연타를 합치고 품질별 표시 개수를 제한한다', () => {
+  const doc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const win = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const ctx = { setTransform() {}, clearRect() {} };
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: {
+    createElement: () => ({ style: {}, clientWidth: 800, clientHeight: 600, getContext: () => ctx }),
+  } });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { devicePixelRatio: 1 } });
+  try {
+    for (const [detail, frame, max] of [['very-low', 4, 24], ['low', 7, 40], [undefined, 12, 90]] as const) {
+      const numbers = new DamageNumbers();
+      numbers.detail = detail;
+      const hit = (enemy: number) => numbers.push({ t: 'hit', x: 0, y: 0, z: 0, amount: 1, enemy, flags: 0, element: 'fire' });
+      hit(0); hit(0);
+      assert.equal(numbers.count, 1);
+      for (let i = 0; i < 10; i++) {
+        for (let k = 1; k <= 16; k++) hit(i * 16 + k);
+        if (!i) assert.equal(numbers.count, frame);
+        numbers.update(0.01);
+      }
+      assert.equal(numbers.count, max);
+      numbers.update(2);
+      assert.equal(numbers.count, 0);
+    }
+  } finally {
+    if (doc) Object.defineProperty(globalThis, 'document', doc); else Reflect.deleteProperty(globalThis, 'document');
+    if (win) Object.defineProperty(globalThis, 'window', win); else Reflect.deleteProperty(globalThis, 'window');
+  }
 });
 
 test('화면 밖의 물체도 그림자가 보이는 방향이면 남긴다', () => {

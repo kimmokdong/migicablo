@@ -41,7 +41,7 @@ const FLETCHING = strands(3, 20, 1.8, [0.87,2.35,2.9], [0.11,0.42,1.45], (i,u,w,
 
 export class FrostLanceVisual extends EntityVisual {
   private fins?: MeshFx;
-  private body!: MeshFx; private rim!: MeshFx; private core!: MeshFx; private parts: MeshFx[] = [];
+  private rim?: MeshFx; private parts: MeshFx[] = [];
   private trail!: Ribbon; private lamp!: VLight;
   private lastFrost = 0; private sx = 0; private sz = 0; private len = 1.6; private lv = 0;
   private w = 1; private small = false;
@@ -59,10 +59,12 @@ export class FrostLanceVisual extends EntityVisual {
     const glacial = s.spellId === 'glacierLances' && !this.small;
     this.fins = this.small || glacial ? undefined : this.threadMesh(FLETCHING);
     const crystal = glacial ? sculpt(Geo.shard(0.28, 8, 0.36), 'fluke') : Geo.shard(0.27, 6, 0.3);
-    this.body = this.mesh(crystal, BODY, 'alpha');
-    this.rim = this.mesh(crystal, RIM);
-    this.core = this.mesh(Geo.shard(0.09, 4, 0.22), CORE);
-    this.parts.length = 0; this.parts.push(this.body, this.rim, this.core);
+    const detail = this.sys.engine.q.combatDetail;
+    this.parts.length = 0;
+    this.parts.push(this.mesh(crystal, BODY, 'alpha'));
+    this.rim = this.small && detail ? undefined : this.mesh(crystal, RIM);
+    if (this.rim) this.parts.push(this.rim);
+    if (!detail || (!this.small && detail === 'low')) this.parts.push(this.mesh(Geo.shard(0.09, 4, 0.22), CORE));
     this.trail = this.ribbon(2);
     this.trail.tex = RibbonTex.Wind; this.trail.noise = 0.7; this.trail.scroll = 1.5; this.trail.uvScale = 0.5; this.trail.seed = this.rng.next();
     this.trail.halo = [0.15, 0.45, 1.1]; this.trail.core = [0.6, 1.2, 2.0]; this.trail.coreWidth = 0.15; this.trail.taper0 = 1; this.trail.taper1 = 0; this.trail.width = this.small ? 0.16 : 0.35 * Math.max(1, this.w * 0.8) + this.lv * 0.1; this.trail.alpha = 0.8;
@@ -75,7 +77,7 @@ export class FrostLanceVisual extends EntityVisual {
   protected onUpdate(s: FxState, dt: number): void {
     const yaw = Math.atan2(s.dx, s.dz), sc = this.len * smooth(0, 0.06, this.age), w = this.w;
     for (const m of this.parts) { m.mesh.position.set(s.x, s.y, s.z); m.mesh.rotation.set(0, yaw, this.age * 2); m.mesh.scale.set(w, w, sc); }
-    this.rim.mesh.scale.set(w * 1.06, w * 1.06, sc * 1.02);
+    this.rim?.mesh.scale.set(w * 1.06, w * 1.06, sc * 1.02);
     if (this.fins) {
       place(this.fins, s.x, s.y, s.z, w, w, yaw, 1.25, sc);
       this.fins.mesh.rotation.z = this.age*2;
@@ -93,14 +95,15 @@ export class FrostLanceVisual extends EntityVisual {
     // frost creep along the path every ~1.1 m
     const d = Math.hypot(s.x - this.sx, s.z - this.sz);
     // combat v3: 서리 창 is a rapid spell (~3 casts/s) — a sparse, short frost trail so the ground does not fill up
-    if (d - this.lastFrost >= 2.6) {
+    const detail = this.sys.engine.q.combatDetail;
+    if (d - this.lastFrost >= (detail === 'very-low' ? 6 : detail ? 4 : 2.6)) {
       this.lastFrost = d;
       const f = this.sys.decals.alloc(DecalType.Frost);
       f.x = s.x + this.rng.sym(0.15); f.z = s.z + this.rng.sym(0.15); f.hx = (0.45 + this.lv * 0.15) * Math.min(1.6, this.w); f.hz = 1.1 + this.lv * 0.2; f.rot = -yaw + this.rng.sym(0.3);
       const glacial = s.spellId === 'glacierLances';
       f.color = [0.22, 0.38, 0.6]; f.color2 = [0.15, 0.4, 0.9]; f.alpha = glacial ? 0.93 : 0.58;
       f.p0 = 0.85; f.seed = this.rng.next(); f.spawn = this.sys.time; f.fadeIn = 0.12; f.life = 1.3; f.fadeOut = 0.7; f.commit();
-      if (glacial) {
+      if (glacial && !detail) {
         const fracture = this.sys.decals.alloc(DecalType.Cracks);
         fracture.x = f.x; fracture.z = f.z; fracture.size(1.7); fracture.cell = RAMP.ice;
         fracture.p0 = 1; fracture.color = [0.55, 1.1, 1.6]; fracture.spawn = this.sys.time;
@@ -109,7 +112,7 @@ export class FrostLanceVisual extends EntityVisual {
     }
   }
   protected override onEnd(s: FxState): void {
-    this.body.release(); this.rim.release(); this.core.release();
+    for (const part of this.parts) part.release();
     this.fins?.release();
     this.trail.fadeAway(this.sys.time, 0.25);
     this.lamp.release(0.05);

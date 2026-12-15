@@ -32,6 +32,7 @@ async function boot(): Promise<void> {
   // Test scenes exist only in dev / QA builds (the release build drops this whole block and its chunks).
   if (__DEV_TOOLS__) {
     switch (sceneName) {
+      case 'hit': { const { createHitLab } = await import('./scenes/hitLab'); scene = await createHitLab(engine); break; }
       case 'lab': { const { createLabScene } = await import('./scenes/lab'); scene = await createLabScene(engine, params); break; }
       case 'ui': { const { createUiSandbox } = await import('./scenes/uiSandbox'); scene = await createUiSandbox(engine, params); break; }
       case 'audio': { const { createAudioLab } = await import('./scenes/audioLab'); scene = await createAudioLab(params); break; }

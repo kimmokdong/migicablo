@@ -87,6 +87,15 @@ test('서장을 멈추거나 건너뛰면 다음 음이 나오지 않고 이전 
   assert.equal(starts.length, 3);
 });
 
+test('플레이어 보호막으로 전부 막은 타격만 전용음을 내고 별도 저음은 겹치지 않는다', () => {
+  const { audio, drain } = setup();
+  const hit = { t: 'playerHit', x: 0, z: 0, amount: 24 } as const;
+  for (const absorbed of [24, 18, 0]) {
+    audio.handleEvents([{ ...hit, absorbed }], null);
+    assert.deepEqual(drain(), [absorbed === 24 ? 'hit.shield' : 'player.hurt']);
+  }
+});
+
 test('마법·반응 샘플은 기본음에만 덧입히며 파일이 없을 때와 반복음에는 원본을 보존한다', () => {
   const { audio } = setup();
   const bank = {} as AudioBuffer;

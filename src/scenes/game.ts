@@ -8,6 +8,8 @@ import { Assets } from '../render/assets';
 import { WorldView, WORLD_PACKS } from '../render/worldView';
 import { EnemyRenderer, ENEMY_PACKS } from '../render/enemies';
 import { PLAYER_PACK, PlayerView } from '../render/player';
+import { createPlayerImpact } from '../render/playerImpact';
+import { hitFeedback } from '../core/hitFeedback';
 import { PickupRenderer } from '../render/pickups';
 import { FxDebug } from '../render/fxDebug';
 import { CameraRig } from '../render/camera';
@@ -49,6 +51,7 @@ const mark = (key: string, t0: number): number => { const t = performance.now();
 /** Presentation objects that live for the whole session and are re-used by every run. */
 class Stage {
   readonly rig: CameraRig; readonly enemies: EnemyRenderer; readonly player: PlayerView; readonly pickups = new PickupRenderer();
+  readonly playerImpact: ReturnType<typeof createPlayerImpact>;
   readonly vfx: VfxSystem; readonly weather: WeatherFx; readonly fxDebug: FxDebug | null = null;
   readonly impacts=new ImpactEffects((x,z)=>this.vfx.ground(x,z));
   readonly bossFx = new BossEffects((x,z) => this.vfx.ground(x,z));
@@ -59,8 +62,10 @@ class Stage {
   constructor(readonly engine: Engine, readonly assets: Assets, readonly audio: AudioDirector | null, params: URLSearchParams) {
     this.rig = new CameraRig(engine.camera);
     this.enemies = new EnemyRenderer(assets, ENEMY_TYPES.map((e) => ({ model: e.id, radius: e.radius })));
+    this.enemies.setDetail(engine.q.combatDetail);
     this.player = new PlayerView(assets);
     this.player.dress(saveStore.meta.wardrobe.equipped);
+    this.playerImpact = createPlayerImpact(this.player, engine.scene);
     this.weather = new WeatherFx(engine);
     this.vfx = new VfxSystem(engine, { heightAt: (x, z) => (this.world ? heightAt(this.world, x, z) : 0), rig: this.rig });
     registerAllVfx(this.vfx);
@@ -71,6 +76,7 @@ class Stage {
 
   /** Swap the visible world (frees the previous one). */
   setWorld(world: WorldData): void {
+    this.playerImpact.reset();
     this.view?.dispose();
     this.world = world; this.view = new WorldView(this.engine, world, this.assets);
     const env = world.environment;
@@ -231,7 +237,7 @@ class Run {
         case 'cast':
           // 실제로 발동한 수동 시전만 조준 범위를 바꾼다. 자동 시전과 추가 발동은 제외한다.
           if (e.manualSlot !== undefined) { this.focusSlot = e.manualSlot; this.focusT = 1; }
-          if (this.castAnimT <= 0) { st.player.play(e.tier >= 1 ? 'CastBig' : 'Cast'); this.castAnimT = e.tier >= 1 ? 1.4 : 0.7; }
+          if (!st.playerImpact.reacting && this.castAnimT <= 0) { st.player.play(e.tier >= 1 ? 'CastBig' : 'Cast'); this.castAnimT = e.tier >= 1 ? 1.4 : 0.7; }
           break;
         case 'hit': {
           if(e.flags&8)break;
@@ -244,7 +250,14 @@ class Run {
           break;
         }
         case 'dash': st.player.play('Dash', 0.04); break;
-        case 'playerHit': st.player.play('Hit', 0.04); st.shake(0.3); st.engine.grade.u('uHurt').value = 0.6 * st.flashScale; break;
+        case 'playerHit': {
+          const { blocked, force } = hitFeedback(e, p.maxHp);
+          const { dx, dz } = st.playerImpact.start(p.x - e.x, p.z - e.z, force, blocked);
+          st.player.play('Hit', .04);
+          st.shake(.67 * force);
+          st.rig.addKick(dx, dz, .48 * force * st.shakeScale);
+          break;
+        }
         case 'burst': {
           const d = Math.hypot(e.x - p.x, e.z - p.z); const k = (e.radius / (4 + d * 0.5)) * e.power;
           if (k > 0.15) { st.shake(Math.min(0.5, k * 0.22)); if (d > 0.5) st.rig.addKick((p.x - e.x) / d, (p.z - e.z) / d, Math.min(0.6, k * 0.25) * st.shakeScale); }
@@ -301,9 +314,11 @@ class Run {
 
     this.castAnimT -= dt;
     const maxSpeed = CHARACTERS[sim.config.characterId]?.moveSpeed ?? 6.5;
+    // 카드 선택이나 전투 종료로 시뮬레이션이 멈춰도 섬광은 실제 시간에 맞춰 사라진다.
+    st.playerImpact.update(dtReal, p.x, p.y, p.z, st.flashScale);
     st.player.update(dt, p.x, p.y, p.z, p.yaw, Math.hypot(p.vx, p.vz) / maxSpeed);
     GU.uPlayerPos.value.set(p.x, p.y, p.z);
-    st.enemies.sync(sim.enemies, st.bossFx.custom(sim)); st.pickups.sync(sim.pickups); st.fxDebug?.sync(sim.fx);
+    st.enemies.sync(sim.enemies, st.bossFx.custom(sim), st.engine.camera); st.pickups.sync(sim.pickups); st.fxDebug?.sync(sim.fx);
     this.updateReticle(dtReal);
     tp = mark('sync', tp);
     st.impacts.update(this.paused?0:dt,sim,events,st.flashScale);
@@ -324,8 +339,6 @@ class Run {
     st.rig.zoomBoost = boss ? 6+distance*.29+Math.max(0,distance-8)*.65+wide*3 : Math.min(5, sim.enemies.count / 90);
     st.rig.update(dtReal,p.x+dx*lean+handX*.24*wide,p.y+(boss ? 1.2 : 0),p.z+dz*lean+handZ*.24*wide,p.vx*lead,p.vz*lead);
     st.engine.focus.set(p.x, p.y, p.z);
-    const hurt = st.engine.grade.u('uHurt');
-    hurt.value = Math.max(p.alive && p.hp / p.maxHp < 0.3 ? (0.16 + 0.06 * Math.sin(performance.now() * 0.006)) * st.flashScale : 0, hurt.value - dtReal * 2.2);
     const au = st.audio;
     if (au) {
       au.setListener(p.x, p.y, p.z, st.rig.yaw);
@@ -425,10 +438,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     stage.vfx.root.visible = stage.reticle.group.visible = false;
     stage.enemies.sync(EMPTY_ENEMIES); stage.pickups.sync(EMPTY_PICKUPS);
     home ??= new Sanctuary(engine, assets, stage.player);
-    stage.player.dress(saveStore.meta.wardrobe.equipped);
+    stage.playerImpact.reset();
+    stage.playerImpact.redress(() => stage.player.dress(saveStore.meta.wardrobe.equipped));
     home.enter(returning && !needsPrologue());
     stage.weather.syncBase(); stage.weather.set('clear', 0, .25, true);
-    engine.grade.u('uHurt').value = 0;
     audio?.setRun(null);
     audio?.setEnvironment({ timeOfDay: 'dusk', weather: 'clear', windStrength: .25 });
     audio?.setMusicState('title', 0);
@@ -467,7 +480,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     sanctuary: () => home!.prompt(),
     finishPrologue: () => home?.finishPrologue(),
     prologueAudio: (scene, elapsed, paused) => score?.update(scene, elapsed, paused),
-    updateOutfit: () => stage.player.dress(saveStore.meta.wardrobe.equipped),
+    updateOutfit: () => {
+      stage.playerImpact.redress(() => stage.player.dress(saveStore.meta.wardrobe.equipped));
+      ui.hud.refreshPortrait();
+    },
     previewOrnament: (id) => { if (home) home.preview = id; },
     onAbandon: () => goHome(),
     onRetrySameSeed: (seed) => { void startRun({ ...last, seed }); },
@@ -609,6 +625,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
         return;
       }
       stage.vfx.applyQuality();
+      stage.enemies.setDetail(engine.q.combatDetail);
+      ui.damage.detail = engine.q.combatDetail;
       stage.player.light.visible = engine.q.maxLights > 0;
       const rig = stage.rig;
       // crosshair while aiming; normal pointer over menus / cards (buttons keep their own cursor)
@@ -638,7 +656,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       document.removeEventListener('mouseleave', leave);
       removeEventListener('mousemove', mm); removeEventListener('mousedown', md); removeEventListener('mouseup', mu); removeEventListener('contextmenu', cm);
       removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); removeEventListener('wheel', wheel);
-      ui.dispose(); stage.view?.dispose(); home?.dispose();
+      ui.dispose(); stage.playerImpact.dispose(); stage.view?.dispose(); home?.dispose();
     },
   };
 }

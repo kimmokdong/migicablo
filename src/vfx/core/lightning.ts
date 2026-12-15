@@ -18,10 +18,11 @@ export interface BoltStyle {
   rejitter: number;                    // seconds between re-jitters
   segments: number;                    // power-of-two subdivision level (3..5)
   arch: number;                        // upward bow (m) of the main bolt (for ground-to-ground arcs)
+  grounded: boolean;                   // 물 위로 퍼지는 전류의 수직 변위만 제한한다.
 }
 export const BOLT_DEFAULT: BoltStyle = {
   width: 0.22, halo: [1.4, 1.1, 4.5], core: [7, 6.5, 9], outer: [0.25, 0.18, 0.9], outerWidth: 1.4,
-  roughness: 0.14, forks: 2, forkLen: 0.35, rejitter: 0.06, segments: 5, arch: 0,
+  roughness: 0.14, forks: 2, forkLen: 0.35, rejitter: 0.06, segments: 5, arch: 0, grounded: false,
 };
 
 export class LightningBolt {
@@ -102,13 +103,16 @@ export class LightningBolt {
       for (let i = step >> 1; i < segs; i += step) {
         const a = i - (step >> 1), b = i + (step >> 1);
         p[i * 3] = (p[a * 3] + p[b * 3]) * 0.5 + R.sym(amp);
-        p[i * 3 + 1] = (p[a * 3 + 1] + p[b * 3 + 1]) * 0.5 + R.sym(amp * 0.7);
+        p[i * 3 + 1] = (p[a * 3 + 1] + p[b * 3 + 1]) * 0.5 + R.sym(amp * (st.grounded ? 0.24 : 0.7));
         p[i * 3 + 2] = (p[a * 3 + 2] + p[b * 3 + 2]) * 0.5 + R.sym(amp);
       }
       amp *= 0.55;
     }
     // 중점 분할 뒤에 아치를 더해야 시작점과 끝점 사이의 높이가 덮어써지지 않는다.
-    for (let i = 1; i < segs; i++) p[i*3+1] += Math.sin(i*Math.PI/segs)*st.arch;
+    for (let i = 1; i < segs; i++) {
+      const h = p[i*3+1] + Math.sin(i*Math.PI/segs)*st.arch;
+      p[i*3+1] = st.grounded ? Math.max(this.ay + dy * i / segs, h) : h;
+    }
     if (this.main) {
       this.main.setPoints(p, n);
       this.main.seed = R.next();
@@ -126,6 +130,7 @@ export class LightningBolt {
       f.setPoint(0, x, y, z);
       for (let k = 1; k < fn; k++) {
         x += fx * step + R.sym(step * 0.6); y += fy * step + R.sym(step * 0.4); z += fz * step + R.sym(step * 0.6);
+        if (st.grounded) y = Math.max(Math.min(this.ay, this.by), y);
         f.setPoint(k, x, y, z);
       }
       f.n = fn; f.seed = R.next(); f.commit();

@@ -37,6 +37,8 @@ export class VfxSystem {
   time = 0;
   // 렌더링에 채택된 흔적만 기록한다. 충돌 판정이 없는 장식이므로 시뮬레이션과 분리한다.
   readonly reactionMarks = Array.from({ length: 6 }, () => ({ id: '', x: 0, z: 0, radius: 0, until: 0 }));
+  readonly reactionMarkTimes = new Float64Array(6).fill(-Infinity);
+  readonly reactionRecent = new Map<string, { time: number; x: number; z: number }>();
   readonly root = new THREE.Group();
   readonly budget = new Budget();
   readonly particles: Particles;
@@ -87,6 +89,7 @@ export class VfxSystem {
     this.lights = new LightPool(engine.q.maxLights, this.decals);
     this.screen = new Screen(engine.distortScene);
     this.screen.enabled = engine.q.distortion;
+    this.applyQuality();
     // 왜곡 셰이더는 첫 전투 초반에 한 번만 미리 준비한다.
     if (engine.q.distortion) {
       const wg = new THREE.PlaneGeometry(1, 1); wg.setDrawRange(0, 0);
@@ -128,9 +131,15 @@ export class VfxSystem {
   private readonly groundFn = (x: number, z: number): number => this.heightFn(x, z);
   /** the enemy store of the last sync (null when none is being synced) */
   get enemies(): EnemyStore | null { return this.enemyAge <= 3 ? this.enemyStore : null; }
+  private appliedQuality?: Engine['quality'];
   applyQuality(): void {
     const q = this.engine.q;
-    if (this.particles.density === q.vfx) return;
+    if (this.appliedQuality === this.engine.quality) return;
+    this.appliedQuality = this.engine.quality;
+    const detail = q.combatDetail;
+    this.lights.maxFake = detail === 'very-low' ? 8 : detail ? 16 : 48;
+    this.meshes.budget = detail === 'very-low' ? 58 : detail ? 90 : 160;
+    this.decals.add.setDetail(detail);
     this.particles.density = q.vfx;
     this.particles.add.setCapacity(Math.round(32768 * q.vfx));
     this.particles.alpha.setCapacity(Math.round(16384 * q.vfx));
@@ -253,6 +262,10 @@ export class VfxSystem {
   /** Remove everything instantly and rewind the clock (Spell Lab seek / scene restart). */
   reset(time = 0): void {
     for (const m of this.reactionMarks) m.until = time;
+    this.reactionMarkTimes.fill(-Infinity);
+    this.reactionRecent.clear();
+    REACT_GLOW.t.fill(-Infinity);
+    REACT_GLOW.now = time;
     for (const entry of this.live.values()) { entry.v.release(); this.recycle(entry.kind, entry.v); }
     this.live.clear();
     for (const it of this.ending) { it.v.release(); this.recycle(it.kind, it.v); }

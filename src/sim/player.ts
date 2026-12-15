@@ -245,7 +245,7 @@ export function damagePlayer(ctx: SimCtx, amount: number, element: ElementId | u
   p.damageTaken += dmg;
   p.invuln = Math.max(p.invuln, BALANCE.hitInvuln);
   p.contactInvT = BALANCE.hitInvuln;
-  ctx.events.push(element ? { t: 'playerHit', amount: dmg, x: srcX, z: srcZ, element } : { t: 'playerHit', amount: dmg, x: srcX, z: srcZ });
+  ctx.events.push({ t: 'playerHit', amount: dmg, absorbed, x: srcX, z: srcZ, element });
   const hs = ctx.hooks.onPlayerHit;
   for (let k = 0; k < hs.length; k++) hs[k](ctx, dmg);
   if (p.hp <= 0) {

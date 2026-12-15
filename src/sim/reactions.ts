@@ -10,7 +10,10 @@ import { MANA } from '../data/spells/cast';
 import type { SimCtx } from './ctx';
 import { triggerLaw } from './worldLaws';
 import type { ElementId } from '../data/elements';
-import { COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, REACTION_PRIMERS, REACTION_SCALE, STATUS, type ReactionRule } from '../data/reactions';
+import {
+  COMBAT, REACTIONS, REACTION_COUNT, REACTION_PARAMS, REACTION_EXCLUSIONS, REACTION_PRIMERS, REACTION_SCALE,
+  REACTION_CROWD_CAP as CROWD_CAP, REACTION_VISUAL_TARGETS, STATUS, type ReactionRule,
+} from '../data/reactions';
 import { EnemyState } from './api';
 import type { EnemyRt } from './enemyStore';
 import { hitEnemy, type HitSpec } from './combat';
@@ -180,7 +183,6 @@ function wide(ctx: SimCtx): number { return ctx.mods?.rules.has('wideReactions')
 
 /** Crowd buffers per output depth (a crowd collected at depth d is never overwritten by a nested reaction). */
 const QG: Int32Array[] = [new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256), new Int32Array(256)];
-const CROWD_CAP = 24;
 /** Status source of the spell whose hit triggered the reaction being resolved (crowd ownership filter). */
 const CROWD_OWN = { src: 0 };
 
@@ -246,7 +248,7 @@ export function fireReaction(ctx: SimCtx, k: number, i: number, src: HitSpec, de
   const witness = WITNESSES[lvl] ??= [];
   witness.length=0;
   const remember=(t:number)=>{
-    if(witness.length>=4*15)return;
+    if(witness.length>=4*REACTION_VISUAL_TARGETS)return;
     for(let j=0;j<witness.length;j+=4)if(witness[j]===e.id[t])return;
     witness.push(e.id[t],e.x[t],e.y[t]+Math.max(1.1,e.radius[t]*2.5),e.z[t]);
   };

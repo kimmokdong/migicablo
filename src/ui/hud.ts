@@ -5,6 +5,7 @@ import { WARD_INFO, PATTERN_KEYS, STRIKE_TIPS, PATTERN_TIPS } from '../data/cala
 // Layout: portrait+vitals top-left, clock top-centre, currencies+minimap+seals top-right, spell diamonds bottom-left,
 // XP bar along the bottom. Centre stays clear except transient banners (upper third) and the interact prompt.
 import './hud.css';
+import { CRITICAL_HP, trailProgress, warningOpacity } from '../core/hitFeedback';
 import './poi.css';
 import type { SimApi, SimEvent, SpellSlotView, PoiView, GrowthOption } from '../sim/api';
 import { cooldownFraction, nearestPoiIndex } from '../sim/api';
@@ -19,6 +20,7 @@ import { h, frag, fmtTime, LiveText, LiveBar, LiveClass, elUi, pulseClass, clear
 import { t, characterName, has, spellName } from '../i18n/index';
 import { portraitSvg, spellIcon, passiveIcon, uiIcon, timeIcon, weatherIcon, elementIcon, poiIcon } from './icons';
 import { Minimap } from './minimap';
+import { playerPortraitImage } from './art';
 import { saveStore } from './saveStore';
 import type { WorldToScreen } from './damageNumbers';
 import { setTip } from './tooltip';
@@ -49,7 +51,7 @@ export class Hud {
   private opts: HudOptions = { characterId: 'emberPilgrim' };
 
   // refs
-  private portrait!: HTMLElement;
+  private readonly face = h('div', 'face');
   private lvBadge!: LiveText; private hpNum!: LiveText; private shNum!: LiveText;
   private hpBar!: HTMLElement; private hpFill!: LiveBar; private hpLag!: LiveBar; private shield!: LiveBar;
   private manaBar!: HTMLElement; private manaFill!: LiveBar; private manaNum!: LiveText;
@@ -90,10 +92,10 @@ export class Hud {
   private prompt!: HTMLElement; private promptText!: LiveText; private promptSub!: LiveText; private promptIco!: HTMLElement;
   private promptOn = false; private promptOverride: string | null | undefined = undefined;
   private promptSig = ''; private promptId = -1; private promptKind = '';
-  private vignette!: HTMLElement; private vigLast = -1; private hurt!: HTMLElement;
+  private vignette!: HTMLElement; private vigLast = -1;
 
   // state
-  private hpLagV = 1; private hpLagHold = 0; private lastHp = -1;
+  private hpLagStart = 1; private hpLagAge = 1; private lastHp = -1;
   private bannerQueue: Array<{ title: string; sub?: string; cls?: string }> = [];
   private bannerT = 0;
   private toastSeen = new Map<string, number>();
@@ -121,7 +123,7 @@ export class Hud {
 
     // ── top-left
     const tl = h('div', 'hud-tl');
-    this.portrait = h('div', 'hud-portrait');
+    const portrait = h('div', 'hud-portrait');
     // portrait frame (the ultimate charge ring was removed with the ultimate — casting model v2)
     const ring = frag(`<svg class="ring" viewBox="0 0 104 104">
       <circle cx="52" cy="52" r="50.5" fill="none" stroke="url(#hud-ring-gold)" stroke-width="1.2"/>
@@ -129,9 +131,8 @@ export class Hud {
       <circle cx="52" cy="52" r="42.5" fill="none" stroke="url(#hud-ring-gold)" stroke-width="1"/>
       ${[0, 90, 180, 270].map(a => `<path transform="rotate(${a} 52 52)" d="M52 0.5l2.6 2.6-2.6 2.6-2.6-2.6z" fill="#f6e3a8"/>`).join('')}
     </svg>`);
-    const face = h('div', 'face', { html: portraitSvg(this.opts.characterId) });
     const lv = h('div', 'lvbadge', { text: '1' });
-    this.portrait.append(ring, face, h('i', 'pframe'), lv);   // pframe = portrait_frame.png (the SVG ring is the fallback)
+    portrait.append(ring, this.face, h('i', 'pframe'), lv);   // pframe = portrait_frame.png (the SVG ring is the fallback)
     this.lvBadge = new LiveText(lv);
     const vit = h('div', 'hud-vitals');
     const nameRow = h('div', 'hud-namerow');
@@ -162,7 +163,7 @@ export class Hud {
     // reaction refund cue: "+n" rising beside the number + a brief glow on the bar (the reward for mixing elements)
     this.manaGain = h('span', 'mgain num shadowed'); manaRow.append(this.manaGain);
     vit.append(nameRow, this.hpBar, manaRow, sub);
-    tl.append(this.portrait, vit);
+    tl.append(portrait, vit);
 
     // ── top-centre
     const tc = h('div', 'hud-tc');
@@ -242,7 +243,6 @@ export class Hud {
 
     // ── overlays
     this.vignette = h('div', 'hud-vignette');
-    this.hurt = h('div', 'hud-hurt');
     this.banner = h('div', 'hud-banner shadowed');
     this.toasts = h('div', 'hud-toasts');
     // interact prompt: [key] emblem verb / what it gives — or, when the object is near but cannot be used, why not
@@ -256,7 +256,7 @@ export class Hud {
     this.hint = h('div', 'hud-hint shadowed');
     this.promptText = new LiveText(pt);
 
-    el.append(this.vignette, this.hurt, this.plates.el, this.objective.guide, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt, this.hint);
+    el.append(this.vignette, this.plates.el, this.objective.guide, tl, tc, this.boss, tr, bl, this.xp, this.banner, this.toasts, this.prompt, this.hint);
   }
 
   /** Call after slotKeys / interactKey … change (key rebinding). */
@@ -268,6 +268,14 @@ export class Hud {
     const k = this.slotKeys;
     const row = (keys: string[], text: string): void => { const r = h('span', 'hrow'); for (const key of keys) r.append(h('span', 'key', { text: key })); r.append(h('span', '', { text: text })); this.hint.append(r); };
     row(k.slice(), t('hint.cast')); row([this.dashKey], t('hint.dash')); row(['1–4'], t('hint.auto'));
+  }
+
+  refreshPortrait(): void {
+    if (!this.sim) return;
+    const img = playerPortraitImage(saveStore.meta.wardrobe.equipped);
+    const fallback = () => frag(portraitSvg(this.opts.characterId));
+    if (img) img.onerror = () => img.replaceWith(fallback());
+    this.face.replaceChildren(img ?? fallback());
   }
 
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
@@ -283,8 +291,7 @@ export class Hud {
     this.hint.classList.toggle('on', this.hintT > 0);
     this.minimap.bind(world);
     this.arenaHelp.hidden = !world.pois.some(p => p.arena);
-    const face = this.portrait.querySelector('.face')!;
-    face.innerHTML = portraitSvg(this.opts.characterId);
+    this.refreshPortrait();
     (this.el.querySelector('.hud-name') as HTMLElement).textContent = characterName(this.opts.characterId);
     const env = world.environment;
     clear(this.env);
@@ -296,7 +303,8 @@ export class Hud {
     preloadPoiEmblems(); this.core.innerHTML = poiEmblem('core'); this.objective.reset(); this.objective.refreshIcon(); this.plates.reset(); this.plates.refreshIcons();
     this.promptSig = ''; this.promptKind = ''; this.lastSeals = -1; this.plates.key = this.interactKey;
     this.toastSeen.clear(); this.rx.reset(); this.morph.reset(); this.growthCard.reset(); this.growthT = 0; this.manaReactLast = -1; this.manaGainT = 0; this.manaGain.classList.remove('on'); this.bannerQueue.length = 0; clear(this.banner); clear(this.toasts);
-    this.hpLagV = 1; this.lastHp = -1; this.passSig = ''; this.bossIdx = -1;
+    this.hpLagAge = 1; this.lastHp = -1; this.passSig = ''; this.bossIdx = -1;
+    this.vigLast = -1; this.vignette.style.opacity = '0'; this.vignette.classList.remove('pulse');
     for (const s of this.slots) s.sig = '#';
     this.el.classList.remove('hud-hidden');
   }
@@ -343,14 +351,13 @@ export class Hud {
     // HP
     const maxHp = Math.max(1, p.maxHp);
     const hpF = Math.max(0, p.hp) / maxHp;
-    if (this.lastHp < 0) this.hpLagV = hpF;
-    if (this.lastHp >= 0 && p.hp < this.lastHp - 0.01) this.hpLagHold = 0.45;
-    if (p.hp > this.lastHp) this.hpLagV = Math.max(this.hpLagV, hpF);
-    this.lastHp = p.hp;
-    if (this.hpLagHold > 0) this.hpLagHold -= dt;
-    else this.hpLagV += (hpF - this.hpLagV) * Math.min(1, dt * 5);
-    if (this.hpLagV < hpF) this.hpLagV = hpF;
-    this.hpFill.set(hpF); this.hpLag.set(this.hpLagV); this.shield.set(p.shield / maxHp);
+    if (hpF < this.lastHp - .00001) {
+      this.hpLagStart = this.lastHp;
+      this.hpLagAge = 0;
+    } else this.hpLagAge += dt;
+    this.lastHp = hpF;
+    const trail = Math.max(0, this.hpLagStart - hpF) * (1 - trailProgress(this.hpLagAge));
+    this.hpFill.set(hpF); this.hpLag.set(hpF + trail); this.shield.set(p.shield / maxHp);
     this.hpNum.set(`${Math.ceil(Math.max(0, p.hp))} / ${Math.round(p.maxHp)}`);
     this.shNum.set(p.shield > 0.5 ? `+${Math.round(p.shield)}` : '');
     if (p.maxMana !== undefined && p.maxMana > 0) {
@@ -358,12 +365,11 @@ export class Hud {
       this.manaFill.set((p.mana ?? 0) / p.maxMana); this.manaNum.set(`${Math.floor(p.mana ?? 0)}`);
       this.manaGainCue(dt, sim);
     }
-    // low HP vignette
-    const low = hpF < 0.35 && p.alive ? (0.35 - hpF) / 0.35 : 0;
-    const lq = Math.round(low * 20) / 20;
+    // 가장자리는 잔여 체력만 표시한다. 일반 피격과 보호막 흡수로는 번쩍이지 않는다.
+    const lq = p.alive ? warningOpacity(hpF) : 0;
+    this.vignette.classList.toggle('pulse', lq > 0 && hpF <= CRITICAL_HP);
     if (lq !== this.vigLast) {
-      this.vigLast = lq; this.vignette.style.opacity = String(Math.min(1, lq * 1.3));
-      this.vignette.classList.toggle('pulse', lq > 0.5);
+      this.vigLast = lq; this.vignette.style.opacity = String(lq);
       this.onLowHp?.(lq);
     }
     // dash pips: first = current cooldown; show 1 pip per charge (dashCharges not in PlayerState → 1 by default)
@@ -649,7 +655,7 @@ export class Hud {
     const taught = this.coach?.observe(e);
     switch (e.t) {
       case 'levelUp': pulseClass(this.xp, 'lvup'); break;
-      case 'playerHit': pulseClass(this.hurt, 'on'); pulseClass(this.hpBar, 'hit'); break;
+      case 'playerHit': if (e.amount > e.absorbed) pulseClass(this.hpBar, 'hit'); break;
       case 'castFail': {
         const reason: string = (e as { reason?: string }).reason ?? 'mana';
         if (reason === 'mana') pulseClass(this.manaBar, 'hit');

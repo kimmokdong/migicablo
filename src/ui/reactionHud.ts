@@ -181,6 +181,10 @@ export class ReactionHud {
       this.updateAim(dt, sim, w2s, hudHidden);
     } else { if (!this.enabled) for (const c of this.cues) if (c.lit) this.setCue(c, false, '', false, ''); if (!this.enabled) this.rankCues(); this.showAim(false); }
     this.placeWards(dt, sim.enemies, w2s, hudHidden);
+    // 설명 카드 위치를 확정한 뒤 같은 프레임의 반응 횟수를 배치한다.
+    if (this.learnT > 0 && sim.pendingOffer) { this.learnT = 0; this.learn.classList.remove('on'); }
+    if (this.learnT > 0) { this.learnT -= dt; if (this.learnT <= 0) this.learn.classList.remove('on'); }
+    if (this.learnT <= 0 && this.queue.length && !sim.pendingOffer) this.showLearn(this.queue.shift()!);
     // labels
     for (const l of this.labels) {
       if (!l.on) continue;
@@ -190,7 +194,17 @@ export class ReactionHud {
       if (!this.tmp.visible) { l.el.style.opacity = '0'; continue; }
       const k = l.age / l.life;
       l.el.style.opacity = (k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25).toFixed(2);
-      l.el.style.transform = `translate(${this.tmp.x.toFixed(1)}px, ${(this.tmp.y - l.age * 22).toFixed(1)}px)`;
+      let x = this.tmp.x, y = this.tmp.y - l.age * 22;
+      if (this.learnT > 0) {
+        // 횟수의 기준점은 하단 중앙이다. 카드는 오른쪽에서 들어오므로 최종 위치를 기준으로 피한다.
+        const left = this.learn.offsetLeft, top = this.learn.offsetTop;
+        const half = l.el.offsetWidth / 2;
+        if (x + half > left - 8 && y > top - 8 && y - l.el.offsetHeight < top + this.learn.offsetHeight + 8) {
+          if (left >= 2 * half + 16) x = left - half - 8;
+          else y = top - 8;
+        }
+      }
+      l.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
     // feed
     for (let i = this.items.length - 1; i >= 0; i--) {
@@ -199,11 +213,6 @@ export class ReactionHud {
       if (it.age >= FEED_LIFE) { it.el.remove(); this.items.splice(i, 1); continue; }
       it.el.style.opacity = (it.age < FEED_LIFE - 1 ? 1 : FEED_LIFE - it.age).toFixed(2);
     }
-    // first-time card
-    // an offer opening hides the card (it would sit beside the offer and outlive it); queued ones wait for the next fight
-    if (this.learnT > 0 && sim.pendingOffer) { this.learnT = 0; this.learn.classList.remove('on'); }
-    if (this.learnT > 0) { this.learnT -= dt; if (this.learnT <= 0) this.learn.classList.remove('on'); }
-    if (this.learnT <= 0 && this.queue.length && !sim.pendingOffer) this.showLearn(this.queue.shift()!);
   }
 
   private scanSlots(sim: SimApi): void {

@@ -38,7 +38,7 @@ export class GlacierStatueVisual extends EntityVisual {
   protected onInit(s: FxState): void {
     this.endDuration = 0.12;
     this.gen = s.dataLen > 0 ? s.data[0] : 0;
-    const geo = sculpt(Geo.sphere(15, 10), 'frost');
+    const geo = sculpt(this.sys.engine.q.combatDetail ? Geo.sphere(9, 6) : Geo.sphere(15, 10), 'frost');
     this.shell = this.mesh(geo, SHELL, 'alpha'); this.shell.seed = this.rng.next() * 9;
     this.rim = this.mesh(geo, RIM, 'add', 2); this.rim.seed = this.shell.seed;
     const r0 = this.rng.next() * 6.28;
@@ -54,7 +54,7 @@ export class GlacierStatueVisual extends EntityVisual {
     const a = k * (this.gen > 0 ? 0.8 : 1);
     this.shell.mesh.position.set(s.x, gy + r * 0.85, s.z); this.shell.mesh.scale.set(sc * 1.02, sc * 1.25, sc * 1.02);
     this.rim.mesh.position.copy(this.shell.mesh.position); this.rim.mesh.scale.set(sc * 1.05, sc * 1.28, sc * 1.05);
-    this.shell.alpha = 0.74 * a; this.rim.alpha = a * (0.85 + 0.15 * Math.sin(this.age * 3 + s.seed * 5));
+    this.shell.alpha = (sys.engine.q.combatDetail ? 0.52 : 0.74) * a; this.rim.alpha = a * (0.85 + 0.15 * Math.sin(this.age * 3 + s.seed * 5));
     const f = this.frost; f.x = s.x; f.z = s.z; f.size(r * 1.7); f.p0 = Math.min(1, 0.3 + this.age * 2.5); f.alpha = 0.8 * a; f.commit();
     const g = this.ring; g.x = s.x; g.z = s.z; g.size(r * 1.25); g.alpha = 0.7 * a; g.commit();
     if (dt <= 0 || k < 1) return;
@@ -84,7 +84,8 @@ export class GlacierShatter extends OneShotVisual {
     P.sphere(FLAKE, 14, em, 0.5, 0.3);
     P.sphere(PUFF, 5, em, 0.5, 0.2);
     const fr = sys.decals.alloc(DecalType.Frost); fr.x = this.x; fr.z = this.z; fr.size(2.2); fr.rot = this.rng.next() * 6.28;
-    fr.color = [0.22, 0.38, 0.6]; fr.color2 = [0.2, 0.5, 1.1]; fr.p0 = 0.95; fr.seed = this.rng.next(); fr.spawn = sys.time; fr.fadeIn = 0.1; fr.life = 3; fr.fadeOut = 1.4; fr.commit();
+    fr.color = [0.22, 0.38, 0.6]; fr.color2 = [0.2, 0.5, 1.1]; fr.p0 = 0.95; fr.seed = this.rng.next(); fr.spawn = sys.time; fr.fadeIn = 0.1;
+    fr.life = sys.engine.q.combatDetail ? 1.2 : 3; fr.fadeOut = sys.engine.q.combatDetail ? 0.7 : 1.4; fr.commit();
     const sh = sys.decals.alloc(DecalType.Shock); sh.x = this.x; sh.z = this.z; sh.size(Math.min(3.5, this.radius * 0.55)); sh.color = [0.45, 0.75, 1.3]; sh.p2 = 0.2; sh.p3 = 0.07; sh.spawn = sys.time; sh.life = 0.35; sh.commit();
     sys.lights.pulse(this.x, y + 0.5, this.z, 0.4, 0.7, 1, 24, 6, 0.01, 0.04, 0.3, 1);
     sys.feedback.shake(0.06);
@@ -95,7 +96,14 @@ export class GlacierShatter extends OneShotVisual {
 export function registerGlacier(sys: VfxSystem): void {
   sys.register('glacierStatue', () => new GlacierStatueVisual());
   sys.registerOneShot('glacierShatter', () => new GlacierShatter());
+  let lastTime = -1, bursts = 0;
   sys.on('burst', 'glacierShatter', (s, ev) => {
+    // 얼음 조각 투사체와 각 석상의 파괴는 그대로 두고 동시 폭발 장식만 제한한다.
+    const detail = s.engine.q.combatDetail;
+    if (detail) {
+      if (lastTime !== s.time) { lastTime = s.time; bursts = 0; }
+      if (bursts++ >= (detail === 'very-low' ? 3 : 6)) return;
+    }
     const v = s.oneShot<GlacierShatter>('glacierShatter'); if (!v) return;
     v.x = ev.x; v.y = ev.y; v.z = ev.z; v.radius = ev.radius; v.power = ev.power; v.seed = s.rng.next();
     v.start();

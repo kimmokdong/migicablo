@@ -71,6 +71,61 @@ void aaAnimate(inout vec3 p, inout vec3 n) {
 }
 `;
 
+// 일반 몬스터는 저사양에서 광물 텍스처와 픽셀 단위 조명 대신 정점 색으로 상태를 표현한다.
+function lightEnemyMaterial(u: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...u, uTime: GU.uTime, uSunDir: GU.uSunDir, uSunColor: GU.uSunColor, uEmissiveBoost: GU.uEmissiveBoost,
+      uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams },
+    vertexShader: /* glsl */ `
+      ${ANIM_PARS}
+      ${U8_GLSL}
+      ${FOG_GLSL}
+      attribute vec4 aTint, aSurf;
+      attribute vec3 aEmis;
+      uniform vec3 uReactCol[${REACT_COLS}], uSunColor;
+      uniform float uEmissiveBoost;
+      varying vec3 vLit;
+      void main() {
+        vec3 p = position, n = normal;
+        aaAnimate(p, n);
+        float death = max(0.0, iFx.y);
+        p *= 1.0 - smoothstep(0.0, 1.0, death);
+        mat4 m = modelMatrix * instanceMatrix;
+        vec4 world = m * vec4(p, 1.0);
+        n = normalize(mat3(m) * n);
+        float rim = 1.0 - abs(dot(n, normalize(cameraPosition - world.xyz)));
+        float elite = floor(iFx.z * 0.25 + 0.1), frozen = iFx.z - elite * 4.0;
+        float reaction = floor(iFx.x * 0.5), hit = iFx.x - 2.0 * reaction;
+        float index = floor(iTint.y * 0.5), mutation = iTint.y - 2.0 * index;
+        vec3 tint = aaU8(iTint.x), magic = aaU8(iTint.z), control = aaU8(iTint.w), aura = aaU8(iFx.w);
+        vec3 base = mix(aTint.rgb, tint, step(0.5, aSurf.z) * mutation);
+        vec3 col = base * aSurf.w * (0.44 + 0.22 * n.y + uSunColor * max(dot(n, uSunDir), 0.0));
+        float glow = aSurf.z < 1.5 ? 1.0 : 0.33 + 0.65 * rim;
+        col += mix(aEmis, tint * length(aEmis), mutation) * glow * uEmissiveBoost;
+        col *= 1.0 - 0.65 * max(-iFx.y, magic.x);
+        vec3 status = iStatus.x * vec3(1.0,0.19,0.02) + iStatus.y * vec3(0.35,0.62,1.0)
+          + max(iStatus.z, iStatus2.w) * vec3(0.26,0.9,0.05) + max(iStatus.w, magic.z) * vec3(0.75,0.08,0.94)
+          + iStatus2.x * vec3(0.02,0.27,0.7) + iStatus2.y * vec3(0.25,0.65,1.0)
+          + magic.y * vec3(0.56,0.03,0.28) + control.x * vec3(0.5,0.32,0.07)
+          + control.y * vec3(0.6,0.02,0.7) + control.z * vec3(0.6,0.8,0.08)
+          + aura.x * vec3(1.0,0.66,0.06) + aura.y * vec3(0.8,0.8,0.6);
+        col += (0.15 + rim * 0.55) * min(status, vec3(1.2));
+        col = mix(col, vec3(0.18,0.55,0.95) * (0.68 + rim), frozen * 0.7);
+        col += rim * rim * (step(0.5, elite) * vec3(1.0,0.48,0.1) + step(3.5, aura.z * 255.0) * vec3(0.24,0.66,1.0));
+        col += (0.18 + rim) * (uReactCol[int(index)] * (reaction / 63.0) + hit * vec3(1.0,0.86,0.68));
+        vLit = aaFog(mix(col, tint, death), world.xyz);
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vLit;
+      void main() {
+        gl_FragColor = vec4(vLit, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 function enemyMaterial(u: Record<string, THREE.IUniform>, key: string): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
   const uniforms: Record<string, THREE.IUniform> = {
@@ -364,7 +419,28 @@ function depthMaterial(u: Record<string, THREE.IUniform>): THREE.MeshDepthMateri
   return m;
 }
 
+type Detail = 'very-low' | 'low';
+type Simplifier = typeof import('meshoptimizer/simplifier').MeshoptSimplifier;
+
+// 서로 다른 관절이나 재질을 합치지 않도록 원본 메시별로 인덱스만 줄인다.
+function reducedIndices(tool: Simplifier, full: Uint32Array, ends: number[], pos: Float32Array, detail: Detail): Uint32Array {
+  const small = detail === 'very-low';
+  const out = new Uint32Array(full.length);
+  let start = 0, count = 0;
+  for (const end of ends) {
+    const src = full.subarray(start, end);
+    const target = Math.max(36, 3 * Math.floor(src.length * (small ? 0.25 : 0.45) / 3));
+    const reduced = target < src.length
+      ? tool.simplify(src, pos, 3, target, small ? 0.035 : 0.018, ['Permissive', 'Sparse'])[0] : src;
+    const keep = reduced.length >= 12 ? reduced : src;
+    out.set(keep, count);
+    count += keep.length; start = end;
+  }
+  return out.slice(0, count);
+}
+
 interface TypeRender {
+  lod?: { standard: THREE.Material; light: THREE.Material; ends: number[]; full: Uint32Array; cache: Partial<Record<Detail, Uint32Array>> };
   id: string; visScale: number; mesh: THREE.InstancedMesh; capacity: number; count: number;
   iAnim: THREE.InstancedBufferAttribute; iFx: THREE.InstancedBufferAttribute; iStatus: THREE.InstancedBufferAttribute; iStatus2: THREE.InstancedBufferAttribute; iTint: THREE.InstancedBufferAttribute;
   hover: number;
@@ -412,6 +488,12 @@ export class EnemyRenderer {
   readonly group = new THREE.Group();
   readonly info = new Map<string, EnemyVisualInfo>();
   private types: (TypeRender | null)[] = [];
+  private detail?: Detail;
+  private simplifier?: Simplifier;
+  private requested = false;
+  private frustum = new THREE.Frustum();
+  private viewProjection = new THREE.Matrix4();
+  private bounds = new THREE.Sphere();
   private deathColors = ELEMENT_IDS.map((e) => new THREE.Color(ELEMENTS[e].core));
   /** render-side hit flash per enemy id (& FLASH_MASK): last seen sim hitFlash, and when the current flash pulse started */
   private flashSeen = new Float32Array(FLASH_MASK + 1);
@@ -445,6 +527,7 @@ export class EnemyRenderer {
       const hoverShift: number = def.hover || 0;
       this.info.set(id, { id, radius: def.radius, height: def.height, hover: def.hover });
       const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+      const ends: number[] = [];
       const pos: number[] = [], nor: number[] = [], part: number[] = [], tint: number[] = [], surf: number[] = [], emis: number[] = [], idx: number[] = [];
       const uPivot: THREE.Vector3[] = [], uAxis: THREE.Vector3[] = [], uMotion: THREE.Vector4[] = [], uAtkAxis: THREE.Vector3[] = [], uAtk: THREE.Vector2[] = [];
       for (let k = 0; k < MAX_PARTS; k++) { uPivot.push(new THREE.Vector3()); uAxis.push(new THREE.Vector3(0, 1, 0)); uMotion.push(new THREE.Vector4()); uAtkAxis.push(new THREE.Vector3(0, 1, 0)); uAtk.push(new THREE.Vector2()); }
@@ -474,6 +557,7 @@ export class EnemyRenderer {
           }
           const ix = g.getIndex();
           if (ix) for (let i = 0; i < ix.count; i++) idx.push(base + ix.getX(i)); else for (let i = 0; i < p.count; i++) idx.push(base + i);
+          ends.push(idx.length);
         });
       });
       let yMin = Infinity, yMax = -Infinity, rMax = 0;
@@ -503,11 +587,46 @@ export class EnemyRenderer {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; mesh.name = 'enemy:' + id;
       tr.mesh = mesh; this.types[typeIndex] = tr; this.group.add(mesh);
+      if (id !== 'warden' && id !== 'shatteredGuardian') {
+        tr.lod = { standard: material, light: lightEnemyMaterial(u), ends, full: new Uint32Array(idx), cache: {} };
+      }
     });
   }
 
+  setDetail(detail?: Detail): void {
+    if (this.detail === detail) return;
+    this.detail = detail;
+    this.applyDetail();
+    if (!detail || this.requested) return;
+    this.requested = true;
+    void import('meshoptimizer/simplifier').then(async ({ MeshoptSimplifier: tool }) => {
+      if (!tool.supported) return;
+      await tool.ready;
+      this.simplifier = tool;
+      if (this.detail) this.applyDetail();
+    }).catch(err => console.warn('몬스터 경량 모델 준비 실패, 원본 형상 사용', err));
+  }
+
+  private applyDetail(): void {
+    const d = this.detail;
+    for (const t of this.types) {
+      if (!t?.lod) continue;
+      const lod = t.lod, geo = t.mesh.geometry;
+      t.mesh.material = d ? lod.light : lod.standard;
+      if (!this.simplifier) continue;
+      const indices = d ? lod.cache[d] ??= reducedIndices(this.simplifier, lod.full, lod.ends,
+        geo.getAttribute('position').array as Float32Array, d) : lod.full;
+      const index = geo.getIndex()!;
+      index.array.set(indices);
+      index.needsUpdate = true;
+      geo.setDrawRange(0, indices.length);
+    }
+  }
+
   /** Copy the sim's SoA state into instance buffers. Call once per rendered frame. */
-  sync(e: EnemyStore, customBoss=false): void {
+  sync(e: EnemyStore, customBoss=false, camera?: THREE.Camera): void {
+    const cull = this.detail && camera;
+    if (cull) this.frustum.setFromProjectionMatrix(this.viewProjection.multiplyMatrices(cull.projectionMatrix, cull.matrixWorldInverse));
     for (const t of this.types) if (t) t.count = 0;
     const now = performance.now() * 0.001;
     const fdt = this.lastSync < 0 ? 0 : Math.min(0.1, now - this.lastSync); this.lastSync = now;
@@ -517,7 +636,6 @@ export class EnemyRenderer {
     for (let i = 0; i < e.count; i++) {
       if(customBoss && e.elite[i]===3) continue;
       const t = this.types[e.type[i]]; if (!t || t.count >= t.capacity) continue;
-      const k = t.count++;
       const fk = e.id[i] & FLASH_MASK;
       // sunk: the sim value jumps to 1 when the enemy falls in and fades to 0 over its last 0.2 s; the renderer moves toward
       // it at most 1 / SINK_TIME per second, so the drop takes ~0.2 s and the pop back up is never instant
@@ -525,6 +643,12 @@ export class EnemyRenderer {
       const pit = sTarget > sv0 ? Math.min(sTarget, sv0 + sStep) : Math.max(sTarget, sv0 - sStep);
       sinkV[fk] = pit;
       const sv = Math.max(pit, e.graveDepth?.[i] ?? 0);
+      if (cull && t.lod) {
+        this.bounds.center.set(e.x[i], e.y[i], e.z[i]);
+        this.bounds.radius = 2.5 + (t.height + 1.4) * Math.max(e.radius[i] * t.visScale, e.scale[i]);
+        if (!this.frustum.intersectsSphere(this.bounds)) continue;
+      }
+      const k = t.count++;
       const im = t.mesh.instanceMatrix.array as Float32Array; const o = k * 16;
       // fully under → zero scale (hidden, casts no shadow); fear → a fast small shake on the CPU (shadow follows)
       const hide = sv > 0.97;

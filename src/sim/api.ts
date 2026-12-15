@@ -129,7 +129,8 @@ export type SimEvent =
       /** 2026-12-12: a small modifier reaction (evaporate) — show the burst, keep it out of the HUD reaction feed */
       minor?: boolean; targets?: number[] }
   | { t: 'status'; enemy: number; status: string; x: number; y: number; z: number }
-  | { t: 'playerHit'; amount: number; x: number; z: number; element?: ElementId }
+  /** amount는 방어력 적용 후 총피해, absorbed는 그중 보호막으로 막은 양이다. */
+  | { t: 'playerHit'; amount: number; absorbed: number; x: number; z: number; element?: ElementId }
   | { t: 'playerHeal'; amount: number }
   | { t: 'dash'; x: number; z: number; dx: number; dz: number }
   | { t: 'pickup'; kind: number; value: number }

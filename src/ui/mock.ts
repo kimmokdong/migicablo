@@ -313,8 +313,10 @@ export class MockSim implements SimApi {
     }
     if (rnd() < dt * 0.6) {
       const amt = 4 + rnd() * 8;
-      if (p.shield > 0) p.shield = Math.max(0, p.shield - amt); else p.hp = Math.max(18, p.hp - amt);
-      this.events.push({ t: 'playerHit', amount: amt, x: p.x, z: p.z });
+      const absorbed = Math.min(p.shield, amt);
+      p.shield -= absorbed;
+      p.hp = Math.max(18, p.hp - (amt - absorbed));
+      this.events.push({ t: 'playerHit', amount: amt, absorbed, x: p.x, z: p.z });
     }
     p.hp = Math.min(p.maxHp, p.hp + dt * 1.2);
   }

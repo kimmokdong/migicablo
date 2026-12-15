@@ -41,7 +41,7 @@ export class LightPool {
   time = 0;
   stats = { live: 0, real: 0, fake: 0 };
 
-  constructor(count: number, private decals: Decals, private maxVirtual = 160, private maxFake = 48) {
+  constructor(count: number, private decals: Decals, private maxVirtual = 160, public maxFake = 48) {
     this.group.name = 'vfx.lights';
     this.setCount(count);
     for (let i = 0; i < maxVirtual; i++) this.all.push(new VLight(this));

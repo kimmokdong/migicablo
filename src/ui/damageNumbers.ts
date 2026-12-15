@@ -33,6 +33,8 @@ export class DamageNumbers {
   // 'AA Num' = bundled 900 digits face (src/ui/fonts.ts); 'AA Sans' covers anything else without synthetic bold
   private fontFamily = '"AA Num","AA Sans","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif';
   enabled = true;
+  detail?: 'very-low' | 'low';
+  private drawn = false;
   /** UI root font-size (px) so number sizes follow the ui-scale. */
   remPx = 16;
 
@@ -53,7 +55,7 @@ export class DamageNumbers {
     const dot = (e.flags & F_DOT) !== 0;
     if (dot) {
       const open = this.dotIndex.get(e.enemy);
-      if (open && open.alive && open.age < DOT_MERGE) {
+      if (open && open.alive && open.age < (this.detail ? 0.4 : DOT_MERGE)) {
         open.amount += e.amount; open.text = fmt(open.amount);
         open.x = e.x; open.y = e.y; open.z = e.z;
         return;
@@ -63,19 +65,27 @@ export class DamageNumbers {
     if (!dot && !critNow) {
       // rapid spells hit the same enemy many times a second: one growing number reads better than a column of small ones
       const open = this.hitIndex.get(e.enemy);
-      if (open && open.alive && !open.dot && open.age < HIT_MERGE && (open.flags & F_CRIT) === 0) {
+      if (open && open.alive && !open.dot && open.age < (this.detail ? 0.45 : HIT_MERGE) && (open.flags & F_CRIT) === 0) {
         open.amount += e.amount; open.text = fmt(open.amount); open.age = Math.min(open.age, 0.08);
         open.x = e.x; open.y = e.y; open.z = e.z; open.flags |= e.flags & (F_WEAK | F_REACTION);
         return;
       }
     }
-    if (this.spawnedThisFrame >= SPAWN_CAP_PER_FRAME) return;
-    let n = this.pool.pop();
+    const cap = this.detail === 'very-low' ? 24 : this.detail ? 40 : MAX_LIVE;
+    const perFrame = this.detail === 'very-low' ? 4 : this.detail ? 7 : SPAWN_CAP_PER_FRAME;
+    if (this.spawnedThisFrame >= perFrame) return;
+    if (this.live.length > cap) return;
+    let n = this.live.length < cap ? this.pool.pop() : undefined;
     if (!n) {
-      // recycle the oldest non-crit
-      let oi = 0;
-      for (let i = 0; i < this.live.length; i++) if (this.live[i].age > this.live[oi].age) oi = i;
+      // 저사양에서는 치명타를 우선 보존한다. 재사용 전 이전 적의 합산 대상에서도 제거한다.
+      let oi = -1;
+      for (let i = 0; i < this.live.length; i++) {
+        if (this.detail && (this.live[i].flags & F_CRIT)) continue;
+        if (oi < 0 || this.live[i].age > this.live[oi].age) oi = i;
+      }
+      if (oi < 0) return;
       n = this.live.splice(oi, 1)[0];
+      this.unindex(n);
     }
     this.spawnedThisFrame++;
     const crit = (e.flags & F_CRIT) !== 0, weak = (e.flags & F_WEAK) !== 0, resist = (e.flags & F_RESIST) !== 0;
@@ -103,6 +113,8 @@ export class DamageNumbers {
 
   update(dt: number): void {
     this.spawnedThisFrame = 0;
+    if (!this.live.length && !this.drawn) return;
+    this.drawn = false;
     const cv = this.canvas;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
@@ -126,6 +138,7 @@ export class DamageNumbers {
       if (n.age >= n.life) continue;
       this.w2s(n.x, n.y + 1.2, n.z, this.tmp);
       if (!this.tmp.visible) continue;
+      this.drawn = true;
       const k = n.age / n.life;
       const crit = (n.flags & F_CRIT) !== 0;
       // pop-in scale then settle; rise with ease-out
@@ -159,14 +172,18 @@ export class DamageNumbers {
     this.reap();
   }
 
+  private unindex(n: Num): void {
+    const index = n.dot ? this.dotIndex : this.hitIndex;
+    if (index.get(n.enemy) === n) index.delete(n.enemy);
+  }
+
   private reap(): void {
     let w = 0;
     for (let i = 0; i < this.live.length; i++) {
       const n = this.live[i];
       if (n.age < n.life) { this.live[w++] = n; continue; }
       n.alive = false;
-      if (n.dot && this.dotIndex.get(n.enemy) === n) this.dotIndex.delete(n.enemy);
-      if (!n.dot && this.hitIndex.get(n.enemy) === n) this.hitIndex.delete(n.enemy);
+      this.unindex(n);
       this.pool.push(n);
     }
     this.live.length = w;

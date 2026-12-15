@@ -45,7 +45,7 @@
   clip-path: polygon(0 0, calc(100% - 0.45rem) 0, 100% 50%, calc(100% - 0.45rem) 100%, 0 100%);
 }
 .hud-bar > i { position: absolute; left: 1px; top: 1px; bottom: 1px; right: 1px; transform-origin: left center; will-change: transform; }
-.hud-bar .lag { background: var(--hp-lag); opacity: 0.85; }
+.hud-bar .lag { background: #ffe3bd; }
 .hud-bar .fill { background: linear-gradient(180deg, var(--hp-hi) 0%, var(--hp) 45%, var(--hp-lo) 100%); }
 .hud-bar .fill::after { content: ''; position: absolute; inset: 0 0 55% 0; background: linear-gradient(180deg, rgba(255,255,255,0.35), rgba(255,255,255,0)); }
 .hud-bar .shield { top: 1px; bottom: 55%; background: linear-gradient(90deg, rgba(191,232,255,0.4), var(--shield)); box-shadow: 0 0 6px var(--shield); }
@@ -239,13 +239,14 @@ html.ui-art .slot.evolved::before { display: none; }
 .hud-prompt::before { top: 0; } .hud-prompt::after { bottom: 0; opacity: 0.5; }
 .hud-prompt.on { display: flex; animation: ui-rise 220ms var(--ease-out) both; }
 .hud-prompt .key { min-width: 1.6rem; height: 1.6rem; font-size: var(--fs-s); }
-.hud-vignette { position: absolute; inset: 0; opacity: 0; transition: opacity 400ms ease;
-  background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 55%, rgba(120, 0, 20, 0.55) 100%); }
-.hud-vignette.pulse { animation: hud-vig 1.1s ease-in-out infinite; }
-@keyframes hud-vig { 50% { filter: brightness(1.5); } }
-.hud-hurt { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse 80% 75% at 50% 50%, transparent 60%, rgba(255, 30, 50, 0.4) 100%); }
-.hud-hurt.on { animation: hud-hurt 380ms ease-out; }
-@keyframes hud-hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+.hud-vignette { position: absolute; inset: 0; opacity: 0; transition: opacity 260ms ease; pointer-events: none;
+  background: radial-gradient(ellipse 68% 66% at center, transparent 55%, rgba(166, 3, 24, .42) 82%, rgba(177, 0, 21, .82) 100%); }
+.hud-vignette.pulse::after { content: ''; position: absolute; inset: 0; background: inherit;
+  animation: hud-vig 1.35s ease-in-out infinite; }
+@keyframes hud-vig { 0%, 100% { opacity: 0; } 50% { opacity: .72; } }
+.reduce-flash .hud-vignette.pulse::after { display: none; }
+.reduce-flash .hud-bar.hit { animation: none; }
+@media (prefers-reduced-motion: reduce) { .hud-vignette.pulse::after { display: none; } }
 
 /* while an offer / menu is up, the clock and env row step back so the offer header owns the top */
 .hud.dim .hud-tc, .hud.dim .hud-boss { opacity: 0; transition: opacity 200ms; }

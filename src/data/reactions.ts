@@ -101,6 +101,9 @@ export const REACTIONS: readonly ReactionRule[] = [
   { id: 'evaporate', status: 'wet', element: 'fire', icd: 0.5, radius: 0, maxTargets: 1, hitMul: 3, event: true },
 ];
 export const REACTION_COUNT = REACTIONS.length;
+// 표시용 좌표의 최대 개수. 최초 피격 1명, 상태가 전이된 군중, 추가 범위 타격을 모두 포함한다.
+export const REACTION_CROWD_CAP = 24;
+export const REACTION_VISUAL_TARGETS = 1 + REACTION_CROWD_CAP + Math.max(...REACTIONS.map(r => r.maxTargets));
 export function reactionIndex(id: string): number { return REACTIONS.findIndex(r => r.id === id); }
 
 /** Numbers of individual reactions (docs §2.1). */

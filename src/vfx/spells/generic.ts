@@ -279,7 +279,19 @@ class LevelUpVisual extends OneShotVisual {
 
 export function registerGeneric(sys: VfxSystem): void {
   registerCasting(sys);
-  sys.on('hit', '*', hit);
+  let lastTime = -1, flashes = 0;
+  sys.on('hit', '*', (s, ev) => {
+    if (ev.t !== 'hit') return;
+    const detail = s.engine.q.combatDetail;
+    if (detail) {
+      if (lastTime !== s.time) { lastTime = s.time; flashes = 0; }
+      const limit = detail === 'very-low' ? 8 : 16;
+      // 모델 자체의 피격 반짝임은 별개다. 치명타에 추가 섬광 슬롯을 남긴다.
+      if (flashes >= limit + ((ev.flags & HitFlag.Crit) ? 4 : 0)) return;
+      flashes++;
+    }
+    hit(s, ev);
+  });
   sys.on('kill', '*', kill);
   sys.on('pickup', '*', pickup);
   for (const id of ['sweepBeam','ringShock','fragmentFall']) sys.register(id, () => new ArenaVisual());

@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "meshoptimizer": "1.1.1",
     "n8ao": "2.1.1",
     "postprocessing": "6.39.6",
     "three": "0.187.0"

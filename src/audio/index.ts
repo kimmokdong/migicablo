@@ -1,4 +1,5 @@
 import { PATTERN_KEYS } from '../data/calamities';
+import { hitFeedback, LOW_HP } from '../core/hitFeedback';
 // AudioDirector: the only audio entry point the game uses. Maps SimEvents and FxEntities to sounds, aggregates
 // same-frame repeats, drives loops per FxEntity id, ambience per environment and the adaptive score.
 // Steady-state frames allocate nothing beyond Web Audio nodes (all lookups are cached in typed arrays / maps).
@@ -331,10 +332,12 @@ export class AudioDirector {
           break;
         }
         case 'status': this.queue(this.idxP('status.', ev.status), 0.7, 1, ev.x, ev.z); break;
-        case 'playerHit':
-          this.queue(this.idx('player.hurt'), Math.min(1.3, 0.7 + ev.amount / 40), 1, NaN, NaN);
+        case 'playerHit': {
+          const { blocked, force, rate } = hitFeedback(ev, sim?.player.maxHp ?? 100);
+          this.queue(this.idx(blocked ? 'hit.shield' : 'player.hurt'), Math.min(1.3, .45 + .65 * force), rate, NaN, NaN);
           e?.duck(0.3, 0.15);
           break;
+        }
         case 'playerHeal': if (ev.amount >= 5) this.queue(this.idx('player.heal'), 0.8, 1, NaN, NaN); break;
         case 'dash': this.queue(this.idx('player.dash'), 1, 1, NaN, NaN); break;
         case 'pickup': {
@@ -485,10 +488,10 @@ export class AudioDirector {
       const p = sim.player;
       // low-HP heartbeat layer
       const hr = p.maxHp > 0 ? p.hp / p.maxHp : 1;
-      if (p.alive && hr < 0.3) {
+      if (p.alive && hr <= LOW_HP) {
         this.heartT -= dt;
         if (this.heartT <= 0) {
-          const k = hr / 0.3;
+          const k = hr / LOW_HP;
           this.heartT = 0.55 + 0.55 * k;
           e.play(this.idx('player.heartbeat'), 0.55 + 0.45 * (1 - k), 1);
         }

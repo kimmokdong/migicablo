@@ -61,6 +61,7 @@ The concept image `docs/reference/concept_dusk_ruins.webp` is a private design r
 | Package | Version | Licence (SPDX) | Copyright |
 |---|---|---|---|
 | three | 0.187.0 | MIT | Copyright © 2010-2026 three.js authors |
+| meshoptimizer | 1.1.1 | MIT | Copyright (c) 2016-2026 Arseny Kapoulkine |
 | postprocessing | 6.39.6 | Zlib | Copyright © 2015 Raoul van Rüschen |
 | n8ao | 2.1.1 | CC0-1.0 (see note) | none stated in the LICENSE file |
 
@@ -251,6 +252,32 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
+### 2.4 meshoptimizer 1.1.1 — MIT
+
+```
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## 3. Build / development tools (not redistributed)
 
 These are used to build, type-check, test and capture the game. They are **not** part of the shipped bundle.
@@ -266,7 +293,7 @@ Exact versions are those resolved in `package-lock.json`.
 | @types/node | 24.19.4 | MIT | Type declarations for Node |
 
 Other development-only packages are pulled in transitively (for example esbuild, rolldown, lightningcss, postcss, fflate,
-meshoptimizer, @tweenjs/tween.js, @dimforge/rapier3d-compat via `@types/three`). They are marked `dev` in
+@tweenjs/tween.js, @dimforge/rapier3d-compat via `@types/three`). They are marked `dev` in
 `package-lock.json` and are not redistributed. Their individual licences were not reproduced here. Where such a package
 is ever bundled into the output, it must be moved to this file's section 2.
 
