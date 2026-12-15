@@ -52,7 +52,7 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(fn => fn());
 export function watchCloud(fn: () => void) { listeners.add(fn); return () => listeners.delete(fn); }
 export const cloud = {
-  enabled: false, uid: '', nickname: '', message: '', conflict: null as Profile | null,
+  enabled: false, admin:false, uid: '', nickname: '', message: '', conflict: null as Profile | null,
   ready: false, busy: false, openAfterLogin: false, changedSession: false,
   pending: [] as Entry[], lastRun: '' as string,
 };
@@ -76,6 +76,18 @@ async function rpc<T>(op: string, args: object = {}, personal = false): Promise<
   const data = await response.json();
   if (!response.ok) throw Error(data.code === '23505' ? 'duplicate' : data.message);
   return data as T;
+}
+
+export async function manage<T>(op:string,args:object):Promise<T> {
+  const value = await rpc<T>(op,args,true);
+  if (op !== 'dashboard') cache.clear();
+  return value;
+}
+export async function seasons(d:number,s:number):Promise<{current:number;rows:Pick<Standing,'nickname'|'elapsed'|'kills'>[]}> {
+  const res = await fetch(url+'/rest/v1/rpc/magica_seasons',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},
+    body:JSON.stringify({d,s}),signal:AbortSignal.timeout(8000)});
+  if (!res.ok) throw Error('seasons');
+  return res.json();
 }
 
 export async function board(difficulty: number, refresh = false): Promise<Board> {
@@ -174,8 +186,8 @@ export async function sync(register?: string, checkRemote = false) {
         cloud.lastRun = result.improved ? '새 최고 기록 등록 완료' : '기존 최고 기록 유지';
         cache.delete(entry.difficulty);
       } catch (e) {
-        if (!(e instanceof Error) || !['invalid_run','duplicate'].includes(e.message)) throw e;
-        cloud.lastRun = '기간이 지났거나 확인할 수 없는 기록입니다.';
+        if (!(e instanceof Error) || !['invalid_run','duplicate','rank_restricted'].includes(e.message)) throw e;
+        cloud.lastRun = e.message==='rank_restricted' ? '랭킹 등록이 제한된 계정입니다.' : '기간이 지났거나 확인할 수 없는 기록입니다.';
       }
       cloud.pending = cloud.pending.filter(p => p !== entry);
       remember();
@@ -222,6 +234,10 @@ export async function connectCloud() {
     cloud.pending = pending(cloud.uid);
     if (cloud.uid) {
       saveStore.useAccount(cloud.uid);
+      void rpc<boolean>('is_admin',{},true).then(value=>{
+        cloud.admin = value && !cloud.changedSession;
+        notify();
+      }).catch(()=>{ cloud.admin=false; });
       if (callback) {
         for (const entry of pending('')) queue(entry);
         sessionStorage.removeItem(pendingKey);
@@ -234,6 +250,7 @@ export async function connectCloud() {
     client.auth.onAuthStateChange((_event,next) => {
       if ((next?.user.id ?? '') !== cloud.uid) {
         cloud.changedSession = true;
+        cloud.admin = false;
         cloud.message = '계정이 변경되었습니다. 새로고침해 주세요.'; notify();
       }
     });

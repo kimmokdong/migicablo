@@ -8,6 +8,8 @@ import { board, cloud, estimate, getBuild, login, logout, resolveSave, sync, wat
 import { navBtn, backBtn, escBack, panel } from './common';
 import type { EndInfo, ScreenCtx, ScreenFactory } from './types';
 import './rankings.css';
+import { seasons } from '../cloud';
+import { adminScreen } from './admin';
 
 const clock = (ms:number) => fmtTime(ms/1000) + '.' + String(ms % 1000).padStart(3,'0');
 const small = (label:string, fn:()=>void) => navBtn(label, fn, 'btn btn-s');
@@ -69,6 +71,7 @@ function accountPane(ctx:ScreenCtx, container:HTMLElement) {
 }
 
 export const rankingsScreen: ScreenFactory = (ctx,params) => {
+  if (params?.admin && cloud.admin && !cloud.changedSession) return adminScreen(ctx,params);
   const box = panel('명예의 전당','세계 최단 정화 기록  ·  난이도별 개인 최고 기록','rank-panel');
   const tabs = h('div','rank-tabs');
   const list = h('div','rank-list scroll');
@@ -146,6 +149,9 @@ export const rankingsScreen: ScreenFactory = (ctx,params) => {
     if (!last) list.append(h('div','rank-empty',null,h('span','',{html:uiIcon('seal')}),
       h('strong','display',null,'첫 정화를 기다립니다'),note('최종 보스를 쓰러뜨리고 이곳에 이름을 남기세요.')));
   };
+  let past=0;
+  const seasonBar=h('div','ops-line');
+  left.insertBefore(seasonBar,summary);
   const load = async (refresh=false) => {
     const current = ++request;
     tabs.replaceChildren(...[0,1,2].map(d=>navBtn(t('diff.'+d),()=>{
@@ -153,7 +159,25 @@ export const rankingsScreen: ScreenFactory = (ctx,params) => {
     },'btn btn-s'+(difficulty===d?' btn-primary':''),{'aria-pressed':String(difficulty===d)})));
     list.replaceChildren(); summary.textContent = '세계 기록을 불러오는 중…';
     try {
-      const data = await board(difficulty,refresh);
+      const [data,archive] = await Promise.all([past?null:board(difficulty,refresh),seasons(difficulty,past).catch(()=>null)]);
+      if(current!==request)return;
+      seasonBar.replaceChildren();
+      const go=(n:number)=>{past=n;account();void load(true);};
+      if(archive && archive.current>1){
+        const n=past||archive.current;
+        if(n>1)seasonBar.append(small('이전 시즌',()=>go(n-1)));
+        seasonBar.append(note('시즌 '+n+(past?' · 최종 순위':' · 진행 중')));
+        if(past)seasonBar.append(small('현재 시즌',()=>go(0)));
+        if(past && n+1<archive.current)seasonBar.append(small('다음 시즌',()=>go(n+1)));
+      }
+      if(!data){
+        if(!archive){seasonBar.append(small('현재 시즌',()=>go(0)));throw Error('archive');}
+        summary.textContent=archive.rows.length?'시즌 최종 순위 · 상위 50명':'등록된 기록이 없습니다.';
+        const row=(cells:string[])=>h('div','rank-row',null,...cells.map(v=>h('span','',null,v)));
+        list.replaceChildren(row(['순위','마법사','정화 시간','처치']),...archive.rows.map((r,i)=>
+          row([String(i+1),r.nickname,clock(r.elapsed),r.kills.toLocaleString()])));
+        return;
+      }
       if (current===request) display(data);
     } catch { if (current===request) summary.textContent = '순위표에 연결하지 못했습니다. 새로고침으로 다시 시도하세요.'; }
   };

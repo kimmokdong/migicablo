@@ -9,6 +9,16 @@
 .rank-left { min-width:0; display:flex; flex-direction:column; gap:.85rem; }
 .rank-tabs,.rank-controls,.rank-end { display:flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:.65rem; }
 .rank-tabs button { flex:1; }
+.ops-line { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.65rem; }
+.ops-line:empty { display:none; }
+.ops-panel .ops-line { padding:.4rem; }
+.ops-panel .ops-line .btn { min-width:0; padding-inline:1rem; }
+.ops-panel .text-input { max-width:100%; width:14rem; align-self:center; }
+.ops-entry { padding:.65rem .9rem; margin:.55rem 0; border:1px solid #caa56740; background:#241939ab; text-align:center; }
+.ops-entry .ops-line { justify-content:space-between; }
+.ops-panel .rank-detail { background:linear-gradient(155deg,#36254fdd,#130e23ee); }
+.ops-panel .rank-detail strong { font-size:1.22rem; }
+.ops-panel .btn:disabled { opacity:.45; }
 .rank-summary { text-align:center; color:var(--gold-hi); font-size:var(--fs-s); }
 .rank-list { min-height:0; flex:1; }
 .rank-row { display:grid; width:100%; grid-template-columns:12% 37% 30% 21%; text-align:right;

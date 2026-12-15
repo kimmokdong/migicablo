@@ -33,7 +33,10 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
   const action = h('button', 'sanctum-use', { onclick: () => visit(ctx, nearby) });
   const shortcuts = h('div', 'sanctum-keys');
   const account = h('button', '', { onclick: () => ctx.nav.show('rankings', { account:true }, true) });
+  const admin = h('button','',{onclick:()=>ctx.nav.show('rankings',{admin:true},true)},'관리자');
   const refreshAccount = () => {
+    admin.hidden = !cloud.admin || cloud.changedSession;
+    admin.style.display = admin.hidden ? 'none' : '';
     account.textContent = cloud.conflict ? '저장 선택 필요' : cloud.nickname || (cloud.uid ? '닉네임 설정' : 'Google 연동');
   };
   refreshAccount();
@@ -42,7 +45,7 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
   const el = h('div', 'screen sanctum', null,
     sky,
     h('div','rank-links',null,
-      h('button','',{onclick:()=>ctx.nav.show('rankings',undefined,true)},'명예의 전당'),account),
+      h('button','',{onclick:()=>ctx.nav.show('rankings',undefined,true)},'명예의 전당'),account,admin),
     h('div', 'sanctum-heading display', null, '마법사의 성역', h('div', 'divider')),
     h('button', 'sanctum-wallet', { title: '기억 연구', onclick: () => visit(ctx, 'crystal') },
       h('span', 'ico', { html: uiIcon('shard') }), balance), action, shortcuts);
