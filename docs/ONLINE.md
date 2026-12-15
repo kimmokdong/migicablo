@@ -4,7 +4,7 @@
 
 - `src/ui/cloud.ts`는 브라우저 공개용 Supabase 키를 사용한다. 다른 프로젝트에서는 `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`를 함께 지정하고 `supabase/migrations`의 SQL을 적용한다. 서비스 역할 키와 Google 비밀 키는 게임에 넣지 않는다.
 - 현재 서버는 김목동 조직의 todayAI 프로젝트다. 기존 [Google 로그인 제공자](https://supabase.com/dashboard/project/byakdxflhsgbcjgialkx/auth/providers)를 공유한다. 마기카 전용 Google Cloud 프로젝트는 사용하지 않는다. Google의 승인된 리디렉션 URI는 `https://byakdxflhsgbcjgialkx.supabase.co/auth/v1/callback`이다.
-- [URL 설정](https://supabase.com/dashboard/project/byakdxflhsgbcjgialkx/auth/url-configuration)의 Redirect URLs에 `http://127.0.0.1:5173/`를 등록했다. 배포할 때는 게임의 실제 복귀 주소를 끝 슬래시까지 일치시켜 추가한다. todayAI의 기본 Site URL과 기존 콜백은 유지한다.
+- [URL 설정](https://supabase.com/dashboard/project/byakdxflhsgbcjgialkx/auth/url-configuration)의 Redirect URLs에 `http://127.0.0.1:5173/`를 등록했다. 2026-12-15에 [마기카](https://magica.maeum-signal-vote-game.workers.dev/) 운영 주소를 추가했다. 게임 기준 커밋은 47e53b0이며 게스트 랭킹 조회는 HTTP 200으로 확인했다. todayAI의 기본 Site URL과 기존 콜백은 유지한다.
 - 두 서비스는 인증 계정과 서버 자원을 공유한다. 게임은 별도의 로그인 세션 키를 사용하며 `magica.players`, `magica.best`, `magica.signing`에만 게임 데이터를 저장한다. todayAI 게시물과 프로필을 게임에 가져오지 않는다. 공용 인증 계정을 삭제하면 연결된 마기카 진행 데이터와 기록도 함께 삭제된다.
 - 공식 문서는 [Google 로그인](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)과 [로그인 복귀 주소](https://supabase.com/docs/guides/auth/redirect-urls)를 참고한다.
 

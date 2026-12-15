@@ -1,0 +1,6 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "magica",
+  "compatibility_date": "2026-12-15",
+  "assets": { "directory": "./dist" }
+}

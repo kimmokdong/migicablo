@@ -2,11 +2,9 @@
 
 2026-12-15 · [kimmokdong/migicablo](https://github.com/kimmokdong/migicablo) · `main` · [게임 코드 기준 210732f](https://github.com/kimmokdong/migicablo/commit/210732fc0c521d19c3fa907b496f33f08be77842)
 
-**다음 작업은 Cloudflare에 게임을 배포하고, 운영 주소에서 Google 연동과 명예의 전당을 확인하는 것이다.** 게임 코드는 GitHub에 푸시했다. 이 작업에서 Cloudflare 프로젝트 생성, 저장소 연결, 운영 배포, DNS 변경은 하지 않았다. 운영 주소는 아직 미정이다.
+[마기카 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) · 2026-12-15 · main 47e53b0 · Worker 버전 2f815b86-427b-4427-9fce-81053094f24f
 
-새 PC에서 저장소를 연 뒤 아래 문장으로 작업을 이어갈 수 있다.
-
-> `docs/CLOUDFLARE_HANDOFF.md`를 읽고 최신 main을 확인한 뒤 마기카를 Cloudflare에 배포해 줘. 기존 todayAI 설정을 유지하고 운영 주소의 Google 로그인 복귀와 게스트 랭킹 조회까지 확인해 줘. 실제 배포 주소와 검증 결과를 알려 줘.
+운영 빌드와 테스트 442개가 통과했다. 운영 주소에서 게스트로 성역과 명예의 전당에 진입했고 랭킹 조회가 HTTP 200을 반환했다. 최초 조회 시 등록 기록은 0건이었다.
 
 ## 1. 새 PC에서 시작
 
@@ -37,29 +35,9 @@ npm run preview
 
 `210732f`의 추적 파일만 별도 폴더에 풀어 `npm ci`, 운영 빌드, 테스트 442개 통과를 확인했다. [미리보기](http://127.0.0.1:4173/)는 정적 파일 점검용이다. 이 주소의 Google 로그인은 검증하지 않았다. `npm run build`가 타입 검사와 Vite 빌드를 실행한다. `build:qa`에는 F2 개발 도구가 포함되므로 운영에 올리지 않는다.
 
-## 2. Cloudflare에서 이어서 할 일
+## 2. Cloudflare 재배포
 
-사용자가 결정한 플랫폼은 **Cloudflare**다. 아래는 권장 구성이다. 기존 Netlify 프로젝트는 건드리지 않았고 마기카를 새로 올리지도 않았다. Netlify 커넥터 인증을 다시 시도할 필요가 없다.
-
-1. [Cloudflare 대시보드](https://dash.cloudflare.com/)의 Workers & Pages에서 해당 저장소나 도메인에 연결된 기존 프로젝트가 있는지 확인한다. 연결이 있으면 그 설정을 먼저 확인한다.
-2. 신규 구성이라면 [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/)와 [Workers Builds의 GitHub 연동](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)을 권장한다. Three.js와 Vite가 만든 정적 파일을 제공하고 인증과 랭킹은 기존 Supabase에서 처리한다.
-3. 배포 작업을 시작할 때 Wrangler를 개발 의존성으로 추가하고 설정을 커밋한다. 아래는 **아직 저장소에 적용하지 않은 예시**다. `name`은 선택한 Worker 이름으로 맞추고 `compatibility_date`는 설정 시점에 검토한다.
-
-```powershell
-npm install --save-dev wrangler
-```
-
-저장소 루트의 `wrangler.jsonc` 예시
-
-```json
-{
-  "name": "magica",
-  "compatibility_date": "2026-12-15",
-  "assets": { "directory": "./dist" }
-}
-```
-
-4. [빌드 설정](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)에서 아래 값을 확인한다. 운영 브랜치 자동 배포를 켜면 이후 `main`에 푸시할 때마다 배포가 실행될 수 있다.
+저장소 루트에서 npm ci → npm run build → npx wrangler deploy 순서로 실행한다. wrangler.jsonc가 magica Worker에 dist/만 게시한다. 이번 배포는 Wrangler로 직접 진행했다. GitHub 자동 배포를 연결할 경우 권장값은 다음과 같다.
 
 | 항목 | 권장값 |
 | --- | --- |
@@ -70,21 +48,20 @@ npm install --save-dev wrangler
 | 배포 명령 | `npx wrangler deploy` |
 | 공개 파일 | `dist/` 안의 내용만. `vite.config.ts`의 `base`는 `./` |
 
-5. 배포 로그의 커밋과 실제 운영 URL을 기록한다. 사이트 루트에서 접속해 게임을 확인한 후 아래 로그인 설정을 마친다.
 
 ## 3. Google 연동과 랭킹 유지
 
 - **기존 Supabase의 todayAI 프로젝트를 유지한다.** 프로젝트 ID는 `byakdxflhsgbcjgialkx`다. 마기카는 `magica` 스키마와 전용 세션 키를 쓴다. [운영 구조와 동기화 규칙](ONLINE.md)을 참고한다.
-- [로그인 URL 설정](https://supabase.com/dashboard/project/byakdxflhsgbcjgialkx/auth/url-configuration)의 **Redirect URLs**에 실제 운영 주소를 끝의 `/`까지 포함해 추가한다. [로그인 코드](../src/ui/cloud.ts)는 `location.origin + location.pathname`으로 돌아온다. todayAI의 **Site URL**, 기존 복귀 주소와 로컬 주소는 유지한다. 도메인이 추가되면 실제로 로그인에 쓰는 주소만 각각 허용한다.
+- [로그인 URL 설정](https://supabase.com/dashboard/project/byakdxflhsgbcjgialkx/auth/url-configuration)의 **Redirect URLs**에 [운영 주소](https://magica.maeum-signal-vote-game.workers.dev/)를 추가했다. [로그인 코드](../src/ui/cloud.ts)는 `location.origin + location.pathname`으로 돌아온다. todayAI의 **Site URL**, 기존 복귀 주소와 로컬 주소는 유지한다. 도메인이 추가되면 실제로 로그인에 쓰는 주소만 각각 허용한다.
 - Google의 승인된 리디렉션 URI는 기존 `https://byakdxflhsgbcjgialkx.supabase.co/auth/v1/callback`을 유지한다. 브라우저용 Supabase URL과 공개 키의 기본값은 이미 코드에 있다. 별도 설정이 필요할 때만 `VITE_SUPABASE_URL`과 `VITE_SUPABASE_PUBLISHABLE_KEY`를 함께 지정한다. 서비스 역할 키, Google 비밀 키, 배포 토큰은 클라이언트와 저장소에 넣지 않는다.
 - **DB 마이그레이션은 이미 적용됐다.** 서버 이력은 `20261214132021_magica_cloud_rankings`, [저장소 SQL](../supabase/migrations/20261214125729_magica_cloud_rankings.sql)의 버전은 `20261214125729`다. 이번 정적 배포에는 SQL 실행이 필요 없다. 이후 DB 변경 때 두 이력과 실제 스키마를 먼저 대조한다. 기존 SQL은 스키마 생성으로 시작하므로 그대로 재실행하지 않는다.
 
 ## 4. 운영 검증과 게임 작업 맥락
 
 - [ ] 새 브라우저에서 로그인 없이 성역과 전투에 진입한다. 도감의 몬스터 이미지, 음향, 3D 모델이 뜨고 개발용 F2 패널은 열리지 않는지 확인한다.
-- [ ] 성역 → 명예의 전당에서 게스트로 순위를 조회한다. Google 로그인 후 같은 운영 주소로 복귀하고 새로고침 후에도 로그인과 저장이 유지되는지 본다.
+- [ ] Google 로그인 후 같은 운영 주소로 복귀하고 새로고침 후에도 로그인과 저장이 유지되는지 본다.
 - [ ] 다른 브라우저에서 같은 계정의 진행을 복원하고 로그아웃 후 게스트 기록을 확인한다. 운영 순위에 가짜 기록은 올리지 않는다.
-- [ ] 운영 URL, 배포 커밋, 검증 결과를 이 문서와 [ONLINE.md](ONLINE.md)에 반영한다. 로그인과 기기 간 복원은 운영 환경에서 아직 검증하지 않았다.
+- [x] 운영 URL, 배포 커밋, 검증 결과를 이 문서와 [ONLINE.md](ONLINE.md)에 반영한다. 로그인과 기기 간 복원은 운영 환경에서 아직 검증하지 않았다.
 
 마지막 게임 변경에는 마법·각인 조정, 반응별 피해 분석, 미니맵과 봉인 안내, 몬스터 도감, 랭킹, 보스 결계 확대가 포함됐다. 보스는 **움직이는 신체 부위를 보고 각기 다른 방식으로 회피할 수 있는지**가 핵심이다. 개발 서버의 F2 고유기 연습에서 확인한다.
 

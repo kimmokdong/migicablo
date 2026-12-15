@@ -1,7 +1,7 @@
 # 핸드오프 (HANDOFF)
 
-> **2026-12-15 · 다음 작업은 [새 PC에서 마기카 실행 및 Cloudflare 배포](CLOUDFLARE_HANDOFF.md)입니다.**
-> 게임 코드는 `main`의 `210732f`까지 푸시했습니다. Cloudflare 배포와 운영 로그인 검증은 남아 있습니다.
+> **2026-12-15 · [마기카 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) 배포 완료**
+> [Cloudflare 배포 기록](CLOUDFLARE_HANDOFF.md)에서 재배포 방법과 남은 로그인 검증 항목을 확인하세요.
 > 아래 내용은 12월 11일 당시의 기록입니다. 구현 현황, 조작법과 다음 작업은 최신 안내와 현재 코드를 우선하세요.
 
 ## 이전 기록 · 2026-12-11

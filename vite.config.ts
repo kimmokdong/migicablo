@@ -23,7 +23,7 @@ function uiArtManifest(): Plugin {
   };
 }
 
-// Static, relative-path build so the game runs from any sub-path (GitHub Pages, Netlify, file server).
+// Cloudflare에서 하위 경로에서도 실행되도록 정적 자산에 상대 경로를 사용한다.
 // __DEV_TOOLS__ is a compile-time literal: true in the dev server and in `--mode qa` builds, false in the release build,
 // so every `if (__DEV_TOOLS__)` branch (test scenes, autopilot, URL switches, window.__dev) is removed from release output.
 export default defineConfig(({ mode }) => ({
