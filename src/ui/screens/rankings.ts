@@ -29,8 +29,7 @@ function accountPane(ctx:ScreenCtx, container:HTMLElement) {
     } else if (!cloud.uid) {
       status.textContent ||= '로그인 없이 세계 기록과 마법 조합을 둘러볼 수 있습니다.';
       controls.append(navBtn('Google로 로그인',()=>void login(),'btn btn-primary'));
-      container.append(note('todayAI와 같은 Google 로그인 서비스를 사용합니다. 게임 닉네임과 진행 상황은 별도로 저장합니다.'),
-        note('승리 시 닉네임, 시드, 기록과 빌드가 공개됩니다. 이메일은 표시하지 않습니다.'));
+      container.append(note('승리 시 닉네임, 시드, 기록과 빌드가 공개됩니다. 이메일은 표시하지 않습니다.'));
     } else {
       if (cloud.nickname) container.prepend(h('strong','rank-name gold-text',null,cloud.nickname));
       if (cloud.conflict) {
