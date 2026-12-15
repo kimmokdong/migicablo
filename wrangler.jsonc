@@ -2,5 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "magica",
   "compatibility_date": "2026-12-15",
-  "assets": { "directory": "./dist" }
+  "main": "tools/prologue-worker.mjs",
+  "build": { "command": "node tools/prepare-prologue.mjs" },
+  "assets": { "directory": "./dist", "binding": "ASSETS" }
 }

@@ -1,3 +1,4 @@
+import { recordReturn } from '../data/echoes';
 import { WARD_INFO, FORMS } from '../data/calamities';
 import { reactionInfo, reactionName } from './reactionInfo';
 import { SPELLS } from '../data/spells';
@@ -163,7 +164,8 @@ export class GameUI {
     this.damage.clearAll();
     this.codexKills.clear(); this.codexSeen.clear(); this.discoveries = 0;
     this.codexReactSeen = { ...(sim.stats?.reactionCounts ?? {}) };
-    saveStore.updateMeta(m => { m.lastSeed = world.seed; });
+    // 최종장은 별도 입구가 있다. 같은 시드를 일반 모험으로 다시 열면 재앙이 달라진다.
+    if (world.calamity.type !== 'echoCore') saveStore.updateMeta(m => { m.lastSeed = world.seed; });
     this.refreshHud();
   }
   unbindRun(): void {
@@ -188,9 +190,9 @@ export class GameUI {
     this.pollGamepad(dt);
     const run = this.run;
     if (run) {
-      this.hud.update(dt);
+      this.hud.update(dt, this.screen === 'hud');
       setStatApi(run.sim);
-      this.offer.sync(run.sim.pendingOffer, run.sim.player, run.sim.stats ?? null);
+      this.offer.sync(run.sim.pendingOffer, run.sim.player, run.sim.stats ?? null, !!run.sim.config?.chooseStarter);
       this.hud.el.classList.toggle('dim', this.offer.isOpen);
       this.codexFlushT += dt;
       if (this.codexFlushT > 15) { this.codexFlushT = 0; this.flushCodex(); }
@@ -265,7 +267,9 @@ export class GameUI {
         victory, seed: run.world.seed, stats: s, player: run.sim.player, world: run.world, elementPool: run.elementPool,
         shardsEarned: result.shards + this.discoveries, rewardSummary: result.summary + ` · 첫 발견 +${this.discoveries}`, unlocked: result.unlocked, characterId: run.characterId, difficulty: run.difficulty,
       };
-      m.runs++; m.totalKills += s.kills; m.lastSeed = run.world.seed;
+      recordReturn(m, run.world.calamity.type, victory);
+      m.runs++; m.totalKills += s.kills;
+      if (run.world.calamity.type !== 'echoCore') m.lastSeed = run.world.seed;
       if (victory) { m.wins++; if (!m.bestWinTime || s.time < m.bestWinTime) m.bestWinTime = s.time; }
       m.history.unshift({ seed: run.world.seed, characterId: run.characterId, difficulty: run.difficulty, victory, time: s.time, level: s.level, kills: s.kills, date: Date.now() });
       if (m.history.length > HISTORY_CAP) m.history.length = HISTORY_CAP;

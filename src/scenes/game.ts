@@ -1,3 +1,4 @@
+import { canFinish, finaleWorld } from '../data/echoes';
 import { ImpactEffects } from '../render/impactEffects';
 // 타이틀 → 성역 → 차원의 문 → 난이도 → 세계 관측 → 전투 → 성역
 // Dev shortcuts: &run=1 (skip menus) &seed= &world=gen|arena|art &auto=1 (auto-pick offers) &god=1 &nospawn=1 &fxdebug=1 &mute=1
@@ -21,6 +22,9 @@ import { registerAllVfx } from '../vfx/spells';
 import { vfxTexturesPending } from '../vfx/core/textures';
 import { AudioDirector } from '../audio';
 import { GameUI, type Settings, type StartRunOptions } from '../ui';
+import { FIRST_WORLD, guiding, needsPrologue } from '../ui/journey';
+import { PrologueScore } from '../audio/prologue';
+import { startLoading } from '../ui/startup';
 import { preloadUiArt } from '../ui/art';
 import { ELEMENTS, type ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
@@ -262,11 +266,11 @@ class Run {
   }
 
   /** @returns the events of this frame (for the UI) */
-  update(dtReal: number): SimEvent[] {
+  update(dtReal: number, pace = 1): SimEvent[] {
     const sim = this.sim, st = this.stage, p = sim.player;
     let tp = performance.now();
     this.readInput();
-    let dt = dtReal * this.timeScale;
+    let dt = dtReal * this.timeScale * pace;
     if (this.hitStop > 0) { this.hitStop -= dtReal; dt *= 0.08; }
     // a card picked with a number key: the same key pressed again right after must not toggle that slot's auto-cast
     const offerNow = !!sim.pendingOffer; if (this.hadOffer && !offerNow) this.toggleLockUntil = performance.now() + 900; this.hadOffer = offerNow;
@@ -326,7 +330,7 @@ class Run {
     if (au) {
       au.setListener(p.x, p.y, p.z, st.rig.yaw);
       if (!this.ended) au.syncFx(sim.fx);
-      au.setTimeScale(this.hitStop > 0 ? 0.3 : this.timeScale);
+      au.setTimeScale(this.hitStop > 0 ? 0.3 : this.timeScale * pace);
       if (events.length) au.handleEvents(events, sim);
     }
     mark('audio', tp);
@@ -353,7 +357,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   const gallery = __DEV_TOOLS__ && !!opts.gallery;
   if (gallery) saveStore.readOnly = true;      // gallery runs never write the save (last seed, codex, run records)
   const dev = DEV_TOOLS && (!!params.get('dev') || gallery);
+  const startup = !gallery && params.get('run') !== '1' && document.getElementById('first-light') ? startLoading() : null;
   if (!dev && !['run','world','auto','bot','god','nospawn','speed'].some(k => params.has(k))) await connectCloud();
+  // 계정 동기화를 마쳐 시청을 끝낸 계정은 영상을 요청하지 않는다.
+  startup?.prepareStory();
   /** spell gallery per-frame hook: after the run stepped, before the UI sees its events / offer */
   let galleryFrame: ((events: SimEvent[], dt: number) => void) | null = null;
   let run: Run | null = null; let home: Sanctuary | undefined; let busy = false;
@@ -379,7 +386,8 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       await new Promise((r) => setTimeout(r, 30));                       // let the loading screen paint
       const seed = (o.seed && o.seed.trim()) || randomSeedString();
       last = { ...o, seed };
-      const world = await buildWorld(seed, gallery ? 'gallery' : params.get('world'), o.characterId);
+      const base = await buildWorld(seed, gallery ? 'gallery' : params.get('world'), o.characterId);
+      const world = o.finale && canFinish(saveStore.meta) ? finaleWorld(base) : base;
       ui.showLoading(0.7, 'loading.world');
       await new Promise((r) => setTimeout(r, 30));
       ui.unbindRun();
@@ -401,9 +409,11 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       prepareTextures(engine.renderer);
       try { await engine.prepareScene(); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
       await attachBot(run);
-      beginRun(world.seed, o.difficulty);
+      beginRun(world.seed, o.difficulty, world.calamity.type !== 'echoCore');
       ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
-      if (quickStart) { ui.setScreen('hud'); run.paused = false; } else ui.setScreen('briefing');
+      if (quickStart) { ui.setScreen('hud'); run.paused = false; }
+      else if (guiding() && seed === FIRST_WORLD && o.difficulty === 0) ui.setScreen('starter', { journey: true });
+      else ui.setScreen('briefing');
       if (DEV_TOOLS) Object.assign((window as any).__dev, { sim: run.sim, world, run });
     } catch (e) { console.error(e); ui.showError(e); } finally { busy = false; }
   };
@@ -416,7 +426,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     stage.enemies.sync(EMPTY_ENEMIES); stage.pickups.sync(EMPTY_PICKUPS);
     home ??= new Sanctuary(engine, assets, stage.player);
     stage.player.dress(saveStore.meta.wardrobe.equipped);
-    home.enter(returning);
+    home.enter(returning && !needsPrologue());
     stage.weather.syncBase(); stage.weather.set('clear', 0, .25, true);
     engine.grade.u('uHurt').value = 0;
     audio?.setRun(null);
@@ -455,21 +465,31 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       run.paused = p;
     },
     sanctuary: () => home!.prompt(),
+    finishPrologue: () => home?.finishPrologue(),
+    prologueAudio: (scene, elapsed, paused) => score?.update(scene, elapsed, paused),
     updateOutfit: () => stage.player.dress(saveStore.meta.wardrobe.equipped),
     previewOrnament: (id) => { if (home) home.preview = id; },
     onAbandon: () => goHome(),
     onRetrySameSeed: (seed) => { void startRun({ ...last, seed }); },
-    onNewWorld: () => { void startRun({ ...last, seed: undefined }); },
+    onNewWorld: () => { void startRun({ ...last, finale: false, seed: undefined }); },
     onQuitToTitle: () => goHome(),
     onUiSound: (cue) => audio?.ui(cue),
   });
-  ui.showLoading(0.05, 'loading.assets');
+  if (!startup) ui.showLoading(0.05, 'loading.assets');
+  startup?.step(10, '흩어진 기억을 모으는 중…');
 
   const assets = new Assets();
   const packs = [...WORLD_PACKS, ...ENEMY_PACKS, PLAYER_PACK]; let loaded = 0;
   // UI art (frames + painted spell icons) loads with the asset packs so nothing pops in later
-  await Promise.all([...packs.map((p) => assets.loadPack(p).then(() => ui.showLoading(0.05 + 0.6 * (++loaded / packs.length), 'loading.assets'))), preloadUiArt()]);
   const audio = params.get('mute') === '1' ? null : new AudioDirector({ seed: 'arcane' });
+  const packDone = () => {
+    const fraction = ++loaded / (packs.length + 1);
+    if (startup) startup.step(10 + 55 * fraction, '흩어진 기억을 모으는 중…');
+    else ui.showLoading(.05 + .6 * fraction, 'loading.assets');
+  };
+  await Promise.all([...packs.map(p => assets.loadPack(p).then(packDone)), preloadUiArt().then(packDone), startup?.fonts]);
+  startup?.step(70, '섬에 빛과 색을 입히는 중…');
+  const score = audio ? new PrologueScore(audio) : null;
   const stage = new Stage(engine, assets, audio, params);
   const keys = new Set<string>();
   const kd = (e: KeyboardEvent) => {
@@ -556,10 +576,18 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   if (__DEV_TOOLS__ && !gallery) void import('../ui/gallery/titleLink').then((m) => m.installTitleLink(ui));
   if (params.get('run') === '1' || gallery) await startRun({ seed: params.get('seed') ?? undefined, characterId: params.get('char') ?? DEFAULT_CHARACTER, difficulty: (+(params.get('diff') ?? 0) as 0 | 1 | 2) });
   else {
+    startup?.step(82, '성역의 등불을 밝히는 중…');
     home = new Sanctuary(engine, assets, stage.player);
     // 성역 소품이 추가로 요청한 공유 재질도 기다려 임시 2×2 이미지로 GPU 메모리가 고정되지 않게 한다.
     await Promise.all([home.view.ready, ...texturesPending]);
+    if (startup && audio) {
+      startup.step(92, '정령의 소리를 조율하는 중…');
+      // 선택 음향의 다운로드가 늦어져도 첫 진입은 막지 않는다.
+      await Promise.race([audio.loading, new Promise(resolve => setTimeout(resolve, 1500))]);
+    }
+    startup?.step(98, '성역을 여는 중…');
     goHome(cloud.openAfterLogin);
+    startup?.step(100, '준비 완료');
     if (cloud.openAfterLogin) ui.setScreen('rankings', { account:true }, true);
   }
   if (__DEV_TOOLS__ && gallery) {
@@ -569,9 +597,17 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
 
   let wasAiming = false;
   return {
+    suspendRender: () => ui.screen === 'prologue',
     choosingCard: () => !!run?.sim.pendingOffer,
     autoQualityActive: () => run ? ui.screen === 'hud' && !run.paused && !run.ended && !run.sim.pendingOffer : ui.screen === 'sanctuary',
     update(dt: number) {
+      // 서장에서는 화면·믹서만 갱신한다. 끝난 프레임에는 성역 카메라를 되돌린 뒤 그린다.
+      if (ui.screen === 'prologue') {
+        audio?.update(dt);
+        ui.update(dt);
+        if (ui.screen !== 'prologue') home?.update(0, keys, false, false);
+        return;
+      }
       stage.vfx.applyQuality();
       stage.player.light.visible = engine.q.maxLights > 0;
       const rig = stage.rig;
@@ -580,7 +616,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       if (aiming !== wasAiming) { wasAiming = aiming; document.documentElement.classList.toggle('aiming', aiming); }
       if (run) {
         if (!inRunCam) { inRunCam = true; rig.maxDistance = 38; rig.distance = 23; rig.pitch = THREE.MathUtils.degToRad(42); rig.yaw = 0; const p = run.sim.player; rig.snap(p.x, p.y, p.z); }
-        const events = run.update(dt);
+        const events = run.update(dt, ui.hud.journeyPace);
         galleryFrame?.(events, dt);
         if (events.length) { const t0 = performance.now(); ui.handleEvents(events); PROF.ui += (performance.now() - t0) * 0.05; }
         const o = run.sim.pendingOffer;

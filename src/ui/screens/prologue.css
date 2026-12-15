@@ -1,0 +1,116 @@
+.screen.prologue {
+  --bar: max(46px, 7vh);
+  --edge: clamp(14px, 4vw, 92px);
+  flex-direction: column;
+  justify-content: space-between;
+  color: #ffeac1;
+  background: #05040b;
+  animation: none;
+}
+.story-art, .story-matte { position: absolute; inset: 0; }
+.story-art { background: center / cover no-repeat; }
+.story-film { display: block; width: 100%; height: 100%; object-fit: cover; }
+.story-wide { background-size: contain; }
+.story-wide .story-film { object-fit: contain; }
+.story-matte {
+  background: linear-gradient(#05040b 0 var(--bar), #0a061344 var(--bar), transparent 24%, transparent 50%, #080715b8 74%, #05040b calc(100% - var(--bar)));
+}
+.story-wait {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: clamp(6px,1.6vh,18px); color: #fff1cd; font-size: clamp(18px,2.6vh,29px); text-align: center;
+  background: radial-gradient(ellipse at center,#110d25ef,#060511e8),url('/assets/prologue/islands.webp') center / cover;
+}
+.story-wait[hidden] { display: none; }
+.story-wait .wisp { position: relative; translate: none; width: 2.8em; height: 2.8em; }
+.story-wait progress { appearance: none; width: min(70vw,430px); height: 3px; border: 0; background: #f6d79530; }
+.story-wait progress::-webkit-progress-bar { background: transparent; }
+.story-wait progress::-webkit-progress-value { background: #ffe4aa; box-shadow: 0 0 10px #ffcd85; }
+.story-wait progress::-moz-progress-bar { background: #ffe4aa; }
+.story-wait-time, .story-wait .story-stills { font-size: clamp(14px,1.7vh,19px); color: #ebdff6; }
+.story-wait .story-stills { text-decoration: underline; text-underline-offset: 5px; }
+.sanctuary-title .title-skip { position: absolute; right: 4%; top: 3%; }
+.prologue .story-skip, .sanctuary-title .title-skip {
+  display: inline-flex; align-items: center; justify-content: center; gap: .65em; padding: 0 1em;
+  min-height: 40px; font: 500 clamp(14px,1.8vh,19px) var(--font-body, 'AA Sans', sans-serif); white-space: nowrap;
+  color: #ffebbd; background: #100a1ed9; border: 1px solid #e3c393aa; border-radius: 4px;
+}
+:is(.story-skip,.title-skip)::after { content: '››'; font: 20px Georgia,serif; }
+:is(.story-skip,.title-skip):is(:hover,:focus-visible) { border-color: #ffe2a7; background: #382840; }
+@media (max-width: 580px), (max-height: 480px) {
+  .story-skip kbd { display: none; }
+  .prologue .story-skip, .sanctuary-title .title-skip { min-height: 36px; font-size: 13px; }
+  .sanctuary-title .title-brand { top: max(14%,56px); }
+}
+@media (orientation: portrait) {
+  .story-art { top: var(--bar); bottom: 32%; }
+  .story-matte { background: linear-gradient(#05040b var(--bar), transparent 16%, transparent 48%, #05040b 68%); }
+}
+@media (min-aspect-ratio: 2/1) {
+  .story-film { object-fit: contain; }
+  .story-art { background-size: contain; }
+}
+.story-shade { position: absolute; inset: 0; background: #05040b; }
+.story-closing {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 1.6vh; background: radial-gradient(ellipse, #18102afb, #05040b);
+  font-size: clamp(15px, 2.45vmin, 30px); letter-spacing: .27em; pointer-events: none;
+}
+.story-closing[hidden] { display: none; }
+.story-closing .wordmark { width: min(82vw, 65vh, 780px); height: auto; }
+.prologue header, .prologue footer {
+  position: relative; display: flex; align-items: center; padding: 0 var(--edge);
+  height: var(--bar); flex: none; gap: clamp(12px, 2.2vw, 48px); font-size: max(14px, 1.06rem);
+}
+.prologue header { justify-content: space-between; }
+.prologue header span { display: flex; align-items: center; gap: .95em; letter-spacing: .12em; }
+.prologue header i {
+  width: .45em; height: .45em; rotate: 45deg; background: #ffe6a3; box-shadow: 0 0 .7em #ffc75d;
+}
+.prologue button { min-height: 40px; color: #e8dfd7; white-space: nowrap; }
+.prologue button:hover:enabled, .prologue button:focus-visible { color: #ffde8f; text-shadow: 0 0 .8em #e09a57; }
+.prologue button:focus-visible { outline: 1px solid #ebc377aa; outline-offset: 2px; }
+.prologue button:disabled { opacity: .32; cursor: default; }
+.prologue kbd { font: inherit; font-size: .82em; margin-left: .7em; border: 1px solid #dfc49166; padding: .03em .45em; border-radius: 3px; }
+.story-dialogue {
+  position: relative; margin: auto 0 max(3vh, 12px); padding: 0 var(--edge);
+  text-align: center; text-shadow: 0 2px 5px #070413, 0 0 1em #05040c;
+}
+.story-dialogue[hidden] { display: block; visibility: hidden; }
+.story-lines { word-break: keep-all; }
+.story-speaker {
+  display: flex; align-items: center; justify-content: center; gap: .65em;
+  color: #bafff7; font-size: max(15px, 1.24rem); letter-spacing: .12em;
+}
+.story-speaker::before, .story-speaker::after {
+  content: ''; width: 5.5em; height: 1px; background: linear-gradient(90deg, transparent, #e8cf93bb);
+}
+.story-speaker::after { rotate: 180deg; }
+.story-speaker .wisp { position: relative; translate: none; width: 1.8em; height: 1.8em; }
+.story-lines {
+  font: 600 max(18px, 1.83rem)/1.62 var(--font-display); letter-spacing: .025em;
+  margin: .32em auto 0; text-wrap: balance; color: #fff8e6;
+}
+.story-lines span { display: block; }
+.story-track { display: flex; flex: 1; gap: 6px; }
+.story-track span { flex: 1; height: 2px; background: #ffe7c33d; }
+.story-track i { display: block; height: 100%; background: #f6d795; transform-origin: left; }
+.story-pause { min-width: 4.6em; }
+.story-pause::before { content: 'Ⅱ'; margin-right: .4em; color: #f6d795; }
+.story-pause[aria-pressed=true]::before { content: '▷'; }
+.prologue .story-next { color: #ffe1a3; }
+.story-next::after { content: '  ›'; }
+@media (max-width: 580px) {
+  .prologue footer button { min-width: 0; }
+  .prologue header span { font-size: 0; }
+  .prologue header span::before { content: '서장'; font-size: 16px; }
+  .story-dialogue { margin-bottom: 6vh; }
+  .story-lines span + span { margin-top: .36em; }
+  .prologue footer { justify-content: space-around; }
+  .prologue footer button { flex: 1; }
+  .story-track { position: absolute; top: 0; left: var(--edge); right: var(--edge); gap: 4px; }
+}
+@media (max-height: 480px) {
+  .screen.prologue { --bar: 40px; }
+  .story-lines { font-size: 16px; line-height: 1.4; }
+  .story-dialogue { margin-bottom: 5px; }
+}

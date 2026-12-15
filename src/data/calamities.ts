@@ -9,6 +9,7 @@ export const CALAMITIES: Record<string, { aspects: ElementId[]; patterns: string
 };
 // 수호자를 기준으로 같은 경로에서 비교한 접촉·패턴 피해 배율. 체력과 무적 시간은 공통이다.
 export const CALAMITY_PRESSURE:Record<string,{touch:number;skill:number}>={
+  echoCore:{touch:.81,skill:1.16},
   shatteredGuardian:{touch:.84,skill:.95},
   rampantSun:{touch:1.07,skill:1.26},
   dimensionalCollapse:{touch:.81,skill:1.23},
@@ -45,6 +46,7 @@ export const STRIKE_TIPS:Record<string,string>={
 };
 export const PATTERN_KEYS = Object.keys(PATTERN_TIPS);
 export const FORMS: Record<string, { color:number; light:number; hint:string }> = {
+  echoCore:{ color:0xffcb72, light:0x93fff9, hint:'네 재앙의 기술이 이어집니다. 두 손이 모일 때 앞뒤로 피하고 바닥의 틈을 찾으세요.' },
   shatteredGuardian:{ color:0xb18aff, light:0xf5d8ff, hint:'공전하는 수정 안쪽으로 파고들고 파동의 틈을 통과하세요.' },
   rampantSun:{ color:0xff8638, light:0xffed99, hint:'급강하는 옆으로 피하고 열기 장막이 오면 중앙으로 모이세요.' },
   dimensionalCollapse:{ color:0x8460ee, light:0x67e3ff, hint:'두 손이 모이면 앞뒤로 빠지고 끌려갈 때 대시를 쓰세요.' },

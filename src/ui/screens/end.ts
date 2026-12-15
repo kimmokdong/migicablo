@@ -10,6 +10,7 @@ import { navBtn, pagedSection } from './common';
 import { setTip } from '../tooltip';
 import { breakdown, damageBar, damageLegend, damageTip, leadingReaction, damageSources, sourceName, sourceIcon } from '../damageView';
 import { saveStore } from '../saveStore';
+import { journeyEnabled, learned, remember } from '../journey';
 import { rankSummary } from './rankings';
 import { reactionResultLine } from '../reactionView';
 import type { ScreenFactory, ScreenCtx, EndInfo } from './types';
@@ -31,8 +32,10 @@ function spellEls(id: string): ElementId[] {
 }
 
 function endButtons(ctx: ScreenCtx, end: EndInfo, withResults: boolean): HTMLElement {
+  const finale = end.victory && end.world.calamity.type==='echoCore';
   return h('div', 'end-btns', null,
-    withResults ? navBtn(t('end.results'), () => { ctx.sound('confirm'); ctx.nav.show('results', undefined, true); }, 'btn btn-primary', { 'data-autofocus': '' }) : null,
+    finale ? navBtn('빛을 잇는다', () => ctx.nav.show('chronicle',{ending:true},true),'btn btn-primary',{'data-autofocus':''}) : null,
+    withResults ? navBtn(t('end.results'), () => { ctx.sound('confirm'); ctx.nav.show('results', undefined, true); }, finale ? 'btn' : 'btn btn-primary', finale ? undefined : { 'data-autofocus': '' }) : null,
     navBtn(t('end.retry'), () => { ctx.sound('confirm'); ctx.hooks.onRetrySameSeed?.(end.seed); }, withResults ? 'btn' : 'btn btn-primary', withResults ? undefined : { 'data-autofocus': '' }),
     navBtn(t('end.newWorld'), () => { ctx.sound('confirm'); ctx.hooks.onNewWorld?.(); }),
     navBtn(t('menu.research'), () => { ctx.sound('confirm'); ctx.nav.show('research', undefined, true); }),
@@ -42,15 +45,19 @@ function endButtons(ctx: ScreenCtx, end: EndInfo, withResults: boolean): HTMLEle
 function endScreen(victory: boolean): ScreenFactory {
   return (ctx) => {
     const end = ctx.getEnd();
+    const firstDefeat = end && !victory && journeyEnabled() && learned('start') && !learned('defeat');
+    const finale = victory && end?.world.calamity.type==='echoCore';
+    if (end && !victory && learned('start')) remember('defeat');
     const el = h('div', `screen center end-screen ${victory ? 'victory' : 'defeat'}`, null, h('div', 'end-backdrop'));
     const s = end?.stats;
-    const ranking = victory && end ? rankSummary(ctx,end) : null;
+    const ranking = victory && end && !finale ? rankSummary(ctx,end) : null;
     const stat = (label: string, v: string) => h('div', 'end-stat', null, h('div', 'end-stat-v display', { text: v }), h('div', 'caption', { text: label }));
     const sep = () => h('span', 'end-stat-sep');
     const col = h('div', 'end-col rise', null,
       h('div', 'end-kicker latin', { text: victory ? 'World Restored' : 'Echo Fades' }),
-      h('div', 'end-headline display', { text: t(victory ? 'end.victory' : 'end.defeat') }),
-      h('div', 'end-sub', { text: t(victory ? 'end.victory.sub' : 'end.defeat.sub') }),
+      h('div', 'end-headline display', { text: finale ? '균열의 중심' : t(victory ? 'end.victory' : 'end.defeat') }),
+      h('div', 'end-sub', { text: finale ? '잔향이 멎었다. 정령이 마지막 빛을 모으기 시작한다.' : firstDefeat
+        ? '괜찮아? …수정이 널 다시 불러왔어. 마법은 흩어졌지만 기억은 남았어. 파편도 그대로야.' : t(victory ? 'end.victory.sub' : 'end.defeat.sub') }),
       end && !victory && deathLine(end) ? h('div','death-line',{text: deathLine(end)}) : null,
       h('div', 'divider end-divider'),
       s ? h('div', 'end-stats', null,

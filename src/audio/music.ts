@@ -54,6 +54,7 @@ const euclid = (k: number, n: number, rot = 0): boolean[] => { const out: boolea
 export class Music {
   readonly engine: AudioEngine;
   state: MusicState = 'silent';
+  prologue = false;
   private pending: MusicState | null = null;
   intensity = 0; private target = 0;
   tod: TimeOfDay = 'dusk';
@@ -285,7 +286,10 @@ export class Music {
     const z = { drone: 0, choir: 0, harp: 0, bell: 0, perc: 0, str: 0, bass: 0 };
     switch (this.state) {
       case 'silent': return z;
-      case 'title': return { drone: 0.6, choir: 0.5, harp: 0.3, bell: 0.5, perc: 0, str: 0, bass: 0.25 };
+      case 'title':
+        // 서장의 하프와 종이 주선율을 맡는 동안 성역 음악은 배경에 남는다.
+        if (this.prologue) return { ...z, drone: .35, choir: .18, bass: .1 };
+        return { drone: 0.6, choir: 0.5, harp: 0.3, bell: 0.5, perc: 0, str: 0, bass: 0.25 };
       case 'seal': return { drone: 0.6, choir: 0.4, harp: 0.5, bell: 0.2, perc: 0.35 + 0.3 * I, str: 0.4 + 0.2 * I, bass: 0.4 };
       case 'boss': return { drone: 0.7, choir: 0.5, harp: 0.3, bell: 0.15, perc: 0.9, str: 0.6, bass: 0.6 };
       case 'victory': return { drone: 0.5, choir: 0.6, harp: 0.55, bell: 0.55, perc: 0, str: 0, bass: 0.3 };

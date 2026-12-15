@@ -21,6 +21,8 @@ export class Sanctuary {
   private distance=40;
   private zoomTarget=this.distance;
   private markers = Object.fromEntries(siteIds.map(key=>[key,{x:0,y:0}])) as Record<Site,{x:number;y:number}>;
+  private hero = { x: 50, y: 50 };
+  private moved = false;
   private spent = investedShards(saveStore.meta.research);
   private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -42,7 +44,7 @@ export class Sanctuary {
     this.x=returning?8.2:0; this.z=4.35; this.yaw=returning?-Math.PI*.66:Math.PI;
     this.intro=returning?1:0;
     this.follow.set(this.x,0,this.z);
-    this.cooldown=this.dash=0; this.pressed=false;
+    this.cooldown=this.dash=0; this.pressed=false; this.moved=false;
   }
   leave() {
     this.player.root.visible=true;
@@ -66,7 +68,8 @@ export class Sanctuary {
   prompt() {
     const interact=this.pressed;
     this.pressed=false;
-    return { nearest:nearestSite(this.x,this.z), markers:this.markers, interact };
+    const edge=this.z>8 && Math.hypot(this.x,this.z)>13.3;
+    return { nearest:nearestSite(this.x,this.z), markers:this.markers, interact, hero:this.hero, moved:this.moved, edge };
   }
   private move(keys:Set<string>,dt:number,active:boolean) {
     let dx=0,dz=0;
@@ -87,7 +90,8 @@ export class Sanctuary {
       this.pad=bits;
     }
     const len=Math.hypot(dx,dz);
-    if (len) this.yaw=Math.atan2(dx,dz);
+    this.moved = len > 0;
+    if (this.moved) this.yaw=Math.atan2(dx,dz);
     if (!active) {this.dash=0; this.pressed=false;}
     const boost=Math.min(this.dash,dt);
     this.dash-=boost; this.cooldown=Math.max(0,this.cooldown-dt);
@@ -98,10 +102,14 @@ export class Sanctuary {
       if(walkable(x,this.z))this.x=x;
       if(walkable(this.x,z))this.z=z;
     }
-    const y=plazaHeight(this.x,this.z);
-    this.player.update(dt,this.x,y,this.z,this.yaw,len);
-    GU.uPlayerPos.value.set(this.x,y,this.z);
-    this.engine.focus.set(this.x,y,this.z);
+    const x=this.x, z=this.z, y=plazaHeight(x,z);
+    this.player.update(dt,x,y,z,this.yaw,len);
+    GU.uPlayerPos.value.set(x,y,z);
+    this.engine.focus.set(x,y,z);
+  }
+  finishPrologue() {
+    // 마지막에 영화 속 카메라가 이미 성역까지 내려왔다.
+    this.intro = 1;
   }
   update(dt:number, keys:Set<string>, title:boolean, active:boolean) {
     this.time+=dt;
@@ -133,6 +141,8 @@ export class Sanctuary {
     const cz=T.MathUtils.lerp(t*(this.follow.z*.91-3.7),0,zoom);
     camera.position.set(cx+Math.sin(angle)*Math.cos(pitch)*distance,cy+Math.sin(pitch)*distance,cz+Math.cos(angle)*Math.cos(pitch)*distance);
     camera.lookAt(cx,cy,cz); camera.updateMatrixWorld();
+    const hero=this.point.set(this.x,plazaHeight(this.x,this.z)+2.2,this.z).project(camera);
+    this.hero.x=50*(1+hero.x); this.hero.y=50*(1-hero.y);
     for(const id of siteIds) {
       const {x,z,height}=SITES[id];
       const pt=this.point.set(x,height,z).project(camera);

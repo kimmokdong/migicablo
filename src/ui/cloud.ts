@@ -257,9 +257,9 @@ export async function connectCloud() {
   } catch { cloud.message = '로그인 연결을 완료하지 못했습니다. 다시 시도해 주세요.'; }
 }
 
-export function beginRun(seed:string, difficulty:number) {
+export function beginRun(seed:string, difficulty:number, ranked=true) {
   cloud.lastRun = '';
-  blocked = false;
+  blocked = !ranked;
   playing = true;
   ticket = cloud.enabled && !blocked ? rpc<Ticket>('start',{seed,difficulty}).catch(() => null) : undefined;
 }
@@ -276,7 +276,8 @@ export async function finishRun(end: EndInfo) {
       queue({ ...signed, difficulty:end.difficulty, seed:end.seed, elapsed:Math.round(end.stats.time*1000),
         kills:end.stats.kills, build:snapshot(end) });
       cloud.lastRun = cloud.uid ? '랭킹 등록 대기 중' : 'Google로 로그인하면 이 탭의 최고 기록을 등록합니다.';
-    } else cloud.lastRun = '오프라인 또는 테스트 플레이 · 개인 기록만 저장했습니다.';
+    } else if (end.world.calamity.type === 'echoCore') cloud.lastRun = '최종장 · 개인 기록만 저장했습니다.';
+    else cloud.lastRun = '오프라인 또는 테스트 플레이 · 개인 기록만 저장했습니다.';
   }
   await sync();
   notify();

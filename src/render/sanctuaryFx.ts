@@ -9,6 +9,8 @@ export function eveningSky(texture: T.Texture) {
       void main(){
         gl_Position=projectionMatrix*viewMatrix*vec4(cameraPosition+position,1.);
         clip=gl_Position.xyw;
+        // 세로 화면에서는 너비에 맞게 잘라 노을과 해의 비율을 유지한다.
+        clip.x*=min(1.,.75*projectionMatrix[1][1]/projectionMatrix[0][0]);
       }`,
     fragmentShader: `varying vec3 clip;
       uniform sampler2D skyMap;
@@ -17,7 +19,9 @@ export function eveningSky(texture: T.Texture) {
         vec2 uv=clip.xy/clip.z*.5+.5;
         // 카메라의 고도와 회전에 따라 구름층을 이동시킨다.
         vec3 back=vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
-        vec2 st=uv*vec2(.83,.77)+vec2(.126-.15*back.x,.36-.49*back.y);
+        // 서장의 낮은 시점에서도 하늘 그림의 반대편이 이어져 보이지 않게 한다.
+        vec2 offset=clamp(vec2(.126-.15*back.x,.36-.49*back.y),vec2(.01),vec2(.16,.22));
+        vec2 st=uv*vec2(.83,.77)+offset;
         st.x+=.004*sin(time*.045+st.y*5.);
         vec3 color=texture2D(skyMap,st).rgb;
         color*=1.24+.58*smoothstep(.32,.86,color.r);

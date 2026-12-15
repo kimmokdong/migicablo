@@ -28,6 +28,8 @@ try {
     await page.waitForTimeout(1100);
     await snap(title);
     await press('Enter');
+    await page.waitForSelector('[data-screen="prologue"], [data-screen="sanctuary"]');
+    if (await page.locator('.story-skip').isVisible()) await press('Escape');
     await screen('sanctuary');
     await page.waitForTimeout(2000);
   };

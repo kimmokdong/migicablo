@@ -6,6 +6,9 @@ export function ambientRecipes(): Recipe[] {
   const A = (r: Recipe): Recipe => ({ bus: 'amb', prio: 0, max: 2, ...r });
   const L = 10; // hold length for loop layers (> dur + xfade)
   return [
+    A({ id: 'amb.rainCurtain', dur: 7, stereo: true, vol: .5,
+      layers: [noise('white', .53, E(2, 1, 4), hp(1400), { filter2: lp(8400) }),
+        noise('pink', .42, E(2, 1, 4), lp(550))] }),
     A({ id: 'amb.rain.loop', dur: 6, loop: true, stereo: true, vol: 0.5, xfade: 1,
       layers: [noise('white', 0.6, E(1, 0.01, L), hp(1400), { filter2: lp(9000) }), crackle(220, L, 0.5, bp(3200, 0.7)),
         crackle(90, L, 0.4, bp(1600, 1)), noise('pink', 0.4, E(1, 0.01, L), lp(500))] }),

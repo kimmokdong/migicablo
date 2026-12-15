@@ -505,13 +505,13 @@ export class ReactionHud {
   // ── reaction events ─────────────────────────────────────────────────────────────────────────────────────────────
   /** A `reaction` event. The event has no target list, so "how many enemies it reached" = living enemies within the
    *  event's radius (capped by the rule's maxTargets + the struck one; radius 0 → 1), distinct per label. */
-  onReaction(e: Extract<SimEvent, { t: 'reaction' }>, store: EnemyStore | null): void {
+  onReaction(e: Extract<SimEvent, { t: 'reaction' }>, store: EnemyStore | null, showRecipe = true): void {
     const kind = e.kind;
     if (kind === 'wardBreak') { this.wardBroke(e, store); return; }
     this.flush = true; this.aimT = 0;          // statuses were consumed: the cue / aim must not keep showing them
     // minor (§9.9: evaporate, up to 4 a second): no crowd label, no feed line; only its first discovery teaches
     if (e.minor) {
-      if (!this.seenRun.has(kind)) { this.seenRun.add(kind); if (reactionInfo(kind) && !this.ever.has(kind)) this.queue.push(kind); }
+      if (!this.seenRun.has(kind)) { this.seenRun.add(kind); if (showRecipe && reactionInfo(kind) && !this.ever.has(kind)) this.queue.push(kind); }
       return;
     }
     // enemies affected: the sim's count (struck + crowd + spread); without it, a radius estimate
@@ -519,7 +519,7 @@ export class ReactionHud {
     const reached = cnt ? NO_IDS : this.reached(e, store);
     const n1 = cnt || Math.max(1, reached.length);
     const first = !this.seenRun.has(kind);
-    if (first) { this.seenRun.add(kind); if (reactionInfo(kind)) this.queue.push(kind); }
+    if (first) { this.seenRun.add(kind); if (showRecipe && reactionInfo(kind)) this.queue.push(kind); }
     // crowd label: merge into a live one of the same kind nearby
     let lab: Label | null = null;
     for (const l of this.labels) {

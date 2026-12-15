@@ -64,7 +64,7 @@ export const KO: Record<string, string> = {
   'character.emberPilgrim.trait': '연소 지속 시간 +15%',
   'character.frostArchivist.trait': '냉기 지속 시간 +20%',
   'character.stormWanderer.trait': '감전 지속 시간 +20%',
-  'character.emberPilgrim.lore': '불씨 하나로 무너진 하늘을 건너온 마지막 원소술사.',
+  'character.emberPilgrim.lore': '성역의 등불을 지키던 원소술사. 흩어진 동료들 중 유일하게 정령의 빛을 따라 돌아왔다.',
   'character.frostArchivist.lore': '얼어붙은 서고에서 세계의 기억을 지켜 온 기록관.',
   'character.stormWanderer.lore': '폭풍의 눈을 따라 섬과 섬을 떠도는 방랑자.',
 
@@ -283,6 +283,7 @@ export const KO: Record<string, string> = {
   'role.chaser': '추적', 'role.charger': '돌진', 'role.ranged': '원거리', 'role.defender': '방어', 'role.splitter': '분열',
   'role.summoner': '소환', 'role.support': '지원', 'role.zone': '영역', 'role.teleporter': '순간이동', 'role.turret': '포대',
   'role.boss': '재앙', 'role.elite': '정예',
+  'calamity.echoCore': '잔향의 핵',
   'calamity.shatteredGuardian': '부서진 세계의 수호자',
   'calamity.artificialSun': '폭주하는 인공 태양',
   'calamity.dimensionalCollapse': '차원 붕괴',

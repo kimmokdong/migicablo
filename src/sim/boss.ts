@@ -1,3 +1,4 @@
+import { CORE_PATTERNS } from '../data/echoes';
 import { beginStrike, updateStrike, type BossStrike } from './bossStrike';
 import { ARENA_RADII, retractsInArena } from '../world/types';
 import { createFlow } from './flowfield';
@@ -55,7 +56,7 @@ const PATTERN_ALIAS: Record<string, string> = {
 export function createBoss(ctx: SimCtx): BossRt {
   const cal=ctx.world.calamity;
   const type=cal?.type || 'shatteredGuardian';
-  const known=CALAMITIES[type]?.patterns ?? CALAMITY.patterns;
+  const known=type==='echoCore' ? CORE_PATTERNS : CALAMITIES[type]?.patterns ?? CALAMITY.patterns;
   const order: string[] = [];
   for (const raw of ctx.world.calamity?.patterns ?? []) {
     const pat = PATTERN_ALIAS[raw] ?? raw;
@@ -153,7 +154,7 @@ export function updateBoss(ctx: SimCtx): void {
     const sp = b.introT > 0 || braced || b.motion || md < 0.5 ? 0 : CALAMITY.moveSpeed * (1 + 0.18 * (b.phase - 1));
     // 재앙마다 거리를 좁히는 방법을 다르게 한다. 공격의 경고 위치는 이동과 무관하게 고정한다.
     let vx=md>1e-4 ? mx/md : 0, vz=md>1e-4 ? mz/md : 0;
-    if (b.type==='rampantSun' || b.type==='dimensionalCollapse') {
+    if (b.type==='rampantSun' || b.type==='dimensionalCollapse' || b.type==='echoCore') {
       const sun=b.type==='rampantSun';
       const aim=Math.max(-.88, Math.min(.88, (md-(sun?6:4))*.37));
       const orbit=(sun?.64:.72)*(sun?1:Math.cos(b.fightT*.85));

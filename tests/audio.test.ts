@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AudioDirector } from '../src/audio';
 import { AudioEngine } from '../src/audio/engine';
+import { PrologueScore, SCORE } from '../src/audio/prologue';
+import { PROLOGUE, SHOT_STARTS, STORY_DURATION, shotAt } from '../src/data/prologue';
 import { usesMagic, withMagic } from '../src/audio/sfx/magic';
 import clips from '../src/audio/sfx/magicClips.json';
 import { pairRecipe } from '../src/audio/sfx/signatures';
@@ -24,6 +26,66 @@ function setup() {
   const drain = () => calls.splice(0).map(c => c.id);
   return { audio, engine, calls, drain };
 }
+
+test('서장 영상의 컷 경계 양쪽에서 자막과 악보가 같은 장면을 가리킨다', () => {
+  assert.deepEqual(SHOT_STARTS, [0, 3, 11, 17, 25, 33, 37, 45, 55, 65, 75, 89, 102]);
+  assert.equal(STORY_DURATION, 115);
+  for (const [i, start] of SHOT_STARTS.entries()) {
+    assert.equal(shotAt(start), i);
+    let end = 0;
+    for (const cue of PROLOGUE[i].captions) {
+      assert.ok(cue.start >= end && cue.end <= PROLOGUE[i].seconds);
+      assert.ok(cue.end - cue.start - (cue.delay ?? 0) >= 2.299);
+      end = cue.end;
+    }
+    assert.equal(shotAt(start + PROLOGUE[i].seconds - 1 / 30), i);
+    assert.ok(SCORE[PROLOGUE[shotAt(start)].scene].length);
+  }
+});
+
+test('서장 악보는 장면 안에서 시간순으로 연주하며 음악과 효과음 설정을 구분한다', () => {
+  const { audio } = setup();
+  for (const { scene, seconds } of PROLOGUE) {
+    const cues = SCORE[scene];
+    let previous = 0;
+    const buses = new Set();
+    for (const cue of cues) {
+      assert.ok(previous <= cue.at && cue.at < seconds);
+      previous = cue.at;
+      const recipe = audio.lib.get(cue.id)?.recipe;
+      assert.ok(recipe && !recipe.loop, cue.id);
+      buses.add(recipe.bus ?? 'sfx');
+    }
+    assert.ok(buses.has('music') && (buses.has('amb') || buses.has('sfx')), scene);
+  }
+});
+
+test('서장을 멈추거나 건너뛰면 다음 음이 나오지 않고 이전 장면의 소리를 정리한다', () => {
+  const { audio, engine } = setup();
+  const starts: number[] = [], stops: number[] = [];
+  const gain = () => ({ gain: { setTargetAtTime() {} }, connect() { return this; } });
+  const ctx = {
+    state: 'running', currentTime: 3, createGain: gain,
+    createBufferSource: () => ({
+      context: ctx, playbackRate: {}, connect() {},
+      start(t: number) { starts.push(t); }, stop(t: number) { stops.push(t); },
+    }),
+  };
+  Object.assign(engine, { ctx });
+  for (const cue of SCORE.memory) audio.lib.get(cue.id)!.buffers = [{} as AudioBuffer];
+  const score = new PrologueScore(audio);
+  score.update('memory', .5);
+  assert.equal(starts.length, 2);
+  score.update('memory', .5, true);
+  score.update('memory', .5);
+  assert.equal(starts.length, 2);
+  score.update('memory', 1.1);
+  assert.equal(starts.length, 3);
+  score.update('gate', 0, true);
+  assert.equal(stops.length, 3);
+  score.update();
+  assert.equal(starts.length, 3);
+});
 
 test('마법·반응 샘플은 기본음에만 덧입히며 파일이 없을 때와 반복음에는 원본을 보존한다', () => {
   const { audio } = setup();

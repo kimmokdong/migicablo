@@ -2,6 +2,7 @@
 import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, passiveName, relicName } from '../../i18n/index';
 import { saveStore } from '../saveStore';
+import { guiding, journeyEnabled, setJourney } from '../journey';
 import { spellIcon, passiveIcon, relicIcon, uiIcon, weatherIcon, timeIcon, elementIcon } from '../icons';
 import { fullscreenButton } from '../fullscreen';
 import { breakdown, damageBar, damageLegend, damageTip, leadingReaction } from '../damageView';
@@ -43,6 +44,10 @@ export const pauseScreen: ScreenFactory = (ctx) => {
   panel.rerender = () => { if (run) panel.render(run.sim.player, run.sim.stats, true); };
   const statusBtn = mi(t('panel.pauseKey'), () => togglePanel(), h('span', 'key', { text: 'Tab' }), false, !run);
   mi(t('pause.settings'), () => { ctx.sound('confirm'); ctx.nav.show('settings', undefined, true); });
+  if (guiding()) {
+    const skip = mi('첫 여정 안내 건너뛰기', () => { setJourney(false); ctx.nav.back(); });
+    skip.classList.add('journey-skip');
+  }
   const screenMode = fullscreenButton('menu-item');
   menu.append(screenMode.button);
   const confirm = h('div', 'pause-confirm hidden', null,
@@ -316,6 +321,13 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
       ];
     case 'gameplay':
       return [
+        row('빛의 정령 안내', toggle(journeyEnabled(), v => setJourney(v)), '배운 내용은 기억하고 다음 모험에서 이어 가요.'),
+        row('첫 여정', navBtn('처음부터 다시 배우기', () => { setJourney(true, true); rerender(); }, 'btn btn-s'),
+          '모험 기록은 그대로 두고 성역에서 서장과 정령 안내를 다시 시작해요.'),
+        ...(!ctx.getRun() && ctx.hooks.sanctuary ? [
+          row('부서진 세계의 메아리', navBtn('서장 다시 보기', () => ctx.nav.show('prologue', { replay: true }, true), 'btn btn-s'),
+            '정령 안내와 모험 기록은 그대로 유지돼요.'),
+        ] : []),
         row(t('settings.shake'), slider(s.screenShake, 0, 1, 0.05, pct, (v) => set({ screenShake: v }))),
         row(t('settings.damageNumbers'), toggle(s.damageNumbers, (v) => set({ damageNumbers: v }))),
       ];

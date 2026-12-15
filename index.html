@@ -15,6 +15,45 @@
       #app { position: fixed; inset: 0; }
       #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
       #ui { position: absolute; inset: 0; pointer-events: none; }
+      /* 자바스크립트가 도착하기 전에도 배경과 로딩 상태를 먼저 표시한다. */
+      #first-light {
+        position: fixed; inset: 0; z-index: 100; overflow: hidden; isolation: isolate;
+        color: #ffe8b3; text-align: center; font: 15px/1.55 'AA Sans',sans-serif;
+        background: #100d20;
+      }
+      #first-light::before {
+        content: ''; position: absolute; inset: 0; z-index: -1;
+        background: linear-gradient(#0c0919ed, #1e142ea6 29%, #1c102346 51%, #0c0919ed 83%, #070514),
+          url('/assets/prologue/islands.webp') center / cover;
+      }
+      #first-brand { position: absolute; top: 18%; left: 50%; transform: translate(-50%,-50%);
+        width: min(79vw, 65vh, 620px); font: bold min(9vw, 7vh) Georgia,serif; letter-spacing: .11em;
+        text-shadow: 0 2px 14px #10091f; --font-display: 'AA Serif',serif; --font-latin-display: 'AA Serif',serif; }
+      #first-brand svg { display: block; width: 100%; letter-spacing: normal; }
+      #first-brand small { display: block; font: 500 clamp(13px,2vh,21px) 'AA Serif',serif; letter-spacing: .38em; }
+      #first-star { position: absolute; left: 50%; top: 43%; width: min(16vh,24vw); transform: translate(-50%,-50%);
+        filter: drop-shadow(0 0 9px #ffcf9a); }
+      #first-star g { transform-origin: center; animation: first-orbit 24s linear infinite; }
+      @keyframes first-orbit { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #first-star g { animation: none; } }
+      #first-steps { position: absolute; bottom: 9%; left: 50%; transform: translateX(-50%); width: min(78vw,520px); }
+      #first-steps label { display: flex; justify-content: space-between; gap: 8px; align-items: baseline;
+        font: 500 clamp(14px,2vh,20px) 'AA Serif',serif; text-shadow: 0 2px 5px #100920; }
+      #first-steps output { font: 17px Georgia,serif; font-variant-numeric: tabular-nums; }
+      #first-steps progress { display: block; width: 100%; margin: 16px 0; height: 3px; border: 0;
+        appearance: none; background: #ffe4aa38; accent-color: #ffe4aa; }
+      #first-steps progress::-webkit-progress-bar { background: transparent; }
+      #first-steps progress::-webkit-progress-value { background: linear-gradient(90deg,#b48756,#fff2c1); box-shadow: 0 0 10px #ffcf81; }
+      #first-steps progress::-moz-progress-bar { background: #ffe4aa; }
+      #first-film { min-height: 1.5em; color: #e2d7e5; font-size: 14px; }
+      #first-skip { position: absolute; right: 4%; top: 3%; border: 1px solid #e3c39399; border-radius: 4px;
+        background: #100a1eaa; color: #ffebbd; padding: 0 16px; height: 42px; cursor: pointer; font: inherit; }
+      #first-skip:is(:hover,:focus-visible) { background: #382840; border-color: #ffe2a7; }
+      @media (max-width: 720px), (max-height: 510px) {
+        #first-brand { top: 24%; width: min(70vw,48vh); }
+        #first-star { top: 46%; } #first-steps { bottom: 6%; }
+        #first-skip { font-size: 13px; height: 36px; padding: 0 10px; }
+      }
     </style>
   </head>
   <body>
@@ -22,6 +61,24 @@
       <canvas id="gl" tabindex="0"></canvas>
       <div id="ui"></div>
     </div>
+    <section id="first-light" aria-label="게임 준비">
+      <div id="first-brand"><span>ARCANOVA</span><small>부서진 세계의 메아리</small></div>
+      <svg id="first-star" aria-hidden="true" viewBox="0 0 120 120" fill="none" stroke="#ffebb1">
+        <g stroke-width=".7">
+          <circle cx="60" cy="60" r="48" stroke-dasharray="1 4.02655"/>
+          <circle cx="60" cy="60" r="42" opacity=".65"/>
+          <path d="M60 4 74 46 116 60 74 74 60 116 46 74 4 60 46 46Z"/>
+          <path d="M29 29 60 44 91 29 76 60 91 91 60 76 29 91 44 60Z"/>
+        </g>
+        <path d="M60 30 67 53 84 60 67 67 60 90 53 67 36 60 53 53Z" fill="#fff6d9"/>
+      </svg>
+      <div id="first-steps">
+        <label for="first-progress"><span role="status">흩어진 기억을 모으는 중…</span><output></output></label>
+        <progress id="first-progress" max="100"></progress>
+        <div id="first-film"></div>
+      </div>
+      <button id="first-skip" type="button" hidden>프롤로그 건너뛰기 ››</button>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

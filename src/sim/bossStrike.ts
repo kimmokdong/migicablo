@@ -30,7 +30,7 @@ export function beginStrike(ctx:SimCtx,i:number,round:number,mul:(v:number)=>num
   const [id,wind,end,base,n]=
     b.type==='shatteredGuardian'?['crystalOrbit',1.26,4.25,24,3] as const:
     b.type==='rampantSun'?['solarDive',1.39,2.87,28,1] as const:
-    b.type==='dimensionalCollapse'?['voidClasp',1.52,2.84,26,2] as const:
+    (b.type==='dimensionalCollapse'||b.type==='echoCore')?['voidClasp',1.52,2.84,26,2] as const:
     alt?['pincerSweep',1.42,2.76,24,1] as const:['pistonSlam',1.67,3.12,32,1] as const;
   const s:BossStrike={id,age:0,wind,end,sx,sz,tx:p.x,tz:p.z,yaw,turn:alt?-1:1,amount:mul(base),
     active:false,dealt:false,exposed:false,impact:false,lift:0,blend:0,

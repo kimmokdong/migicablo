@@ -15,6 +15,8 @@ export interface Settings {
   uiScale: number;             // 0.8 .. 1.3
   language: Lang;
   keyHints: boolean;
+  /** 기기별로 기억하는 첫 여정 안내. 기존 모험 기록이 있으면 자동으로 켜지 않는다. */
+  journey?: { enabled: boolean; learned: string[] };
   /** key bindings that differ from the defaults (action id → code); see src/core/bindings.ts */
   keys?: Partial<Record<string, string>>;
 }
@@ -25,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface RunRecord { seed: string; characterId: string; difficulty: number; victory: boolean; time: number; level: number; kills: number; date: number; }
 export interface MetaSave {
+  story?: import('../data/echoes').Story;
   wardrobe: import('../data/skins').Wardrobe;
   memoryGoal?: string;
   shards: number;
@@ -46,10 +49,10 @@ export interface CodexSave {
 }
 
 export type ScreenId =
-  | 'none' | 'title' | 'sanctuary' | 'facilities' | 'seed' | 'character' | 'difficulty' | 'briefing' | 'starter' | 'hud' | 'pause' | 'settings'
+  | 'none' | 'title' | 'prologue' | 'sanctuary' | 'chronicle' | 'facilities' | 'seed' | 'character' | 'difficulty' | 'briefing' | 'starter' | 'hud' | 'pause' | 'settings'
   | 'spellCodex' | 'monsterCodex' | 'records' | 'rankings' | 'research' | 'gameover' | 'victory' | 'results' | 'loading' | 'error';
 
-export interface StartRunOptions { seed?: string; characterId: string; difficulty: 0 | 1 | 2; }
+export interface StartRunOptions { finale?: boolean; seed?: string; characterId: string; difficulty: 0 | 1 | 2; }
 
 /** Callbacks the game scene implements. Every hook is optional except the offer resolution hooks. */
 export interface UiHooks {
@@ -60,7 +63,9 @@ export interface UiHooks {
   onStartRun?(opts: StartRunOptions): void;
   updateOutfit?():void;
   previewOrnament?(id?: import('../data/ornaments').Ornament): void;
-  sanctuary?(): { nearest?: import('../data/sanctuary').Site; markers: Partial<Record<import('../data/sanctuary').Site, { x: number; y: number }>>; interact: boolean };
+  finishPrologue?(): void;
+  prologueAudio?(scene?: import('../data/prologue').Shot['scene'], elapsed?: number, paused?: boolean): void;
+  sanctuary?(): { nearest?: import('../data/sanctuary').Site; markers: Partial<Record<import('../data/sanctuary').Site, { x: number; y: number }>>; interact: boolean; moved?: boolean; edge?: boolean; hero?: { x: number; y: number } };
   /** 세계 관측 후 시작 마법을 확정한다. */
   onBriefingDone?(spellId: string): void;
   currentQuality?(): Quality;

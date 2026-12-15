@@ -1,3 +1,4 @@
+import { storyState } from '../data/echoes';
 // Tiny versioned localStorage wrapper. Namespace `arcane-ascension:v1`; one JSON blob per section.
 // Bump SAVE_VERSION and add a step to MIGRATIONS when a shape changes. Corrupt data falls back to defaults.
 import { DEFAULT_SETTINGS, type CodexSave, type MetaSave, type Settings } from './types';
@@ -75,7 +76,7 @@ export class SaveStore {
         version: SAVE_VERSION,
         revision: d.revision, dirty: d.dirty,
         settings: { ...base.settings, ...d.settings, graphics: graphicsMode(d.settings?.graphics), resolutionScale: resolutionScale(d.settings?.resolutionScale) },
-        meta: { ...base.meta, ...(d.meta ?? {}), wardrobe: wardrobeState(d.meta?.wardrobe), memoryGoal: memoryRecipe(d.meta?.memoryGoal) ? d.meta.memoryGoal : undefined, research: researchLevels(d.meta?.research), workshop: workshopState(d.meta?.workshop) },
+        meta: { ...base.meta, ...(d.meta ?? {}), story: d.meta?.story ? storyState(d.meta.story) : undefined, wardrobe: wardrobeState(d.meta?.wardrobe), memoryGoal: memoryRecipe(d.meta?.memoryGoal) ? d.meta.memoryGoal : undefined, research: researchLevels(d.meta?.research), workshop: workshopState(d.meta?.workshop) },
         codex: { ...base.codex, ...(d.codex ?? {}) },
       };
       if (oldVersion < SAVE_VERSION && v === SAVE_VERSION) this.save();

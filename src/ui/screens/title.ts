@@ -2,29 +2,47 @@ import { enterFullscreen } from '../fullscreen';
 import { h } from '../dom';
 import { t } from '../../i18n/index';
 import { saveStore } from '../saveStore';
+import { needsPrologue, remember } from '../journey';
+import { cancelPrologue, preloadPrologue } from '../prologueMedia';
 import { investedShards, RESTORE_PATH } from '../../data/sanctuary';
 import { wordmark, panel, navBtn, backBtn, escBack } from './common';
 import type { ScreenFactory } from './types';
 
 export const titleScreen: ScreenFactory = (ctx) => {
+  const story = needsPrologue();
+  if (story) preloadPrologue();
+  else cancelPrologue();
   let entering = false;
-  const enter = () => {
+  const enter = (skip = false) => {
     if (entering) return;
     entering = true;
-    void enterFullscreen();
+    const fullscreen = enterFullscreen();
     ctx.sound('confirm');
-    const finish = () => { if (el.isConnected) ctx.nav.show('sanctuary'); };
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
+    if (skip && needsPrologue()) {
+      cancelPrologue();
+      remember('prologue');
+      ctx.hooks.finishPrologue?.();
+    }
+    const finish = () => {
+      if (!el.isConnected) return;
+      if (!needsPrologue()) cancelPrologue();
+      ctx.nav.show(needsPrologue() ? 'prologue' : 'sanctuary');
+    };
+    // 페이드가 없을 때도 전체화면의 새 크기로 3D 배경을 그린 다음 서장을 연다.
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      void fullscreen.then(() => requestAnimationFrame(() => requestAnimationFrame(finish)));
+    }
     else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, fill: 'forwards' }).onfinish = finish;
   };
-  const el = h('div', 'screen sanctuary-title interactive', { onclick: enter },
+  const skip = story ? navBtn('프롤로그 건너뛰기', () => enter(true), 'title-skip') : null;
+  const el = h('div', 'screen sanctuary-title interactive', { onclick: () => enter() },
     h('div', 'title-brand', null, wordmark('title-wordmark'),
       h('div', 'title-sub', null, h('span', 'title-sub-line'), t('game.subtitle'), h('span', 'title-sub-line r'))),
-    h('button', 'enter-sanctuary', { type: 'button', 'data-nav': '' }, '아무 키나 눌러 시작'));
+    h('button', 'enter-sanctuary', { type: 'button', 'data-nav': '' }, '아무 키나 눌러 시작'), skip);
   el.classList.toggle('has-tower', investedShards(saveStore.meta.research) >= RESTORE_PATH.tower[3][0]);
   return { el, onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(F\d+|Shift|Control|Alt|Meta|Tab)/.test(e.code)) return false;
-    if (!e.repeat) enter();
+    if (!e.repeat) enter(!!skip && (e.key === 'Escape' || (e.target === skip && (e.key === 'Enter' || e.key === ' '))));
     return true;
   } };
 };

@@ -1,0 +1,7 @@
+[
+  {"name": "Mill", "x": -77, "z": -70, "y": -13, "scale": 0.91, "angle": 0.34},
+  {"name": "Pagoda", "x": -43, "z": -108, "y": 2.3, "scale": 1.04, "angle": -0.24},
+  {"name": "Aerie", "x": 0, "z": 0, "y": 0, "scale": 1, "angle": 0.05},
+  {"name": "Astral", "x": 35, "z": -55, "y": -8, "scale": 0.92, "angle": 0},
+  {"name": "Aqueduct", "x": 98, "z": -127, "y": -3, "scale": 1.07, "angle": -0.25}
+]

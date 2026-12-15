@@ -1,3 +1,5 @@
+import { ECHOES, lightStage, recordEcho } from '../data/echoes';
+import { investedShards } from '../data/sanctuary';
 import { WARD_INFO, PATTERN_KEYS, STRIKE_TIPS, PATTERN_TIPS } from '../data/calamities';
 // In-run HUD. Built once per run; update() reads SimApi state and writes only what changed (LiveText/LiveBar).
 // Layout: portrait+vitals top-left, clock top-centre, currencies+minimap+seals top-right, spell diamonds bottom-left,
@@ -6,6 +8,9 @@ import './hud.css';
 import './poi.css';
 import type { SimApi, SimEvent, SpellSlotView, PoiView, GrowthOption } from '../sim/api';
 import { cooldownFraction, nearestPoiIndex } from '../sim/api';
+import { guiding, learned, remember } from './journey';
+import { GuideLight } from './guideLight';
+import { JourneyCoach } from './journeyCoach';
 import type { WorldData } from '../world/types';
 import type { ElementId } from '../data/elements';
 import { SPELLS } from '../data/spells/index';
@@ -14,6 +19,7 @@ import { h, frag, fmtTime, LiveText, LiveBar, LiveClass, elUi, pulseClass, clear
 import { t, characterName, has, spellName } from '../i18n/index';
 import { portraitSvg, spellIcon, passiveIcon, uiIcon, timeIcon, weatherIcon, elementIcon, poiIcon } from './icons';
 import { Minimap } from './minimap';
+import { saveStore } from './saveStore';
 import type { WorldToScreen } from './damageNumbers';
 import { setTip } from './tooltip';
 import { SealObjective } from './objective';
@@ -70,6 +76,11 @@ export class Hud {
   readonly objective = new SealObjective();
   readonly plates = new Nameplates();
   private w2s: WorldToScreen | null = null;
+  private readonly spirit: GuideLight;
+  private coach?: JourneyCoach;
+  private voices: { text:string; echo:boolean; wait:number; left:number }[] = [];
+  private guidePoint = { x: 0, y: 0, visible: false };
+  get journeyPace() { return this.coach?.pace ?? 1; }
   /** elemental reactions: slot cue, aim preview, first-time recipe, crowd labels, feed (reactionHud.ts) */
   rx!: ReactionHud;
   private slots: SlotRefs[] = [];
@@ -93,6 +104,7 @@ export class Hud {
   constructor() {
     this.el = h('div', 'hud hud-hidden');
     this.build();
+    this.spirit = new GuideLight(this.el);
     this.rx = new ReactionHud(this.slots.map((s) => s.root));
     this.plates.el.after(this.rx.layer);
     this.el.append(this.rx.feed, this.rx.learn, this.rx.aim, this.rx.ground);
@@ -261,8 +273,14 @@ export class Hud {
   bind(sim: SimApi, world: WorldData, opts: HudOptions): void {
     this.sim = sim; this.world = world; this.opts = { ...this.opts, ...opts };
     this.promptKey.textContent = this.interactKey;
-    this.hintT = 28; this.buildHint();
-    this.hint.classList.add('on');
+    this.spirit.hide();
+    const active = sim.config?.chooseStarter && (guiding() || learned('portal'));
+    if (active && guiding()) remember('portal');
+    this.voices = [];
+    this.spirit.orb.dataset.stage = String(lightStage(investedShards(saveStore.meta.research)));
+    this.coach = sim.config?.chooseStarter ? new JourneyCoach(sim) : undefined;
+    this.hintT = active || world.calamity.type==='echoCore' ? 0 : 28; this.buildHint();
+    this.hint.classList.toggle('on', this.hintT > 0);
     this.minimap.bind(world);
     this.arenaHelp.hidden = !world.pois.some(p => p.arena);
     const face = this.portrait.querySelector('.face')!;
@@ -282,15 +300,44 @@ export class Hud {
     for (const s of this.slots) s.sig = '#';
     this.el.classList.remove('hud-hidden');
   }
-  unbind(): void { this.sim = null; this.world = null; this.el.classList.add('hud-hidden'); }
+  unbind(): void { this.coach = undefined; this.spirit.hide(); this.sim = null; this.world = null; this.el.classList.add('hud-hidden'); }
   setVisible(v: boolean): void { this.el.classList.toggle('hud-hidden', !v || !this.sim); }
   /** Force the interact prompt (string), hide it (null), or return to automatic POI detection (undefined). */
   setInteractPrompt(text: string | null | undefined): void { this.promptOverride = text; }
 
-  update(dt: number): void {
+  private trackFirstSeal = () => {
+    if (!this.sim || !this.world || this.minimap.route.target >= 0) return false;
+    const p = this.sim.player;
+    const distance = (q: { x:number; z:number }) => Math.hypot(q.x-p.x, q.z-p.z);
+    const goal = this.world.pois.filter(q => q.kind === 'seal' && q.arena).sort((a,b) => distance(a)-distance(b))[0];
+    if (!goal) return false;
+    this.minimap.route.select(this.world, goal);
+    return true;
+  };
+
+  update(dt: number, playing = true): void {
     const sim = this.sim; if (!sim) return;
     this.clock += dt;
     const p = sim.player;
+    const views = poiViewsOf(sim, this.world);
+    if (this.coach && playing && !sim.pendingOffer && !sim.paused) {
+      const cue = this.coach.tick(dt, this.trackFirstSeal, views);
+      if (p.alive && !sim.bossActive) {
+        const voice = !cue && this.voices[0];
+        if (voice) {
+          if (voice.wait > 0) voice.wait -= dt;
+          else if ((voice.left -= dt) <= 0) this.voices.shift();
+        }
+        const speaking = voice && voice.wait <= 0 && voice.left > 0 ? voice : undefined;
+        if (guiding() || cue || speaking) this.hint.classList.remove('on');
+        this.spirit.say(cue?.text ?? speaking?.text ?? '', cue?.key, speaking?.echo);
+        const pt = this.guidePoint, at = cue?.target ?? p;
+        this.w2s?.(at.x, at.y + (at === p ? 2.25 : 0), at.z, pt);
+        if (!pt.visible && at !== p) this.w2s?.(p.x,p.y+2.25,p.z,pt);
+        if (pt.visible) this.spirit.fly(pt.x + (at === p ? 39 : 0), pt.y, 'px');
+        else this.spirit.orb.hidden = true;
+      } else this.spirit.hide();
+    } else if (this.coach) this.spirit.hide();
     // portrait
     this.lvBadge.set(p.level);
     // HP
@@ -349,7 +396,6 @@ export class Hud {
     if (this.lastShard >= 0 && p.shards > this.lastShard) pulseClass(this.curShardEl, 'bump');
     this.lastShard = p.shards;
     // objects (sim.poiViews(), §9.4): seals row, seal objective, interact prompt, nameplates — all from the same views
-    const views = poiViewsOf(sim, this.world);
     let chan = false, paused = false;
     for (const v of views) if (v.kind === 'seal') { if (v.state === 'channel') chan = true; else if (v.state === 'paused') paused = true; }
     this.sealNum.set(`${sim.sealsActivated}/${sim.sealsActivated > sim.sealsRequired ? SEALS_TOTAL : sim.sealsRequired}`);
@@ -600,6 +646,7 @@ export class Hud {
 
   // ── events ───────────────────────────────────────────────────────────────────────
   handleEvent(e: SimEvent): void {
+    const taught = this.coach?.observe(e);
     switch (e.t) {
       case 'levelUp': pulseClass(this.xp, 'lvup'); break;
       case 'playerHit': pulseClass(this.hurt, 'on'); pulseClass(this.hpBar, 'hit'); break;
@@ -626,7 +673,7 @@ export class Hud {
         this.banner_(t(e.key, e.params), has(`${e.key}.sub`) ? t(`${e.key}.sub`, e.params) : undefined, danger ? 'danger' : minor ? 'minor' : '');
         break;
       }
-      case 'reaction': this.rx.onReaction(e, this.sim?.enemies ?? null); break;   // crowd label + feed + first-time recipe (reactionHud.ts)
+      case 'reaction': this.rx.onReaction(e, this.sim?.enemies ?? null, taught !== 'recipe'); break;
       case 'seal':
         // progress / pause / resume are read from poiViews() every frame (objective panel); only the moments get banners
         if (e.stage === 'start') {
@@ -635,6 +682,12 @@ export class Hud {
         } else if (e.stage === 'done') {
           const req = this.sim?.sealsRequired ?? 3;
           const optional = e.count > req;
+          const kind = this.world?.pois.find(p=>p.id===e.poi)?.arena?.kind;
+          if (kind && this.coach) {
+            if (!saveStore.meta.story?.echoes.includes(kind)) saveStore.updateMeta(m=>recordEcho(m,kind));
+            this.voices.push({text:ECHOES[kind],echo:true,wait:1.5,left:5.5});
+          }
+          if (e.count===req) this.voices.push({text:'등불이 이어졌어! 이제 중심 마력 기관으로 갈 수 있어. 남은 봉인을 풀면 결계도 약해져.',echo:false,wait:2,left:6});
           this.banner_(t('announce.sealDone', { n: e.count, req: optional ? SEALS_TOTAL : req }),
             t(optional ? 'announce.sealDone.ward' : 'announce.sealDone.sub', {
               elite: sealHpMultiplier('elite', e.count),
@@ -648,9 +701,10 @@ export class Hud {
         if (e.state === 'revealed') this.minimap.revealPoi(e.poi);
         break;
       case 'boss':
-        if (e.stage === 'intro') { this.bossPhase = e.phase; this.renderPhases(); this.banner_(t('announce.bossIntro'), t('announce.bossIntro.sub'), 'danger'); }
+        if (e.stage === 'intro') { this.bossPhase = e.phase; this.renderPhases(); if (this.world?.calamity.type==='echoCore') this.banner_('잔향의 핵', '…우리 이름도 기억해 줘.', 'danger');
+          else this.banner_(t('announce.bossIntro'), t('announce.bossIntro.sub'), 'danger'); }
         else if (e.stage === 'phase') { this.bossPhase = e.phase; this.renderPhases(); this.banner_(t('announce.bossPhase', { n: e.phase }), undefined, 'danger minor'); }
-        else if (e.stage === 'defeated') this.banner_(t('announce.bossDefeated'), undefined, '');
+        else if (e.stage === 'defeated') this.banner_(this.world?.calamity.type==='echoCore' ? '잔향이 고요해졌다' : t('announce.bossDefeated'), undefined, '');
         break;
       case 'spellChange':
         this.growthT = 0;   // growth options changed with the spell set

@@ -4,6 +4,7 @@ import { PARAM_SCALING } from '../data/spells/scaling';
 // Keys: 1–9 / 0 choose · Z reroll · X banish mode (then 1–4 / click) · C skip · Esc cancels banish mode / closes the panel ·
 // Tab opens / closes the 내 상태 panel · F steps through the glossary terms and chips of the focused card (tooltips).
 import './offer.css';
+import { offerGuide } from './journey';
 import type { Offer, OfferCard, PlayerState, RunStats } from '../sim/api';
 import type { ElementId } from '../data/elements';
 import { memoryRecipe } from '../data/inheritance';
@@ -102,7 +103,7 @@ export class OfferView {
   get isOpen(): boolean { return !!this.offer; }
 
   /** Show / refresh / hide. Call every frame with sim.pendingOffer (cheap when unchanged). */
-  sync(offer: Offer | null, player: PlayerState | null, stats: RunStats | null = null): void {
+  sync(offer: Offer | null, player: PlayerState | null, stats: RunStats | null = null, teach = false): void {
     this.player = player;
     this.stats = stats;
     if (offer && this.panelOpen) this.panel.render(player, stats);
@@ -113,7 +114,7 @@ export class OfferView {
     this.sig = sig;
     this.offer = offer;
     this.resolving = false;
-    this.render(offer, sameOffer);
+    this.render(offer, sameOffer, teach);
   }
 
   hide(): void {
@@ -126,7 +127,7 @@ export class OfferView {
     this.cardEls = [];
   }
 
-  private render(offer: Offer, refresh: boolean): void {
+  private render(offer: Offer, refresh: boolean, teach = false): void {
     const el = this.el;
     el.classList.add('on');
     el.classList.toggle('cursed', offer.reason === 'cursedAltar');
@@ -142,7 +143,9 @@ export class OfferView {
     const title = hasLegend && offer.reason === 'levelUp' ? t('offer.legendaryReveal') : t(`offer.title.${offer.reason}`);
     const altarEl = offer.cards.find(c => c.elements.length)?.elements[0];
     const many = offer.cards.length > 4;
-    const sub = many ? t(offer.cards.length === 10 ? 'offer.browseTen' : 'offer.browse', { n: offer.cards.length }) : t(`offer.sub.${offer.reason}`, { n: this.player?.level ?? 1, element: altarEl ?? 'fire' });
+    const guide = teach && !refresh && this.player ? offerGuide(offer, this.player) : undefined;
+    const sub = guide ? '✦  ' + guide.text : many ? t(offer.cards.length === 10 ? 'offer.browseTen' : 'offer.browse', { n: offer.cards.length }) : t(`offer.sub.${offer.reason}`, { n: this.player?.level ?? 1, element: altarEl ?? 'fire' });
+    this.head.classList.toggle('guided-offer', !!guide);
     this.head.append(em, h('div', 'o-title gold-text', { text: title }), h('div', 'o-sub', { text: sub }));
     this.head.dataset.sub = sub;
     if (refresh) this.head.style.animation = 'none';
@@ -163,6 +166,7 @@ export class OfferView {
       let delay = baseDelay + i * stagger;
       if (c.kind === 'legendary') { legendIdx = i; delay = baseDelay + offer.cards.length * stagger + 450; }
       const card = this.buildCard(c, i, delay);
+      if (guide?.key === c.key) card.classList.add('guided-card');
       this.cardsEl.append(card);
       this.cardEls.push(card);
     });

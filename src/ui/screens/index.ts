@@ -1,8 +1,10 @@
+import { chronicleScreen } from './chronicle';
 // Registry of full-screen menus. GameUI instantiates SCREENS[id](ctx, params) and handles stacking/focus.
 import './screens.css';
 import type { ScreenId } from '../types';
 import type { ScreenFactory } from './types';
 import { titleScreen, seedScreen } from './title';
+import { prologueScreen } from './prologue';
 import { sanctuaryScreen, facilitiesScreen } from './sanctuary';
 import { characterScreen, difficultyScreen, briefingScreen } from './runSetup';
 import { starterScreen } from './starter';
@@ -18,7 +20,9 @@ export type { ScreenCtx, Screen, ScreenFactory, RunContext, EndInfo } from './ty
 
 export const SCREENS: Partial<Record<ScreenId, ScreenFactory>> = {
   title: titleScreen,
+  prologue: prologueScreen,
   sanctuary: sanctuaryScreen,
+  chronicle: chronicleScreen,
   facilities: facilitiesScreen,
   seed: seedScreen,
   character: characterScreen,
