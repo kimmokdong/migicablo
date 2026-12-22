@@ -31,9 +31,10 @@ import { preloadUiArt } from '../ui/art';
 import { ELEMENTS, type ElementId } from '../data/elements';
 import { ENEMY_TYPES } from '../data/enemies';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
-import { createSim } from '../sim/sim';
+import { createSim, type Sim } from '../sim/sim';
 import { saveStore } from '../ui/saveStore';
-import { connectCloud, cloud, beginRun, leaveRun } from '../ui/cloud';
+import { connectCloud, cloud, beginRun, continueRun, leaveRun } from '../ui/cloud';
+import { savedRun, settleRun, writeRun, type RunSave } from '../ui/runSave';
 import { nearestPoiIndex, SIM_DT, type InputState, type SimApi, type SimEvent } from '../sim/api';
 import { makeArenaWorld } from '../world/testWorld';
 import { makeArtWorld } from '../world/artWorld';
@@ -90,7 +91,7 @@ class Stage {
 
 /** One run: owns the sim; drives the shared stage from it. */
 class Run {
-  readonly sim: SimApi; readonly input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
+  readonly sim: Sim; readonly input: InputState = { moveX: 0, moveZ: 0, dash: false, ultimate: false, interact: false };
   paused = true; timeScale = 1; hitStop = 0; ended = false;
   /** dev autopilot (&bot=): overrides the input every sim step and observes the drained events */
   pilot: { input(sim: SimApi, out: InputState): void; observe(ev: readonly SimEvent[]): void } | null = null;
@@ -111,8 +112,10 @@ class Run {
   onCore: ((reply: (yes: boolean) => void) => void) | null = null;
   onAutoDenied: ((slot: number) => void) | null = null;
 
-  constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2; chooseStarter: boolean }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }) {
-    this.sim = createSim({ ...opts, world, dev, research: saveStore.meta.research, memoryGoal: saveStore.meta.memoryGoal });
+  constructor(readonly stage: Stage, readonly world: WorldData, readonly opts: { seed: string; characterId: string; difficulty: 0 | 1 | 2; chooseStarter: boolean }, private keys: Set<string>, dev?: { invincible?: boolean; noSpawn?: boolean }, saved?: RunSave | null) {
+    const { research, memoryGoal } = saved ?? saveStore.meta;
+    this.sim = createSim({ ...opts, world, dev, research, memoryGoal });
+    if (saved) this.sim.restore(saved.sim);
     stage.setWorld(world);
     stage.player.revive();
     const p = this.sim.player; stage.rig.snap(p.x, p.y, p.z); stage.rig.zoomBoost = 0;
@@ -377,7 +380,19 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   /** spell gallery per-frame hook: after the run stepped, before the UI sees its events / offer */
   let galleryFrame: ((events: SimEvent[], dt: number) => void) | null = null;
   let run: Run | null = null; let home: Sanctuary | undefined; let busy = false;
-  let last: StartRunOptions = { characterId: DEFAULT_CHARACTER, difficulty: 0 };
+  let last: StartRunOptions & { seed: string } = { seed: '', characterId: DEFAULT_CHARACTER, difficulty: 0 };
+
+  // 이어하기 저장(src/ui/runSave.ts). 개발용 실행은 저장하지 않는다. owner는 이 탭이 저장본의 주인이라는 뜻이다.
+  const resumable = !dev && !params.has('run') && !params.has('world');
+  let owner = false, saveT = 0, offerSaved = false;
+  /** 저장하지 못했을 때만 false. */
+  const saveRun = (): boolean => {
+    if (!run || !owner || run.ended || run.sim.time <= 0) return true;
+    saveT = 0;
+    ui.flushCodex();
+    return writeRun(run.sim, last, ui.runMemo());
+  };
+  const dropSave = (): void => { if (owner) saveStore.clearRun(); owner = false; };
 
   // dev: &bot=objective|kite plays the run with the headless balance bot (tools/sim/bots.ts); &speed=N multiplies sim time
   const botPolicy = dev ? params.get('bot') : null; const devSpeed = dev ? Math.min(5, Math.max(1, +(params.get('speed') ?? 1) || 1)) : 1;
@@ -395,12 +410,15 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   const startRun = async (o: StartRunOptions): Promise<void> => {
     if (busy) return; busy = true;
     try {
+      // 진행 중인 모험이 있으면 어디에서 출발해도 그 모험을 잇는다.
+      const saved = resumable ? savedRun() : null;
+      if (saved) o = saved.options;
       ui.showLoading(0.2, 'loading.world');
       await new Promise((r) => setTimeout(r, 30));                       // let the loading screen paint
       const seed = (o.seed && o.seed.trim()) || randomSeedString();
       last = { ...o, seed };
       const base = await buildWorld(seed, gallery ? 'gallery' : params.get('world'), o.characterId);
-      const world = o.finale && canFinish(saveStore.meta) ? finaleWorld(base) : base;
+      const world = o.finale && (saved || canFinish(saveStore.meta)) ? finaleWorld(base) : base;
       ui.showLoading(0.7, 'loading.world');
       await new Promise((r) => setTimeout(r, 30));
       ui.unbindRun();
@@ -408,8 +426,17 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       keys.clear();
       stage.vfx.root.visible = stage.reticle.group.visible = true;
       const quickStart = params.get('run') === '1' || gallery;
-      run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty, chooseStarter: !quickStart }, keys,
-        gallery ? { invincible: true, noSpawn: true } : dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined);
+      try {
+        run = new Run(stage, world, { seed, characterId: o.characterId, difficulty: o.difficulty, chooseStarter: !quickStart }, keys,
+          gallery ? { invincible: true, noSpawn: true } : dev ? { invincible: params.get('god') === '1', noSpawn: params.get('nospawn') === '1' } : undefined, saved);
+      } catch (e) {
+        if (!saved) throw e;
+        console.error(e);
+        settleRun(saved, '저장한 모험을 불러오지 못해 정산했습니다');
+        goHome(false);
+        return;
+      }
+      owner = resumable; saveT = 0;
       audio?.setRun(run.sim);
       audio?.setMusicState('exploration', 0.2);
       run.onCore = reply => { keys.clear(); ui.askCore(reply); };
@@ -422,9 +449,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       prepareTextures(engine.renderer);
       try { await engine.prepareScene(); } catch (err) { console.warn('[game] shader pre-warm failed', err); }
       await attachBot(run);
-      beginRun(world.seed, o.difficulty, world.calamity.type !== 'echoCore');
-      ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty });
-      if (quickStart) { ui.setScreen('hud'); run.paused = false; }
+      if (saved) continueRun(saved.ticket); else beginRun(world.seed, o.difficulty, world.calamity.type !== 'echoCore');
+      ui.bindRun(run.sim, world, { characterId: o.characterId, difficulty: o.difficulty, memo: saved?.memo });
+      if (saved) { ui.setScreen('hud'); run.paused = false; if (!run.sim.pendingOffer) ui.pause(); }   // 준비할 틈을 준다
+      else if (quickStart) { ui.setScreen('hud'); run.paused = false; }
       else if (guiding() && seed === FIRST_WORLD && o.difficulty === 0) ui.setScreen('starter', { journey: true });
       else ui.setScreen('briefing');
       if (DEV_TOOLS) Object.assign((window as any).__dev, { sim: run.sim, world, run });
@@ -476,6 +504,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       if (!run || run.ended) return;
       if (p && !run.paused) audio?.ui('pause');
       run.paused = p;
+      if (p) saveRun();
     },
     sanctuary: () => home!.prompt(),
     finishPrologue: () => home?.finishPrologue(),
@@ -485,7 +514,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       ui.hud.refreshPortrait();
     },
     previewOrnament: (id) => { if (home) home.preview = id; },
-    onAbandon: () => goHome(),
+    onAbandon: () => { dropSave(); goHome(); },
     onRetrySameSeed: (seed) => { void startRun({ ...last, seed }); },
     onNewWorld: () => { void startRun({ ...last, finale: false, seed: undefined }); },
     onQuitToTitle: () => goHome(),
@@ -516,7 +545,16 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     if (run) run.key(e.code); else home?.key(e.code);
   };
   const ku = (e: KeyboardEvent) => keys.delete(e.code);
-  const blur = () => keys.clear();
+  // 다른 창이나 탭으로 넘어가면 전투를 멈춘다. 카드 선택과 메뉴에서는 이미 멈춰 있다. 개발용 자동 실행은 계속 돌린다.
+  const blur = () => {
+    keys.clear();
+    if (run && !dev && !run.paused && !run.ended && !run.sim.pendingOffer && ui.screen === 'hud') ui.pause();
+  };
+  const hidden = () => { if (document.hidden) { blur(); saveRun(); } };
+  // 저장하지 못했을 때만 창을 닫기 전에 브라우저 확인 창을 띄운다.
+  const unload = (e: BeforeUnloadEvent) => { if (!saveRun()) e.preventDefault(); };
+  // 다른 탭에서 같은 모험을 이어가면 이 탭은 더는 저장본을 건드리지 않는다.
+  const elsewhere = (e: StorageEvent) => { if (e.key?.endsWith(':run')) owner = false; };
   let wheelAcc = 0;
   const wheel = (e: WheelEvent) => {
     if (e.deltaY === 0) return;
@@ -555,6 +593,9 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   const cm = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('input, textarea')) e.preventDefault(); };
   const leave = () => { cursor.seen = false; ui.hud.rx.clearGround(); };
   document.addEventListener('mouseleave', leave);
+  document.addEventListener('visibilitychange', hidden);
+  addEventListener('beforeunload', unload);
+  addEventListener('storage', elsewhere);
   addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
   addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true }); addEventListener('resize', aimFromCursor);
 
@@ -638,6 +679,11 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
         galleryFrame?.(events, dt);
         if (events.length) { const t0 = performance.now(); ui.handleEvents(events); PROF.ui += (performance.now() - t0) * 0.05; }
         const o = run.sim.pendingOffer;
+        // 카드가 열릴 때마다, 그리고 30초마다 저장해 컴퓨터가 갑자기 꺼져도 조금만 되돌아가게 한다.
+        if (run.ended) dropSave();
+        else if (!run.paused && !o) saveT += dt;
+        if (saveT > 30 || (o && !offerSaved)) saveRun();
+        offerSaved = !!o;
         if (o && (auto || botCards)) { offerT += dt; if (offerT > 0.4) { if (botCards) botCards(run.sim); else run.sim.chooseOffer(o.cards[0].key); offerT = 0; } }
       } else {
         inRunCam = false;
@@ -654,6 +700,9 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     },
     dispose() {
       document.removeEventListener('mouseleave', leave);
+      document.removeEventListener('visibilitychange', hidden);
+      removeEventListener('beforeunload', unload);
+      removeEventListener('storage', elsewhere);
       removeEventListener('mousemove', mm); removeEventListener('mousedown', md); removeEventListener('mouseup', mu); removeEventListener('contextmenu', cm);
       removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); removeEventListener('wheel', wheel);
       ui.dispose(); stage.playerImpact.dispose(); stage.view?.dispose(); home?.dispose();

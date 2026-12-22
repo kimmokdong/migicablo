@@ -8,10 +8,10 @@
         0.0004494889872148633
       ],
       "files": [
-        "cloth_albedo.png",
-        "cloth_normal.png",
-        "cloth_orm.png",
-        "cloth_height.png"
+        "cloth_albedo.webp",
+        "cloth_normal.webp",
+        "cloth_orm.webp",
+        "cloth_height.webp"
       ]
     },
     "cobble": {
@@ -21,10 +21,10 @@
         0.04844832420349121
       ],
       "files": [
-        "cobble_albedo.png",
-        "cobble_normal.png",
-        "cobble_orm.png",
-        "cobble_height.png"
+        "cobble_albedo.webp",
+        "cobble_normal.webp",
+        "cobble_orm.webp",
+        "cobble_height.webp"
       ]
     },
     "crystal": {
@@ -34,10 +34,10 @@
         0.009908247739076614
       ],
       "files": [
-        "crystal_albedo.png",
-        "crystal_normal.png",
-        "crystal_orm.png",
-        "crystal_height.png"
+        "crystal_albedo.webp",
+        "crystal_normal.webp",
+        "crystal_orm.webp",
+        "crystal_height.webp"
       ]
     },
     "dirt": {
@@ -47,10 +47,10 @@
         0.009376171976327896
       ],
       "files": [
-        "dirt_albedo.png",
-        "dirt_normal.png",
-        "dirt_orm.png",
-        "dirt_height.png"
+        "dirt_albedo.webp",
+        "dirt_normal.webp",
+        "dirt_orm.webp",
+        "dirt_height.webp"
       ]
     },
     "flagstone": {
@@ -60,10 +60,10 @@
         0.036744508892297745
       ],
       "files": [
-        "flagstone_albedo.png",
-        "flagstone_normal.png",
-        "flagstone_orm.png",
-        "flagstone_height.png"
+        "flagstone_albedo.webp",
+        "flagstone_normal.webp",
+        "flagstone_orm.webp",
+        "flagstone_height.webp"
       ]
     },
     "gold": {
@@ -73,10 +73,10 @@
         0.0017706641228869557
       ],
       "files": [
-        "gold_albedo.png",
-        "gold_normal.png",
-        "gold_orm.png",
-        "gold_height.png"
+        "gold_albedo.webp",
+        "gold_normal.webp",
+        "gold_orm.webp",
+        "gold_height.webp"
       ]
     },
     "grass": {
@@ -86,10 +86,10 @@
         0.03302235156297684
       ],
       "files": [
-        "grass_albedo.png",
-        "grass_normal.png",
-        "grass_orm.png",
-        "grass_height.png"
+        "grass_albedo.webp",
+        "grass_normal.webp",
+        "grass_orm.webp",
+        "grass_height.webp"
       ]
     },
     "masonry": {
@@ -99,10 +99,10 @@
         0.025858955457806587
       ],
       "files": [
-        "masonry_albedo.png",
-        "masonry_normal.png",
-        "masonry_orm.png",
-        "masonry_height.png"
+        "masonry_albedo.webp",
+        "masonry_normal.webp",
+        "masonry_orm.webp",
+        "masonry_height.webp"
       ]
     },
     "rock": {
@@ -112,10 +112,10 @@
         0.2274862378835678
       ],
       "files": [
-        "rock_albedo.png",
-        "rock_normal.png",
-        "rock_orm.png",
-        "rock_height.png"
+        "rock_albedo.webp",
+        "rock_normal.webp",
+        "rock_orm.webp",
+        "rock_height.webp"
       ]
     },
     "stone": {
@@ -125,10 +125,10 @@
         0.006328328978270292
       ],
       "files": [
-        "stone_albedo.png",
-        "stone_normal.png",
-        "stone_orm.png",
-        "stone_height.png"
+        "stone_albedo.webp",
+        "stone_normal.webp",
+        "stone_orm.webp",
+        "stone_height.webp"
       ]
     }
   }

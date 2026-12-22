@@ -7,6 +7,7 @@ import { h } from '../dom';
 import { light } from '../guideLight';
 import { saveStore } from '../saveStore';
 import { backBtn, escBack, navBtn } from './common';
+import { savedRun } from '../runSave';
 import type { ScreenFactory } from './types';
 import './chronicle.css';
 
@@ -86,6 +87,7 @@ export const chronicleScreen: ScreenFactory = (ctx,params) => {
       actions.replaceChildren();
       const depart=(seed:string,finale=false)=>{
         ctx.sound('confirm');
+        if(savedRun()){ctx.nav.show('difficulty',undefined,true);return;}
         ctx.hooks.onStartRun?.({seed,characterId:DEFAULT_CHARACTER,difficulty:0,finale});
       };
       if(tab===0){

@@ -6,7 +6,7 @@ import { GU } from '../../src/render/globals';
 export async function lightSet(engine, prop, sky) {
   const loader = new T.TextureLoader();
   const load = async (name, color) => {
-    const map = await loader.loadAsync('/assets/textures/' + name + '.png');
+    const map = await loader.loadAsync('/assets/textures/' + name + '.webp');
     map.wrapS = map.wrapT = T.RepeatWrapping;
     map.anisotropy = 8;
     if (color) map.colorSpace = T.SRGBColorSpace;

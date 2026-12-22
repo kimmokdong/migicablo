@@ -1,0 +1,26 @@
+# Cloudflare 정적 파일 캐시. 여기 없는 파일(index.html 등)은 접속할 때마다 새 버전을 확인한다.
+# 규칙이 겹치면 값이 이어 붙으므로 한 파일에 한 규칙만 맞게 둔다.
+
+# 파일 이름에 내용 해시가 들어간다.
+/assets/*.js
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.css
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.svg
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.flac
+  Cache-Control: public, max-age=31536000, immutable
+
+# 주소에 내용 해시(?v=)가 붙는다. src/core/assetUrl.ts
+/assets/textures/*
+  Cache-Control: public, max-age=2592000
+/assets/models/*
+  Cache-Control: public, max-age=2592000
+
+# 이름이 고정된 그림과 글꼴. 하루 뒤부터는 저장본을 먼저 쓰고 뒤에서 새 버전을 확인한다.
+/assets/ui/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/fonts/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/assets/prologue/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

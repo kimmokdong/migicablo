@@ -109,7 +109,8 @@ export class Hud {
     this.spirit = new GuideLight(this.el);
     this.rx = new ReactionHud(this.slots.map((s) => s.root));
     this.plates.el.after(this.rx.layer);
-    this.el.append(this.rx.feed, this.rx.learn, this.rx.aim, this.rx.ground);
+    this.el.append(this.rx.feed, this.rx.aim, this.rx.ground);
+    this.arenaHelp.after(this.rx.learn);   // 봉인 목표 줄이 늘어나도 가리지 않게 바로 아래에 잇는다
     this.growthCard = new GrowthMoment(this.el, this.morph);
     this.el.append(this.growthCard.el);
   }
@@ -580,6 +581,7 @@ export class Hud {
       this.boss.classList.add('on');
 
       this.bossLagV = 1;
+      this.bossPhase = sim.bossArena?.phase ?? 1;   // 보스전 도중에 이어하면 국면 이벤트가 다시 오지 않는다
       this.renderPhases();
     }
     const warning = sim.fx.find(f => f.ownerId === 'shatteredGuardian' && f.phase === 0 && f.kind.startsWith('telegraph'));

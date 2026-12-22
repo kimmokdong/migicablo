@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {AnimationMixer,Line3,Vector3} from 'three';
-import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {gltfLoader} from '../src/render/gltf';
 import assert from 'node:assert/strict';
 import {changePart,costumes,costumeIds,hasSuit,parts,styles,fullSet,sets,wear,price,wardrobeState} from '../src/data/skins';
 
@@ -93,7 +93,7 @@ test('박쥐를 보유하던 저장은 비용 없이 수박옷으로 승계하�
 
 test('집중 시전 동안 지팡이와 오른손이 인형옷 후드 밖에 머문다',async()=>{
   const file=await readFile(new URL('../public/assets/models/char_pilgrim.glb',import.meta.url));
-  const {scene,animations}=await new GLTFLoader().parseAsync(new Uint8Array(file).buffer,'');
+  const {scene,animations}=await gltfLoader().parseAsync(new Uint8Array(file).buffer,'');
   const mixer=new AnimationMixer(scene);
   const clip=animations.find(c=>c.name==='CastBig')!;
   mixer.clipAction(clip).play();

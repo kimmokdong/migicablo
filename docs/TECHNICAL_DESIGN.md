@@ -37,7 +37,7 @@ tools/
   capture/           capture.mjs
   sim/               headless balance + world validation runners
 docs/                design docs, research, QA evidence (docs/screenshots)
-public/assets/       models/*.glb (+ manifest), textures/*.png
+public/assets/       models/*.glb (+ manifest), textures/*.webp
 ```
 
 ## 3. Hard rules
@@ -81,6 +81,10 @@ public/assets/       models/*.glb (+ manifest), textures/*.png
 - Damage: `final = base × spellMods × elementMatch(enemy, element) × statusMods × envMods`; fusion spells split damage per
   element. Weak ≈ ×1.25, resist ≈ ×0.75 (data-driven). Bosses: status diminishing returns.
 - Offers pause the sim (`pendingOffer`); UI resolves them through `chooseOffer/reroll/banish/skip`.
+- Resume (`src/sim/snapshot.ts`, `src/ui/runSave.ts`): `Sim.snapshot()` / `restore()` save the whole `SimCtx` so a closed run continues on
+  the same tick. Keep run state in `SimCtx` (per-effect records in `FxRt.memo`), never in module variables or WeakMaps, and never store
+  functions in it; `tests/snapshot.test.ts` compares the resumed run tick by tick. A save opens only in the build with the same
+  `__SIM_VERSION__` (hash of `src/{sim,data,world,core}`); an older one is paid out as a defeat.
 
 ## 6. Asset conventions
 
@@ -96,8 +100,11 @@ public/assets/       models/*.glb (+ manifest), textures/*.png
 - Each GLB gets a sidecar manifest `public/assets/models/<name>.manifest.json`:
   `{ "file": "env_ruins.glb", "modules": [{ "name": "Pillar_A", "category": "pillar", "size": [x,y,z], "tris": n,
   "collider": {"t":"circle","r":0.9,"h":8} | {"t":"box","hx":..,"hz":..,"h":..} | null, "blocksCamera": true, "tags": ["tall"] }] }`
-- Tileable textures (`public/assets/textures/`): `<set>_albedo.png` (sRGB), `<set>_normal.png` (OpenGL, +Y up),
-  `<set>_orm.png` (R = AO, G = roughness, B = metallic), optional `<set>_height.png`. 1024², seamless.
+- Tileable textures (`public/assets/textures/`): `<set>_albedo.webp` (sRGB), `<set>_normal.webp` (OpenGL, +Y up),
+  `<set>_orm.webp` (R = AO, G = roughness, B = metallic), optional `<set>_height.webp`. 1024², seamless.
+- `tools/assets/compress.mjs` runs after `npm run textures` / `npm run assets`: PNG → WebP (albedo lossy, normal / ORM / height
+  near-lossless, VFX lossless) and GLB → `EXT_meshopt_compression`. Load them through `assetUrl()` and `gltfLoader()`; `public/_headers`
+  caches both for 30 days and the `?v=` content hash changes the URL when any file changes.
 
 ## 7. Dev URLs
 

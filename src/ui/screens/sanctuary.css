@@ -18,6 +18,7 @@
   background:linear-gradient(90deg,transparent,#120a23bb 32% 68%,transparent);
   animation:sanctum-pulse 3s infinite ease-in-out;
 }
+.title-run { position:absolute; left:50%; bottom:3.4%; transform:translateX(-50%); white-space:nowrap; font-size:max(13px,var(--fs-s)); color:#f1dfc1; text-shadow:0 1px 4px #100920,0 0 8px #100920; }
 .enter-sanctuary::before,.enter-sanctuary::after { content:'✦'; margin:0 1.2rem; color:#edc27c; }
 @keyframes sanctum-pulse { 50% {color:#e3c48e; text-shadow:0 0 12px #ffc25a;} }
 .screen.sanctum { animation:sanctum-arrive 1.3s ease-out both; }

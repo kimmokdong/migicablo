@@ -50,7 +50,7 @@ test('이전 저장의 시련과 누적 파편은 유지하고 새 기록은 순
   const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   let value = JSON.stringify({ version: 1, meta: { shards: 67, runs: 9, unlockedDifficulties: [0, 1, 2] } });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: () => value, setItem: (_: string, v: string) => { value = v; },
+    getItem: () => value, setItem: (_: string, v: string) => { value = v; }, removeItem: () => {},
   } });
   try {
     saveStore.load();

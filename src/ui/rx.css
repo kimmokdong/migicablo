@@ -36,7 +36,7 @@
 .rx-aim .rxa-n { color: var(--rxc, #ffd36a); }
 
 /* 3. first-time recipe card (right side, under the seals row) */
-.rx-learn { position: absolute; right: 1.3rem; top: 17.2rem; width: 25rem; pointer-events: none; display: none; }
+.rx-learn { width: 25rem; margin-top: 0.3rem; pointer-events: none; display: none; }
 .rx-learn.on { display: block; animation: rx-learn 6s var(--ease-out) both; }
 @keyframes rx-learn { 0% { opacity: 0; transform: translateX(1.5rem); } 6% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
 .rxl { padding: 0.55rem 0.9rem 0.65rem; background: linear-gradient(90deg, rgba(10,7,16,0.35), rgba(10,7,16,0.9) 18%);

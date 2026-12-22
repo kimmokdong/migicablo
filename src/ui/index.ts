@@ -24,6 +24,7 @@ import { setLang, t } from '../i18n/index';
 import { saveStore } from './saveStore';
 import { finishRun } from './cloud';
 import { awardRun } from './progression';
+import type { RunMemo } from './runSave';
 import { Hud } from './hud';
 import { OfferView } from './offer';
 import { installTooltip, type Tooltip } from './tooltip';
@@ -41,7 +42,7 @@ export { saveStore } from './saveStore';
 const IN_RUN_OVERLAYS = new Set<ScreenId>(['pause', 'settings']);
 const HISTORY_CAP = 20;
 
-export interface BindRunOptions { characterId?: string; difficulty?: number; elementPool?: ElementId[]; unlockedSlots?: number; }
+export interface BindRunOptions { characterId?: string; difficulty?: number; elementPool?: ElementId[]; unlockedSlots?: number; memo?: RunMemo; }
 
 interface StackEntry { id: ScreenId; screen: Screen; params?: Record<string, unknown>; }
 
@@ -162,12 +163,15 @@ export class GameUI {
     if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
     this.hud.bind(sim, world, { characterId, unlockedSlots: opts.unlockedSlots });
     this.damage.clearAll();
-    this.codexKills.clear(); this.codexSeen.clear(); this.discoveries = 0;
+    this.codexKills.clear(); this.codexSeen.clear(); this.discoveries = opts.memo?.discoveries ?? 0;
+    if (opts.memo) this.hud.minimap.restore(opts.memo);
     this.codexReactSeen = { ...(sim.stats?.reactionCounts ?? {}) };
     // 최종장은 별도 입구가 있다. 같은 시드를 일반 모험으로 다시 열면 재앙이 달라진다.
     if (world.calamity.type !== 'echoCore') saveStore.updateMeta(m => { m.lastSeed = world.seed; });
     this.refreshHud();
   }
+  /** 이어하기에 전투와 함께 저장할 화면 쪽 기록. */
+  runMemo(): RunMemo { return { discoveries: this.discoveries, ...this.hud.minimap.memo }; }
   unbindRun(): void {
     if (this.endTimer) { clearTimeout(this.endTimer); this.endTimer = null; }
     this.flushCodex();
@@ -236,7 +240,8 @@ export class GameUI {
   }
   /** reactionCounts already written to the codex (per run: deltas since the last flush). */
   private codexReactSeen: Record<string, number> = {};
-  private flushCodex(): void {
+  /** 도감과 처치 수를 저장한다. 이어하기 저장 직전에도 불러 두 번 세거나 빠뜨리지 않게 한다. */
+  flushCodex(): void {
     // reactions: add what this run triggered since the last flush (discovery = count > 0 in the reaction codex)
     const rc = this.run?.sim.stats.reactionCounts;
     if (rc) {
@@ -323,6 +328,12 @@ export class GameUI {
     dialog.showModal();
   }
 
+  /** 전투를 멈추고 일시정지 화면을 연다. */
+  pause(): void {
+    this.hooks.onPause?.(true);
+    this.setScreen('pause');
+  }
+
   handleKey(e: KeyboardEvent): void {
     if (this.gate) {
       const btns = this.gate.querySelectorAll('button');
@@ -353,8 +364,7 @@ export class GameUI {
     }
     if (this.run && (e.key === 'Escape' || e.key === 'Tab')) {
       e.preventDefault();
-      this.hooks.onPause?.(true);
-      this.setScreen('pause');
+      this.pause();
     }
   }
 

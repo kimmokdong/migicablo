@@ -29,6 +29,7 @@ export interface FxRt extends FxEntity {
   n: Float64Array;                     // 16 behaviour-private numbers
   hitIds: Int32Array; hitTimes: Float32Array; hitN: number; // recent hit memory (ring)
   params: Readonly<Record<string, number>> | null;            // level param snapshot (spell levels row), read-only
+  memo?: unknown;                      // 마법이 직접 쓰는 기록. 효과와 함께 저장되므로 WeakMap 대신 여기에 둔다
 }
 
 export type FxUpdater = (ctx: SimCtx, fx: FxRt) => void;
@@ -72,7 +73,7 @@ export class FxPool {
     else f.data.fill(0);
     f.owner = s.owner ?? -1; f.ownerId = s.ownerId ?? s.spellId ?? '';
     f.vx = s.vx ?? 0; f.vy = s.vy ?? 0; f.vz = s.vz ?? 0; f.dmg = s.dmg ?? 0; f.hitEvery = s.hitEvery ?? 0; f.tickT = 0;
-    f.volley = undefined; f.thickness = 1;
+    f.volley = f.memo = undefined; f.thickness = 1;
     f.splitPower = s.splitPower;
     f.targetId = -1; f.targetIdx = -1; f.pierce = s.pierce ?? 0; f.depth = s.depth ?? 0;
     f.n.fill(0); f.hitN = 0; f.params = s.params ?? null;

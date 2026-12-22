@@ -173,9 +173,12 @@ export class AudioDirector {
     this.autoMusic = true;
     this.sealChannel = false;
     this.finishTime=this.warnTime=-10;
-    this.lastFxId = this.heartT = this.intensityT = this.xpCombo = 0;
+    this.heartT = this.intensityT = this.xpCombo = 0;
+    // 이어하기로 되살린 효과의 시작 소리를 한꺼번에 다시 내지 않는다.
+    this.lastFxId = Math.max(0, ...(sim?.fx ?? []).map(f => f.id));
     this.xpLast = -10;
-    if (this.music) this.music.bossPhase = 0;
+    const phase = sim?.bossArena?.phase ?? 1;
+    if (this.music) this.music.bossPhase = phase > 1 ? phase : 0;
     this.ambience?.setPois(sim?.config.world.pois ?? []);
     this.setTimeScale(1);
     if (sim) this.setListener(sim.player.x, sim.player.y, sim.player.z, 0);

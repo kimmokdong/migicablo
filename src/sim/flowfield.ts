@@ -76,6 +76,16 @@ export function updateFlow(ctx: SimCtx): void {
   compute(ctx, pc.x, pc.z);
 }
 
+/** 저장한 마지막 계산 위치로 같은 길찾기 결과를 다시 만든다. */
+export function restoreFlow(ctx: SimCtx, saved: Pick<FlowField, 'ox' | 'oz' | 'srcX' | 'srcZ' | 'stepsSince' | 'valid'>): void {
+  if (saved.valid) {
+    ctx.flow.ox = saved.ox; ctx.flow.oz = saved.oz;
+    copyLocal(ctx);
+    compute(ctx, saved.srcX, saved.srcZ);
+  }
+  Object.assign(ctx.flow, saved);
+}
+
 /** Copy the static solid bitmap into the padded window (once per re-centre). */
 function copyLocal(ctx: SimCtx): void {
   const f = ctx.flow, n = ctx.world.cells, loc = f.local, solid = f.solid;

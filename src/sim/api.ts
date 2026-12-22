@@ -429,6 +429,8 @@ export interface SimApi {
   /** Interactable objects (§9.4): one view per world.pois entry, same order. The array and its objects are reused
    *  between calls (no per-frame garbage): read them now, do not keep references. Read-only. */
   poiViews?(): readonly PoiView[];
+  /** 진행 중인 전투 전체를 문자열로 저장한다(이어하기). */
+  snapshot?(): string;
   /** Dev/test hooks (used by the Spell Lab and automated tests). */
   dev: {
     grantSpell(id: string, level?: number): void; removeSpell(id: string): void; setLevel(level: number): void;

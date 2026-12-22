@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assetUrl } from '../core/assetUrl';
+import { gltfLoader } from './gltf';
 import { namedMaterial, prepGeometry } from './materials';
-
-const BASE = import.meta.env.BASE_URL;
 
 export interface ModulePart { geometry: THREE.BufferGeometry; materialName: string; matrix: THREE.Matrix4; name: string; }
 export interface ModuleDef {
@@ -18,15 +18,15 @@ export class Assets {
   readonly modules = new Map<string, ModuleDef>();
   readonly gltf = new Map<string, GLTF>();
   readonly manifests = new Map<string, any>();
-  private loader = new GLTFLoader();
+  private loader = gltfLoader();
 
   async loadPack(pack: string): Promise<boolean> {
-    const url = `${BASE}assets/models/${pack}.glb`;
+    const url = assetUrl(`models/${pack}.glb`);
     let gltf: GLTF;
     try { gltf = await this.loader.loadAsync(url); } catch (e) { console.warn('[assets] pack missing', pack); return false; }
     this.gltf.set(pack, gltf);
     let manifest: any = null;
-    try { const r = await fetch(`${BASE}assets/models/${pack}.manifest.json`); if (r.ok) manifest = await r.json(); } catch { /* optional */ }
+    try { const r = await fetch(assetUrl(`models/${pack}.manifest.json`)); if (r.ok) manifest = await r.json(); } catch { /* optional */ }
     if (manifest) this.manifests.set(pack, manifest);
     const byName = new Map<string, any>();
     for (const m of manifest?.modules ?? []) byName.set(m.name, m);

@@ -8,7 +8,8 @@ import { ELEMENT_IDS } from '../../data/elements';
 import { difficultyXpMultiplier } from '../../data/director';
 import { portraitSvg, elementIcon, uiIcon, timeIcon, weatherIcon, familyIcon } from '../icons';
 import { terrainObjects } from '../starterNotes';
-import { navBtn, backBtn, escBack, icon } from './common';
+import { navBtn, backBtn, escBack, icon, panel } from './common';
+import { savedRun, type RunSave } from '../runSave';
 import type { ScreenFactory } from './types';
 import { bindBriefHelp, briefText, explain, familyHelp, objectHelp } from './briefTips';
 import { tooltip } from '../tooltip';
@@ -103,8 +104,22 @@ export const characterScreen: ScreenFactory = (ctx) => {
   return { el, onKey: escBack(ctx) };
 };
 
+/** "순례 · 12:34 · Lv.18 · 봉인 2" */
+export const runSummary = (run: RunSave): string =>
+  [t(`diff.${run.options.difficulty}`), fmtTime(run.summary.time), 'Lv.' + run.summary.level, '봉인 ' + run.summary.seals].join(' · ');
+
+/** 진행 중인 모험이 있으면 새 모험의 난이도 선택 대신 보인다. */
+const resumeScreen: ScreenFactory = (ctx) => {
+  const run = savedRun()!;
+  const { panel: p, body, footer } = panel('진행 중인 모험이 있습니다', '모험을 마쳐야 새 세계로 떠날 수 있습니다.');
+  body.append(h('div', 'seed-field', { style: 'text-align:center', text: runSummary(run) + ' · ' + run.options.seed }));
+  footer.append(backBtn(ctx), navBtn('이어하기', () => { ctx.sound('confirm'); ctx.hooks.onStartRun?.(run.options); }, 'btn btn-primary'));
+  return { el: h('div', 'screen center', null, h('div', 'backdrop'), p), onKey: escBack(ctx) };
+};
+
 const NUMERALS = ['I', 'II', 'III'];
 export const difficultyScreen: ScreenFactory = (ctx) => {
+  if (savedRun()) return resumeScreen(ctx);
   const allowed = new Set(saveStore.meta.unlockedDifficulties);
   let sel = allowed.has(ctx.pending.difficulty) ? ctx.pending.difficulty : 0;
   const start = navBtn(t('common.start'), () => {

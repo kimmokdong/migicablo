@@ -9,6 +9,8 @@ import { uiIcon } from '../icons';
 import { saveStore } from '../saveStore';
 import { cloud, watchCloud } from '../cloud';
 import { backBtn, escBack, navBtn, panel } from './common';
+import { savedRun } from '../runSave';
+import { runSummary } from './runSetup';
 import type { ScreenCtx, ScreenFactory } from './types';
 import type { ScreenId } from '../types';
 import './sanctuary.css';
@@ -188,7 +190,13 @@ export const facilitiesScreen: ScreenFactory = (ctx, params) => {
   };
   const journal = () => item('정령의 일지', show('chronicle'), JOURNAL.filter(r=>r.cost<=investedShards(meta.research)).length + ' / ' + JOURNAL.length + '편 · 봉인 속 잔향');
   const levels: Array<(spent:number)=>void> = [];
-  if (portal) {
+  const saved = portal ? savedRun() : null;
+  if (saved) {
+    const resume = item('이어하기', () => ctx.hooks.onStartRun?.(saved.options), runSummary(saved));
+    resume.classList.add('journey-entry');
+    resume.dataset.autofocus = '';
+    box.body.append(h('div', 'caption', { text: '진행 중인 모험이 있습니다. 모험을 마쳐야 새 세계로 떠날 수 있습니다.' }));
+  } else if (portal) {
     if (guiding()) {
       const first = item(learned('start') ? '첫 여정 다시 도전' : '첫 여정', () => {
         ctx.pending.seed = FIRST_WORLD;

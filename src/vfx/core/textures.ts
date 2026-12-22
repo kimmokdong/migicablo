@@ -1,9 +1,10 @@
 // Shared VFX textures + uniforms. Every VFX material references the SAME uniform objects (VU) so one write per frame
-// updates all of them. Missing PNGs fall back to procedural canvases generated at runtime (never blocks).
+// updates all of them. Missing files fall back to procedural canvases generated at runtime (never blocks).
 import * as THREE from 'three';
+import { assetUrl } from '../../core/assetUrl';
 import { ELEMENTS, ELEMENT_IDS, type ElementId } from '../../data/elements';
 
-/** Sprite names in vfx_particles.png (8×8 atlas, index = position in this list; matches vfx_particles.json). */
+/** Sprite names in vfx_particles.webp (8×8 atlas, index = position in this list; matches vfx_particles.json). */
 export const SPRITE_NAMES = [
   'glow_soft', 'glow_tight', 'spark_core', 'star_4pt', 'streak', 'ring', 'smoke_1', 'smoke_2',
   'smoke_3', 'smoke_4', 'smoke_5', 'smoke_6', 'flame_1', 'flame_2', 'flame_3', 'flame_4',
@@ -24,7 +25,7 @@ export const SPRG = {
   splash: [20, 21], crescent: [46, 47],
 };
 
-/** Colour-ramp rows in vfx_ramps.png: element index 0..9, then extras. Ramps run dark (u=0) → white-hot (u=1). */
+/** Colour-ramp rows in vfx_ramps.webp: element index 0..9, then extras. Ramps run dark (u=0) → white-hot (u=1). */
 export const RAMP = {
   fire: 0, water: 1, ice: 2, lightning: 3, poison: 4, wind: 5, earth: 6, light: 7, dark: 8, gravity: 9,
   hellfire: 10, stormfrost: 11, magma: 12, void: 13, venomTide: 14, neutral: 15,
@@ -46,7 +47,7 @@ function load(file: string, fallback: HTMLCanvasElement, srgb: boolean, repeat: 
   t.magFilter = THREE.LinearFilter; t.anisotropy = 4;
   t.needsUpdate = true;
   vfxTexturesPending.push(new Promise<void>((res) => {
-    loader.load(`${import.meta.env.BASE_URL}assets/textures/${file}`, (img) => { t.image = img.image; t.needsUpdate = true; res(); }, undefined,
+    loader.load(assetUrl(`textures/${file}`), (img) => { t.image = img.image; t.needsUpdate = true; res(); }, undefined,
       () => { console.warn('[vfx] missing texture, using procedural fallback:', file); res(); });
   }));
   return t;
@@ -128,10 +129,10 @@ export const VU = {
 let inited = false;
 export function initVfxTextures(): void {
   if (inited) return; inited = true;
-  VU.tNoise.value = load('vfx_noise.png', noiseFallback(1), false, true);
-  VU.tNoise2.value = load('vfx_noise2.png', noiseFallback(2), false, true);
-  VU.tParticles.value = load('vfx_particles.png', particlesFallback(), false, false);
-  VU.tSigils.value = load('vfx_sigils.png', sigilsFallback(), false, false);
-  const ramps = load('vfx_ramps.png', rampsFallback(), true, false, false);
+  VU.tNoise.value = load('vfx_noise.webp', noiseFallback(1), false, true);
+  VU.tNoise2.value = load('vfx_noise2.webp', noiseFallback(2), false, true);
+  VU.tParticles.value = load('vfx_particles.webp', particlesFallback(), false, false);
+  VU.tSigils.value = load('vfx_sigils.webp', sigilsFallback(), false, false);
+  const ramps = load('vfx_ramps.webp', rampsFallback(), true, false, false);
   VU.tRamps.value = ramps;
 }

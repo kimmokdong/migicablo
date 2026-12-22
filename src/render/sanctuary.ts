@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { assetUrl } from '../core/assetUrl';
 import { Masonry, group, stone, light, dark, gold, wood, tau, type Parent } from './sanctuaryMasonry';
 import { GU } from './globals';
 import type { Assets } from './assets';
@@ -47,7 +48,7 @@ export class SanctuaryView {
     this.ready = new Promise(resolve=>{ manager.onLoad=()=>resolve(); });
     const loader = new T.TextureLoader(manager);
     const texture = (file:string, color = true, repeat = 1) => {
-      const tex = loader.load(import.meta.env.BASE_URL+'assets/textures/'+file);
+      const tex = loader.load(assetUrl('textures/'+file));
       tex.wrapS = tex.wrapT = T.RepeatWrapping;
       tex.repeat.set(repeat,repeat); tex.anisotropy=8;
       if (color) tex.colorSpace=T.SRGBColorSpace;
@@ -59,13 +60,13 @@ export class SanctuaryView {
     this.slab.map=texture('sanctuary_paving.webp');
     this.slab.bumpMap=this.slab.map;
     this.slab.bumpScale=.16;
-    this.slab.normalMap=texture('stone_normal.png',false,7);
+    this.slab.normalMap=texture('stone_normal.webp',false,7);
     this.slab.normalScale.set(.34,.34);
-    this.earth.map=texture('dirt_albedo.png');
-    this.earth.normalMap=texture('dirt_normal.png',false);
+    this.earth.map=texture('dirt_albedo.webp');
+    this.earth.normalMap=texture('dirt_normal.webp',false);
     this.earth.color.setRGB(1.54,1.47,1.44);
-    this.wall.map=texture('masonry_albedo.png');
-    this.wall.normalMap=texture('masonry_normal.png',false);
+    this.wall.map=texture('masonry_albedo.webp');
+    this.wall.normalMap=texture('masonry_normal.webp',false);
     for(const map of [this.wall.map,this.wall.normalMap]) map.repeat.set(4,1.6);
     this.wall.normalScale.set(1.8,1.8);
     this.wall.color.setRGB(1.65,1.56,1.42);
@@ -80,11 +81,11 @@ export class SanctuaryView {
     limestone.bumpMap=limestone.map;
     limestone.bumpScale=.057;
     limestone.color.setRGB(1.33,1.41,1.58);
-    stone.map=texture('stone_albedo.png');
-    stone.normalMap=texture('stone_normal.png',false);
+    stone.map=texture('stone_albedo.webp');
+    stone.normalMap=texture('stone_normal.webp',false);
     stone.normalScale.set(.58,.58);
     stone.color.setRGB(1.65,1.67,1.72);
-    brass.normalMap=texture('gold_normal.png',false);
+    brass.normalMap=texture('gold_normal.webp',false);
     brass.normalScale.set(.32,.32);
     brass.envMapIntensity=1.55;
     canopy.map=texture('sanctuary_maple.webp');

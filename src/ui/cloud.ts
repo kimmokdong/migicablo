@@ -25,7 +25,7 @@ export interface Build {
   passives: { id: string; level: number }[]; relics: string[];
   milestones: number[]; reactions: number;
 }
-interface Ticket { started: number; nonce: string; signature: string; }
+export interface Ticket { started: number; nonce: string; signature: string; }
 interface Entry extends Ticket { difficulty: number; seed: string; elapsed: number; kills: number; build: Build; }
 interface Profile { nickname: string; revision: number; progress: Progress | null; updated: string; }
 
@@ -60,6 +60,7 @@ const cache = new Map<number,{expires:number;board:Board}>();
 let playing = false;
 let timer = 0;
 let ticket: Promise<Ticket | null> | undefined;
+let issued: Ticket | null = null;
 let blocked = false;
 
 // RPC 전송 직전에 계정을 확인해 다른 탭에서 바뀐 로그인으로 저장하지 않는다.
@@ -261,7 +262,17 @@ export function beginRun(seed:string, difficulty:number, ranked=true) {
   cloud.lastRun = '';
   blocked = !ranked;
   playing = true;
-  ticket = cloud.enabled && !blocked ? rpc<Ticket>('start',{seed,difficulty}).catch(() => null) : undefined;
+  issued = null;
+  ticket = cloud.enabled && !blocked ? rpc<Ticket>('start',{seed,difficulty}).then(t => (issued = t), () => null) : undefined;
+}
+/** 이어하기에 함께 저장하는 랭킹 시작 증명. 이어서 한 모험도 처음 시작한 시각으로 등록한다. */
+export const runTicket = () => ({ value: issued, ranked: !blocked });
+export function continueRun(saved: ReturnType<typeof runTicket>) {
+  cloud.lastRun = '';
+  blocked = !saved.ranked;
+  playing = true;
+  issued = saved.value;
+  ticket = blocked ? undefined : Promise.resolve(issued);
 }
 export function blockTestRun() { blocked = true; ticket = undefined; }
 export function leaveRun() { playing = false; ticket = undefined; schedule(); }

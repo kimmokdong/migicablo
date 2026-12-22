@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { assetUrl } from '../core/assetUrl';
+import { gltfLoader } from './gltf';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { SkinView } from './skins';
 import { PLAYER_PACK } from './player';
@@ -40,7 +41,7 @@ export function fittingRoom(canvas:HTMLCanvasElement, initial:Outfit, report:(ok
       if(o instanceof T.SkinnedMesh)o.skeleton.dispose();
     });
   }
-  new GLTFLoader().loadAsync(import.meta.env.BASE_URL+'assets/models/'+PLAYER_PACK+'.glb').then(g=>{
+  gltfLoader().loadAsync(assetUrl('models/'+PLAYER_PACK+'.glb')).then(g=>{
     if(closed){disposeModel(g.scene);return;}
     scene.add(g.scene);
     g.scene.traverse(o=>{

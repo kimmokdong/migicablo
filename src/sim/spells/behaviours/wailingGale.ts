@@ -23,7 +23,6 @@ import { CAST, fxSpec, spawnSpellFx, Q, type SpellBehaviour, registerSpellFx, gy
 
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const QW = new Int32Array(512);
-const HIT = new WeakMap<FxRt, Set<number>>();
 
 export const wailingGale: SpellBehaviour = {
   kind: 'wailingGale',
@@ -80,8 +79,7 @@ registerSpellFx('wailingGale', (ctx, f) => {
   if (f.params?.back && f.n[0] === 0 && f.age >= 1) { f.n[0] = 1; f.phase = 3; wail(ctx, f, -f.dx, -f.dz); }
   // panic collisions: a fleeing enemy of this cast running into another
   const e = statusColumns(ctx.enemies as EnemyRt);
-  let set = HIT.get(f);
-  if (!set) { set = new Set(); HIT.set(f, set); }
+  const set = (f.memo ??= new Set()) as Set<number>;
   for (let k = 0; k < f.hitN && k < f.hitIds.length; k++) {
     const i = resolveEnemy(e, f.hitIds[k], -1);
     if (i < 0 || e.fearT[i] <= 0) continue;

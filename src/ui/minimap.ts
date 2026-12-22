@@ -4,6 +4,7 @@ import { SealRoute } from './sealRoute';
 // Object marks come from sim.poiViews() every redraw (no event bookkeeping) and use the same emblems as the HUD; each
 // visible mark has an invisible DOM hit target (`hitLayer`) so hovering it opens the shared tooltip for that object.
 import type { WorldData } from '../world/types';
+import type { RunMemo } from './runSave';
 import type { SimApi, PoiView } from '../sim/api';
 import type { TipContent } from './tooltip';
 import { setTip } from './tooltip';
@@ -104,6 +105,15 @@ export class Minimap {
   }
 
   revealPoi(id: number): void { this.revealed.add(id); }
+  /** 이어하기에 저장하는, 밝혀진 지도와 발견한 장소. */
+  get memo(): Pick<RunMemo, 'fog' | 'revealed'> { return { fog: this.fogBits.join(''), revealed: [...this.revealed] }; }
+  restore(memo: Pick<RunMemo, 'fog' | 'revealed'>): void {
+    const half = this.world ? (this.world.cells * this.world.cell) / 2 : 0;
+    for (let i = 0; i < memo.fog.length; i++) if (memo.fog[i] === '1') {
+      this.explore((i % this.fogN + .5) * EXPLORE_CELL - half, (Math.floor(i / this.fogN) + .5) * EXPLORE_CELL - half, EXPLORE_CELL / 2);
+    }
+    for (const id of memo.revealed) this.revealed.add(id);
+  }
   /** Reveal a disc of the map (echo tablets). */
   reveal(x: number, z: number, r: number): void { this.explore(x, z, r); }
   /** Fraction 0..1 of walkable land explored (presentation estimate). */

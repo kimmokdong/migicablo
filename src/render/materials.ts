@@ -1,10 +1,10 @@
 import * as THREE from 'three';
+import { assetUrl } from '../core/assetUrl';
 import { GU, FOG_GLSL, NOISE_GLSL, PLAYER_VIEW_GLSL, patchLights } from './globals';
 import { MINERAL_GLSL, RELIEF_GLSL } from './mineral';
 
 // ---------------------------------------------------------------------------------------------------------------
-// Tileable PBR texture sets (public/assets/textures/<set>_{albedo,normal,orm}.png). Missing files fall back to flat 1×1.
-const BASE = import.meta.env.BASE_URL;
+// Tileable PBR texture sets (public/assets/textures/<set>_{albedo,normal,orm}.webp). Missing files fall back to flat 1×1.
 const loader = new THREE.TextureLoader();
 const cache = new Map<string, THREE.Texture>();
 let anisotropy = 8;
@@ -27,13 +27,13 @@ export function tex(file: string, srgb: boolean, fallback: [number, number, numb
   t.anisotropy = anisotropy; t.needsUpdate = true;
   cache.set(file, t);
   texturesPending.push(new Promise<void>((res) => {
-    loader.load(`${BASE}assets/textures/${file}`, (loaded) => { t.image = loaded.image; t.needsUpdate = true; res(); }, undefined, () => { console.warn('[tex] missing', file); res(); });
+    loader.load(assetUrl(`textures/${file}`), (loaded) => { t.image = loaded.image; t.needsUpdate = true; res(); }, undefined, () => { console.warn('[tex] missing', file); res(); });
   }));
   return t;
 }
 export interface TexSet { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture; }
 export function texSet(name: string, fallbackAlbedo: [number, number, number] = [120, 112, 122]): TexSet {
-  return { albedo: tex(`${name}_albedo.png`, true, fallbackAlbedo), normal: tex(`${name}_normal.png`, false, [128, 128, 255]), orm: tex(`${name}_orm.png`, false, [255, 210, 0]) };
+  return { albedo: tex(`${name}_albedo.webp`, true, fallbackAlbedo), normal: tex(`${name}_normal.webp`, false, [128, 128, 255]), orm: tex(`${name}_orm.webp`, false, [255, 210, 0]) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -245,16 +245,16 @@ const FRAG_EMISSIVE = /* glsl */ `
 const FRAG_FOG = /* glsl */ `gl_FragColor.rgb = aaFog(gl_FragColor.rgb, vAAWorldPos);`;
 
 export function makeWorldMaterial(o: WorldMatOpts, field = false): THREE.MeshStandardMaterial {
-  const albedo = tex(o.albedo ?? `${o.set}_albedo.png`, true, [120, 112, 122]);
+  const albedo = tex(o.albedo ?? `${o.set}_albedo.webp`, true, [120, 112, 122]);
   const moss = (o.moss ?? 0) > 0;
   const m = new THREE.MeshStandardMaterial({
     color: 0xffffff, roughness: 1, metalness: o.metal ? (field ? 0.8 : 1) : 0, flatShading: !!o.flatShading, side: o.side ?? THREE.FrontSide,
     transparent: !!o.transparent, opacity: o.opacity ?? 1, envMapIntensity: 1,
   });
   const uniforms: Record<string, THREE.IUniform> = {
-    tAlbedo: { value: albedo }, tNormalT: { value: tex(`${o.set}_normal.png`, false, [128, 128, 255]) },
-    tOrm: { value: tex(`${o.set}_orm.png`, false, [255, 210, 0]) }, uRelief: { value: o.relief ?? 0 },
-    tMoss: { value: tex(field ? 'field_meadow.webp' : 'grass_albedo.png', true, [70, 86, 44]) },
+    tAlbedo: { value: albedo }, tNormalT: { value: tex(`${o.set}_normal.webp`, false, [128, 128, 255]) },
+    tOrm: { value: tex(`${o.set}_orm.webp`, false, [255, 210, 0]) }, uRelief: { value: o.relief ?? 0 },
+    tMoss: { value: tex(field ? 'field_meadow.webp' : 'grass_albedo.webp', true, [70, 86, 44]) },
     uTexScale: { value: o.scale ?? 1 / 3 }, uUvScale: { value: o.uvScale ?? 1 }, uTint: { value: new THREE.Color(o.tint ?? 0xffffff) },
     uRoughMul: { value: o.roughness ?? 1 }, uNormalStrength: { value: o.normalStrength ?? 1 }, uMoss: { value: o.moss ?? 0 }, uWear: { value: o.wear ?? 0.5 },
     uAO: { value: o.ao ?? 1 }, uMacro: { value: o.macro ?? 0.22 }, uEmissiveC: { value: new THREE.Color(o.emissive ?? 0x000000) },

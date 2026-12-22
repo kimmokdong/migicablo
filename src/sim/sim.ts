@@ -38,6 +38,7 @@ import * as statuses from './statuses';
 import { reactionReadyOn } from './reactions';
 import { spellMakesHeavy } from '../data/spells';
 import * as statRows from './statRows';
+import { restoreCtx, saveCtx } from './snapshot';
 import './hostile';            // registers hostile fx behaviours at module load (W2)
 
 
@@ -336,7 +337,11 @@ export class Sim implements SimApi {
     if (gx < 0 || gz < 0 || gx >= side || gz >= side) return;
     const gi = gz * side + gx;
     if (this.visited[gi]) return;
-    this.visited[gi] = 1;
+    this.reveal(gx, gz);
+  }
+  private reveal(gx: number, gz: number): void {
+    const ctx = this.ctx, w = ctx.world, n = w.cells, half = (n * w.cell) / 2;
+    this.visited[gz * Math.ceil((n * w.cell) / EXPLORE_STEP) + gx] = 1;
     const px = gx * EXPLORE_STEP - half, pz = gz * EXPLORE_STEP - half;
     const r = EXPLORE_R, r2 = r * r;
     const x0 = Math.max(0, Math.floor((px - r + half) / w.cell)), x1 = Math.min(n - 1, Math.floor((px + r + half) / w.cell));
@@ -352,6 +357,19 @@ export class Sim implements SimApi {
       }
     }
     ctx.stats.exploredPct = this.exploredCount / this.walkableCount;   // fraction 0..1
+  }
+
+  /** 진행 중인 전투를 저장한다. 같은 설정으로 만든 새 전투의 restore에 넘기면 그대로 이어진다. */
+  snapshot(): string { return saveCtx(this.ctx, { timeOffset: this.timeOffset, starters: this.starters, visited: this.visited }); }
+  restore(text: string): void {
+    const saved = restoreCtx(this.ctx, text);
+    this.timeOffset = saved.timeOffset;
+    this.starters = saved.starters;
+    // 밝혀진 지도는 방문한 지점에서 다시 계산한다.
+    this.explored.fill(0); this.visited.fill(0); this.exploredCount = 0;
+    const side = Math.sqrt(this.visited.length);
+    for (let i = 0; i < saved.visited.length; i++) if (saved.visited[i]) this.reveal(i % side, Math.floor(i / side));
+    this.refreshViews();
   }
 
   drainEvents(): SimEvent[] { return this.ctx.events.drain(); }

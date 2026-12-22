@@ -159,12 +159,12 @@ function terrainMaterial(world: WorldData): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   const T = (f: string, s: boolean, fb: [number, number, number]) => ({ value: tex(f, s, fb) });
   const uniforms: Record<string, THREE.IUniform> = {
-    tFlagA: T('flagstone_albedo.png', true, [118, 108, 116]), tFlagN: T('flagstone_normal.png', false, [128, 128, 255]), tFlagO: T('flagstone_orm.png', false, [255, 200, 0]), tFlagH: T('flagstone_height.png', false, [160, 160, 160]),
-    tCobA: T('cobble_albedo.png', true, [104, 96, 104]), tCobN: T('cobble_normal.png', false, [128, 128, 255]), tCobH: T('cobble_height.png', false, [160, 160, 160]),
-    tGrassA: T('field_meadow.webp', true, [74, 88, 46]), tGrassN: T('grass_normal.png', false, [128, 128, 255]),
+    tFlagA: T('flagstone_albedo.webp', true, [118, 108, 116]), tFlagN: T('flagstone_normal.webp', false, [128, 128, 255]), tFlagO: T('flagstone_orm.webp', false, [255, 200, 0]), tFlagH: T('flagstone_height.webp', false, [160, 160, 160]),
+    tCobA: T('cobble_albedo.webp', true, [104, 96, 104]), tCobN: T('cobble_normal.webp', false, [128, 128, 255]), tCobH: T('cobble_height.webp', false, [160, 160, 160]),
+    tGrassA: T('field_meadow.webp', true, [74, 88, 46]), tGrassN: T('grass_normal.webp', false, [128, 128, 255]),
     tPaving: T('sanctuary_paving.webp', true, [154, 144, 132]), uPlaza: { value: new THREE.Vector2(start?.x ?? 10000, start?.z ?? 10000) },
-    tDirtA: T('dirt_albedo.png', true, [92, 76, 64]),
-    tRockA: T('field_crag.webp', true, [96, 88, 98]), tRockN: T('rock_normal.png', false, [128, 128, 255]),
+    tDirtA: T('dirt_albedo.webp', true, [92, 76, 64]),
+    tRockA: T('field_crag.webp', true, [96, 88, 98]), tRockN: T('rock_normal.webp', false, [128, 128, 255]),
     uTime: GU.uTime, uWetness: GU.uWetness, uFrost: GU.uFrost, uEmissiveBoost: GU.uEmissiveBoost, uAmbientTint: GU.uAmbientTint,
     uFogColor: GU.uFogColor, uFogSun: GU.uFogSun, uFogParams: GU.uFogParams, uSunDir: GU.uSunDir,
   };

@@ -21,7 +21,7 @@ import { CAST, CHANNEL_OUT, fxSpec, spawnSpellFx, envelope, channelReleased, ste
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const DP = { x: 0, z: 0 };
 const SPREAD = 70 * Math.PI / 180, WIPE = 25 * Math.PI / 180;
-const MASKS = new WeakMap<FxRt, { sweep: number; m: Map<number, number>; last: Map<number, number> }>();
+type Masks = { sweep: number; m: Map<number, number>; last: Map<number, number> };
 const WATER: ('water')[] = ['water'];
 
 export const rainbowLens: SpellBehaviour = {
@@ -56,8 +56,7 @@ registerSpellFx('rainbowLens', (ctx, f) => {
   f.data[1] = wipe;
   rot(f.n[0], f.n[1], wipe, V); f.dx = V.x; f.dz = V.z;
   const sweep = Math.floor(f.age);
-  let mk = MASKS.get(f);
-  if (!mk) { mk = { sweep, m: new Map(), last: new Map() }; MASKS.set(f, mk); }
+  const mk = (f.memo ??= { sweep, m: new Map(), last: new Map() }) as Masks;
   if (mk.sweep !== sweep) { mk.sweep = sweep; mk.m.clear(); for (const [k, v] of mk.last) if (ctx.time - v > 1) mk.last.delete(k); }
   f.tickT -= ctx.dt;
   if (f.tickT > 0) return;

@@ -88,9 +88,12 @@ export class SaveStore {
 
   /** 게스트 원본은 그대로 남긴다. 그래픽, 키 설정은 기기별로 유지한다. */
   useAccount(uid: string): void {
+    const from = this.key + ':run', guestRun = this.readRun();
     this.key = NS + ':' + uid;
     if (storage()?.getItem(this.key)) this.load();
     else {
+      // 이 기기의 진행을 계정으로 옮길 때 진행 중인 모험도 함께 옮긴다.
+      if (guestRun && this.writeRun(guestRun)) storage()?.removeItem(from);
       this.data.dirty = this.meta.runs > 0 || !!this.meta.lastSeed || this.meta.shards > 0 ||
         !!this.meta.memoryGoal || Object.keys(this.codex.spells).length > 0;
       this.save();
@@ -106,6 +109,13 @@ export class SaveStore {
     this.restore({ ...progress, settings: this.settings, revision, dirty: false });
     this.save();
   }
+  /** 진행 중인 모험(runSave.ts). 진행 저장과 따로 두어 클라우드에 올리지 않는다. */
+  readRun(): string | null { return storage()?.getItem(this.key + ':run') ?? null; }
+  writeRun(text: string): boolean {
+    if (this.readOnly) return true;
+    try { const s = storage(); s?.setItem(this.key + ':run', text); return !!s; } catch { return false; }
+  }
+  clearRun(): void { if (!this.readOnly) storage()?.removeItem(this.key + ':run'); }
   /** Dev (spell gallery): keep every change in memory only, so a test run never touches the player's save. */
   readOnly = false;
   private save(): void {
@@ -145,7 +155,7 @@ export class SaveStore {
     if ((this.data.codex.spells[id] ?? 0) >= level) return;
     this.data.codex.spells[id] = level; this.save();
   }
-  reset(): void { this.data = { ...defaults(), revision: this.revision }; this.changed(); }
+  reset(): void { this.data = { ...defaults(), revision: this.revision }; this.clearRun(); this.changed(); }
   /** Replace all data (sandbox / tests). Not persisted unless `persist`. */
   inject(d: Partial<Pick<SaveFile, 'meta' | 'codex' | 'settings'>>, persist = false): void {
     if (d.meta) this.data.meta = { ...this.data.meta, ...d.meta };
