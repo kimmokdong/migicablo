@@ -35,6 +35,8 @@ export const stormDeluge: SpellBehaviour = {
     // 범위 증가에 맞춰 낙뢰를 분산 추가한다. 연쇄 거리는 고정해 주변 적의 습윤을 과소비하지 않는다.
     f.n[5] = Math.max(0, CAST.area - 1) * (p.bolts ?? 1);
     f.n[6] = (p.arcMax ?? 6) + CAST.chains;
+    // 확장 완성 시 웅덩이 중심은 기본 비구름 안에 두고 웅덩이 자체를 넓힌다.
+    f.n[8] = ctx.mods.rules.has('rainCore') ? CAST.area : 1;
     f.tickT = 0.3;
   },
 };
@@ -120,8 +122,9 @@ function torrent(ctx: SimCtx, f: FxRt): void {
   // 6 puddles on a ring, electrified (world reaction at the cell's depth)
   for (let k = 0; k < 6; k++) {
     const a = k * Math.PI / 3 + f.data[0];
-    const px = f.x + Math.sin(a) * f.radius * 0.6, pz = f.z + Math.cos(a) * f.radius * 0.6;
-    spawnPuddle(ctx, px, pz, 1.5, 8);
+    const d = f.radius * 0.6 / f.n[8];
+    const px = f.x + Math.sin(a) * d, pz = f.z + Math.cos(a) * d;
+    spawnPuddle(ctx, px, pz, 1.5 * Math.sqrt(f.n[8]), 8);
     worldReaction(ctx, px, pz, 0.5, 'lightning', f.depth);
   }
 }
@@ -140,9 +143,9 @@ registerSpellFx('stormDeluge', (ctx, f) => {
     f.n[2] -= dt;
     if (f.n[2] <= 0) {
       f.n[2] += p.puddleEvery;
-      const a = ctx.rng.combat.next() * Math.PI * 2, d = Math.sqrt(ctx.rng.combat.next()) * f.radius * 0.85;
+      const a = ctx.rng.combat.next() * Math.PI * 2, d = Math.sqrt(ctx.rng.combat.next()) * f.radius * 0.85 / f.n[8];
       const px = f.x + Math.sin(a) * d, pz = f.z + Math.cos(a) * d;
-      if (walkAt(ctx.world, px, pz) === Walk.Open) spawnPuddle(ctx, px, pz, p.puddleR ?? 1.5, p.puddleLife ?? 6);
+      if (walkAt(ctx.world, px, pz) === Walk.Open) spawnPuddle(ctx, px, pz, (p.puddleR ?? 1.5) * Math.sqrt(f.n[8]), p.puddleLife ?? 6);
     }
   }
   // F3 torrent in the last second

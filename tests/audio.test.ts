@@ -87,6 +87,41 @@ test('서장을 멈추거나 건너뛰면 다음 음이 나오지 않고 이전 
   assert.equal(starts.length, 3);
 });
 
+test('서장 섬광에 맞춰 낙뢰를 한 번 울리고, 일시정지 후에는 붕괴음의 남은 부분만 이어 듣는다', () => {
+  const { audio, engine } = setup();
+  const starts: { time: number; offset: number; buffer: AudioBuffer }[] = [];
+  const stops: number[] = [];
+  const ctx = {
+    state: 'running', currentTime: 10,
+    createGain: () => ({ gain: { setTargetAtTime() {} }, connect() { return this; } }),
+    createBufferSource: () => ({
+      context: ctx, playbackRate: {}, buffer: null as AudioBuffer | null, connect() {},
+      start(time: number, offset: number) { starts.push({ time, offset, buffer: this.buffer! }); },
+      stop(time: number) { stops.push(time); },
+    }),
+  };
+  Object.assign(engine, { ctx });
+  // 전용 FLAC을 받지 못한 환경에서도 합성 낙뢰가 같은 위치에서 재생된다.
+  for (const cue of SCORE.ruins) audio.lib.get(cue.id)!.buffers = [{ duration: 3.2 } as AudioBuffer];
+  const thunder = audio.lib.get('sig.thunderstorm.strike')!.buffers![0];
+  const score = new PrologueScore(audio);
+  score.update('ruins', 1.1);
+  assert.equal(starts.length, 0);
+  score.update('ruins', 1.3);
+  score.update('ruins', 1.35);
+  assert.deepEqual(starts, [{ time: 10.05, offset: 0, buffer: thunder }]);
+  score.update('ruins', 2.6, true);
+  assert.equal(stops.length, 1);
+  score.update('ruins', 2.6);
+  assert.equal(starts.length, 2);
+  assert.equal(starts[1].buffer, thunder);
+  assert.equal(starts[1].offset, 1.25);
+  score.update('ruins', 5.8, true);
+  score.update('ruins', 5.8);
+  assert.equal(starts.length, 2);
+  score.update();
+});
+
 test('플레이어 보호막으로 전부 막은 타격만 전용음을 내고 별도 저음은 겹치지 않는다', () => {
   const { audio, drain } = setup();
   const hit = { t: 'playerHit', x: 0, z: 0, amount: 24 } as const;

@@ -1,4 +1,3 @@
-import { botInput, createBot } from '../tools/sim/bots';
 // Interactable objects (2026-12-11, docs/FX_CONTRACT.md §9.4): a seal starts only on a deliberate interact within
 // sealStartRadius (no auto-start by walking onto it); pause / resume keep progress and emit explicit events; poiViews()
 // mirrors the internal POI state at every step and never changes the sim.
@@ -15,10 +14,54 @@ import { MutationFlag } from '../src/data/defs';
 import { EnemyState } from '../src/sim/api';
 import { ELEMENT_IDS } from '../src/data/elements';
 import { PS_CHANNEL, PS_DONE, PS_IDLE, PS_PAUSED } from '../src/sim/pois';
+import { grantPassive, grantRelic } from '../src/sim/mods';
+import { updatePickups } from '../src/sim/pickups';
+import { hitEnemy } from '../src/sim/combat';
+import { chainReset, chainStrike } from '../src/sim/spells/common';
+import { rebuildGrid } from '../src/sim/spatial';
+import { botInput, createBot } from '../tools/sim/bots';
 
 function mk(seed: string): Sim {
   return createSim({ seed, characterId: 'emberPilgrim', difficulty: 0, world: makeArenaWorld(seed), dev: { noSpawn: true, invincible: true } });
 }
+
+test('난이도별 적 체력은 3~8분에 올라가며 이전에 나온 적의 체력은 그대로다', () => {
+  const seed = 'difficulty-curve';
+  const sims = ([0, 1, 2] as const).map(difficulty =>
+    createSim({ seed, difficulty, characterId: 'emberPilgrim', world: makeArenaWorld(seed), dev: { noSpawn: true } }));
+  assert.deepEqual(sims.map(s => s.sealsRequired), [3, 3, 4]);
+  assert.deepEqual(DIRECTOR.difficulties.map(d => d.bossInterval), [1.3, 0.92, 0.85]);
+  for (const [minute, trial, collapse] of [[0, 1.5, 2], [3, 1.5, 2], [5.5, 1.6, 2.275], [8, 1.7, 2.55], [15, 1.7, 2.55]]) {
+    const hp = sims.map(sim => {
+      sim.dev.setTime(minute * 60);
+      const e = sim.ctx.enemies, first = e.maxHp[0];
+      sim.dev.spawnEnemy('sentinel', 1, 1);
+      if (minute > 0) assert.equal(e.maxHp[0], first);
+      return e.maxHp[e.count - 1];
+    });
+    assert.ok(Math.abs(hp[1] / hp[0] - trial) < 1e-5);
+    assert.ok(Math.abs(hp[2] / hp[0] - collapse) < 1e-5);
+  }
+});
+
+test('필드 무리는 5분까지 같은 목표 수를 쓰고 10분에 난이도별 목표 수에서 충원을 멈춘다', () => {
+  const seed = 'difficulty-packs';
+  for (const difficulty of [0, 1, 2] as const) {
+    for (const [minute, target] of [[5, 27], [10, [32, 36, 39][difficulty]]]) {
+      for (const count of [target - 1, target]) {
+        const sim = createSim({ seed, difficulty, characterId: 'emberPilgrim', world: makeArenaWorld(seed) });
+        const { ctx } = sim, d = ctx.director;
+        ctx.time = minute * 60;
+        d.nextWave = d.nextElite = Infinity;
+        d.wardenIndex = DIRECTOR.wardenAt.length;
+        d.surgeIndex = DIRECTOR.surges.length;
+        for (let i = 0; i < count; i++) sim.dev.spawnEnemy('sentinel', 1, 1);
+        updateDirector(ctx);
+        assert.equal(ctx.enemies.count > count, count < target, `난이도 ${difficulty} · ${minute}분 · ${count}마리`);
+      }
+    }
+  }
+});
 
 test('공세는 30초 전에 한 번 예고하고 정기 웨이브를 대체한다. 보스전에는 공세와 붕괴가 없다', () => {
   for (const bossActive of [false, true]) {
@@ -365,6 +408,89 @@ test('석판과 공명 수정은 지나쳐도 남으며 상호작용 한 번으�
   step(sim, input(true), 1);
   assert.equal(ctx.progress.resonanceBoostT, OBJECTIVES.resonanceSeconds);
   assert.equal(sim.poiViews()[b].state, 'used');
+});
+
+test('석판·수정은 초반 보상을 보장하고 한 레벨 비용에 비례한 결정을 한 번만 지급한다', () => {
+  for (const kind of ['tablet', 'resCrystal'] as const) {
+    for (const level of [1, 10, 20, 35]) {
+      const sim = mk(kind + level), { ctx } = sim, p = ctx.player;
+      const k = ctx.world.pois.findIndex(o => o.kind === kind);
+      sim.dev.setLevel(level);
+      place(sim, k, 2);
+      const expected = kind === 'tablet' ? Math.max(12, Math.round(p.xpNext * .4)) : Math.max(22, Math.round(p.xpNext * .3));
+      assert.equal(sim.poiViews()[k].xpReward, expected);
+      const cost = p.xpNext;
+      p.xp = cost - 1;
+      const ev = step(sim, input(true), 1);
+      assert.ok(ev.some(e => e.t === 'announce' && e.params?.xp === expected));
+      assert.equal(sim.poiViews()[k].xpReward, undefined);
+      assert.equal(ctx.pickups.count, 4);
+      assert.ok(ctx.pickups.attract.slice(0,4).every(x => x > 0));
+      step(sim, input(true), 60);
+      assert.equal(p.level, level + 1);
+      assert.equal(p.xp, expected - 1);
+      assert.equal(ctx.pickups.count, 0);
+    }
+  }
+});
+
+test('탐험 보상은 난이도·연구·각인·유물 배율을 한 번 적용하고 결정 한도가 차도 사라지지 않는다', () => {
+  for (const difficulty of [0, 1, 2] as const) {
+    const seed = 'tablet-bonus' + difficulty;
+    const sim = createSim({ seed, difficulty, world: makeArenaWorld(seed), characterId: 'emberPilgrim',
+      research: { experience: 3 }, dev: { noSpawn: true } });
+    const { ctx } = sim, k = ctx.world.pois.findIndex(o => o.kind === 'tablet');
+    sim.dev.setLevel(20);
+    place(sim, k, 1);
+    grantPassive(ctx, 'lodestone');
+    grantRelic(ctx, 'pilgrimLantern');
+    const expected = 1120 * [1, 1.3, 1.55][difficulty] * (1 + .15 + .12 + .12);
+    assert.ok(Math.abs(sim.poiViews()[k].xpReward! - expected) < 1e-8);
+    ctx.pickups.capacity = 2;
+    sim.step(input(true));
+    for (let i = 0; i < 60; i++) updatePickups(ctx);
+    assert.ok(Math.abs(ctx.player.xp - expected) < 1e-8);
+  }
+});
+
+test('공명 수정 강화 중 번개가 한 번 더 옮겨 가고 빛의 처치 굴절광 피해가 두 배가 된다', () => {
+  function measure(resonance: 'lightning' | 'light', boost: number) {
+    const seed = 'res-' + resonance;
+    const sim = createSim({ seed, characterId: 'emberPilgrim', difficulty: 0,
+      world: makeArenaWorld(seed, { environment: { resonance, weather: 'clear' } }), dev: { noSpawn: true } });
+    const { ctx } = sim, e = ctx.enemies, p = ctx.player;
+    const spellId = resonance === 'lightning' ? 'chainLightning' : 'prismRay';
+    sim.dev.setSlot(0, spellId, 1);
+    ctx.progress.resonanceBoostT = boost;
+    for (let i = 0; i < 3; i++) {
+      sim.dev.spawnEnemy('shardling', p.x, p.z + 3 + i * 2, { ward: 0, innate: 0 });
+      e.state[i] = EnemyState.Alive;
+      e.hp[i] = e.maxHp[i] = 100;
+    }
+    rebuildGrid(ctx);
+    if (resonance === 'lightning') {
+      chainReset();
+      return chainStrike(ctx, 0, { spellId, elements: ['lightning'], amount: 1, slot: 0, noCrit: true },
+        { kind: spellId, elements: ['lightning'], jumps: 1, jumpR: 5, falloff: .9, fork: 0, fromX: p.x, fromY: 1, fromZ: p.z });
+    }
+    hitEnemy(ctx, 0, { spellId, elements: ['light'], amount: 2000, slot: 0, noCrit: true });
+    return 100 - e.hp[1];
+  }
+  assert.equal(measure('lightning', 0), 2);
+  assert.equal(measure('lightning', 20), 3);
+  const base = measure('light', 0);
+  assert.ok(base > 0 && Math.abs(measure('light', 20) - 2 * base) < .001);
+});
+
+test('보스전에도 공명 수정 강화가 만료된다', () => {
+  const sim = mk('crystal-boss');
+  place(sim, sim.ctx.world.pois.findIndex(o => o.kind === 'resCrystal'), 1);
+  step(sim, input(true), 1);
+  assert.equal(sim.ctx.progress.resonanceBoostT, OBJECTIVES.resonanceSeconds);
+  sim.dev.triggerBoss(sim.player.x + 9, sim.player.z);
+  step(sim, input(), 60 * OBJECTIVES.resonanceSeconds + 1);
+  assert.ok(sim.bossActive);
+  assert.equal(sim.ctx.progress.resonanceBoostT, 0);
 });
 
 function guarded(kind: 'guardedChest' | 'altar' | 'crucible' | 'cursedAltar') {

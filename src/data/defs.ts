@@ -132,7 +132,7 @@ export type ModPatch = Partial<ModValues> & { elemDamage?: Partial<Record<Elemen
 
 export interface PassiveDef {
   id: string; nameKo: string; i18n: string;
-  maxLevel: number;                    // 3
+  maxLevel: number;                    // levels.length
   levels: ModPatch[];                  // cumulative patch AT each level (index 0 = Lv1), not deltas
   levelLines: string[][];
   tags?: string[];

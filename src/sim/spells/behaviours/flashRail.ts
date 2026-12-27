@@ -49,6 +49,10 @@ export const flashRail: SpellBehaviour = {
       }
       dirs.push([bx, bz]);
     }
+    for (let i = 0; i < CAST.extra; i++) {
+      rot(t.dx, t.dz, CAST.side * (i % 2 ? -1 : 1) * (0.19 + Math.floor(i / 2) * 0.15), V);
+      dirs.push([V.x, V.z]);
+    }
     for (const [dx, dz] of dirs) {
       const f = spawnSpellFx(ctx, slot, { kind: 'flashRail', x: pl.x + dx * 0.6, y: 1, z: pl.z + dz * 0.6, dx, dz, length: len, radius: w / 2, life: charge + 0.25, dmg: p.dmg, phase: 0 });
       if (f) f.n[0] = charge;

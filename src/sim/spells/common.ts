@@ -4,14 +4,15 @@ import type { Mods, SimCtx, SpellSlotRt } from '../ctx';
 import type { SpellDef, SpellLevel } from '../../data/defs';
 import type { ElementId } from '../../data/elements';
 import { SPELLS } from '../../data/spells';
-import { shotCount, pierces, jumps } from '../../data/spellTraits';
+import { RESONANCE } from '../../data/environment';
+import { isProjectile, shotCount, pierces, jumps } from '../../data/spellTraits';
 import { EnemyState } from '../api';
 import { MutationFlag } from '../../data/defs';
 import { fxCanHit, registerFx, type FxRt, type FxSpawn, type FxUpdater } from '../fx';
 import { groundY } from '../worldQuery';
 import { hitEnemy, chainFalloff, type HitSpec } from '../combat';
 import { REACT_OUT } from '../reactions';
-import { weatherAdd } from '../environment';
+import { resonanceFactor, weatherAdd } from '../environment';
 import { queryCapsule, queryCircle, queryRing } from '../spatial';
 
 /** Acquired target of a cast. Behaviours must copy what they need (the object is reused). */
@@ -68,13 +69,20 @@ export function castScalars(m: Mods | null | undefined, out: { area: number; dur
   out.speed = 1 + (m ? m.projSpeed : 0);
 }
 
-export function beginCast(ctx: SimCtx, slotIdx: number, slot: SpellSlotRt, range: number): void {
+export function beginCast(ctx: SimCtx, slotIdx: number, slot: SpellSlotRt, range: number, steering = false): void {
   CAST.slotIdx = slotIdx; CAST.def = slot.def; CAST.range = range;
   castScalars(ctx.mods, CAST);
   const p = slot.def.levels[slot.level - 1];
   const base = shotCount(slot.id, p);
   CAST.baseShots = base; CAST.nextShot = 0;
   CAST.thickness = 1 + ctx.mods.projectileWidth;
+  // 집중형 조준 갱신은 새 시전이 아니다. 발사 수 이월과 일제 사격 기록을 건드리지 않는다.
+  if (steering) {
+    CAST.baseShots = CAST.extra = CAST.chains = CAST.pierce = 0;
+    CAST.volley = undefined;
+    CAST.speed = 1;
+    return;
+  }
   const rem = slot.remainder ??= { shots: 0, pierce: 0, jumps: 0, side: 1 };
   rem.shots += base * CAST.extra; rem.pierce += pierces(slot.id, p) * CAST.pierce; rem.jumps += jumps(slot.id, p) * CAST.chains;
   CAST.extra = Math.floor(rem.shots); rem.shots -= CAST.extra;
@@ -83,7 +91,7 @@ export function beginCast(ctx: SimCtx, slotIdx: number, slot: SpellSlotRt, range
   CAST.side = rem.side;
   if (CAST.extra % 2) rem.side *= -1;
   CAST.volley = CAST.extra ? new Set<number>() : undefined;
-  if (!base) CAST.speed = 1;
+  if (!isProjectile(slot.id)) CAST.speed = 1;
 }
 
 /** Deterministic visual seed (no RNG stream consumption). */
@@ -127,7 +135,9 @@ export function spawnSpellFx(ctx: SimCtx, slot: SpellSlotRt, s: FxSpawn): FxRt |
   s.spellId ??= slot.id; s.elements ??= slot.def.elements; s.level ??= slot.level; s.tier ??= slot.def.tier;
   s.owner ??= CAST.slotIdx; s.ownerId ??= slot.id; s.params ??= slot.def.levels[slot.level - 1];
   const f = finishSpawn(ctx, ctx.fx.spawn(visSeed(ctx), s), s.y ?? 0);
-  if (f && CAST.baseShots && CAST.nextShot < CAST.baseShots + CAST.extra && CAST.def === slot.def) {
+  // 광선의 프리즘 노드나 물결의 지형 효과는 한 발로 소비하지 않는다.
+  if (f && CAST.baseShots && CAST.nextShot < CAST.baseShots + CAST.extra && CAST.def === slot.def &&
+      (isProjectile(slot.id) || s.kind === 'prismRay' || s.kind === 'flashRail')) {
     f.thickness = CAST.thickness;
     if (s.kind !== 'fireball' && s.kind !== 'fireballGreat') f.radius *= CAST.thickness;
     f.volley = CAST.volley;
@@ -145,6 +155,24 @@ export function spawnChildFx(ctx: SimCtx, parent: FxRt, s: FxSpawn): FxRt | null
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// 파동은 원래 시전 위치에서 0.35초 간격으로 추가 전선을 만든다. 주력 파동의 n[11..12]에만 저장한다.
+export function queueWaves(f: FxRt): void {
+  f.n[11] = CAST.extra;
+  f.n[12] = 0.35;
+  f.volley = CAST.volley;
+}
+export function waveDue(f: FxRt): boolean {
+  if (f.n[11] <= 0 || f.age < f.n[12]) return false;
+  f.n[11]--;
+  f.n[12] += 0.35;
+  return true;
+}
+export function spawnExtraWave(ctx: SimCtx, f: FxRt, s: FxSpawn): FxRt | null {
+  const wave = spawnChildFx(ctx, f, { ...s, splitPower: 0.65 });
+  if (wave) wave.volley = f.volley;
+  return wave;
+}
+
 // HitSpec reuse
 
 export const H: HitSpec = { amount: 0, elements: ['fire'], spellId: '', slot: -1 };
@@ -274,7 +302,8 @@ export function chainStrike(ctx: SimCtx, first: number, spec: HitSpec, o: ChainO
   const falloff = chainFalloff(ctx, o.falloff);
   const jumpR = Math.max(1, o.jumpR + weatherAdd(ctx, 'chainRangeAdd'));
   const cap = o.jumps + 6;
-  let cur = first; let jumps = o.jumps + weatherAdd(ctx, 'chainJumpsAdd'); let hits = 0; let amt = base;
+  const extra = o.elements.includes('lightning') && resonanceFactor(ctx, 'lightning') >= 2 ? RESONANCE.lightning.boostedJumps : 0;
+  let cur = first; let jumps = o.jumps + weatherAdd(ctx, 'chainJumpsAdd') + extra; let hits = 0; let amt = base;
   let restrikes = 0;
   const wasChain = spec.chain;
   for (let j = 0; j <= jumps && cur >= 0; j++) {

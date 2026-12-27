@@ -13,6 +13,7 @@ import { MutationFlag, type SpellDef } from '../data/defs';
 import { elementMultiplier, CONDUCTIVE_CHAIN_FLAG } from '../data/enemies';
 import { REACTIONS, COMBAT, REACTION_PARAMS, STATUS, type ExtStatusId } from '../data/reactions';
 import { RESONANCE } from '../data/environment';
+import { chainMasteryBonus } from '../data/spellTraits';
 import { SPELLS, CAST_PROFILES, MANA } from '../data/spells';
 import { EnemyState, HitFlag } from './api';
 import { EF } from './enemyStore';
@@ -212,7 +213,7 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   }
   // ---- reaction check against PRE-hit statuses (modifier reactions scale this hit)
   const rk = pickReaction(ctx, i, spec, spec.amount);
-  const reactionMul = reactionHitMul(ctx, rk);
+  const reactionMul = reactionHitMul(ctx, rk, boss);
   spellMul *= reactionMul;
   if(ctx.boss?.strike?.exposed && e.id[i]===ctx.boss.enemyId) spellMul*=1.35;
   const floating = ((flagsE & EF.Floating) !== 0 && (flagsE & EF.Boss) === 0) || e.airT[i] > 0;   // fifth pass: the Calamity is not 'floating' for ground-only damage (hovers())
@@ -221,10 +222,15 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
   const repeat = spec.bonusShot && spec.volley?.has(e.id[i]);
   spec.volley?.add(e.id[i]);
   // 탑·잔불·빙판 등 주 피해를 복제하지 않는 마법은 중첩 직격의 감쇠를 완화한다.
-  const residual = spec.spellId === 'crystalConductor' || spec.spellId === 'rimeSkimmer' ? 0.52 : spec.spellId === 'fireball' ? 0.38 : 0.28;
+  const id = spec.spellId;
+  const residual = id === 'crystalConductor' || id === 'rimeSkimmer' || id === 'tidalWave' ||
+    id === 'greatTsunami' || id === 'frozenTide' ? 0.52 : id === 'fireball' ? 0.38 : 0.28;
   ARGS.amount = spec.amount * (repeat ? residual / 0.65 : 1);
   ARGS.partMul = PART_VIEW[np - 1]; ARGS.partBonus = BONUS_VIEW[np - 1]; ARGS.partSplit = SPLIT_VIEW[np - 1];
   ARGS.damageMod = mods ? mods.damage : 0;
+  if (spec.spellId && !spec.world && !spec.reaction && mods?.rules.has('chainMastery')) {
+    ARGS.damageMod += chainMasteryBonus(spec.spellId);
+  }
   ARGS.statusMul = 1 + vulnerability(e, i); ARGS.envMul = phase; ARGS.spellMul = spellMul;
   ARGS.groundOnly = !!spec.groundOnly && rk !== R.crushingSpire; ARGS.floating = floating;
   ARGS.grounded = isGrounded(e, i);
@@ -346,7 +352,8 @@ export function hitEnemy(ctx: SimCtx, i: number, spec: HitSpec): number {
     // combat v3: remember the priming hit (REACTION_SCALE: a later reaction uses the stronger of primer and trigger)
     if ((spec.status || spec.status2) && !spec.reaction && !spec.dot && !spec.world && spec.spellId && dmg > 0) {
       const ph = (e as unknown as { primeHit?: Float32Array }).primeHit;
-      if (ph) ph[i] = dmg;
+      // 다음 반응의 기준 타격에 이번 반응의 증폭분을 다시 넣지 않는다.
+      if (ph) ph[i] = dmg / reactionMul;
     }
     if (spec.status2 && !(noBurn && spec.status2 === 'burn')) applyHitStatus(ctx, i, spec.status2, spec.status2Power, spec.status2Dur, depth);
     if (!spec.dot) {
@@ -429,9 +436,10 @@ function ionChain(ctx: SimCtx, i: number, src: HitSpec, dmg: number, depth: numb
 export function conductiveBonus(ctx: SimCtx, i: number): number {
   return (ctx.enemies.mutation[i] & CONDUCTIVE_CHAIN_FLAG) !== 0 ? 1 : 0;
 }
-/** Lightning resonance: chains keep full damage. */
+/** 번개 원소 공명은 감쇠를 없애고, 각인만 완성했을 때는 감소폭을 절반으로 줄인다. */
 export function chainFalloff(ctx: SimCtx, falloff: number): number {
-  return resonanceFactor(ctx, 'lightning') > 0 && RESONANCE.lightning.noFalloff ? 1 : falloff;
+  if (resonanceFactor(ctx, 'lightning') > 0 && RESONANCE.lightning.noFalloff) return 1;
+  return ctx.mods?.rules.has('chainMastery') ? (1 + falloff) / 2 : falloff;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

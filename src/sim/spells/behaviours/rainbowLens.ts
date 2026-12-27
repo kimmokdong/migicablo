@@ -13,6 +13,7 @@
 //   count, data[3 + 4k .. 6 + 4k] = secondary ray k x0,z0,x1,z1 (≤ 4). Burst 'dazzle' (r0.8 at a dazzled enemy).
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
+import { lensRayPosition } from '../../../data/spellTraits';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { statusColumns } from '../../statuses';
 import { densestPoint, queryCapsule } from '../../spatial';
@@ -31,7 +32,9 @@ export const rainbowLens: SpellBehaviour = {
     const reach = (p.reach ?? 16) * (ctx.env?.weather === 'fog' ? 0.7 : 1) * CAST.area;
     const f = spawnSpellFx(ctx, slot, { kind: 'rainbowLens', x: pl.x + t.dx * 1.5, y: 1.2, z: pl.z + t.dz * 1.5, dx: t.dx, dz: t.dz, radius: SPREAD / 2, length: reach, life: Infinity, dmg: p.dmg, phase: 1 });
     if (!f) return;
-    f.data[0] = (p.rays ?? 7) + (ctx.env?.weather === 'rain' ? 2 : 0);
+    f.data[19] = (p.rays ?? 7) + (ctx.env?.weather === 'rain' ? 2 : 0);
+    f.data[0] = f.data[19] + CAST.extra;
+    f.volley = CAST.volley;
     f.n[0] = t.dx; f.n[1] = t.dz; f.tickT = 0;
     steered(ctx, f);
     CHANNEL_OUT.push(f);
@@ -62,11 +65,12 @@ registerSpellFx('rainbowLens', (ctx, f) => {
   if (f.tickT > 0) return;
   f.tickT += 0.1;
   const e = statusColumns(ctx.enemies);
-  const rays = f.data[0];
+  const rays = f.data[0], base = f.data[19];
+  f.volley?.clear();
   const amt = f.dmg * (ctx.world.environment?.timeOfDay === 'noon' ? 1.2 : 1);
   let sec = 0;
   for (let r = 0; r < rays; r++) {
-    const a = rays === 1 ? 0 : (r / (rays - 1) - 0.5) * SPREAD;
+    const a = (lensRayPosition(r, base) - 0.5) * SPREAD;
     rot(f.dx, f.dz, a, V);
     const x1 = f.x + V.x * f.length, z1 = f.z + V.z * f.length;
     const n = queryCapsule(ctx, f.x, f.z, x1, z1, 0.35, Q);
@@ -75,10 +79,11 @@ registerSpellFx('rainbowLens', (ctx, f) => {
       if (e.state[i] !== EnemyState.Alive) continue;
       const bits = (mk.m.get(e.id[i]) ?? 0) | (1 << r);
       mk.m.set(e.id[i], bits);
-      const key = e.id[i] * 16 + r;
+      const key = e.id[i] * 32 + r;
       if (ctx.time - (mk.last.get(key) ?? -9) < 0.33) continue;
       mk.last.set(key, ctx.time);
       Object.assign(S, fxSpec(f, amt));
+      if (r >= base) { S.amount *= 0.65; S.bonusShot = true; }
       S.noCrit = true; S.originX = f.x; S.originZ = f.z;
       if (r % 2 === 0) { S.status = 'wet'; S.statusPower = 1; S.statusDur = 2; } else S.purge = true;
       hitEnemy(ctx, i, S);
@@ -89,7 +94,7 @@ registerSpellFx('rainbowLens', (ctx, f) => {
       }
     }
     // F3 secondary rays from puddles
-    if (p?.refract && sec < 4) for (const o of ctx.env.objs) {
+    if (r < base && p?.refract && sec < 4) for (const o of ctx.env.objs) {
       if (sec >= 4 || !o.alive || o.kind !== 'puddle') continue;
       const t = (o.x - f.x) * V.x + (o.z - f.z) * V.z;
       if (t < 0 || t > f.length) continue;
@@ -101,7 +106,7 @@ registerSpellFx('rainbowLens', (ctx, f) => {
       const m = queryCapsule(ctx, px, pz, ex, ez, 0.35, Q);
       Object.assign(S, fxSpec(f, amt));
       S.noCrit = true; S.elements = WATER; S.split = undefined; S.status = 'wet'; S.statusPower = 1; S.statusDur = 2;
-      for (let j = 0; j < m; j++) { const key = e.id[Q[j]] * 16 + 15; if (e.state[Q[j]] === EnemyState.Alive && ctx.time - (mk.last.get(key) ?? -9) >= 0.33) { mk.last.set(key, ctx.time); hitEnemy(ctx, Q[j], S); } }
+      for (let j = 0; j < m; j++) { const key = e.id[Q[j]] * 32 + 31; if (e.state[Q[j]] === EnemyState.Alive && ctx.time - (mk.last.get(key) ?? -9) >= 0.33) { mk.last.set(key, ctx.time); hitEnemy(ctx, Q[j], S); } }
     }
   }
   f.data[2] = sec;

@@ -22,7 +22,7 @@ import { applyStatus, statusColumns } from '../../statuses';
 import { queryCircle, queryCone } from '../../spatial';
 import { fxCanHit } from '../../fx';
 import { worldReaction } from '../../environment';
-import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, Q, Q2, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, queueWaves, waveDue, spawnExtraWave, fxSpec, spawnSpellFx, spawnChildFx, envelope, Q, Q2, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
 const S: HitSpec = { amount: 0, elements: [], spellId: '', slot: -1 };
 const QS = new Int32Array(1024);
@@ -37,8 +37,9 @@ export const frozenTide: SpellBehaviour = {
     const sheet = spawnSpellFx(ctx, slot, { kind: 'iceSheet', x: pl.x, y: 0.03, z: pl.z, dx: t.dx, dz: t.dz, radius: reach, length: half, life: life + 0.8, dmg: p.coll ?? 20, hitEvery: 0.5, phase: 0 });
     if (!sheet) return;
     sheet.n[0] = 0;
+    queueWaves(sheet);
     const wave = spawnChildFx(ctx, sheet, { kind: 'frozenWave', x: pl.x, y: 0.3, z: pl.z, dx: t.dx, dz: t.dz, radius: 0.5, length: half, life: 0.8, dmg: p.dmg, hitEvery: 0, phase: 1 });
-    if (wave) wave.n[0] = reach;
+    if (wave) { wave.n[0] = reach; wave.volley = sheet.volley; }
   },
 };
 
@@ -66,6 +67,11 @@ registerSpellFx('frozenWave', (ctx, f) => {
 registerSpellFx('iceSheet', (ctx, f) => {
   const p = f.params;
   f.power = envelope(f.age, f.life, 0.6, 0.5);
+  if (waveDue(f)) {
+    const wave = spawnExtraWave(ctx, f, { kind: 'frozenWave', x: f.x, y: 0.3, z: f.z, dx: f.dx, dz: f.dz,
+      radius: 0.5, length: Math.min(Math.PI / 2, f.length * 1.25), life: 0.8, dmg: p!.dmg, hitEvery: 0, phase: 1 });
+    if (wave) wave.n[0] = f.radius;
+  }
   if (f.age < 0.6) return;                // freezes behind the wave
   f.phase = 1;
   const e = statusColumns(ctx.enemies);

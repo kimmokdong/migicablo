@@ -336,6 +336,7 @@ export interface PoiView {
   /** 호환용. 모든 탐험 지점은 상호작용 입력이 필요하므로 항상 0. */
   autoRadius: number;
   guardsLeft?: number;                 // 아직 등장하지 못한 수호자까지 포함
+  xpReward?: number;                   // 지금 사용하면 얻는 경험치 (난이도·획득 보너스 포함)
   ringRadius: number;                  // seal channel ring (9 m), else 0
   progress: number;                    // 0..1 (seal channel; done = 1), else 0 (1 once used)
   secondsLeft: number;                 // seal: channel seconds still needed; else 0

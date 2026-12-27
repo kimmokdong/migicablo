@@ -1,7 +1,5 @@
 import { initialAutoSlots, MAX_AUTO_SLOTS } from './balance';
-// [W4] Passives: 5 slots, Lv1–3 (autoCast: Lv1–2). `levels[i]` is the CUMULATIVE patch at level i+1 (not a delta).
-// Lv3 rule flags (reactionCatalyst 'wideReactions', lodestone 'levelVacuum') are documented with their consumers in
-// the relics.ts header. levelLines[i] = i18n keys describing level i+1 (`passive.<id>.lv<n>`).
+// 각인마다 단계 수가 다르다. levels[i]는 i+1단계의 누적 수치, 실제 상한은 passiveCap으로 확인한다.
 import type { ModPatch, PassiveDef } from './defs';
 
 export const MAX_PASSIVE_SLOTS = 5;
@@ -15,16 +13,21 @@ export const PASSIVES: Record<string, PassiveDef> = {
   arcaneHaste: passive('arcaneHaste', '마력 가속', [
     { cooldown: 0.08, manaCost: 0.06 }, { cooldown: 0.16, manaCost: 0.12 }, { cooldown: 0.24, manaCost: 0.18 },
   ]),
-  expansion: passive('expansion', '확장 술식', [{ area: 0.12 }, { area: 0.24 }, { area: 0.38 }]),
+  expansion: passive('expansion', '확장 술식', [
+    { area: 0.12 }, { area: 0.24 }, { area: 0.6, rules: ['rainCore'] },
+  ]),
   persistence: passive('persistence', '지속의 인장', [
-    { duration: 0.1, statusDuration: 0.08 }, { duration: 0.2, statusDuration: 0.16 }, { duration: 0.32, statusDuration: 0.26 },
+    { duration: 0.1, statusDuration: 0.08 }, { duration: 0.2, statusDuration: 0.16 },
+    { duration: 0.7, statusDuration: 0.5, statusPotency: 0.2, rules: ['lastingMudlings'] },
   ]),
   multicast: passive('multicast', '분열 술식', [
     { projectiles: 0.25, projectileWidth: 0.1 }, { projectiles: 0.5, projectileWidth: 0.2 }, { projectiles: 0.75, projectileWidth: 0.3 },
+    { projectiles: 1, projectileWidth: 0.4 },
   ]),
   amplifier: passive('amplifier', '원소 증폭', [{ damage: 0.1 }, { damage: 0.22 }, { damage: 0.36 }]),
   resonantChain: passive('resonantChain', '연쇄 공명', [
-    { damage: 0.05, chains: 0.25, pierce: 0.25 }, { damage: 0.1, chains: 0.5, pierce: 0.5 }, { damage: 0.15, chains: 0.75, pierce: 0.75 },
+    { damage: 0.06, chains: 0.25, pierce: 0.25 }, { damage: 0.12, chains: 0.5, pierce: 0.5 },
+    { damage: 0.2, chains: 0.75, pierce: 0.75 }, { damage: 0.28, chains: 1, pierce: 1, rules: ['chainMastery'] },
   ]),
   reactionCatalyst: passive('reactionCatalyst', '반응 촉매', [
     { reactionPotency: 0.3, statusPotency: 0.12 }, { reactionPotency: 0.6, statusPotency: 0.25 },
@@ -38,7 +41,7 @@ export const PASSIVES: Record<string, PassiveDef> = {
     { armor: 0.09 }, { armor: 0.15, shieldOnKill: 0.3 }, { armor: 0.21, shieldOnKill: 0.5 },
   ]),
   lodestone: passive('lodestone', '흡인석', [
-    { pickupRadius: 0.5, xpGain: 0.06 }, { pickupRadius: 1, xpGain: 0.12 }, { pickupRadius: 1.5, xpGain: 0.2, rules: ['levelVacuum'] },
+    { pickupRadius: 0.75, xpGain: 0.12 }, { pickupRadius: 1.5, xpGain: 0.3, rules: ['levelVacuum'] },
   ]),
   vitality: passive('vitality', '생명의 샘', [
     { maxHp: 12, regen: 0.15 }, { maxHp: 24, regen: 0.32 }, { maxHp: 40, regen: 0.55 },

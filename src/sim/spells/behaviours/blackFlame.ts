@@ -12,6 +12,7 @@
 // so the hit reactions still happen).
 // fx 'blackFireball': projectile (height 1), radius 0.4. Public column enemies.blackFlame = (tier + 1) / 7 while lit.
 // Bursts 'blackFlameImpact' (r1.5), 'soulfireBurst' (r3). Chain events 'blackFlameLeap' (host → new host, one per leap).
+import { spreadPower } from '../../../data/spellTraits';
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -111,9 +112,10 @@ registerDeathWatch((ctx, i, depth) => {
   const p = ownedParams(ctx, ID);
   if (!p || depth > 4) return;
   const x = e.x[i], z = e.z[i];
-  const range = (p.leapR ?? 6) * CAST.area + (ctx.env?.weather === 'heatWave' ? 2 : 0);
+  const spread = spreadPower(ctx.mods.chains);
+  const range = (p.leapR ?? 6) * (1 + ctx.mods.area + spread * 0.25) + (ctx.env?.weather === 'heatWave' ? 2 : 0);
   const remaining = jumpsLeft.get(ctx) ?? 0;
-  const want = Math.min(p.leaps ?? 2, remaining);
+  const want = Math.min((p.leaps ?? 2) + Math.floor(spread), remaining);
   const n = queryCircle(ctx, x, z, range, QB);
   // pick the `want` nearest not-yet-burning (else any) enemies
   const picks: number[] = [];

@@ -72,6 +72,12 @@ export function createDirector(ctx: SimCtx): DirectorRt {
   };
 }
 
+function ramp(minute: number, { startMinute, endMinute }: typeof D.hpRamp, from: number, to: number): number {
+  if (minute <= startMinute) return from;
+  if (minute >= endMinute) return to;
+  return from + (to - from) * (minute - startMinute) / (endMinute - startMinute);
+}
+
 function curve(values: readonly number[], minute: number): number {
   const i = Math.min(values.length - 1, Math.floor(minute));
   return values[i] + ((values[i + 1] ?? values[i]) - values[i]) * (minute - i);
@@ -250,8 +256,9 @@ export function updateDirector(ctx: SimCtx): void {
   const rate = p.bossActive ? D.bossBudget : p.collapse ? D.collapseBudget + s.wraithWave * D.collapseBudgetGrowth : 1;
   s.budget = Math.min(D.creditCap, s.budget + curve(D.creditsPerSecond, minute) * rate *
     (1 + p.instability * D.instabilityBudget) * D.difficulties[ctx.cfg.difficulty].budget * ctx.dt);
-  const target0 = Math.min(room - (p.bossActive ? 0 : D.collapseSlots), Math.ceil(curve(D.alive, minute) * (p.bossActive ? D.bossBudget : 1)));
-  const opening = D.difficulties[ctx.cfg.difficulty]?.opening;
+  const { opening, lateDensity } = D.difficulties[ctx.cfg.difficulty];
+  const density = p.bossActive ? D.bossBudget : ramp(minute, D.densityRamp, 1, lateDensity);
+  const target0 = Math.min(room - (p.bossActive ? 0 : D.collapseSlots), Math.ceil(curve(D.alive, minute) * density));
   const inOpening = !!opening && ctx.time < opening.until;
   const target = inOpening ? Math.min(target0, opening!.alive) : target0;
   // 정기 웨이브 한 번을 예고된 공세로 대체한다. 시간 건너뛰기나 보스전에는 밀린 공세를 쌓지 않는다.
@@ -354,7 +361,8 @@ export function spawnEnemyOfType(ctx: SimCtx, typeIdx: number, x: number, z: num
   e.yaw[i] = Math.atan2(ctx.player.x - x, ctx.player.z - z);
   e.scale[i] = def.scale * scale;
   e.radius[i] = def.radius * scale;
-  e.hp[i] = def.hp * diff.hp * hpPressure * hpTime * (swift ? mp.swift.hp : 1) * (heavy ? mp.heavy.hp : 1);
+  const hpMultiplier = ramp(minute, D.hpRamp, diff.startHp, diff.hp);
+  e.hp[i] = def.hp * hpMultiplier * hpPressure * hpTime * (swift ? mp.swift.hp : 1) * (heavy ? mp.heavy.hp : 1);
   e.maxHp[i] = e.lastHp[i] = e.hp[i];
   e.shield[i] = (mutation & MutationFlag.shielded) !== 0 ? e.maxHp[i] * mp.shielded.shield : 0;
   e.shieldAmount[i] = e.lastShield[i] = e.shield[i];

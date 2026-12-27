@@ -23,6 +23,7 @@
 //   rimeTrail [G]: a frost streak with a green venom smear. crystallize: an ice crown growing on the target.
 //   skimPass: chips + green splash; crystalBurst: shards, green cloud, ring.
 
+import { lensRayPosition } from '../../data/spellTraits';
 import { sculpt, place as placeFlow, strands, polar } from '../core/sculpt';
 import * as THREE from 'three';
 import { EntityVisual, type FxState } from '../core/visual';
@@ -471,7 +472,7 @@ const RB: ReadonlyArray<readonly [C3, C3]> = [
   [[0.75, 0.05, 0.05], [1.4, 0.55, 0.45]], [[0.8, 0.35, 0.02], [1.4, 0.9, 0.4]], [[0.75, 0.65, 0.02], [1.4, 1.35, 0.55]],
   [[0.1, 0.6, 0.12], [0.6, 1.4, 0.6]], [[0.02, 0.45, 0.75], [0.5, 1.1, 1.5]], [[0.12, 0.12, 0.75], [0.6, 0.6, 1.5]], [[0.45, 0.08, 0.7], [1.1, 0.6, 1.5]],
 ];
-const MAXRAY = 11, MAXSEC = 4; // 비가 오면 아홉 줄기에서 두 줄기가 추가된다.
+const MAXRAY = 25, MAXSEC = 4; // 기본 9 + 비 2 + 분열과 공허의 홀 최대 14
 const DAZZLE_STAR: PSpec = { life: [0.25, 0.35], size: [0.9, 1.2], sizeEnd: 0.4, sprite: SPR.star_4pt, rot: [0, 6.28], ramp: RAMP.light, ramp0: 0.95, ramp1: 0.85, intensity: [1.8, 2.2], fadeIn: 0.02, priority: 1 };
 const PRISM_SPARK: PSpec = { life: [0.3, 0.5], size: [0.06, 0.1], speed: [0.5, 1.5], gravity: -0.5, sprite: SPR.magic_sparkle_1, ramp: RAMP.light, ramp0: [0.8, 0.95], ramp1: 0.7, intensity: [1.5, 2], fadeOut: 0.5, priority: 3 };
 const CAUSTICS = strands(5, 32, 0.9, [0.33,0.74,1.35], [2.1,1.4,0.65], (i,u,w,p) => {
@@ -534,7 +535,7 @@ class RainbowLensVisual extends EntityVisual {
     }
     for (let k = 0; k < n; k++) {
       const b = this.bands[k], c = this.cores[k];
-      const t = n === 1 ? 0.5 : k/(n-1), a = base - (2*t - 1)*spread;
+      const t = lensRayPosition(k, s.data[19] || n), a = base - (2*t - 1)*spread;
       const idx = Math.min(5, Math.floor(t*6)), mix = t*6 - idx;
       for (let j = 0; j < 3; j++) {
         b.halo[j] = c.halo[j] = lerp(RB[idx][0][j], RB[idx+1][0][j], mix);

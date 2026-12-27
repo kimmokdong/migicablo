@@ -11,6 +11,7 @@
 // from behind the player (back cone).
 // fx 'wailingGale': x,z = origin, dx,dz = cone direction, radius = reach, length = half angle (rad), phase 1 front
 //   wail / 3 back wail (F3); data[0] = wail flash 1 → 0. Bursts 'wail' (cone: dx,dz, radius), 'panicCollision' (r0.8).
+import { spreadPower } from '../../../data/spellTraits';
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -65,7 +66,7 @@ function wail(ctx: SimCtx, f: FxRt, dx: number, dz: number): void {
   if (p?.spread) {
     const e = ctx.enemies;
     for (const i of feared) {
-      const m = queryCircle(ctx, e.x[i], e.z[i], 2, Q);
+      const m = queryCircle(ctx, e.x[i], e.z[i], 2 + spreadPower(ctx.mods.chains), Q);
       for (let j = 0; j < m; j++) fear(ctx, f, Q[j], 0.8);
     }
   }

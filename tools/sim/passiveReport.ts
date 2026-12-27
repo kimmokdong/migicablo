@@ -29,7 +29,7 @@ function survive(id:string,level:number,rate:number){
   }
   return null;
 }
-// 레벨업 직후 카드로 Lv2·3·4에 연달아 투자한 가정. 획득 반경 효과는 별도.
+// 레벨업 직후 카드로 Lv2부터 연달아 투자한 가정. 획득 반경 효과는 별도.
 function growth(level:number,goal:number){
   // 순례의 배율 1배에서 흡인석만의 효과를 비교한다.
   const {ctx:c}=setupTrial([], 'passive/utility', 0),p=c.player;
@@ -43,8 +43,9 @@ function growth(level:number,goal:number){
 // 레벨 문턱에서 정확히 카드를 사용하며, 줍는 경험치 단위의 반올림은 제외한 근삿값.
 function breakEven(goal:number){
   let spent=0,raw=0;
-  for(let n=1;n<goal+3;n++){
-    const bonus=n===1?0:PASSIVES.lodestone.levels[Math.min(n-2,2)].xpGain??0;
+  const cap=PASSIVES.lodestone.maxLevel;
+  for(let n=1;n<goal+cap;n++){
+    const bonus=n===1?0:PASSIVES.lodestone.levels[Math.min(n-2,cap-1)].xpGain??0;
     spent+=xpNext(n)/(1+bonus);
     if(n<goal)raw+=xpNext(n);
   }
@@ -57,7 +58,7 @@ function utility(){
     const chance=COMBAT.critChance+c.mods.critChance, mul=COMBAT.critMul+c.mods.critMul;
     return { lv, crit:(1+chance*(mul-1))/(1+COMBAT.critChance*(COMBAT.critMul-1))-1,
       speed:move.player.moveSpeed,dash:move.player.dashCooldownMax,charges:move.player.dashChargesMax,
-      xp:[20,30,35,40,47].map(goal=>growth(lv,goal)),
+      xp:lv<=PASSIVES.lodestone.maxLevel ? [20,30,35,40,47].map(goal=>growth(lv,goal)) : [],
       ward:[0,1,2,3,4].map(n=>survive('ward',lv,n)),vitality:survive('vitality',lv,0) };
   });
 }
@@ -69,10 +70,20 @@ function load(check:boolean) {
   for(const {records,...job} of tests) {
     if(!keys.delete(JSON.stringify(job)) || !records['0']?.[0] ||
       Object.values(records).some(r=>r.length!==4 || r.some(v=>!Number.isFinite(v)||v<0)))throw Error('조건 불일치');
+    // 상한 변경 전 결과에서 특화 각인이 통째로 빠지거나 이전 단계를 완성으로 오인하지 않도록 한다.
+    for (const key of Object.keys(records)) {
+      if (key === '0') continue;
+      const id = key.replace(/\d+$/, '');
+      const cap = PASSIVES[id]?.maxLevel;
+      if (!cap || !records[id + cap] || Number(key.slice(id.length)) > cap) {
+        throw Error(`${id} 최대 단계 변경. passiveTrial.ts로 기본 시험과 --verify를 다시 실행하세요.`);
+      }
+    }
   }
   return {tests,seeds};
 }
 const data={...load(false),check:load(true),utility:utility(),extra:[20,30,35,40,47].map(breakEven),names:Object.fromEntries(Object.entries(SPELLS).map(([id,s])=>[id,s.nameKo])),
+  caps:Object.fromEntries(Object.entries(PASSIVES).map(([id,s])=>[id,s.maxLevel])),
   passives:Object.fromEntries(Object.entries(PASSIVES).map(([id,s])=>[id,s.nameKo]))};
 const html=readFileSync('tools/sim/passiveReport.html','utf8').replace('/*RESULTS*/',()=>JSON.stringify(data));
 writeFileSync('docs/balance/passive-balance.html',html);

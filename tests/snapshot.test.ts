@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSim, simHash, type Sim } from '../src/sim/sim';
+import { saveCtx } from '../src/sim/snapshot';
 import type { InputState, RunConfig } from '../src/sim/api';
 import { generateWorld } from '../src/world/index';
 import { makeArenaWorld } from '../src/world/testWorld';
@@ -41,6 +42,36 @@ function reopen(sim: Sim, cfg: RunConfig): Sim {
   assert.equal(next.snapshot(), text, '복원 직후의 상태가 저장본과 다름');
   return next;
 }
+
+test('각인 개편 전의 흡인석 3단계와 선택 대기 중인 3단계 카드를 각각 변환한다', () => {
+  const seed = 'arena-passive-upgrade';
+  const cfg = { seed, world: makeArenaWorld(seed), characterId: 'emberPilgrim', difficulty: 2 as const };
+  const sim = createSim(cfg);
+  const previous = () => saveCtx(sim.ctx, { timeOffset:0, starters:[], visited:[] });
+  sim.dev.grantPassive!('lodestone');
+  sim.dev.grantPassive!('lodestone');
+  sim.ctx.offers.passives[0].level = 3;
+  sim.ctx.progress.sealsRequired = 3;
+  const next = createSim(cfg);
+  next.restore(previous());
+  assert.equal(next.sealsRequired, 3);
+  assert.equal(next.player.passives[0].level, 2);
+  assert.ok(next.ctx.mods.rules.has('levelVacuum'));
+  assert.equal(next.dev.grantPassive!('lodestone'), false);
+  reopen(next,cfg);
+
+  sim.ctx.offers.passives[0].level = 2;
+  sim.dev.forceOffer('levelUp');
+  const cards = sim.pendingOffer!.cards;
+  cards[0] = {key:'passiveLevel:lodestone',kind:'passiveLevel',id:'lodestone',fromLevel:2,toLevel:3,rarity:1,elements:[],lines:[]};
+  next.restore(previous());
+  const updated = next.pendingOffer!.cards;
+  assert.deepEqual(updated.slice(1).map(c=>c.key), cards.slice(1).map(c=>c.key));
+  assert.equal(updated.length, cards.length);
+  assert.ok(!updated.some(c=>c.id==='lodestone'));
+  next.chooseOffer(updated[0].key);
+  assert.equal(next.pendingOffer, null);
+});
 
 test('탐험 중인 전투를 저장했다 열면 똑같이 이어진다', () => {
   const cfg = config('ember-7'), sim = createSim(cfg);

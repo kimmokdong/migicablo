@@ -218,7 +218,7 @@ test('봉인으로 흡수한 결정에도 난이도 배율과 연구·각인·�
   vacuumXp(ctx);
   for(let i = 0; i < 180; i++) updatePickups(ctx);
   assert.equal(ctx.pickups.count, 0);
-  assert.ok(Math.abs(p.xp - 5 * 1.30 * (1 + 0.15 + 0.06 + 0.12)) < 1e-8);
+  assert.ok(Math.abs(p.xp - 5 * 1.30 * (1 + 0.15 + 0.12 + 0.12)) < 1e-8);
 });
 
 test('첫 융합 구간의 경험치 부담을 줄이고 후반 비용은 유지한다', () => {

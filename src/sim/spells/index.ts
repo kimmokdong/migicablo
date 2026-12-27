@@ -231,7 +231,7 @@ function updateChannel(ctx: SimCtx, s: number, slot: SpellSlotRt, prof: CastProf
     const stepCost = free ? 0 : channelDrain(ctx, slot) * ctx.dt;
     if (stepCost > 0 && pl.mana < stepCost) { if (ctx.stats) ctx.stats.manaSpent = (ctx.stats.manaSpent ?? 0) + pl.mana; pl.mana = 0; stopChannel(slot); return false; }
     const ok = resolveAim(ctx, prof, range, T) === AIM_OK;
-    beginCast(ctx, s, slot, range);
+    beginCast(ctx, s, slot, range, true);
     for (let k = 0; k < slot.chan.length; k++) {
       const f = slot.chan[k];
       if (!f.alive || f.id !== slot.chanIds[k]) continue;

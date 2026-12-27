@@ -4,7 +4,7 @@
 import type { ElementId } from '../data/elements';
 import type { SpellSlotView } from '../sim/api';
 import { SPELLS, CAST_PROFILES } from '../data/spells/index';
-import { PASSIVES } from '../data/passives';
+import { PASSIVES, passiveCap } from '../data/passives';
 import { RELICS } from '../data/relics';
 import { ENEMY_TYPES } from '../data/enemies';
 import { t, has, formatLine, spellName, passiveName, relicName, enemyName, elementName } from '../i18n/index';
@@ -207,8 +207,15 @@ export function spellTip(id: string, view?: SpellSlotView | null, totalDamage = 
 }
 export function passiveTip(id: string, level: number): TipContent {
   const def = PASSIVES[id];
-  const max = def?.maxLevel ?? 3;
-  const keys = def?.levelLines[Math.max(0, Math.min(max, level) - 1)] ?? [];
+  const max = passiveCap(id, statApi()?.config?.difficulty ?? 1);
+  const index = Math.max(0, Math.min(max, level) - 1);
+  const patch = def?.levels[index];
+  const keys: string[] = [];
+  for (const [stat, value] of Object.entries(patch ?? {})) {
+    if (typeof value === 'number') keys.push(`bonus.${stat}|to=${value}`);
+  }
+  for (const rule of patch?.rules ?? []) keys.push(`rule.${rule}`);
+  if (!keys.length) keys.push(...(def?.levelLines[index] ?? []));
   return {
     kicker: `${t('term.passive')} · Lv ${level} / ${max}`, title: passiveName(id), icon: passiveIcon(id), accent: '#d9c8ff',
     body: has(`passive.${id}.desc`) ? [t(`passive.${id}.desc`)] : [],

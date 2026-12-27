@@ -15,7 +15,7 @@ import type { SimCtx, SpellSlotRt } from '../../ctx';
 import type { SpellLevel } from '../../../data/defs';
 import { resolveEnemy } from '../../enemyStore';
 import { EnemyState } from '../../api';
-import { hitEnemy } from '../../combat';
+import { chainFalloff, hitEnemy } from '../../combat';
 import { strongestEnemy, queryCircle, queryCapsule } from '../../spatial';
 import { worldReaction } from '../../environment';
 import { MANA } from '../../../data/spells/cast';
@@ -48,7 +48,7 @@ function bolt(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, start: number): voi
     if (next >= 0) {
       const j = OPTS.jumps;
       OPTS.jumps = Math.max(0, j - 1); OPTS.fromX = sx; OPTS.fromY = fy; OPTS.fromZ = sz;
-      spec.amount = p.dmg * OPTS.falloff; spec.chain = true;
+      spec.amount = p.dmg * chainFalloff(ctx, OPTS.falloff); spec.chain = true;
       chainStrike(ctx, next, spec, OPTS);
       OPTS.jumps = j;
     }

@@ -18,7 +18,7 @@ import { EF } from '../../enemyStore';
 import { hitEnemy } from '../../combat';
 import { queryCapsule } from '../../spatial';
 import { worldReaction, spawnPuddle, weatherMul } from '../../environment';
-import { CAST, fxSpec, hitCapsule, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx } from '../common';
+import { CAST, queueWaves, waveDue, spawnExtraWave, fxSpec, hitCapsule, spawnSpellFx, spawnChildFx, envelope, type SpellBehaviour, registerSpellFx } from '../common';
 
 const Q = new Int32Array(2048);
 const START = 1;                 // the wall starts 1 m in front of the player
@@ -37,6 +37,7 @@ export function wave(ctx: SimCtx, slot: SpellSlotRt, p: SpellLevel, dx: number, 
   f.n[5] = Math.min(reach, (p.puddleEvery ?? 6) * 0.5); f.n[6] = 1; f.n[7] = CAST.dur;
   f.n[8] = !second && p.second ? p.second : 0; f.n[9] = p.tall ? 1 : 0;
   f.data[0] = START; f.data[1] = reach; f.data[2] = second ? 1 : 0;
+  if (!second) queueWaves(f);
   return f;
 }
 
@@ -52,16 +53,21 @@ registerSpellFx('tidalWave', (ctx, f) => {
   const e = ctx.enemies;
   const speed = f.n[2], reach = f.n[3];
   // second wave (Lv5): spawned from the same origin `second` s after the first
-  if (f.n[8] > 0 && f.age >= f.n[8]) {
-    f.n[8] = 0;
-    const g = spawnChildFx(ctx, f, {
-      kind: 'tidalWave', beh: 'tidalWave', x: f.n[0] + f.dx * START, z: f.n[1] + f.dz * START, dx: f.dx, dz: f.dz,
-      radius: f.radius, length: f.length, life: (reach - START) / speed + 0.2, dmg: f.dmg, hitEvery: 0,
+  const bonus = waveDue(f);
+  if (bonus || (f.n[8] > 0 && f.age >= f.n[8])) {
+    if (!bonus) f.n[8] = 0;
+    // 분열 물벽은 시전 위치 2m 뒤부터 옆구리를 훑고 원래 물벽과 같은 지점에서 멈춘다.
+    const shift = bonus ? START + 2 : 0;
+    const ox = f.n[0] - f.dx * shift, oz = f.n[1] - f.dz * shift;
+    const g = (bonus ? spawnExtraWave : spawnChildFx)(ctx, f, {
+      kind: 'tidalWave', beh: 'tidalWave', x: ox + f.dx * START, z: oz + f.dz * START, dx: f.dx, dz: f.dz,
+      radius: f.radius * (bonus ? 1.25 : 1), length: f.length, life: (reach + shift - START) / speed + 0.2, dmg: f.dmg, hitEvery: 0,
     });
     if (g) {
       for (let k = 0; k < 8; k++) g.n[k] = f.n[k];
-      g.n[5] = Math.min(reach, (p.puddleEvery ?? 6) * 0.5); g.n[8] = 0; g.n[9] = f.n[9];
-      g.data[0] = START; g.data[1] = reach; g.data[2] = 1;
+      g.n[0] = ox; g.n[1] = oz; g.n[3] = reach + shift;
+      g.n[5] = bonus ? g.n[3] + 1 : Math.min(reach, (p.puddleEvery ?? 6) * 0.5); g.n[8] = 0; g.n[9] = f.n[9];
+      g.data[0] = START; g.data[1] = g.n[3]; g.data[2] = 1;
     }
   }
   const d = Math.min(reach, START + speed * f.age);

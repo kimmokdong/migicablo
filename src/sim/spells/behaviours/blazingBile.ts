@@ -16,6 +16,7 @@
 // fx 'bileBreath': cone origin = player, dx,dz = aim, radius = reach, length = half angle (rad), data[0] = second cone
 //   offset (rad, 0 = none), phase 1 active / 2 ending. fx 'bileSpot' r1 (oily ground). fx 'bileFuse': x,z = player at
 //   lighting, life 1 s (render may show a hiss). fx 'bileFire' [G] r1 3 s. Bursts 'bileIgnition' (r2).
+import { spreadPower } from '../../../data/spellTraits';
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -98,16 +99,17 @@ function ignite(ctx: SimCtx, fuse: FxRt, i: number, smoke: { n: number }): void 
   const x = e.x[i], z = e.z[i];
   const stacks = e.poisonN[i];
   e.volatileT[i] = 0;
-  ctx.events.push({ t: 'burst', kind: 'bileIgnition', x, y: gy(ctx, x, z) + 0.8, z, radius: IGN_R, elements: fuse.elements, power: Math.min(1, 0.4 + stacks / 10) });
+  const radius = IGN_R + 0.5 * spreadPower(ctx.mods.chains);
+  ctx.events.push({ t: 'burst', kind: 'bileIgnition', x, y: gy(ctx, x, z) + 0.8, z, radius, elements: fuse.elements, power: Math.min(1, 0.4 + stacks / 10) });
   e.poisonN[i] = Math.floor(stacks / 2);
   Object.assign(S, fxSpec(fuse, (p?.ign ?? 20) + 4 * stacks));
   S.status = 'burn'; S.statusPower = p?.burn ?? 6; S.statusDur = 3; S.originX = x; S.originZ = z; S.knock = 1.5;
-  hitCircle(ctx, x, z, IGN_R, S, null);
+  hitCircle(ctx, x, z, radius, S, null);
   // fifth pass (`bigIgn`): the coating of a giant (boss / elite) goes up at once — +(bigIgn − 1) × the ignition on it
   if (p?.bigIgn && p.bigIgn > 1 && ((e.flags[i] & EF.Boss) || e.elite[i] > 0) && e.state[i] === EnemyState.Alive) {
     S.amount *= p.bigIgn - 1; S.status = undefined; S.knock = 0; S.noCrit = true; hitEnemy(ctx, i, S); S.noCrit = false;
   }
-  worldReaction(ctx, x, z, IGN_R, 'fire', fuse.depth);
+  worldReaction(ctx, x, z, radius, 'fire', fuse.depth);
   if (p?.smoke && smoke.n < 4) { smoke.n++; spawnCloud(ctx, x, z, 3, 4, 'toxicSmoke'); }
 }
 
@@ -130,13 +132,14 @@ registerSpellFx('bileFuse', (ctx, f) => {
   QUEUE.length = 0;
   for (let j = 0; j < n; j++) if (canIgnite(ctx, Q[j])) QUEUE.push(Q[j]);
   let done = 0;
-  while (QUEUE.length && done < CHAIN_CAP) {
+  const spread = spreadPower(ctx.mods.chains);
+  while (QUEUE.length && done < CHAIN_CAP + Math.floor(10 * spread)) {
     const i = QUEUE.shift()!;
     if (!canIgnite(ctx, i)) continue;
     const x = e.x[i], z = e.z[i];
     ignite(ctx, f, i, smoke);
     done++;
-    const m = queryCircle(ctx, x, z, IGN_R + 0.5, QN);
+    const m = queryCircle(ctx, x, z, IGN_R + 0.5 + spread, QN);
     for (let j = 0; j < m; j++) if (canIgnite(ctx, QN[j]) && !QUEUE.includes(QN[j])) QUEUE.unshift(QN[j]);
   }
   // oily spots near the player → fire pools

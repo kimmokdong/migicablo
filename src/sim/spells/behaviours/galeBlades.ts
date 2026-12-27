@@ -53,7 +53,7 @@ export const galeBlades: SpellBehaviour = {
       hitEvery: p.rehit ?? 0.5, phase: 1,
     });
     if (!f) return;
-    f.data[1] = count; f.n[0] = 0; f.n[1] = 0; f.n[3] = r; f.n[5] = scale; f.n[4] = (p.throwEvery ?? 0) * 0.5;
+    f.data[1] = count; f.n[0] = 0; f.n[1] = 0; f.n[3] = r; f.n[5] = scale; f.n[6] = CAST.dur; f.n[4] = (p.throwEvery ?? 0) * 0.5;
     for (let k = 0; k < count; k++) {
       const b = spawnChildFx(ctx, f, { kind: 'galeBlade', beh: 'galeOrbit', x: pl.x, y: 1, z: pl.z, radius: 0.6, life, dmg: 0 });
       if (b) { b.data[0] = k; b.data[1] = count; b.targetId = f.id; }
@@ -69,7 +69,8 @@ registerSpellFx('galeStorm', (ctx, f) => {
   f.power = envelope(f.age, f.life, 0.2, 0.3);
   // M3 eyeOfStorm: the storm grows over its life (`grow` = extra radius fraction at the end) and throws `throwN` blades
   // outward in all directions every `throwEvery` s. Base galeBlades rows have neither key.
-  if (p?.grow && f.n[3] > 0) f.radius = f.n[3] * (1 + p.grow * Math.min(1, f.age / f.life));
+  // 자연 성장분은 기본 반경 기준으로 더한다. 확장으로 증가한 거리까지 다시 성장시키지 않는다.
+  if (p?.grow && f.n[3] > 0) f.radius = f.n[3] + p.radius * p.grow * Math.min(1, f.age / f.life);
   if (p?.throwEvery) {
     f.n[4] -= ctx.dt;
     if (f.n[4] <= 0) { f.n[4] += p.throwEvery; throwBlades(ctx, f, p); }
@@ -77,7 +78,7 @@ registerSpellFx('galeStorm', (ctx, f) => {
   // Lv5: a cyclone stays where the storm ends
   if (f.age + ctx.dt >= f.life && p?.cyclone && f.n[2] === 0) {
     f.n[2] = 1;
-    const c = spawnChildFx(ctx, f, { kind: 'cyclone', x: f.x, y: 0, z: f.z, radius: CYC_R * CAST.area, life: p.cyclone * CAST.dur, dmg: p.cycloneDmg ?? 12 });
+    const c = spawnChildFx(ctx, f, { kind: 'cyclone', x: f.x, y: 0, z: f.z, radius: CYC_R * f.n[5], life: p.cyclone * f.n[6], dmg: p.cycloneDmg ?? 12 });
     if (c) { c.n[0] = f.x; c.n[1] = f.z; c.n[2] = 0; c.tickT = 0.1; }
     f.memo = undefined;
   }

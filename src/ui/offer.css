@@ -187,6 +187,7 @@
 .card .c-foot .row { display: flex; align-items: center; gap: 0.4rem; min-height: 1.3rem; }
 .card .c-foot .row svg { width: 1.05rem; height: 1.05rem; flex: none; }
 .card .c-foot .lbl { color: var(--text-3); letter-spacing: 0.06em; margin-right: 0.1rem; white-space: nowrap; }
+.card .c-foot .lbl.spell-traits { white-space: normal; word-break: keep-all; line-height: 1.4; }
 .card .c-foot .partners { display: flex; gap: 0.2rem; }
 .card .c-foot .partners span { width: 1.45rem; height: 1.45rem; padding: 0.15rem; box-shadow: inset 0 0 0 1px var(--gold-mid); background: rgba(0,0,0,0.4); }
 .card .c-foot .partners span svg { width: 100%; height: 100%; }

@@ -54,18 +54,22 @@ export interface Trial {
   taken: number; control: number; triggers: number; population: number;
 }
 
-export function trial(encounter: Encounter, seed: number, loadout: Loadout[], passive?: Loadout): Trial {
+export function trial(encounter: Encounter, seed: number, loadout: Loadout[], passive?: Loadout | Loadout[],
+  options: { level?: number; observe?: (sim: ReturnType<typeof setupTrial>) => void } = {}): Trial {
   const key = 'trial-v1/'+encounter+'/'+seed;
   const sim = setupTrial(loadout, key);
   const { ctx } = sim, e = statusColumns(ctx.enemies), p = ctx.player;
+  if (options.level !== undefined) {
+    sim.dev.setLevel(options.level);
+    p.xpNext = Infinity;
+  }
   // 세 번째 봉인에 진입하는 시점. 체력은 실전 생성식을 쓰고 원소 결계는 다른 단독 시험처럼 제외한다.
   if (encounter === 'warden' || encounter === 'elite') {
     ctx.progress.sealsActivated = 2;
     ctx.progress.instability = 2;
   }
   const rules = new Set<string>();
-  if (passive) {
-    const { id, level } = passive;
+  for (const { id, level } of Array.isArray(passive) ? passive : passive ? [passive] : []) {
     if (!Number.isInteger(level) || !PASSIVES[id]?.levels[level-1]) throw Error('각인 설정 확인 ' + id);
     for (let i = 0; i < level; i++) if (!grantPassive(ctx, id)) throw Error('각인 장착 실패 ' + id);
     // 장착 시 재계산된 캐릭터 고유 효과는 대조군과 동일하게 제외한다.
@@ -103,6 +107,7 @@ export function trial(encounter: Encounter, seed: number, loadout: Loadout[], pa
     pool+=e.hp[i]; spawned++;
   };
   for(let i=0;i<count;i++) spawn();
+  options.observe?.(sim);
   // 최대 체력 비례 공격이 누적돼도 죽지 않도록, 사망 판정 전에 원상 복구한다.
   // 명중 자체와 상태·밀치기는 유지한다. 이 전투의 HP 피해는 지수에 쓰지 않는다.
   if(control) (ctx.hooks.onHit??=[]).push((_,i)=>{e.hp[i]=e.maxHp[i]});
@@ -153,7 +158,7 @@ export function trial(encounter: Encounter, seed: number, loadout: Loadout[], pa
     kills:sim.stats.kills,mana:sim.stats.manaSpent??0,casts,taken,control:suppressed/exposure,triggers,population:exposure/elapsed};
   // 집중형은 첫 타격 다음 프레임부터 마나가 차감된다. 시전 즉시 전멸한 경우만 0을 허용한다.
   const instantChannel = result.cleared && casts===1 && loadout.length===1 && CAST_PROFILES[loadout[0].id].input==='channel';
-  if(sim.paused || p.level!==10 || !p.alive || ctx.mods.rules.size!==rules.size ||
+  if(sim.paused || p.level!==(options.level ?? 10) || !p.alive || ctx.mods.rules.size!==rules.size ||
     [...rules].some(rule=>!ctx.mods.rules.has(rule)) || sim.stats.kills>spawned ||
     (loadout.length && (!casts || (result.mana<=0 && !instantChannel))) || (crowd && result.population!==count) ||
     result.hp<0 || result.hp>pool || Object.values(result).some(v=>typeof v==='number'&&!Number.isFinite(v)))

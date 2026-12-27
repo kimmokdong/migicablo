@@ -64,7 +64,8 @@ function hex(ctx: SimCtx, i: number, els: import('../../../data/elements').Eleme
 
 function thrallLife(ctx: SimCtx, p: Readonly<Record<string, number>>): number {
   const tod = ctx.world.environment?.timeOfDay;
-  return (p.thrallLife ?? 8) + (tod === 'blueNight' || tod === 'starNight' ? 2 : tod === 'noon' ? -2 : 0);
+  const offset = tod === 'blueNight' || tod === 'starNight' ? 2 : tod === 'noon' ? -2 : 0;
+  return ((p.thrallLife ?? 8) + offset) * (1 + ctx.mods.duration);
 }
 
 registerDeathWatch((ctx, i) => {

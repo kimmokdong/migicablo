@@ -40,9 +40,8 @@ export function savedRun(): RunSave | null {
   try {
     const save = JSON.parse(text) as RunSave;
     if (save.version === __SIM_VERSION__) return save;
-    // 모바일판에서 시작한 모험은 저장 구조가 같고 당시 필수 봉인 수도 전투에 들어 있다.
-    // 검증한 두 버전 사이에서만 허용한다. 새로 저장할 때 현재 버전으로 바뀐다.
-    if (save.version === '60e8819f62' && __SIM_VERSION__ === 'cf2301ab6c') return save;
+    // 두 모바일 배포판은 필수 봉인 수와 시작 인증을 보존한다. 각인·시전 데이터는 Sim.restore에서 변환한다.
+    if (__SIM_VERSION__ === '82a0d19028' && ['60e8819f62', 'cf2301ab6c'].includes(save.version)) return save;
     settleRun(save, '게임이 업데이트되어 진행 중이던 모험을 정산했습니다');
   } catch { saveStore.clearRun(); }
   return null;

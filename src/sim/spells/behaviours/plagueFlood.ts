@@ -11,6 +11,7 @@
 // 수역 안에서 처치하면 가장 가까운 가장자리에서 최대 4칸이 더 번진다.
 // 수위 상승 시 중독을 비례 피해로 환산한 뒤, 물이 빠지면 짧게 독성 진흙이 남는다.
 // fx 'floodCell' [G]: x,z, radius (grows +1 m on the rise), life = the Source's; data[0] = spawn order. Burst 'floodRise'.
+import { spreadPower } from '../../../data/spellTraits';
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -197,12 +198,13 @@ registerDeathWatch((ctx, i, depth) => {
     if (Math.hypot(c.x - x, c.z - z) > c.radius) continue;
     const src = fxById(ctx, c.targetId);
     if (!src || src.age >= src.life) continue;
-    if (src.n[4] < (c.params.deathCells ?? 0)) {
+    const spread = spreadPower(ctx.mods.chains);
+    if (src.n[4] < (c.params.deathCells ?? 0) + Math.floor(4 * spread)) {
       const before = src.data[0];
       grow(ctx, src, c);
       if (src.data[0] > before) src.n[4]++;
     }
-    const n = queryCircle(ctx, x, z, 3, QC);
+    const n = queryCircle(ctx, x, z, 3 + spread, QC);
     const previous = STATUS_OVR.poisonCap;
     STATUS_OVR.poisonCap = c.params.stackCap ?? 12;
     for (let j = 0; j < n; j++) if (QC[j] !== i) applyStatus(ctx, QC[j], 'poison', c.params.deathStacks, 5, Math.min(2, depth));

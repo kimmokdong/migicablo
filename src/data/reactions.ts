@@ -125,7 +125,7 @@ export const REACTION_PARAMS = {
   curseDischarge: { base: 38, frac: 1.55, spread: 5, bossMul: 0.8 },
   crystalConduct: { jumps: 2 },
   thermalCrack: { wet: 2 },
-  crushingSpire: { stagger: 0.5 },
+  crushingSpire: { stagger: 0.5, bossBonus: 0.25 },
   wildfire: { cone: 0.5, burnFrac: 4, galeBonusRange: 0 },
   windChill: { chill: 3 },
   corrosiveSpread: { frac: 1 },

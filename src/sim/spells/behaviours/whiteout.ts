@@ -25,7 +25,7 @@ import { queryCircle } from '../../spatial';
 import { worldReactionLine } from '../../environment';
 import { Walk, walkAt } from '../../../world/types';
 import { ENEMY_TYPES } from '../../../data/enemies';
-import { CAST, fxSpec, spawnSpellFx, spawnChildFx, envelope, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
+import { CAST, queueWaves, waveDue, spawnExtraWave, fxSpec, spawnSpellFx, spawnChildFx, envelope, Q, type SpellBehaviour, registerSpellFx, gy } from '../common';
 
 const DRIFT_MAX = 12;
 const ICE: ['ice'] = ['ice'];
@@ -42,6 +42,7 @@ function front(ctx: SimCtx, slot: Parameters<SpellBehaviour['cast']>[1], p: Read
   if (!f) return null;
   f.data[0] = 0; f.data[1] = travel; f.data[2] = back ? 1 : 0;
   f.tickT = 0.05; f.n[0] = 0;
+  if (!back) { queueWaves(f); f.n[1] = x; f.n[2] = z; }
   return f;
 }
 
@@ -94,12 +95,17 @@ registerSpellFx('whiteoutFront', (ctx, f) => {
   const e = statusColumns(ctx.enemies);
   const speed = p?.speed ?? 5;
   f.power = envelope(f.age, f.life, 0.2, 0.25);
+  if (waveDue(f)) {
+    const wave = spawnExtraWave(ctx, f, { kind: 'whiteoutFront', x: f.n[1], y: 0, z: f.n[2], dx: f.dx, dz: f.dz,
+      radius: f.radius, length: f.length, life: f.life, dmg: f.dmg, phase: 1, hitEvery: 1e9 });
+    if (wave) { wave.data[1] = f.data[1]; wave.tickT = 0.05; }
+  }
   const done = f.data[0] >= f.data[1];
   if (!done) {
     const st = Math.min(speed * dt, f.data[1] - f.data[0]);
     f.x += f.dx * st; f.z += f.dz * st; f.data[0] += st;
     if (f.data[0] >= f.data[1] - 1e-6) {
-      if (p?.squall && f.data[2] === 0) squall(ctx, f);
+      if (!f.splitPower && p?.squall && f.data[2] === 0) squall(ctx, f);
       f.life = Math.min(f.life, f.age + 0.25);
     }
   }
@@ -122,7 +128,7 @@ registerSpellFx('whiteoutFront', (ctx, f) => {
     }
   }
   // ---- F2 snowdrift every 2 m
-  if (p?.drift && f.data[0] - f.n[0] >= 2 && !done) {
+  if (!f.splitPower && p?.drift && f.data[0] - f.n[0] >= 2 && !done) {
     f.n[0] = f.data[0];
     let alive = 0, oldest: FxRt | null = null;
     const a = ctx.fx.active;

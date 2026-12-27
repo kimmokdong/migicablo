@@ -44,6 +44,31 @@ function pack(sim: Sim, n: number): void {
 const spec = (el: string, extra: Partial<HitSpec> = {}): HitSpec => ({ amount: 10, elements: [el as never], spellId: 'test', slot: -1, noCrit: true, ...extra });
 const reactionEvents = (sim: Sim) => sim.drainEvents().filter((e): e is Extract<SimEvent, { t: 'reaction' }> => e.t === 'reaction');
 
+test('송곳은 보스 추가 피해만 줄이고, 다음 독 폭발에는 원래 타격만 전달한다', () => {
+  function measure(boss: boolean, pull: boolean, catalyst: boolean) {
+    const sim = mk('spire-primer');
+    sim.ctx.dev.neutralTrial = true;
+    pack(sim, 1);
+    if (catalyst) for (let i = 0; i < 3; i++) grantPassive(sim.ctx, 'reactionCatalyst');
+    const e = statusColumns(sim.ctx.enemies);
+    if (boss) e.flags[0] |= EF.Boss;
+    if (pull) e.pullT[0] = 2;
+    const hit = hitEnemy(sim.ctx, 0, spec('earth', {
+      spellId: 'fungalColony', amount: 100, status: 'poison', statusPower: 3, statusDur: 5,
+    }));
+    hitEnemy(sim.ctx, 0, spec('fire', { spellId: 'plasmaOrb' }));
+    const explosion = sim.stats.reactionDetails?.plasmaOrb?.toxicDetonation?.damage;
+    assert.ok(explosion && explosion > 0);
+    return { hit, explosion };
+  }
+  for (const boss of [false, true]) for (const catalyst of [false, true]) {
+    const base = measure(boss, false, catalyst), boosted = measure(boss, true, catalyst);
+    const mul = boss ? (catalyst ? 3 : 2) : (catalyst ? 9 : 5);
+    assert.ok(Math.abs(boosted.hit / base.hit - mul) < 1e-5);
+    assert.ok(Math.abs(boosted.explosion - base.explosion) < 1e-4);
+  }
+});
+
 test('crowd detonation: one lightning hit on a wet pack consumes every Wet and emits ONE reaction event with count', () => {
   const sim = mk('v3b-surge');
   pack(sim, 4);

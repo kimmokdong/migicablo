@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { Rng } from '../src/core/rng';
 import { ELEMENT_IDS, pairKey, type ElementId } from '../src/data/elements';
 import { SPELLS, BASE_SPELL_BY_ELEMENT } from '../src/data/spells';
-import { PASSIVES } from '../src/data/passives';
+import { PASSIVES, passiveCap } from '../src/data/passives';
+import { KO } from '../src/i18n/ko';
 import type { OfferCard } from '../src/sim/api';
 import type { SimCtx, SpellSlotRt } from '../src/sim/ctx';
 import { EventQueue } from '../src/sim/events';
@@ -292,6 +293,24 @@ test('passives: 5 slots, Lv cap, mods recompute; relics: grants, announce, glass
   assert.equal(rollLevelUp(r).length, 4, 'fourthCard → 4 cards');
   for (let i = 0; i < 12; i++) grantPassive(r, 'arcaneHaste'), grantPassive(r, 'amplifier');
   assert.ok(r.mods.cooldown <= 0.6);
+});
+
+test('모든 각인은 난이도별 마지막 단계까지 설명과 완성 표시가 있고 완성 후 후보에서 빠진다', () => {
+  for (const difficulty of [0, 1, 2] as const) for (const id in PASSIVES) {
+    const ctx = makeCtx('cap-' + id);
+    ctx.cfg.difficulty = difficulty;
+    const cap = passiveCap(id, difficulty);
+    const next = () => levelUpCandidates(ctx).find(c => c.card.id === id)?.card;
+    for (let level = 1; level <= cap; level++) {
+      const card = next();
+      assert.equal(card?.toLevel, level, id);
+      assert.equal(card?.rarity, level === cap ? 1 : 0, id);
+      assert.ok(KO[card!.lines[0]], id);
+      assert.ok(grantPassive(ctx, id));
+    }
+    assert.equal(next(), undefined, id);
+    assert.equal(grantPassive(ctx, id), false, id);
+  }
 });
 
 test('chest / seal / cursed altar / altar offers', () => {

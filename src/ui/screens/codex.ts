@@ -1,6 +1,6 @@
+import { spellTraitLabel } from '../../data/spellTraits';
 import { touchDevice } from '../touch';
 import { touchReport } from './touchResults';
-import { spellTraits } from '../../data/spellTraits';
 // Spell codex (base/evolution tree, fusion triangle), monster codex, records.
 import { h, elUi, fmtNum, fmtTime } from '../dom';
 import { t, spellName, enemyName, elementName, characterName, has } from '../../i18n/index';
@@ -57,7 +57,7 @@ export const spellCodexScreen: ScreenFactory = (ctx, params) => {
     detail.append(
       h('div', `cx-detail-ico ${state}`, { style: `--c:${c1};--c2:${c2}`, html: big }),
       h('div', 'cx-detail-tier caption latin', { text: t(`codex.tier.${cat.tier}`) }),
-      state === 'discovered' ? h('div', 'trait-list', { text: spellTraits(id).join(' · ') }) : '',
+      state === 'discovered' ? h('div', 'trait-list', { text: spellTraitLabel(id) }) : '',
       h('div', 'cx-detail-name display gold-text', { text: state === 'discovered' ? spellName(id) : '???' }),
       h('div', 'divider'),
       h('div', 'cx-detail-els', null, ...(state === 'unknown' && cat.tier >= 3 ? [] : els.filter((e) => state === 'discovered' || cat.tier < 3 || hintEls.includes(e)))

@@ -65,7 +65,9 @@ function collapse(ctx: SimCtx, f: FxRt): void {
     if (pit) pit.tickT = 0;
     if (p?.mudlings) for (let k = 0; k < 2; k++) {
       const x = f.x + (k ? 1.2 : -1.2), z = f.z;
-      const m = spawnChildFx(ctx, f, { kind: 'mudling', beh: 'mudGolem', x, y: 0, z, dx: f.dx, dz: f.dz, radius: 0.7, life: 6, dmg: f.dmg, phase: 1 });
+      // 골렘의 생존 시간이 늘어나면 분열이 늦어지므로 작은 골렘도 같은 비율로 연장한다.
+      const life = ctx.mods.rules.has('lastingMudlings') ? 6 * f.life / (p.life ?? 12) : 6;
+      const m = spawnChildFx(ctx, f, { kind: 'mudling', beh: 'mudGolem', x, y: 0, z, dx: f.dx, dz: f.dz, radius: 0.7, life, dmg: f.dmg, phase: 1 });
       if (!m) continue;
       const hp = f.n[0] * 0.6;
       makeAlly(m, { hp, tauntR: 4, chance: 1, eliteChance: 0 });

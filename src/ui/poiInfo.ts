@@ -86,7 +86,13 @@ export function poiGives(v: PoiView, c: PoiTextCtx): string {
       return t('poi.gives.altar', { element: el });
     }
     case 'spring': return t('poi.gives.spring', { n: Math.round(OBJECTIVES.healFraction * 100) });
-    case 'resCrystal': return t('poi.gives.resCrystal', { n: Math.round(OBJECTIVES.resonanceSeconds) });
+    case 'tablet': case 'resCrystal': {
+      const cost = c.sim?.player.xpNext;
+      const xp = v.xpReward !== undefined && cost
+        ? t('poi.gives.xp', { xp: Math.round(v.xpReward), percent: Math.round(v.xpReward / cost * 100) })
+        : t('poi.gives.scaledXp', { percent: Math.round(OBJECTIVES.xpRewards[v.kind].fraction * 100) });
+      return v.kind === 'tablet' ? xp : t('poi.gives.resCrystal', { xp, n: OBJECTIVES.resonanceSeconds });
+    }
     case 'core': return v.state === 'locked' ? t('poi.gives.coreLocked', { n: sealsMissing(c.sim) }) : t('poi.gives.core');
     default: return t(`poi.gives.${v.kind}`);
   }

@@ -5,6 +5,7 @@ import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { SPELLS, CAST_PROFILES, EVOLUTIONS, FUSIONS } from '../../src/data/spells/index';
 import { MANA } from '../../src/data/spells/cast';
+import { spellTraitLabel } from '../../src/data/spellTraits';
 import { PASSIVES, MAX_PASSIVE_SLOTS } from '../../src/data/passives';
 import { RELICS } from '../../src/data/relics';
 import { LAW_IDS, WORLD_LAWS } from '../../src/data/worldLaws';
@@ -15,6 +16,7 @@ import { DIRECTOR, OBJECTIVES, CALAMITY, difficultyXpMultiplier, sealHpMultiplie
 import { BALANCE, xpNext } from '../../src/data/balance';
 import { RESEARCH } from '../../src/data/research';
 import { STATUS, COMBAT } from '../../src/data/reactions';
+import { reactionDesc } from '../../src/ui/reactionInfo';
 import { OFFER_TUNING } from '../../src/sim/offers';
 import { DEFAULT_KEYS, keyLabel } from '../../src/core/bindings';
 import { t, has, formatLine, spellName } from '../../src/i18n/index';
@@ -59,7 +61,8 @@ const note = (kind: 'now' | 'plan' | 'tip' | 'warn', html: string): string => {
 
 // ── data helpers ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const FRACTION = new Set(['damage', 'cooldown', 'area', 'duration', 'projSpeed', 'critChance', 'critMul', 'statusPotency', 'statusDuration',
-  'reactionPotency', 'moveSpeed', 'armor', 'pickupRadius', 'dashCooldown', 'xpGain', 'lifesteal', 'manaCost', 'luck']);
+  'reactionPotency', 'moveSpeed', 'armor', 'pickupRadius', 'dashCooldown', 'xpGain', 'lifesteal', 'manaCost', 'luck',
+  'projectiles', 'projectileWidth', 'chains', 'pierce']);
 const BONUS_LABEL: Record<string, string> = { cooldown: 'statBonus.cooldown', armor: 'statBonus.armor' };
 function patchText(p: ModPatch): string {
   const out: string[] = [];
@@ -88,6 +91,7 @@ function spellCard(s: SpellDef): string {
   const tierName = s.tier === 0 ? '기본' : s.tier === 3 ? '융합' : s.tier === 4 ? '전설' : '진화';
   return `<article class="spell" style="--c:${hex(ELEMENTS[s.elements[0]].core)};--c2:${hex(ELEMENTS[s.elements[s.elements.length - 1]].core)}">
   <header><h4>${esc(s.nameKo)}</h4><span class="tags">${s.elements.map(el).join('')}<span class="tag">${tierName}</span></span></header>
+  <p class="small">${esc(spellTraitLabel(s.id))}</p>
   ${desc ? `<p>${esc(desc)}</p>` : ''}
   <dl>
     <div><dt>입력 × 조준</dt><dd>${prof ? `${INPUT_KO[prof.input]} × ${AIM_KO[prof.aim]}` : '-'}</dd></div>
@@ -112,6 +116,7 @@ const byInput = (i: string, list: SpellDef[] = base): string => list.filter((x) 
 const grid = (list: SpellDef[]): string => table(['', '방향', '지점', '조준 없음'], INPUTS.map((i) => [`<b>${INPUT_KO[i]}</b>`,
   ...AIMS.map((a) => list.filter((x) => CAST_PROFILES[x.id]?.input === i && CAST_PROFILES[x.id]?.aim === a).map((x) => esc(x.nameKo)).join(' · ') || '—')]));
 const d0 = DIRECTOR.difficulties[0], d1 = DIRECTOR.difficulties[1], d2 = DIRECTOR.difficulties[2];
+const sealGoal = `${d0.requiredSeals}개(붕괴 ${d2.requiredSeals}개)`;
 const FAMILY = ['crystal', 'wisp', 'guardian', 'rift', 'construct', 'collapse'] as const;
 const famMul = (f: string): Partial<Record<ElementId, number>> => ENEMY_TYPES.find((e) => e.family === f)?.elementMul ?? {};
 const weak = (m: Partial<Record<ElementId, number>>, w: boolean): string => ELEMENT_IDS.filter((e) => (m[e] ?? 1) !== 1 && ((m[e] ?? 1) > 1) === w).map(el).join('') || '-';
@@ -143,7 +148,7 @@ sec('overview', '1. 한눈에 보기', `
 <li><b>마법과 각인은 한 판 동안 유지됩니다.</b> 경험치로 레벨을 올리고 카드에서 마법과 각인을 고르세요. 기억의 파편으로 연구한 능력은 다음 판에도 이어집니다.</li>
 </ul>
 ${table(['', '조건'], [
-  ['<b>승리</b>', `봉인 장치 ${OBJECTIVES.requiredSeals}개 가동 → 중심 마력 기관 진입 → 재앙 처치`],
+  ['<b>승리</b>', `봉인 장치 ${sealGoal} 가동 → 중심 마력 기관 진입 → 재앙 처치`],
   ['<b>패배</b>', '생명력이 0이 됨'],
 ])}`);
 
@@ -173,9 +178,10 @@ ${table(['난이도', '경험치 배율'], ([0, 1, 2] as const).map(d =>
   [esc(t('diff.' + d)), '×' + difficultyXpMultiplier(d).toFixed(2)]))}
 ${table(['난이도', '설명', '적 체력', '적 피해', '등장량', '그 밖의 차이', '해금'], [
   ['<b>순례</b>', esc(t('diff.0.desc')), `×${d0.hp}`, `×${d0.damage}`, `×${d0.budget}`, `생명력 초당 ${d0.regen} 회복 · 처음 ${d0.opening?.until}초는 적이 ${d0.opening?.alive}마리 이하이고 피해가 더 약함 · 강한 적이 ${d0.unlock}배 늦게 등장 · 재앙 체력 ×${d0.bossHp}`, '처음부터'],
-  ['<b>시련</b>', esc(t('diff.1.desc')), `×${d1.hp}`, `×${d1.damage}`, `×${d1.budget}`, '자연 회복 없음', '순례 승리'],
-  ['<b>붕괴</b>', esc(t('diff.2.desc')), `×${d2.hp}`, `×${d2.damage}`, `×${d2.budget}`, `자연 회복 없음 · 재앙 체력 ×${d2.bossHp}`, esc(t('diff.locked'))],
+  ['<b>시련</b>', esc(t('diff.1.desc')), `×${d1.startHp} → ×${d1.hp}`, `×${d1.damage}`, `×${d1.budget}`, '자연 회복 없음', '순례 승리'],
+  ['<b>붕괴</b>', esc(t('diff.2.desc')), `×${d2.startHp} → ×${d2.hp}`, `×${d2.damage}`, `×${d2.budget}`, `자연 회복 없음 · 재앙 체력 ×${d2.bossHp}`, esc(t('diff.locked'))],
 ])}
+<p>시련과 붕괴에서는 ${DIRECTOR.hpRamp.startMinute}~${DIRECTOR.hpRamp.endMinute}분에 새로 등장하는 적의 체력 배율이 올라갑니다. ${DIRECTOR.densityRamp.startMinute}~${DIRECTOR.densityRamp.endMinute}분에는 필드의 목표 적 수가 순례 대비 각각 ${pct(d1.lateDensity - 1)}, ${pct(d2.lateDensity - 1)}까지 늘어납니다. 재앙의 기본 공격 간격은 각각 ${pct(1 - d1.bossInterval)}, ${pct(1 - d2.bossInterval)} 짧아집니다.</p>
 ${note('tip', '처음이라면 <b>순례</b>로 시작하세요. 처음 45초 동안 조준과 이동을 익히고 첫 보관함을 찾아보세요.')}`);
 
 sec('controls', '3. 조작', `
@@ -246,7 +252,7 @@ ${table(['번호', '이름', '뜻'], [
   ['5', '이번 세계의 환경', '시간대 · 날씨 · 공명 원소. 날씨와 공명은 마법 효과를 바꿉니다 (12장).'],
   ['6', '보유 수', '왼쪽부터 다시 뽑기 · 제외 · 기억의 파편.'],
   ['7', '미니맵', '흰 화살표가 나. 봉인 장치, 보관함, 제단, 중심 기관 등이 아이콘으로 표시됩니다.'],
-  ['8', '봉인', `추가 봉인을 풀면 전체 5개 중 진행도를 표시합니다. 중심 기관 개방 기준은 봉인 ${OBJECTIVES.requiredSeals}개입니다.`],
+  ['8', '봉인', `추가 봉인을 풀면 전체 5개 중 진행도를 표시합니다. 중심 기관 개방 기준은 봉인 ${sealGoal}입니다.`],
   ['9', '주문 칸 4개', '위 글자 = 누르는 키, 아래 Lv = 마법 레벨, 푸른 숫자 = 마나 소모(집중형은 "16/초"처럼 초당 소모). 어둡게 덮인 부분은 재사용 대기 중. <b>지속형</b>은 효과가 도는 동안 칸 둘레의 밝은 테가 줄어들며 남은 시간을 보여 주고, <b>집중형</b>은 유지하는 동안 칸이 밝아집니다. 칸 모서리의 작은 마름모는 자동 칸 표시이며 켜져 있으면 초록색입니다. 마나가 모자라면 숫자가 붉어집니다.'],
   ['10', '각인 5칸', '보유한 각인과 레벨 (8장).'],
   ['11', '경험치', '화면 맨 아래 막대. 가득 차면 레벨이 오르고 카드 화면이 뜹니다.'],
@@ -272,14 +278,14 @@ ${table(['시간', '일어나는 일'], [
   ['5 ~ 13분', '새로운 역할의 적(방벽 수호자, 고리 구체 등)과 정예 등장. 첫 마스터(Lv5), 첫 진화·융합. 봉인 1~2개.'],
   [DIRECTOR.surges.map(w => mmss(w.at)).join(' · '), '30초 전에 공세를 예고합니다. 정기 무리 대신 큰 무리가 한 방향에서 몰려옵니다.'],
   [DIRECTOR.wardenAt.map(mmss).join(' · '), '감시자가 등장합니다. 직전 4분 안에 봉인에서 감시자가 나왔다면 해당 등장은 건너뜁니다.'],
-  ['13 ~ 20분', `무리가 커집니다. 봉인 ${OBJECTIVES.requiredSeals}개를 채우면 중심 마력 기관이 열립니다.`],
+  ['13 ~ 20분', `무리가 커집니다. 봉인 ${sealGoal}를 채우면 중심 마력 기관이 열립니다.`],
   [mmss(DIRECTOR.collapseWarningAt), '붕괴 경고가 뜹니다.'],
   [mmss(DIRECTOR.collapseAt) + ' 이후', `<b>세계 붕괴.</b> ${DIRECTOR.collapseWaveInterval}초마다 경험치를 주지 않는 망령 무리가 8마리부터 3마리씩 늘어 최대 50마리까지 몰려옵니다. 동시 생존 상한은 보스 자리 포함 90마리입니다. 붕괴 뒤 새로 등장한 적(재앙 제외)의 체력과 공격력에 분당 1.6배의 추가 배율이 붙습니다.`],
   ['중심부 진입', '재앙(보스)과의 전투. 쓰러뜨리면 승리. <b>보스전 중에는 세계 붕괴가 시작되지 않고</b>, 이미 시작됐다면 붕괴의 망령 무리가 멈춥니다.'],
 ])}
 <p>적은 한 계열이 한 방향에서 <b>무리 단위</b>로 나타납니다. 화면에 보통 20~40마리, 많을 때 60~80마리입니다.</p>
 <h3>봉인 장치</h3>
-<p>세계에 5개가 있고 그중 <b>${OBJECTIVES.requiredSeals}개</b>를 가동해야 중심 기관이 열립니다. 미니맵에 표시됩니다.</p>
+<p>세계에 5개가 있고 그중 <b>${sealGoal}</b>를 가동해야 중심 기관이 열립니다. 미니맵에 표시됩니다.</p>
 <ol>
 <li>장치에 다가가 ${K('interact')}를 눌러 가동을 시작합니다.</li>
 <li>노란 고리(반경 ${OBJECTIVES.sealRadius}m) 안에서 <b>${OBJECTIVES.sealSeconds}초</b>를 버팁니다. 그동안 <b>감시자</b>(봉인을 지키는 큰 적)와 정예 무리가 몰려옵니다.</li>
@@ -293,7 +299,7 @@ ${table(['봉인 완료 보상', '대가'], [[
 ${table(['해제한 봉인', '정예 추가 체력 배율', '감시자 추가 체력 배율'], DIRECTOR.sealHp.elite.map((v, i) => [
   i + '개' + (i === DIRECTOR.sealHp.elite.length - 1 ? ' 이상' : ''), '×' + v, '×' + sealHpMultiplier('warden', i),
 ]))}
-<p>4번째, 5번째 봉인은 선택입니다. 하나를 풀 때마다 세계 법칙을 하나 더 선택하고 재앙의 <b>결계</b>를 하나씩 벗깁니다. 결계 하나당 보스의 기본 체력에 15%가 추가됩니다. 따라서 결계가 2개, 1개, 0개일 때 체력은 각각 130%, 115%, 100%입니다. 추가 봉인으로 오른 불안정은 필드의 적에게만 적용됩니다.</p>
+<p>세 번째 봉인을 풀면 남은 두 봉인에 재앙의 <b>결계</b>가 하나씩 표시됩니다. 네 번째 봉인은 붕괴에서만 필수이고, 다섯 번째는 모든 난이도에서 선택입니다. 원하는 봉인을 풀어 해당 결계를 벗기고 세계 법칙을 하나 더 고르세요. 남은 결계 하나당 재앙의 체력이 ${pct(CALAMITY.wardHp)}씩 추가됩니다. 필수 개수를 초과한 봉인의 불안정은 필드에만 적용됩니다.</p>
 <h3>세계 법칙</h3>
 <p>봉인을 해제할 때마다 전장의 규칙을 하나 고릅니다. 이미 고른 법칙은 다시 나오지 않으며, 선택한 법칙은 이번 판이 끝날 때까지 함께 작동합니다. 일시정지 화면에서 법칙 이름에 마우스를 올리면 효과를 다시 볼 수 있습니다.</p>
 ${table(['세계 법칙', '효과', '발동 간격'], LAW_IDS.map(id => [t(`law.${id}`), t(`law.${id}.d`), `${WORLD_LAWS[id].interval}초`]))}
@@ -307,9 +313,9 @@ ${table(['지점', '한 판 수량', '사용법', '효과'], [
   ['융합의 도가니', '0~2개', K('interact'), '정예 2마리가 지킵니다. 맵마다 0개(50%), 1개(40%), 2개(10%)가 등장합니다. 가능한 진화·융합 중 하나를 무료로 선택합니다. 취소하면 다시 사용할 수 있습니다.'],
   ['저주받은 제단', '0~1개', K('interact'), '충격파와 독 장판을 쓰는 저주 감시자를 처치하세요. 최대 생명력 감소 또는 불안정 +1을 대가로 유물을 얻습니다.'],
   ['마력 샘', '1~2개', K('interact'), `생명력과 마나를 각각 최대치의 ${pct(OBJECTIVES.healFraction)}만큼 한 번 회복합니다. 둘 다 가득 차면 소모되지 않습니다.`],
-  ['메아리 석판', '2~3개', K('interact'), '석판을 해독해 경험치를 얻습니다.'],
-  ['공명 수정', '2~3개', K('interact'), `경험치와 함께 ${OBJECTIVES.resonanceSeconds}초간 공명 원소가 강화됩니다.`],
-  ['중심 마력 기관', '1개', K('interact'), `봉인 ${OBJECTIVES.requiredSeals}개를 해제한 뒤 상호작용하면 재앙전이 시작됩니다.`],
+  ['메아리 석판', '2~3개', K('interact'), `한 레벨에 필요한 경험치의 ${pct(OBJECTIVES.xpRewards.tablet.fraction)}를 얻습니다. 기본 지급량은 최소 ${OBJECTIVES.xpRewards.tablet.min}입니다.`],
+  ['공명 수정', '2~3개', K('interact'), `한 레벨에 필요한 경험치의 ${pct(OBJECTIVES.xpRewards.resCrystal.fraction)}를 얻고 ${OBJECTIVES.resonanceSeconds}초간 공명 원소가 강화됩니다. 기본 지급량은 최소 ${OBJECTIVES.xpRewards.resCrystal.min}입니다.`],
+  ['중심 마력 기관', '1개', K('interact'), `봉인 ${sealGoal}를 해제한 뒤 상호작용하면 재앙전이 시작됩니다.`],
 ])}`);
 
 const mockCard = `
@@ -353,7 +359,7 @@ ${mockCard}
 ${table(['종류', '뜻'], [
   ['새 마법', '빈 주문 칸에 새 마법을 Lv1로 얻습니다. 4칸이 다 차면 나오지 않습니다.'],
   ['강화', '가진 마법의 레벨 +1. 레벨마다 숫자뿐 아니라 동작이 달라집니다 (갯수, 모양, 새 규칙).'],
-  ['새 각인 / 각인 강화', `각인을 얻거나 레벨 +1 (최대 Lv3, ${MAX_PASSIVE_SLOTS}칸). 8장 참고.`],
+  ['새 각인 / 각인 강화', `각인을 얻거나 한 단계 강화합니다. 최대 ${MAX_PASSIVE_SLOTS}개를 보유하며 완성 단계는 8장에서 확인할 수 있습니다.`],
   ['진화', 'Lv5(마스터) 마법을 같은 원소의 상위 마법으로 바꿉니다. 칸은 그대로이고 <b>입력 방식과 조준도 그대로</b>입니다 (카드에 "조작 그대로" 표시).'],
   ['융합', '마스터한 마법 두 개를 합쳐 새 마법 하나로. 칸 하나가 빕니다. 결과는 레벨 없는 완성형입니다. 융합 뒤에 연사형 마법이 하나도 남지 않으면 카드에 <b>"이 융합 후에는 연사형 마법이 없습니다"</b>라고 안내합니다.'],
   ['교체', '주문 4칸이 다 찼을 때 <b>원소 제단</b>에서만 나옵니다. 제단 원소의 새 마법을 얻는 대신 가진 기본 마법 하나를 내줍니다. 내주는 마법은 카드에 표시되며(레벨이 가장 낮은 것, 하나뿐인 연사형은 되도록 남김), 새 마법은 내준 마법 레벨의 절반(올림)에서 시작하고 같은 칸에 들어갑니다.'],
@@ -412,7 +418,7 @@ ${table(['용어', '뜻', '계산'], [
   ['마나 소모', '한 번 쓸 때 드는 마나. 집중형은 초당 소모.', `기본값 × (1 − 마나 소모 감소 합). 감소는 최대 ${pct(MANA.costCap)}.`],
   ['범위', '폭발, 장판, 고리 같은 효과의 크기(반경).', '반경 × (1 + 범위 보너스 합).'],
   ['지속 시간', '장판, 구름, 기둥처럼 남아 있는 효과가 유지되는 초.', '기본값 × (1 + 지속 보너스 합).'],
-  ['투사체 수', '한 번에 나가는 탄, 창, 칼날의 갯수.', '마법의 갯수 + 추가 투사체.'],
+  ['발사 수', '한 번에 나가는 탄·파동·광선 수.', '추가분이 1 미만이면 다음 시전에 이월합니다.'],
   ['투사체 속도', '탄이 날아가는 빠르기.', ''],
   ['관통', '투사체 하나가 뚫고 지나갈 수 있는 적의 수.', '관통 2 = 적 2마리를 지나 3번째에서 사라짐.'],
   ['연쇄', '번개 등이 다음 적으로 옮겨 붙는 횟수.', ''],
@@ -437,23 +443,28 @@ ${table(['재료 (둘 다 마스터)', '', '융합 결과'], Object.values(FUSIO
 ${note('now', '<b>진화는 원래 마법의 입력 방식·조준·마나 부류를 유지합니다.</b> 원소 10개 모두 1단계 진화가 있고, 전부 이 원칙으로 만들었습니다. 연사형은 진화해도 한 발마다 마나를 조금 쓰는 연사형이고, 집중형은 진화해도 누르는 동안 초당 마나를 쓰는 집중형입니다. 융합은 조작이 바뀔 수 있습니다. 원소 두 개의 모든 조합, 융합 45종이 새 체계로 들어가 있습니다(연사 1 · 단발 14 · 집중 3 · 지속 27). 아래 카드에서 각 융합의 입력 방식·조준·마나를 볼 수 있습니다. 수치는 모두 임시값입니다.')}
 ${note('plan', '기획상으로는 원소마다 진화 2단계(II, III)와, 융합 마법과 세 번째 마법을 합치는 <b>전설 융합</b> 6~8종이 더 있습니다. 지금은 진화 1단계(II) 10종과 융합 45종이 있고, 전설 융합과 진화 III단계는 없습니다.')}`);
 
+const passiveLevels = Array.from({ length: Math.max(...Object.values(PASSIVES).map(p => p.maxLevel)) }, (_, i) => i);
 sec('passives', '8. 각인', `
 <p><b>각인은 "상시 능력치 보정"입니다.</b> 버튼을 눌러 쓰는 것이 아니라, 얻는 순간부터 판이 끝날 때까지 자동으로 적용됩니다. 마법이 "무엇을 쏘는가"라면 각인은 "모든 마법이 얼마나 세게, 빠르게, 넓게 나가는가"와 "내가 얼마나 튼튼하고 빠른가"를 바꿉니다.</p>
 <ul>
-<li>각인 칸은 <b>${MAX_PASSIVE_SLOTS}개</b>, 각인마다 <b>Lv1~Lv3</b> (자동 술식만 Lv2까지).</li>
-<li>레벨업 카드로만 얻습니다 ("새 각인", "각인 강화").</li>
+<li>각인 칸은 <b>${MAX_PASSIVE_SLOTS}개</b>이며 완성 단계는 각인마다 다릅니다. 순례는 자동 칸을 하나 가지고 시작하므로 자동 술식은 한 번이면 완성됩니다.</li>
+<li>레벨업 카드로 새 각인을 얻거나 강화합니다. 고대 보관함에서도 가끔 보유 각인을 강화할 수 있습니다.</li>
 <li>효과는 <b>가진 모든 마법에 함께 적용</b>됩니다. 서로 다른 각인·유물의 같은 종류 보너스는 더해집니다. 아래 표의 값은 <b>그 레벨에서의 총량</b>입니다 (원소 증폭 Lv2의 +22%는 Lv1의 +10%에 더 얹는 것이 아니라 합쳐서 +22%).</li>
 <li>각인은 융합·진화의 재료가 아닙니다.</li>
+<li>도감의 주력은 발사 17종, 연쇄 10종, 범위 15종, 지속 23종입니다. 뒤에 붙은 보조 특성에도 각인이 적용됩니다. 서리 창은 분열로 발사 수가 늘고 연쇄 공명으로 관통 횟수도 늘어납니다.</li>
+<li>분열 술식은 투사체 9종, 파동 4종, 광선 4종의 발사 수를 늘립니다. 추가 파동은 0.35초 간격으로 전진합니다. 해일·대해일의 추가 물벽은 시전 위치 2m 뒤에서 출발하며 너비가 25% 늘어납니다. 결빙 해류의 추가 물결은 각도가 25% 늘어납니다. 세 물결의 추가 타격은 새 적에게 기본 피해의 65%, 같은 시전에서 이미 맞은 적에게 52%를 줍니다. 역류·빙판·프리즘은 복제되지 않습니다. 탄속은 투사체에만 적용됩니다.</li>
+<li>연쇄 공명을 완성하면 연쇄·관통 마법의 피해 보너스는 총 +48%입니다. 횟수가 늘어나는 마법은 연쇄 번개·뇌격 사슬·전격 폭우와 서리 창·빙하 창입니다. 흑염 전염, 역병 포자 전파, 수역 확산, 버섯 번식, 맹화 독액의 연쇄 폭발, 공포 전이도 강화됩니다.</li>
+<li>확장 술식은 원형 마법의 반경, 파도의 너비 등 마법마다 다른 부분을 넓힙니다. 지속의 인장은 장판·소환물과 상태이상을 연장하고, 완성하면 화상과 중독도 강해집니다. 집중형의 유지 시간은 마나에 달려 있습니다.</li>
 <li>화면 왼쪽 아래 주문 칸 옆에 아이콘으로 표시되고, 일시 정지 화면에서 이름과 레벨을 볼 수 있습니다.</li>
 </ul>
-${table(['각인', 'Lv1', 'Lv2', 'Lv3', '어울리는 경우'], Object.values(PASSIVES).map((p) => [
-  `<b>${esc(p.nameKo)}</b>`, ...[0, 1, 2].map((i) => p.id === 'autoCast' ? (i < 2 ? `자동 칸 +${i + 1} (뒤쪽 칸부터)` : '—') : p.levels[i] ? esc(patchText(p.levels[i])) : '—'),
-  ({ arcaneHaste: '재사용 대기가 긴 마법, 연사형 전부', expansion: '폭발·장판·고리형 마법', persistence: '장판·구름·상태이상 위주 빌드', multicast: '투사체 마법 (서리 창 등)',
+${table(['각인', ...passiveLevels.map(i => 'Lv' + (i + 1)), '어울리는 경우'], Object.values(PASSIVES).map((p) => [
+  `<b>${esc(p.nameKo)}</b>`, ...passiveLevels.map(i => !p.levels[i] ? '—' : p.id === 'autoCast' ? `자동 칸 +${i + 1} (뒤쪽 칸부터)` : esc(patchText(p.levels[i]))),
+  ({ arcaneHaste: '재사용 대기가 긴 마법, 연사형 전부', expansion: '폭발·장판·고리형 마법', persistence: '장판·구름·상태이상 위주 빌드', multicast: '투사체·파동·광선',
     amplifier: '무엇에든', resonantChain: '연쇄 번개(연쇄), 서리 창(관통)', reactionCatalyst: '두 원소 이상을 섞어 반응을 노릴 때', swiftstep: '피하기 어려울 때, 넓은 세계',
     ward: '자주 맞을 때', lodestone: '빨리 성장하고 싶을 때', vitality: '생존', deadeye: '연사형처럼 타격 횟수가 많은 마법',
     manaFlow: '집중형이나 비싼 단발 마법 위주 빌드', autoCast: '누를 버튼을 줄이고 싶을 때. 연사형·지속형을 자동 칸에' } as Record<string, string>)[p.id] ?? '',
 ]))}
-${note('tip', '각인은 "이미 가진 마법에 맞는 것"을 고르는 것이 기본입니다. 투사체 마법이 없는데 분열 술식을 고르면 효과가 없습니다.')}`);
+${note('tip', '각인은 "이미 가진 마법에 맞는 것"을 고르는 것이 기본입니다. 발사형 마법이 없는데 분열 술식을 고르면 효과가 없습니다.')}`);
 
 sec('relics', '9. 유물', `
 <p>유물도 각인처럼 상시 효과지만, <b>칸 제한이 없고 종류마다 한 번만</b> 얻습니다. 레벨업으로는 나오지 않고 <b>보관함과 저주받은 제단</b>에서 3개 중 1개를 고릅니다. 규칙 자체를 바꾸는 유물도 있습니다.</p>
@@ -486,20 +497,21 @@ ${table(['걸려 있는 상태', '때리는 원소', '반응 (화면 문구)', '
   ['저주', el('light'), '정화의 섬광!', '빛 폭발'],
   ['공중', el('gravity'), '낙하 강타!', '내리꽂혀 주변 피해'],
   ['감전', el('fire'), '과부하!', '작은 폭발'],
-  ['빙결', el('lightning'), '수정 전도!', '그 타격 피해 1.4배'],
-  ['냉기 2 이상 / 빙결', el('fire'), '열균열!', '그 타격 피해 1.6배'],
-  ['흡인으로 지면에 붙음', el('earth'), '꿰뚫는 송곳!', '그 타격 피해 1.5배'],
+  ['빙결', el('lightning'), '수정 전도!', reactionDesc('crystalConduct')],
+  ['냉기 2 이상 / 빙결', el('fire'), '열균열!', reactionDesc('thermalCrack')],
+  ['흡인으로 지면에 붙음', el('earth'), '꿰뚫는 송곳!', reactionDesc('crushingSpire')],
   ['연소', el('wind'), '불길 확산!', '불이 주변 적으로 번짐'],
   ['습윤', el('wind'), '냉풍!', '냉기 부여'],
   ['중독', el('water'), '부식 확산!', '독이 주변으로 퍼짐'],
   ['저주', el('poison'), '역병!', '저주와 독이 강화'],
   ['감전', el('gravity'), '자화!', '주변 적을 끌어당김'],
-  ['습윤', el('fire'), '(표시 없음)', '그 타격 피해 1.3배, 습윤이 사라짐'],
+  ['습윤', el('fire'), '증발!', reactionDesc('evaporate')],
 ])}
 <h3>반응이 처리되는 규칙</h3>
 <ul>
 <li><b>한 번의 타격에 반응은 하나만</b> 일어납니다. 여러 개가 가능하면 위 표에서 위쪽에 있는 반응이 우선합니다.</li>
-<li>같은 적에게 같은 반응은 <b>1~3초의 간격</b>을 두고만 다시 일어납니다 (반응마다 다름).</li>
+<li>같은 적에게 같은 반응을 다시 일으키려면 반응마다 정해진 대기 시간이 지나야 합니다.</li>
+<li>다음 반응의 피해를 계산할 때는 앞선 타격에서 원소 반응으로 증폭된 부분을 제외합니다.</li>
 <li>반응으로 생긴 피해가 다시 반응을 일으킬 수 있지만 <b>두 단계까지만</b> 이어집니다. 무한 연쇄는 없습니다.</li>
 <li>지속 피해(연소·중독의 틱)는 반응을 일으키지 않습니다.</li>
 <li><b>융합 마법은 자기 재료 두 원소의 반응을 혼자서는 일으키지 못합니다.</b> 전격 폭우(물+번개)는 스스로 전도 방전을 내지 않고, 열충격은 열균열을, 지옥불 토네이도는 불길 확산을 내지 않습니다. 다른 마법으로 이어야 반응이 납니다.</li>
@@ -579,7 +591,7 @@ ${note('now', '이 규칙들은 게임에 들어가 있지만, <b>화면에서 �
 ${table(['공명', '추가 효과'], ELEMENT_IDS.map((e) => [el(e), esc(t(`resonance.${e}`))]))}`);
 
 sec('boss', '13. 재앙 (보스)', `
-<p>봉인 ${OBJECTIVES.requiredSeals}개를 가동하면 중심 마력 기관이 열립니다. 기관 앞에서 ${K('interact')}를 누르면 <b>${esc(t('calamity.shatteredGuardian'))}</b>와의 전투가 시작되고, 화면 위에 보스 체력 막대가 생깁니다.</p>
+<p>봉인 ${sealGoal}를 가동하면 중심 마력 기관이 열립니다. 기관 앞에서 ${K('interact')}를 누르면 해당 세계의 <b>재앙</b>과 전투가 시작되고, 화면 위에 보스 체력 막대가 생깁니다.</p>
 ${fig('boss', '재앙과의 전투. 화면 위쪽 붉은 막대가 재앙의 체력입니다.')}
 <ul>
 <li>체력이 <b>${pct(CALAMITY.phaseTwoAt)}, ${pct(CALAMITY.phaseThreeAt)}</b> 아래로 내려갈 때마다 단계가 올라 공격이 잦아지고 강해집니다.</li>

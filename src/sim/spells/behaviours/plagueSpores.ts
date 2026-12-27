@@ -8,6 +8,7 @@
 // Lv3: a burst also puffs `burstStacks` Poison stacks onto everything in its radius; burst clouds r2.5.
 // fx 'miasmaTrail' / 'miasmaCloud' as miasma. Burst clouds: fx 'miasmaMini' (beh 'miasmaCloud'), n[5] = 1 (mini: no
 //   drift / pulse), n[6] = 1 and data[2] = 1 (burst cloud; data[2] readable by presentation, M4). Burst event 'sporeBurst' (x, y ground + 0.5, z, radius = burst r, power 0.7).
+import { spreadPower } from '../../../data/spellTraits';
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -63,9 +64,10 @@ registerDeathWatch((ctx, i, depth) => {
   const a = ctx.fx.active;
   let alive = 0;
   for (let j = 0; j < a.length; j++) { const o = a[j]; if (o.alive && o.spellId === ID && o.beh === 'miasmaCloud' && o.n[6] === 1) alive++; }
-  if (alive >= (p.burstCap ?? 4)) return;
+  const spread = spreadPower(ctx.mods.chains);
+  if (alive >= (p.burstCap ?? 4) + Math.floor(4 * spread)) return;
   const x = e.x[i], z = e.z[i];
-  const r = (p.burstR ?? 2) * CAST.area;
+  const r = (p.burstR ?? 2) * (1 + ctx.mods.area + 0.25 * spread);
   const c = spawnSpellFx(ctx, slot, {
     kind: 'miasmaMini', beh: 'miasmaCloud', x, y: 0, z, radius: r, life: p.burstLife ?? 3, dmg: 0, hitEvery: 0, phase: 1,
     owner: k, depth: Math.min(2, depth),

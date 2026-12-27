@@ -1,4 +1,4 @@
-import { isProjectile } from '../data/spellTraits';
+import { isLaunch } from '../data/spellTraits';
 // [W4] Offer generation (GAME_DESIGN §5.3) + resolution: level-up, chest, altar, seal, crucible, cursed altar.
 // Every random decision here uses ONLY ctx.rng.offers (the element pool uses its own seed-derived Rng),
 // so other systems never perturb offers and vice versa.
@@ -325,14 +325,14 @@ function patchLines(lines: string[], next: ModPatch, prev?: ModPatch): void {
   for (const rule of next.rules ?? []) if (!prev?.rules?.includes(rule)) lines.push(`rule.${rule}`);
 }
 
-function passiveCard(def: PassiveDef, fromLevel: number): OfferCard {
+function passiveCard(def: PassiveDef, fromLevel: number, difficulty: number): OfferCard {
   const kind = fromLevel > 0 ? 'passiveLevel' : 'newPassive';
   const toLevel = fromLevel + 1;
   const lines = [...(def.levelLines[toLevel - 1] ?? [`${def.i18n}.lv${toLevel}`])];
   patchLines(lines, def.levels[toLevel - 1], fromLevel > 0 ? def.levels[fromLevel - 1] : undefined);
   return {
     key: `${kind}:${def.id}`, kind, id: def.id, elements: [], fromLevel, toLevel,
-    rarity: toLevel === def.maxLevel ? 1 : 0, lines,
+    rarity: toLevel === passiveCap(def.id, difficulty) ? 1 : 0, lines,
   };
 }
 
@@ -450,9 +450,9 @@ function passiveCandidates(ctx: SimCtx): WeightedCard[] {
     const def = PASSIVES[id];
     const have = owned.find(p => p.id === id);
     if (have) {
-      if (have.level < passiveCap(id, ctx.cfg.difficulty)) cards.push(weighted(passiveCard(def, have.level), OFFER_TUNING.weightOwned));
+      if (have.level < passiveCap(id, ctx.cfg.difficulty)) cards.push(weighted(passiveCard(def, have.level, ctx.cfg.difficulty), OFFER_TUNING.weightOwned));
     } else if (owned.length < MAX_PASSIVE_SLOTS) {
-      cards.push(weighted(passiveCard(def, 0), OFFER_TUNING.weightNewPassive * (id === 'multicast' && !ctx.spells.slots.some(s => isProjectile(s.id)) ? 0.05 : 1)));
+      cards.push(weighted(passiveCard(def, 0, ctx.cfg.difficulty), OFFER_TUNING.weightNewPassive * (id === 'multicast' && !ctx.spells.slots.some(s => isLaunch(s.id)) ? 0.05 : 1)));
     }
   }
   return cards;
@@ -603,7 +603,7 @@ function forceAutoCast(ctx: SimCtx, cards: OfferCard[], kept: number): void {
   const def = PASSIVES[AUTO_CAST_PASSIVE];
   if (!def || o.banished.has(def.id) || o.passives.some(p => p.id === def.id) || o.passives.length >= MAX_PASSIVE_SLOTS) return;
   if (cards.some(c => c.id === def.id)) return;
-  cards[cards.length - 1] = passiveCard(def, 0);
+  cards[cards.length - 1] = passiveCard(def, 0, ctx.cfg.difficulty);
 }
 function noteAutoCast(ctx: SimCtx, cards: readonly OfferCard[]): void {
   if (cards.some(c => c.id === AUTO_CAST_PASSIVE && (c.kind === 'newPassive' || c.kind === 'passiveLevel'))) ctx.offers.autoCastShown = true;
@@ -709,6 +709,29 @@ export function chooseOffer(ctx: SimCtx, cardKey: string): void {
     active.onChosen?.();
     finishOffer(ctx);
   }
+}
+
+/** 각인 개편 전의 보유 단계와 선택 중이던 카드에만 새 상한과 효과를 적용한다. */
+export function restorePassiveBalance(ctx: SimCtx): void {
+  const { passives, pending, active } = ctx.offers;
+  const difficulty = ctx.cfg.difficulty;
+  for (const p of passives) p.level = Math.min(p.level, passiveCap(p.id, difficulty));
+  recomputeMods(ctx);
+  if (!pending || !active) return;
+  const keep: OfferCard[] = [];
+  let replaceAt = -1;
+  for (const card of pending.cards) {
+    if (card.kind !== 'newPassive' && card.kind !== 'passiveLevel') keep.push(card);
+    else if (card.fromLevel >= passiveCap(card.id, difficulty)) replaceAt = keep.length;
+    else keep.push(passiveCard(PASSIVES[card.id], card.fromLevel, difficulty));
+  }
+  // 이미 완성된 흡인석의 3단계 카드가 있으면 그 자리만 다시 뽑는다.
+  if (replaceAt >= 0) {
+    const next = cardsFor(ctx, active, null, keep).find(c => !keep.some(k => k.key === c.key));
+    if (next) keep.splice(replaceAt, 0, next);
+    else if (!keep.length) keep.push(FILLER.find(c => c.card.id === 'shards')!.card);
+  }
+  pending.cards = keep;
 }
 
 export function rerollOffer(ctx: SimCtx): void {

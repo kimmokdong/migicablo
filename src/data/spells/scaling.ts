@@ -59,7 +59,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
   blackFlame: {
     bf: { def: 14 },
     dmg: { damage: true },
-    leapR: { mod: 'area', def: 6 },
+    leapR: { def: 6 },
     leaps: { def: 2 },
     soul: { damage: true },
   },
@@ -458,7 +458,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     burst: { damage: true, from: 'miasma' },
     burstCap: { def: 4 },
     burstLife: { def: 3 },
-    burstR: { mod: 'area', def: 2 },
+    burstR: { def: 2 },
     burstStacks: {},
     contagion: { from: 'miasma' },
     dmg: { damage: true, from: 'miasma' },
@@ -484,7 +484,7 @@ export const PARAM_SCALING: Readonly<Record<string, Readonly<Record<string, Para
     hexStacks: { def: 4 },
     rot: {},
     thrallDps: { def: 40, damage: true },
-    thrallLife: { def: 8 },
+    thrallLife: { mod: 'dur', def: 8 },
     thralls: { def: 8 },
   },
   plasmaOrb: {

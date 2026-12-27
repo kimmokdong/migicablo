@@ -13,6 +13,7 @@
 import type { SimCtx, SpellSlotRt } from '../../ctx';
 import { type FxRt } from '../../fx';
 import { EnemyState } from '../../api';
+import { RESONANCE } from '../../../data/environment';
 import { resolveEnemy } from '../../enemyStore';
 import { hitEnemy, type HitSpec } from '../../combat';
 import { registerDeathRule } from '../../statuses';
@@ -22,7 +23,7 @@ import { CAST, CHANNEL_OUT, fxSpec, spawnSpellFx, envelope, channelReleased, ste
 
 const REFRACT_ANG = Math.PI / 6, REFRACT_LEN = 8, REFRACT_MUL = 0.5;
 const SHARD_RANGE = 8, SHARD_SPEED = 14;
-const RES_RAY = 6;
+const RES_RAY = RESONANCE.light.killRefract;
 const Q = new Int32Array(2048);
 const QD = new Int32Array(256);
 const RS: HitSpec = { amount: 0, elements: ['light'], spellId: 'prismRay', slot: -1, purge: true, noCrit: true };
@@ -38,6 +39,16 @@ export const prismRay: SpellBehaviour = {
     // M3 sanctumPrisms: `prism` = half-spread (rad) of `beams` beams fanning out of a prism `prismAt` m ahead
     const nb = p.prism ? Math.max(2, p.beams ?? 3) : 0;
     const offs = nb ? Array.from({ length: nb }, (_, k) => -p.prism + (2 * p.prism * k) / (nb - 1)) : p.twin ? [-p.twin, p.twin] : [0];
+    // 조준선은 보존하고 추가 광선을 기존 줄기 사이와 양옆에 배치한다.
+    const base = offs.length;
+    for (let i = 0; i < CAST.extra; i++) {
+      const side = CAST.side * (i % 2 ? -1 : 1);
+      if (base === 1) offs.push(side * (1 + Math.floor(i / 2)) * 0.12);
+      else if (i < base - 1) {
+        const k = side > 0 ? Math.floor((base - 1) / 2) + Math.floor(i / 2) : Math.ceil((base - 1) / 2) - 1 - Math.floor(i / 2);
+        offs.push((offs[k] + offs[k + 1]) / 2);
+      } else offs.push(side * (offs[base - 1] + 0.12 * (1 + Math.floor((i - base + 1) / 2))));
+    }
     for (const off of offs) {
       const a = aim + off;
       const f = spawnSpellFx(ctx, slot, {
@@ -46,6 +57,7 @@ export const prismRay: SpellBehaviour = {
       });
       if (!f) continue;
       f.n[0] = a; f.n[1] = 0; f.data[6] = off;
+      if (off === offs[0]) f.n[3] = 1;
       steered(ctx, f);
       CHANNEL_OUT.push(f);
       if (p.prismAt && off === offs[0]) {          // one prism node per cast (follows the first beam, which owns the stalk)
@@ -112,6 +124,7 @@ registerSpellFx('prismRay', (ctx, f) => {
   f.n[1] -= ctx.dt;
   if (f.n[1] > 0) return;
   f.n[1] += p?.tick ?? 0.1;
+  if (f.n[3]) f.volley?.clear();
   const e = ctx.enemies;
   const x0 = f.x + f.dx * 0.4, z0 = f.z + f.dz * 0.4, x1 = f.x + f.dx * f.length, z1 = f.z + f.dz * f.length;
   const n = queryCapsule(ctx, x0, z0, x1, z1, f.radius, Q);
@@ -184,14 +197,15 @@ registerDeathRule('prismRay', (ctx, i, cause, params, depth) => {
       made++;
     }
   }
-  if (resonanceFactor(ctx, 'light') > 0) {
-    // one 6 m refraction ray along player → corpse, 50 % of the beam damage
+  const resonance = resonanceFactor(ctx, 'light');
+  if (resonance > 0) {
+    // 처치 굴절광은 평소 광선 위력의 50%, 공명 수정 강화 중에는 100%.
     const pl = ctx.player;
     let dx = x - pl.x, dz = z - pl.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     const x1 = x + dx * RES_RAY, z1 = z + dz * RES_RAY;
     ctx.events.push({ t: 'chain', kind: 'prismRefract', points: [x, e.y[i] + 1.3, z, x1, e.y[i] + 1.3, z1], elements: so.slot.def.elements, power: 0.6 });
     const n = queryCapsule(ctx, x, z, x1, z1, 0.4, QD);
-    RS.amount = params.dmg * 0.5; RS.slot = so.idx; RS.depth = depth;
+    RS.amount = params.dmg * RESONANCE.light.refractFrac * resonance; RS.slot = so.idx; RS.depth = depth;
     for (let j = 0; j < n; j++) if (QD[j] !== i && e.state[QD[j]] === EnemyState.Alive) hitEnemy(ctx, QD[j], RS);
   }
 });

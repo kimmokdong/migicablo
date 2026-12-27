@@ -28,7 +28,7 @@ import { EF } from './enemyStore';
 import type { FxRt } from './fx';
 import { masteryCandidates, queueOffer } from './offers';
 import { spawnPickup, vacuumXp } from './pickups';
-import { gainMana, healPlayer } from './player';
+import { gainMana, healPlayer, xpWithBonuses } from './player';
 import { DIRECTOR as D } from '../data/director';
 import type { Poi, PoiKind } from '../world/types';
 
@@ -124,11 +124,16 @@ function dominantFamily(ctx: SimCtx): EnemyFamily {
   return ctx.rng.poi.pick(list) as EnemyFamily;
 }
 
+function rewardXp(ctx: SimCtx, kind: 'tablet' | 'resCrystal'): number {
+  const { min, fraction } = OBJECTIVES.xpRewards[kind];
+  return Math.max(min, Math.round(ctx.player.xpNext * fraction));
+}
+
 function xpBurst(ctx: SimCtx, poi: Poi, total: number): void {
   const n = OBJECTIVES.xpBurstGems, rng = ctx.rng.poi;
   for (let g = 0; g < n; g++) {
     const a = rng.range(0, Math.PI * 2), r = rng.range(0.6, 1.8);
-    spawnPickup(ctx, PickupKind.Xp, poi.x + Math.sin(a) * r, poi.z + Math.cos(a) * r, total / n);
+    spawnPickup(ctx, PickupKind.Xp, poi.x + Math.sin(a) * r, poi.z + Math.cos(a) * r, total / n, true);
   }
 }
 
@@ -274,24 +279,29 @@ function useOnce(ctx: SimCtx, k: number): void {
       healPlayer(ctx, ctx.player.maxHp * OBJECTIVES.healFraction);
       gainMana(ctx, ctx.player.maxMana * OBJECTIVES.healFraction);
       break;
-    case 'tablet':
-      xpBurst(ctx, poi, OBJECTIVES.tabletXp);
-      ctx.events.push({ t: 'announce', key: 'announce.tabletLore', params: { poi: poi.id } });
-      break;
-    case 'resCrystal':
-      xpBurst(ctx, poi, OBJECTIVES.resCrystalXp);
+    case 'tablet': case 'resCrystal': {
+      // 4개로 나누기 전에 보상을 정해 중간에 레벨이 올라도 총량을 유지한다.
+      const total = rewardXp(ctx, poi.kind);
+      const xp = Math.round(xpWithBonuses(ctx, total));
+      xpBurst(ctx, poi, total);
+      if (poi.kind === 'tablet') {
+        ctx.events.push({ t: 'announce', key: 'announce.tabletLore', params: { poi: poi.id, xp } });
+        break;
+      }
       ctx.progress.resonanceBoostT = OBJECTIVES.resonanceSeconds;
+      ctx.events.push({ t: 'announce', key: 'announce.resCrystal', params: { xp, n: OBJECTIVES.resonanceSeconds, resonance: ctx.world.environment.resonance } });
       ctx.events.push({ t: 'burst', kind: 'resCrystalShatter', x: poi.x, y: poi.y, z: poi.z, radius: 2, elements: [ctx.world.environment.resonance], power: 1 });
       break;
+    }
     default: return;
   }
   setState(ctx, k, PS_USED, 'used');
 }
 
 export function updatePois(ctx: SimCtx, input: InputState): void {
-  if (ctx.progress.bossActive) return;
   const s = ctx.pois, pois = ctx.world.pois, p = ctx.progress;
   if (p.resonanceBoostT > 0) p.resonanceBoostT = Math.max(0, p.resonanceBoostT - ctx.dt);
+  if (p.bossActive) return;
   if (!s.started) {
     s.started = true;
     enemyColumns(ctx.enemies);
@@ -405,6 +415,8 @@ export function fillPoiViews(ctx: SimCtx): readonly PoiView[] {
     v.ringRadius = 0; v.progress = 0; v.secondsLeft = 0; v.secondsTotal = 0; v.autoRadius = 0;
     v.interactRadius = foot + O.interactRadius;
     v.usable = false; v.reason = ''; v.guardsLeft = 0;
+    v.xpReward = st === PS_IDLE && (poi.kind === 'tablet' || poi.kind === 'resCrystal')
+      ? xpWithBonuses(ctx, rewardXp(ctx, poi.kind)) : undefined;
     switch (poi.kind) {
       case 'seal': {
         v.interactRadius = O.sealStartRadius; v.ringRadius = O.sealRadius; v.secondsTotal = O.sealSeconds;

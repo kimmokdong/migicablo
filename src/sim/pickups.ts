@@ -40,10 +40,12 @@ export function createPickups(): PickupRt {
 
 const isXp = (k: number) => k === PickupKind.Xp || k === PickupKind.XpBig;
 
-export function spawnPickup(ctx: SimCtx, kind: PickupKind, x: number, z: number, value: number): void {
+export function spawnPickup(ctx: SimCtx, kind: PickupKind, x: number, z: number, value: number, attract = false): void {
   const s = ctx.pickups;
   if (!(value > 0) && kind !== PickupKind.Magnet) value = 0;
   if (s.count >= s.capacity) {
+    // 탐험 보상은 결정이 가득 차도 멀리 있는 결정에 합쳐지지 않도록 바로 지급한다.
+    if (attract && isXp(kind)) { addXp(ctx, value); return; }
     if (isXp(kind)) { addToNearestGem(ctx, x, z, value); return; }
     // make room: aggressive merge of every idle XP gem, then retry once
     mergeGems(ctx, 0, BALANCE.pickupMergeCell * 2, 0);
@@ -53,7 +55,7 @@ export function spawnPickup(ctx: SimCtx, kind: PickupKind, x: number, z: number,
   s.kind[i] = kind; s.x[i] = x; s.z[i] = z; s.y[i] = groundY(ctx, x, z) + BALANCE.pickupHover;
   s.value[i] = value; s.age[i] = 0; s.attract[i] = 0; s.vx[i] = 0; s.vz[i] = 0; s.dead[i] = 0;
   // 허공·장애물·고립된 섬의 보상은 흡수 반경 밖이라도 즉시 플레이어에게 날아간다.
-  if (!ctx.flow.reachable[cellIndex(ctx.world, x, z)]) s.attract[i] = 0.01;
+  if (attract || !ctx.flow.reachable[cellIndex(ctx.world, x, z)]) s.attract[i] = 0.01;
   if (kind === PickupKind.Xp && value >= BALANCE.pickupBigValue) s.kind[i] = PickupKind.XpBig;
 }
 

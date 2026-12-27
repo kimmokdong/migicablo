@@ -144,10 +144,11 @@ export function pickReaction(ctx: SimCtx, i: number, spec: HitSpec, amount: numb
 }
 
 /** Multiplier a modifier reaction applies to the triggering hit (1 for normal reactions). */
-export function reactionHitMul(ctx: SimCtx, k: number): number {
+export function reactionHitMul(ctx: SimCtx, k: number, boss = false): number {
   if (k < 0) return 1;
   // 타격 증폭형도 반응이 더한 피해에만 위력을 적용한다. 원래 타격은 보존한다.
-  const m = 1 + (REACTIONS[k].hitMul - 1) * (1 + (ctx.mods?.reactionPotency ?? 0));
+  const bonus = boss && k === R.crushingSpire ? REACTION_PARAMS.crushingSpire.bossBonus : 1;
+  const m = 1 + (REACTIONS[k].hitMul - 1) * bonus * (1 + (ctx.mods?.reactionPotency ?? 0));
   return k === R.thermalCrack ? m * weatherMul(ctx, 'steamCrackBonus') : m;
 }
 

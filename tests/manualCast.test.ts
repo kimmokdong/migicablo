@@ -179,6 +179,24 @@ test('분열 술식 75%는 4회 시전마다 3발을 더하며 기본탄을 보�
   }
 });
 
+test('분열 술식과 연쇄 공명을 완성하면 매번 기본 발사 수와 관통 횟수가 두 배가 된다', () => {
+  const sim = mk('mc-double', 'frostArchivist');
+  sim.dev.grantSpell('frostLances', 5);
+  for (const id of ['multicast', 'resonantChain']) {
+    for (let i = 0; i < 4; i++) assert.ok(grantPassive(sim.ctx, id));
+    assert.equal(grantPassive(sim.ctx, id), false);
+  }
+  const p = SPELLS.frostLances.levels[4];
+  assert.ok(p.pierce > 0);
+  for (let i = 0; i < 2; i++) {
+    run(sim, inp(0), 110);
+    run(sim, inp(1, sim.player.x, sim.player.z + 10), 1);
+    const lances = sim.ctx.fx.active.filter(f => f.alive && f.kind === 'frostLance');
+    assert.equal(lances.length, 2 * p.count);
+    assert.ok(lances.every(f => f.pierce === 2 * p.pierce));
+  }
+});
+
 test('지속의 인장은 효과를 연장하되 연장 구간에는 대기 시간이 흐른다', () => {
   const sim = mk('mc-seal', 'emberPilgrim', [{ id: 'galeBlades', level: 1 }]);
   for (let i = 0; i < 3; i++) assert.ok(grantPassive(sim.ctx, 'persistence'));

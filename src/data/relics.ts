@@ -13,7 +13,7 @@
 // | fusionBoost        | relic fusionConvergence            | W3 combat.ts (hitEnemy)           | hits from tier 3–4 spells ×1.20 damage                                  |
 // | evolveBoost        | relic evolutionTome                | W3 combat.ts (hitEnemy)           | hits from tier 1–2 spells ×1.20 damage                                  |
 // | wideReactions      | passive reactionCatalyst Lv3       | W3 reactions.ts                   | reaction radius ×1.15 (normal target caps)                              |
-// | levelVacuum        | passive lodestone Lv3              | W4 (done) offers.ts onLevelUp     | each level-up pulls every XP gem to the player (pickups.vacuumXp)        |
+// | levelVacuum        | passive lodestone Lv2              | W4 (done) offers.ts onLevelUp     | each level-up pulls every XP gem to the player (pickups.vacuumXp)        |
 // | burnDuration       | character emberPilgrim             | W3 statuses.ts (applyStatus)      | Burn duration ×1.15                                                     |
 // | longChill          | character frostArchivist           | W3 statuses.ts (applyStatus)      | Chill duration ×1.20                                                    |
 // | longShock          | character stormWanderer            | W3 statuses.ts (applyStatus)      | Shock duration ×1.20                                                    |

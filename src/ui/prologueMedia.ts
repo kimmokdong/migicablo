@@ -1,5 +1,5 @@
 import { STORY_DURATION } from '../data/prologue';
-import { h, prefersReducedMotion } from './dom';
+import { h } from './dom';
 
 // 탐색으로 떨어져 있는 뒷부분은 현재 장면에서 재생할 수 있는 분량에 넣지 않는다.
 export function bufferedAhead(ranges: TimeRanges, time: number) {
@@ -17,7 +17,6 @@ export function bufferGoal(remaining: number, rate?: number) {
 
 let prepared: HTMLVideoElement | undefined;
 export function preloadPrologue() {
-  if (prefersReducedMotion()) { cancelPrologue(); return; }
   if (prepared) return prepared;
   const video = h('video', 'story-film', { playsinline: true, preload: 'auto', 'aria-hidden': true });
   if (!video.canPlayType('video/mp4; codecs="avc1.640028"')) return;

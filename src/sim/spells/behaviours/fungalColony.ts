@@ -15,6 +15,7 @@
 //   phase 1; data[0] = colony fx id; data[1] = puff cooldown 0..1 (1 = just puffed). Mycelium links are implicit
 //   (render may draw threads between mushrooms of one colony within 5 m when params.mycelium).
 //   Bursts 'fungalPuff' (r2.5), 'fungalSprout' (r0.8), 'fungalBurst' (r3).
+import { spreadPower } from '../../../data/spellTraits';
 import type { SimCtx } from '../../ctx';
 import type { FxRt } from '../../fx';
 import { EnemyState } from '../../api';
@@ -67,7 +68,8 @@ function puff(ctx: SimCtx, m: FxRt, cascade: number): void {
   const p = m.params;
   const e = statusColumns(ctx.enemies);
   m.n[0] = 1;                                   // cooldown
-  const r = (PUFF_R + (m.n[3] ? 1 : 0) + (ctx.env?.weather === 'fog' ? 0.5 : 0)) * CAST.area;
+  // 포자는 넓이 기준으로 확장한다. 독구름·안개의 고정 거리 보너스는 한 번만 더한다.
+  const r = PUFF_R * Math.sqrt(1 + ctx.mods.area) + (m.n[3] ? 1 : 0) + (ctx.env?.weather === 'fog' ? 0.5 : 0);
   ctx.events.push({ t: 'burst', kind: 'fungalPuff', x: m.x, y: gy(ctx, m.x, m.z) + 0.6, z: m.z, radius: r, elements: m.elements, power: 0.8 });
   const n = queryCircle(ctx, m.x, m.z, r, Q2);
   Object.assign(S, fxSpec(m));
@@ -83,7 +85,7 @@ function puff(ctx: SimCtx, m: FxRt, cascade: number): void {
     hitEnemy(ctx, i, S);
   }
   // sprout chance
-  const chance = ctx.env?.weather === 'rain' ? 0.4 : (p?.sprout ?? 0.25);
+  const chance = (ctx.env?.weather === 'rain' ? 0.4 : (p?.sprout ?? 0.25)) + 0.15 * spreadPower(ctx.mods.chains);
   if (ctx.rng.combat.next() < chance) {
     const colony = fxById(ctx, m.data[0]);
     if (colony) {
@@ -145,7 +147,7 @@ registerDeathWatch((ctx, i) => {
   if (e.poisonN[i] < 5) return;
   const x = e.x[i], z = e.z[i];
   for (const o of ctx.fx.active) {
-    if (!o.alive || o.beh !== 'fungalMushroom' || Math.hypot(o.x - x, o.z - z) > 3) continue;
+    if (!o.alive || o.beh !== 'fungalMushroom' || Math.hypot(o.x - x, o.z - z) > 3 + spreadPower(ctx.mods.chains)) continue;
     const colony = fxById(ctx, o.data[0]);
     if (!colony) return;
     const a = ((e.id[i] * 2.39996) % (Math.PI * 2));

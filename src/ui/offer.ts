@@ -1,5 +1,5 @@
 import { touchDevice } from './touch';
-import { spellTraits, shotCount, jumps, pierces } from '../data/spellTraits';
+import { chainMasteryBonus, launchUnit, SPREAD_EFFECTS, spellTraits, spellTraitLabel, shotCount, jumps, pierces } from '../data/spellTraits';
 import { PARAM_SCALING } from '../data/spells/scaling';
 // Offer screen: renders Offer/OfferCard (sim contract) as ornate cards. Information only — never a recommendation.
 // Keys: 1–9 / 0 choose · Z reroll · X banish mode (then 1–4 / click) · C skip · Esc cancels banish mode / closes the panel ·
@@ -468,7 +468,7 @@ export class OfferView {
     // matchups stay on ordinary spell cards; the spell's own tooltip still has them)
     if (isSpell && SPELLS[c.id]) {
       const pid = spellPatternId(c.id);
-      foot.append(h('div', 'row', null, frag(patternIcon(pid, { color: '#cbbfa8' })), tipEl(h('span', 'lbl tipped', { text: spellTraits(c.id).join(" · ") }), `pattern:${pid}`)));
+      foot.append(h('div', 'row', null, frag(patternIcon(pid, { color: '#cbbfa8' })), tipEl(h('span', 'lbl tipped spell-traits', { text: spellTraitLabel(c.id) }), `pattern:${pid}`)));
       rows++;
     }
     if ((c.kind === 'newPassive' || c.kind === 'passiveLevel') && this.player) {
@@ -484,26 +484,33 @@ export class OfferView {
         let detail = '';
         if (c.id === 'multicast' && n) {
           const from = n*(1+before('projectiles')), to = n*(1+after('projectiles'));
-          detail = `평균 ${from} → ${to}발`;
+          const unit = launchUnit(sp.id);
+          detail = `평균 ${from} → ${to}${unit}`;
         }
         if (c.id === 'resonantChain' && (jump || pass)) {
           const key = jump ? 'chains' : 'pierce', base = jump || pass;
           detail = (jump ? '평균 연쇄 ' : '평균 관통 ') + base*(1+before(key)) + ' → ' + base*(1+after(key));
         }
+        if (c.id === 'resonantChain' && SPREAD_EFFECTS[sp.id]) detail = SPREAD_EFFECTS[sp.id];
+        if (c.id === 'resonantChain' && c.toLevel === 4 && chainMasteryBonus(sp.id) && !detail) detail = '피해 강화';
         if (c.id === 'expansion') {
           if (sp.id === 'thunderDiscs') detail = '전류 거리·폭';
           else if (sp.id === 'plagueThralls') detail = '표식 범위';
           else if (sp.id === 'toxicCondensate') detail = '흡입 범위';
           else if (sp.id === 'blackFlame') detail = '폭발·전염 거리·횟수';
           else if (sp.id === 'wailingGale') detail = '부채꼴 각도';
-          else if ((sp.id === 'frostLances' && p.splinter) || sp.id === 'glacierLances') detail = p.frostLine ? '파편·서리길 너비' : '파편 너비';
+          else if (sp.id === 'frostLances' || sp.id === 'glacierLances') detail = p.frostLine ? '파편·서리길 너비' : p.splinter || sp.id === 'glacierLances' ? '파편 너비' : '';
           else if (mod.includes('area') || mod.includes('areaSqrt') || spellTraits(sp.id).includes('범위')) detail = p.width ? '너비' : '범위';
         }
-        if (c.id === 'persistence' && (mod.includes('dur') || def.statuses?.length)) detail = mod.includes('dur') ? '지속' : '상태';
+        if (c.id === 'persistence') {
+          const duration = spellTraits(sp.id).includes('지속') &&
+            (sp.id !== 'fireball' || p.pool) && (sp.id !== 'frostLances' || p.frostLine);
+          detail = duration ? '지속' : def.statuses?.some(status => status !== 'purge') ? '상태' : '';
+        }
         if (detail) tags.push(spellName(sp.id) + ' ' + detail);
       }
       if (tags.length || ['multicast','resonantChain','expansion','persistence'].includes(c.id)) {
-        const label = c.id === 'resonantChain' ? '추가 연쇄·관통' : '현재 적용';
+        const label = c.id === 'resonantChain' && c.toLevel < 4 ? '연쇄·관통·전파' : '현재 적용';
         foot.append(h('div','trait-impact', {text: label + '  ·  ' + (tags.join(' / ') || '해당 마법 없음')}));
         rows++;
       }

@@ -22,11 +22,11 @@ strong{color:#f1cc8a}summary{cursor:pointer;padding:12px 0}section{scroll-margin
 <p id="lead"></p>
 <nav><a href="#combat">공격 효율</a><a href="#pair">마법 궁합</a><a href="#defense">생존과 이동</a><a href="#xp">경험치와 자동 시전</a></nav>
 <div class="grid">
-<article><b>우선 검토 · 치명 각인</b><p>세 장을 투자해도 직접 타격 기대 피해는 약 10.7% 증가합니다. 지속 피해에는 그만큼의 이득도 없습니다. 치명타를 쌓을 별도 이유가 필요합니다.</p></article>
-<article><b>조합 유지 · 분열 술식</b><p>화염구에서 지옥불로 진화하면 추가 발사 수가 사라집니다. 투자한 각인과의 호환성이 바뀌는 점을 진화 전에 알려 주는 편이 좋습니다.</p></article>
-<article><b>성장 비용 · 흡인석</b><p>경험치 수집량이 같으면 초반 세 장 투자의 회수가 늦습니다. 실제 플레이에서 바닥에 남기는 경험치가 얼마나 줄어드는지 확인해야 합니다.</p></article>
+<article><b>치명 각인</b><p>치명타가 가능한 직접 타격의 기대값과 실제 전투 피해 증가율을 함께 비교하세요.</p></article>
+<article><b>분열 술식</b><p>투사체 수가 단계당 25% 늘어납니다. 추가탄은 같은 적에게 겹치면 피해가 줄어듭니다.</p></article>
+<article><b>흡인석</b><p>두 장으로 완성됩니다. 경험치 증가로 얻은 레벨에서 투자한 카드 수를 빼고 비교하세요.</p></article>
 </div>
-<section id="combat"><h2>01　공격 각인 9종 · Lv.3</h2>
+<section id="combat"><h2>01　공격 각인 9종 · 최대 단계</h2>
 <p>각인 없는 동일 조합을 기준으로 한 변화율입니다. 무리는 초당 처치 수, 나머지는 초당 유효 피해로 비교합니다. 모든 칸은 시드별 변화율의 중앙값을 구한 뒤 선택한 구성들 사이에서 다시 중앙값을 구했습니다.</p>
 <div class="controls" id="group"><button class="on">기본 마법 10종</button><button>4칸 조합 4개</button></div>
 <div class="box" id="overview"></div>
@@ -36,7 +36,7 @@ strong{color:#f1cc8a}summary{cursor:pointer;padding:12px 0}section{scroll-margin
 <h3>극단값과 진화 전후 재검증</h3>
 <p id="check-note"></p>
 <div class="box" id="check"></div>
-<small>첫 측정과 겹치지 않는 시드만 사용했습니다. 진화 전후 비율은 각각 해당 마법의 미장착 상태와 비교한 값입니다. 절대 피해는 미장착과 Lv.3 열에서 비교하세요.</small>
+<small>첫 측정과 겹치지 않는 시드만 사용했습니다. 진화 전후 비율은 각각 해당 마법의 미장착 상태와 비교한 값입니다. 절대 피해는 미장착과 최대 단계 열에서 비교하세요.</small>
 <h3>전체 조합 탐색</h3>
 <div class="controls"><label>각인 <select id="passive"></select></label><label>전투 <select id="scene"></select></label></div>
 <p id="note"></p><div class="box" id="detail"></div>
@@ -53,7 +53,7 @@ strong{color:#f1cc8a}summary{cursor:pointer;padding:12px 0}section{scroll-margin
 <p>레벨 2부터 연속으로 투자하고, 미장착 기준으로 각 레벨에 도달하는 데 필요한 경험치만큼 똑같이 수집했습니다. 괄호 안은 추가 레벨에서 흡인석 투자 장수를 뺀 순카드 수입니다.</p>
 <div id="xpTable" class="box"></div>
 <p id="extra"></p>
-<p>수집 반경 확대와 Lv.3 레벨업 시 경험치 흡인으로 추가 회수하는 양은 제외했습니다. 각인 5칸 중 하나를 계속 차지하며, 후반에 얻을수록 경험치 증가를 활용할 기회가 줄어듭니다.</p>
+<p>수집 반경 확대와 Lv.2 레벨업 시 경험치 흡인으로 추가 회수하는 양은 제외했습니다. 각인 5칸 중 하나를 계속 차지하며, 후반에 얻을수록 경험치 증가를 활용할 기회가 줄어듭니다.</p>
 <h3>자동 술식</h3><p>순례는 1칸에서 2칸, 시련·붕괴는 0칸에서 최대 2칸으로 늘어납니다. 수동으로 계속 누른 상태와 마나·재사용 규칙이 같습니다. 수동 입력 누락을 줄여 주지만 대상 없이도 시전하며, 마나는 수동 시전과 공유합니다.</p></section>
 <details open><summary>측정 조건과 해석 범위</summary>
 <p>시련 난이도, 캐릭터 Lv.10, 기본 마법 Lv.5, 진화·융합은 완성형으로 고정합니다. 날씨·원소 상성·공명·캐릭터 고유 효과·연구·유물을 제외합니다. 단일 시험은 기본 10종, 4칸은 예시 조합 4개입니다. 추가 궁합 시험은 일부 진화·융합의 무리·보스전에 한합니다.</p>
@@ -64,22 +64,23 @@ strong{color:#f1cc8a}summary{cursor:pointer;padding:12px 0}section{scroll-margin
 <script>
 const D=/*RESULTS*/;
 const $=id=>document.getElementById(id), scenes={horde:'대규모 무리',elite:'정예 3마리',warden:'감시자',boss:'보스'};
-const ids=Object.keys(D.tests.find(t=>!t.focus).records).filter(k=>k.endsWith('3')).map(k=>k.slice(0,-1));
+const ids=Object.keys(D.caps).filter(k=>D.tests.some(t=>t.records[k+D.caps[k]]));
+const stages=Array.from({length:Math.max(...Object.values(D.caps))},(_,i)=>i+1);
 const groups=new Map();
 for(const t of D.tests){const key=t.ids.join();if(!groups.has(key))groups.set(key,{ids:t.ids,focus:t.focus,rows:{}});const g=groups.get(key);(g.rows[t.encounter]??=[]).push(t.records)}
 const sets=[...groups.values()],med=a=>{if(!a.length)return NaN;const b=a.slice().sort((x,y)=>x-y);return(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2};
 const pct=x=>Number.isFinite(x)?(x>=.0005?'+':'')+(Math.abs(x)<.0005?0:x*100).toFixed(1)+'%':'—';
 const cell=x=>!Number.isFinite(x)?'—':'<span style="display:block;margin:-7px;padding:7px;color:'+(x<-.001?'#ffb9aa':x>.001?'#8cf2d8':'#91a2bb')+';background:rgba('+(x<0?'239,104,84':'43,209,173')+','+Math.min(.35,Math.abs(x)*.52)+')">'+pct(x)+'</span>';
 const table=(id,heads,rows)=>$(id).innerHTML='<table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
-const delta=(g,s,id,l=3)=>(g.rows[s]||[]).filter(r=>r[id+l]).map(r=>r[id+l][0]/r['0'][0]-1);
+const delta=(g,s,id,l=D.caps[id])=>(g.rows[s]||[]).filter(r=>r[id+l]).map(r=>r[id+l][0]/r['0'][0]-1);
 const count=list=>list.reduce((a,t)=>a+Object.keys(t.records).length,0);
 $('lead').textContent='각인 14종 · 기본 시험 '+count(D.tests).toLocaleString()+'회 (조건별 '+D.seeds+'개 시드) · 추가 검증 '+count(D.check.tests)+'회 · 생존 및 성장 별도 계산';
 $('check-note').textContent='추가 '+D.check.seeds+'개 시드에서 같은 조합을 다시 시험했습니다. 보스는 피해/초, 무리는 마리/초입니다.';
-table('check',['마법','전투','각인','미장착','Lv.3','Lv.1 증감','Lv.2 증감','Lv.3 증감'],['fireball','hellfire','frostLances','glacierLances','chainLightning','galeBlades'].map(id=>{
- const t=D.check.tests.filter(r=>r.ids[0]===id),k=Object.keys(t[0].records).find(x=>x.endsWith('3')).slice(0,-1);
+table('check',['마법','전투','각인','미장착','최대 단계',...stages.map(l=>'Lv.'+l+' 증감')],['fireball','hellfire','frostLances','glacierLances','chainLightning','galeBlades'].map(id=>{
+ const t=D.check.tests.filter(r=>r.ids[0]===id),k=ids.find(k=>t[0].records[k+D.caps[k]]);
  const rows=t.map(r=>r.records);
- return [D.names[id],scenes[t[0].encounter],D.passives[k],...['0',k+'3'].map(a=>med(rows.map(r=>r[a][0])).toFixed(2)),
- ...[1,2,3].map(l=>cell(med(rows.filter(r=>r[k+l]).map(r=>r[k+l][0]/r['0'][0]-1))))];
+ return [D.names[id],scenes[t[0].encounter],D.passives[k],...['0',k+D.caps[k]].map(a=>med(rows.map(r=>r[a][0])).toFixed(2)),
+ ...stages.map(l=>cell(med(rows.filter(r=>r[k+l]).map(r=>r[k+l][0]/r['0'][0]-1))))];
 }));
 function overview(i){
  [...$('group').children].forEach((b,j)=>b.classList.toggle('on',i===j));
@@ -91,20 +92,20 @@ function overview(i){
 for(const id of ids)$('passive').add(new Option(D.passives[id],id));
 for(const [key,name] of Object.entries(scenes))$('scene').add(new Option(name,key));
 $('passive').value='multicast';
-const notes={multicast:'Lv.1은 탄속만 증가합니다. Lv.2부터 발사 수가 늘며 일부 융합은 추가 1개가 상한입니다. 지옥불은 탄속만 바뀝니다.',resonantChain:'연쇄는 연쇄 번개와 뇌격 사슬, 관통은 서리 창과 빙하 창에 적용됩니다. Lv.2는 관통만 추가되어 번개 단독에서는 Lv.1과 같습니다.',arcaneHaste:'마나가 충분할 때 시전 빈도가 최대 약 31.6% 늘어납니다. 지속형은 효과가 끝난 뒤부터 재사용 시간을 셉니다.',manaFlow:'Lv.3에서 마나 100 → 160, 초당 재생 6 → 9.5입니다. 마나를 이미 충분히 확보한 조합은 효과가 작습니다.',reactionCatalyst:'반응 피해와 화상·중독 위력에 주로 기여합니다. 단일 마법 시험은 여러 속성의 연계 효과를 과소평가할 수 있습니다.',expansion:'원의 반경이 38% 늘어나는 효과라면 면적은 약 90% 증가합니다. 실제로 더 많은 적을 맞혀야 피해가 늘어납니다.',persistence:'지속 시간이 늘어나면 장판 유지가 길어지지만 일부 마법은 다음 시전 시점도 늦어집니다.'};
+const notes={multicast:'투사체 마법 9종의 발사 수와 두께가 늘어납니다. 마지막 단계에서는 기본 수만큼 더 발사합니다.',resonantChain:'모든 피해가 늘고 연쇄 번개·뇌격 사슬·전격 폭우의 연쇄, 서리 창·빙하 창의 관통 횟수가 늘어납니다.',arcaneHaste:'재사용 시간과 마나 비용이 함께 줄어듭니다.',manaFlow:'마나가 이미 충분한 조합에서는 이득이 작습니다.',reactionCatalyst:'여러 원소를 조합해 반응을 일으키면 효과가 커집니다.',expansion:'범위에 새로 들어오는 적이 많을수록 효과가 큽니다.',persistence:'장판과 상태이상이 길어지고 지속형 마법은 연장 시간 동안 재사용 대기가 진행됩니다.'};
 function detail(){
  const id=$('passive').value,s=$('scene').value;
- $('note').textContent=notes[id]||'Lv.3 기준으로 같은 마법의 각인 미장착 상태와 비교합니다.';
+ $('note').textContent=notes[id]||'최대 단계 기준으로 같은 마법의 각인 미장착 상태와 비교합니다.';
  const list=sets.filter(g=>delta(g,s,id).length).sort((a,b)=>med(delta(b,s,id))-med(delta(a,s,id)));
  const mid=list.some(g=>delta(g,s,id,1).length);
- table('detail',['마법 구성','미장착','Lv.3',...(mid?['Lv.1 증감','Lv.2 증감']:[]),'Lv.3 증감','시드별 증감 범위'],list.map(g=>{
+ table('detail',['마법 구성','미장착','최대 단계',...(mid?stages.slice(0,D.caps[id]-1).map(l=>'Lv.'+l+' 증감'):[]),'최대 단계 증감','시드별 증감 범위'],list.map(g=>{
  const rows=g.rows[s],v=delta(g,s,id);
- return [g.ids.map(k=>D.names[k]).join(' · '),...['0',id+'3'].map(k=>med(rows.map(r=>r[k][0])).toFixed(2)),...(mid?[1,2].map(n=>cell(med(delta(g,s,id,n)))):[]),cell(med(v)),pct(Math.min(...v))+' ~ '+pct(Math.max(...v))]}))}
+ return [g.ids.map(k=>D.names[k]).join(' · '),...['0',id+D.caps[id]].map(k=>med(rows.map(r=>r[k][0])).toFixed(2)),...(mid?stages.slice(0,D.caps[id]-1).map(n=>cell(med(delta(g,s,id,n)))):[]),cell(med(v)),pct(Math.min(...v))+' ~ '+pct(Math.max(...v))]}))}
 $('passive').onchange=$('scene').onchange=detail;detail();
 const lv=i=>i?'Lv.'+i:'미장착',sec=x=>x===null?'120초 생존':x+'초';
-$('extra').textContent='세 장을 모두 회수하려면 기준 Lv.30에서 약 '+(D.extra[1]*100).toFixed(1)+'%, Lv.35에서 약 '+(D.extra[2]*100).toFixed(1)+'%의 경험치를 반경 확대와 자동 흡인 등으로 더 주워야 합니다. 경험치 보너스를 적용하기 전의 수집량 기준입니다.';
+$('extra').textContent='두 장을 모두 회수하려면 기준 Lv.30에서 약 '+(D.extra[1]*100).toFixed(1)+'%, Lv.35에서 약 '+(D.extra[2]*100).toFixed(1)+'%의 경험치를 반경 확대와 자동 흡인 등으로 더 주워야 합니다. 경험치 보너스를 적용하기 전의 수집량 기준입니다.';
 table('crit',['각인 단계','치명 각인 기대 피해','원소 증폭 기본 계수'],D.utility.map(r=>[lv(r.lv),pct(r.crit),pct([0,.1,.22,.36][r.lv])]));
 table('ward',['단계','생명의 샘',...[0,1,2,3,4].map(n=>'결계 · '+n+'처치/초')],D.utility.map(r=>[lv(r.lv),sec(r.vitality),...r.ward.map(sec)]));
 table('move',['단계','이동 속도','대시 충전 시간','최대 충전'],D.utility.map(r=>[lv(r.lv),r.speed.toFixed(2)+' m/s',r.dash.toFixed(2)+'초',r.charges+'회']));
-table('xpTable',['흡인석','기준 Lv.20','기준 Lv.30','기준 Lv.35','기준 Lv.40','기준 Lv.47'],D.utility.map(r=>[lv(r.lv),...r.xp.map((p,j)=>{const v=p.level-[20,30,35,40,47][j]-r.lv;return 'Lv.'+p.level+' ('+(v>0?'+':'')+v+'장)'})]));
+table('xpTable',['흡인석','기준 Lv.20','기준 Lv.30','기준 Lv.35','기준 Lv.40','기준 Lv.47'],D.utility.filter(r=>r.xp.length).map(r=>[lv(r.lv),...r.xp.map((p,j)=>{const v=p.level-[20,30,35,40,47][j]-r.lv;return 'Lv.'+p.level+' ('+(v>0?'+':'')+v+'장)'})]));
 </script></html>

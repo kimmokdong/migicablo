@@ -275,11 +275,15 @@ export function addShield(ctx: SimCtx, amount: number): void {
   p.shield = Math.min(p.maxHp * BALANCE.maxShieldFraction, p.shield + amount);
 }
 
-/** 수집 시점의 난이도·봉인 배율을 적용한다. 연구, 각인, 유물의 합산 보너스와는 곱연산이다. */
+/** 난이도 배율과 연구·각인·유물의 합산 보너스를 곱한다. 안내와 실제 수집이 같은 계산식을 쓴다. */
+export function xpWithBonuses(ctx: SimCtx, amount: number): number {
+  return amount * difficultyXpMultiplier(ctx.cfg.difficulty) * (1 + ctx.mods.xpGain);
+}
+
 export function addXp(ctx: SimCtx, amount: number): void {
   const p = ctx.player;
   if (!p.alive || !(amount > 0)) return;
-  p.xp += amount * difficultyXpMultiplier(ctx.cfg.difficulty) * (1 + ctx.mods.xpGain);
+  p.xp += xpWithBonuses(ctx, amount);
   let guard = 0;
   while (p.xp >= p.xpNext && guard++ < 100) {
     p.xp -= p.xpNext;

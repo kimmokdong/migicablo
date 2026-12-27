@@ -118,6 +118,8 @@ export function scanBehaviour(src: string): { kind: string | null; params: Recor
   const delegates = [...s.matchAll(/\b(\w+)\.cast\(\s*ctx\s*,/g)].map(m => m[1]);
   for (const m of s.matchAll(/from '\.\/(\w+)'/g)) if (!delegates.includes(m[1])) delegates.push(m[1]);
   // ---- aliases → CAST.x
+  // 처치 시 생성되는 소환물은 마지막 시전의 CAST 대신 현재 보유한 지속 보너스를 읽는다.
+  s = s.replace(/\(1 \+ ctx\.mods\.duration\)/g, 'CAST.dur');
   for (const m of [...s.matchAll(/\w+\.n\[(\d+)\]\s*=\s*CAST\.(\w+)\s*;/g)]) {
     const k = m[1], x = m[2];
     s = s.replace(new RegExp(`\\*\\s*\\(\\s*\\w+\\.n\\[${k}\\]\\s*\\|\\|\\s*1\\s*\\)`, 'g'), `* CAST.${x}`);

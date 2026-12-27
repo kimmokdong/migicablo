@@ -135,6 +135,12 @@ Glowing cracked ground; ticks Burn every 0.5 s.
 If there are fewer enemies than orbs, orbs share targets; with no enemy in range orbs fly to points 1.2 m apart.
 
 ### 2.2 tidalWave 해일 (expanding wave sector [G])
+
+분열 술식은 해일·대해일·백색 폭풍·결빙 해류의 전방 파동을 0.35초 간격으로 추가한다.
+기본 파동(결빙 해류는 빙판)의 내부 n[11], n[12]가 남은 횟수와 다음 시점을 기록한다.
+추가 파동도 독립된 FX로 발행하며 역류·빙판·웅덩이를 추가로 만들지 않는다.
+분열로 생긴 물벽은 시전 위치 2m 뒤에서 시작해 원래 종점까지 진행하며 너비가 25% 늘어난다.
+결빙 해류의 추가 물결은 부채꼴 각도만 25% 늘어난다(최대 180도). 빙판 각도는 같다.
 **`tidalWave` / `springTide`**
 | Field | Meaning |
 |---|---|
@@ -901,7 +907,8 @@ Bulwark frontal shield: the internal flag is not exposed — draw it on `type ==
 | `announce.sealInsight` | aspect (ElementId), pattern (calamity pattern id), calamity (type), n (seal count) | each seal completed |
 | `announce.wardRemoved` | ward (ward id), left (wards remaining) | an optional seal beyond the required count removed a boss ward |
 | `announce.coreOpen` | — | required seals done |
-| `announce.tabletLore` | poi (Poi.id) | lore tablet used |
+| `announce.tabletLore` | poi (Poi.id), xp | lore tablet used |
+| `announce.resCrystal` | resonance, n (seconds), xp | resonance crystal used |
 | `announce.bossIntro` | calamity, aspect, wards (active wards adding HP) | boss start |
 | `announce.bossPhase` | phase | phase 2 / 3 |
 | `announce.victory` | — | boss defeated |
@@ -1490,8 +1497,9 @@ Layouts:
   **mudPit** [G] r4, 5 s. Bursts **golemRise** (cast), **golemSlam** (cone: x,z, dx,dz, radius 4), **golemCollapse** (r4).
 - **rainbowLens**: x,z = lens (y offset 1.2), dx,dz = fan centre after the wipe, length = reach, radius = half spread
   (rad), phase 1 / 2; data[0] = ray count, data[1] = wipe offset (rad), data[2] = secondary ray count, data[3 + 4k ..
-  6 + 4k] = secondary ray k x0,z0,x1,z1 (≤ 4, F3 off puddles). Draw ray k at angle −spread + 2·spread·k/(n−1) + wipe,
-  rainbow-coloured. Dazzled enemies are public (`enemies.dazzle`); burst **dazzle** (r0.8).
+  6 + 4k] = secondary ray k x0,z0,x1,z1 (≤ 4, F3 off puddles). data[19] = base rays including rain.
+  Use `lensRayPosition(k, data[19])` for the normalized angle. The extra rays fill gaps without rotating the
+  original fan. Only the base rays can refract off puddles. Dazzled enemies are public (`enemies.dazzle`); burst **dazzle** (r0.8).
 - **tidalLock** (*anchor*): x,z, radius (7 / 8), phase 0 Flow (inward current) / 1 Ebb (outward); data[0] = phase
   progress 0..1, data[1] = turns. Bursts **tidalCrest** (ring r3 at each turn), **tidalCollision** (r0.8), **tidalLock**
   (r = field, F3 end; Rooted enemies are public `enemies.root`).
@@ -1662,8 +1670,8 @@ rest of the run, so the VFX can draw the completed state permanently from the fx
 | seal | interact ≤ 4 m (centre) | channel 25 s in the 9 m ring → seal offer, instability +1, XP vacuum, core at the required count | started (channel / paused) or done |
 | chest, guardedChest | walk ≤ foot + 1.5 m, or interact ≤ foot + 2.5 m | chest offer (guarded: rarity +1; guards ambush within 18 m) | used |
 | spring | same as chest | heal 35 % max HP | used |
-| tablet | same as chest | XP burst 12 + lore announce | used |
-| resCrystal | same as chest | XP burst 22 + resonance doubled 20 s | used |
+| tablet | same as chest | XP burst max(12, round(0.4 × xpNext)) + lore announce | used |
+| resCrystal | same as chest | XP burst max(22, round(0.3 × xpNext)) + empowered resonance for 20 s | used |
 | altar | interact ≤ foot + 2.5 m | altar offer (its element) | used |
 | crucible | interact ≤ foot + 2.5 m | evolve / fuse offer (only when one exists; an empty press keeps it) | used; nothing to evolve / fuse (not consumed) |
 | cursedAltar | interact ≤ foot + 2.5 m | relic offer with a curse | used |

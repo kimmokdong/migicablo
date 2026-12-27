@@ -1,20 +1,21 @@
 import { PROLOGUE, SHOT_STARTS, STORY_DURATION, shotAt, captionAt, type Caption } from '../../data/prologue';
-import { portrait } from '../touch';
 import { h, prefersReducedMotion } from '../dom';
 import { FilmBuffer, releaseFilm, takePrologue } from '../prologueMedia';
 import { light } from '../guideLight';
 import { remember } from '../journey';
+import { portrait } from '../touch';
 import { navBtn, wordmark } from './common';
 import type { ScreenFactory } from './types';
 import './prologue.css';
 
 const folder = import.meta.env.BASE_URL + 'assets/prologue/';
 export const prologueScreen: ScreenFactory = (ctx, params) => {
+  // 모션 감소는 자막과 화면 전환에만 적용하고, 프롤로그는 영상으로 시작한다.
   const reduced = prefersReducedMotion();
   const video = takePrologue();
   let bufferTime = 0;
   let buffer = video ? new FilmBuffer() : null;
-  let still = !video || reduced, paused = false, disposed = false;
+  let still = !video, paused = false, disposed = false;
   let index = -1, time = 0, last = performance.now(), stalled = 0;
   let caption: Caption | undefined;
   const end = () => {

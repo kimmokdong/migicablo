@@ -3,6 +3,7 @@ import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { SPELLS } from '../../src/data/spells';
+import { PASSIVES } from '../../src/data/passives';
 import { trial, type Encounter } from './spellTrial';
 
 const tests: Encounter[] = ['horde','elite','warden','boss'];
@@ -55,9 +56,9 @@ function measure(job: Case) {
   for (const id of job.verify?[check]:focus?special[ids[0]]:attack) {
     if ((focus || ['fireball','chainLightning','frostLances'].includes(ids[0]) && ids.length===1)
         && (encounter==='horde'||encounter==='boss') && ['multicast','resonantChain'].includes(id)) {
-      run(id,1);run(id,2);
+      for (let lv=1;lv<PASSIVES[id].maxLevel;lv++) run(id,lv);
     }
-    run(id,3);
+    run(id,PASSIVES[id].maxLevel);
   }
   return {...job,records};
 }

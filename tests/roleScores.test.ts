@@ -6,6 +6,7 @@ import type { Run } from '../tools/sim/measureSpells';
 import { resonanceFactor, weatherMul } from '../src/sim/environment';
 import { ELEMENT_IDS } from '../src/data/elements';
 import { SPELLS } from '../src/data/spells';
+import { DIRECTOR } from '../src/data/director';
 
 const wind={id:'galeBlades',level:4};
 test('단독 시험에서 캐릭터 특성과 공명·날씨·기본 화염구를 제거한다',()=>{
@@ -41,10 +42,12 @@ test('동일 시드의 띄우기·피격 기록은 앞서 실행한 전투와 �
 });
 test('초과 피해를 버리고, 처치하지 못한 시간 제한 전투는 부분 성과만 인정한다',()=>{
   const r=trial('warden',1,[{id:'plagueThralls',level:1}]);
-  assert.ok(Math.abs(r.pool-3053.7)<0.001); // 시련 10분, 두 봉인을 완료하고 세 번째에 진입
+  // 시련 10분, 두 봉인을 완료하고 세 번째에 진입. 감시자는 불안정과 봉인 추가 체력이 각각 1.5배다.
+  const hpAtTenMinutes=DIRECTOR.difficulties[1].hp*1.45;
+  assert.ok(Math.abs(r.pool-720*hpAtTenMinutes*1.5*1.5)<0.001);
   const elite=trial('elite',1,[{id:'plagueThralls',level:1}]);
   const midHp=[125,67,90].reduce((total,hp)=>total+Math.round(hp*1.69),0);
-  assert.ok(Math.abs(elite.pool-midHp*1.3*1.45*1.2*2.6*1.25)<0.001);
+  assert.ok(Math.abs(elite.pool-midHp*hpAtTenMinutes*1.2*2.6*1.25)<0.001);
   assert.equal(r.cleared,true);
   assert.equal(r.kills,1);
   assert.equal(r.pool,r.hp);

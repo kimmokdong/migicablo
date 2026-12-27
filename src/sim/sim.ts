@@ -360,9 +360,26 @@ export class Sim implements SimApi {
   }
 
   /** 진행 중인 전투를 저장한다. 같은 설정으로 만든 새 전투의 restore에 넘기면 그대로 이어진다. */
-  snapshot(): string { return saveCtx(this.ctx, { timeOffset: this.timeOffset, starters: this.starters, visited: this.visited }); }
+  snapshot(): string { return saveCtx(this.ctx, { balance: 2, timeOffset: this.timeOffset, starters: this.starters, visited: this.visited }); }
   restore(text: string): void {
     const saved = restoreCtx(this.ctx, text);
+    if (saved.balance === undefined) {
+      offers.restorePassiveBalance(this.ctx);
+      // 기존 시전의 반경·지속 시간은 보존하고 새로 쓰는 효과 슬롯만 초기화한다.
+      for (const f of this.ctx.fx.active) {
+        if (f.beh === 'stormDeluge') f.n[8] = 1;
+        if (f.beh === 'galeStorm') f.n[6] = f.life / (f.params?.dur ?? 6);
+        if (f.beh === 'rainbowLens') {
+          f.data[19] = f.data[0];
+          // 적마다 광선 번호 16칸을 쓰던 타격 기록을 32칸으로 옮긴다.
+          const memo = f.memo as { last: Map<number,number> } | undefined;
+          if (memo) memo.last = new Map([...memo.last].map(([key,time]) => {
+            const ray = key % 16;
+            return [Math.floor(key / 16) * 32 + (ray === 15 ? 31 : ray), time];
+          }));
+        }
+      }
+    }
     this.timeOffset = saved.timeOffset;
     this.starters = saved.starters;
     // 밝혀진 지도는 방문한 지점에서 다시 계산한다.

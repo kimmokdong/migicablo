@@ -1,4 +1,4 @@
-import { isProjectile, shotCount } from '../data/spellTraits';
+import { chainMasteryBonus, isLaunch, isProjectile, shotCount, spreadPower } from '../data/spellTraits';
 // Stat preview (2026-12-11; docs/FX_CONTRACT.md §9.3): the numbers the level-up cards and the pause screen show — spell
 // stat rows (base from the level table, effective after the character / passives / relics / world), per-level tables,
 // card previews (before / after), player stats and the run record.
@@ -90,7 +90,7 @@ const COUNT_KEYS = new Set(['count', 'discs', 'ravens', 'skimmers', 'runes', 've
   'maxPits', 'cells', 'deathCells', 'chargeStacks', 'seedHops', 'spores', 'cap', 'stackCap', 'burstCap', 'perCap', 'arcMax', 'beams', 'wraiths', 'echoChain']);
 const STATUS_KEYS = new Set(['burn', 'chill', 'poison', 'wet', 'curse', 'slow', 'stacks', 'burstStacks', 'deathStacks',
   'seed', 'fear', 'root', 'blind', 'stasis', 'shardChill', 'heat']);
-const CHANCE_KEYS = new Set(['fork', 'restrike', 'falloff', 'exec', 'hpPct', 'mul', 'share', 'amp']);
+const CHANCE_KEYS = new Set(['sprout', 'fork', 'restrike', 'falloff', 'exec', 'hpPct', 'mul', 'share', 'amp']);
 
 function kindOf(key: string, sc: ParamScale | undefined, values: number[]): StatKind {
   switch (sc?.mod) {
@@ -154,12 +154,15 @@ function damageValue(ctx: SimCtx, lo: Loadout, def: SpellDef, level: number, amo
   const pw = def.levels[level - 1]?.pw;
   const spellMul = (pw ? pw : 1) + tierBoost(lo.mods, def);
   return computeHitDamage({
-    amount, partMul: part, partBonus: bonus, partSplit: n === 2 ? split : undefined, damageMod: lo.mods.damage,
+    amount, partMul: part, partBonus: bonus, partSplit: n === 2 ? split : undefined,
+    damageMod: lo.mods.damage + (lo.mods.rules.has('chainMastery') ? chainMasteryBonus(def.id) : 0),
     statusMul: 1, envMul: phase, spellMul, armor: 0, takenMul: 1, critRoll: 1,
   }).damage;
 }
 function damageMods(ctx: SimCtx, lo: Loadout, def: SpellDef, level: number): StatMod[] {
   const out = fromSources(lo, 'damage', 'pct');
+  const mastery = chainMasteryBonus(def.id);
+  if (mastery) for (const s of ruleSources(lo, 'chainMastery')) out.push(mod(s, 'pct', mastery));
   const sp = def.levels[level - 1]?.split ?? 0.5;
   def.elements.forEach((el, p) => {
     const share = def.elements.length === 2 ? (p === 0 ? sp : 1 - sp) : 1;
@@ -217,6 +220,8 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
   if (aoeBase > 0) rows.push(row('aoe', 'radius', aoeBase, reticleAoe(prof, def, level, m), fromSources(lo, 'area', 'pct')));
   // ---- level params the behaviour reads (data/spells/scaling.ts)
   const sc = PARAM_SCALING[def.kind] ?? {};
+  const launch = shotCount(def.id, lv);
+  const spread = spreadPower(m.chains);
   const keys: string[] = [];
   for (const k of Object.keys(lv)) if (!EXCLUDED.has(k) && sc[k] && !keys.includes(k)) keys.push(k);
   for (const k of Object.keys(sc)) if (!EXCLUDED.has(k) && !keys.includes(k) && sc[k].def !== undefined && !sc[k].from && !(k in lv)) keys.push(k);
@@ -224,15 +229,34 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
     // 기본 해일에서는 진화 전용 역류·붕괴의 기본값을 표시하지 않는다.
     if (def.kind === 'tidalWave' && !lv.backwash && (k.startsWith('back') || k === 'breaker')) continue;
     const p = sc[k];
-    const base = k in lv ? lv[k] : (p.def as number);
+    const rayCount = launch > 0 && ['beams','rays','rails'].includes(k);
+    const base = rayCount ? launch : k in lv ? lv[k] : (p.def as number);
     const kind = kindOf(k, p, def.levels.map(l => l[k] ?? p.def ?? 0));
     let value = base, mods: StatMod[] = [], extra: Partial<StatRow> | undefined;
     if (k === 'backDmg' || k === 'crash' || k === 'breaker') extra = { unit: 'x' };
-    if ((def.id === 'eyeOfStorm' || def.id === 'galeBlades') && k === 'radius') {
+    if (rayCount) {
+      value = base * (1 + S.extra); mods = fromSources(lo,'projectiles','pct');
+    } else if ((def.id === 'blackFlame' && k === 'leapR') || (def.id === 'plagueSpores' && k === 'burstR')) {
+      value = base * (S.area + 0.25 * spread);
+      mods = fromSources(lo,'area','pct').concat(fromSources(lo,'chains','pct').map(v => ({...v,amount:v.amount * 0.25})));
+    } else if ((def.id === 'blackFlame' && k === 'leaps') || (def.id === 'plagueSpores' && k === 'burstCap') ||
+               (def.id === 'plagueFlood' && k === 'deathCells') || (def.id === 'fungalColony' && k === 'sprout')) {
+      value = base + (k === 'sprout' ? 0.15 * spread : Math.floor(spread * (k === 'leaps' ? 1 : 4)));
+      if (value !== base) mods = fromSources(lo,'chains','pct').map(v => ({...v,op:'add',amount:(value-base)*v.amount/m.chains}));
+    } else if (k === 'puddleR' && def.id === 'stormDeluge' && m.rules.has('rainCore')) {
+      value = base * Math.sqrt(S.area);
+      mods = fromSources(lo, 'area', 'pct');
+    } else if (k === 'falloff' && (def.id === 'chainLightning' || def.id === 'arcLash') && m.rules.has('chainMastery')) {
+      value = (1 + base) / 2;
+      mods = ruleSources(lo, 'chainMastery').map(s => mod(s, 'add', value - base));
+    } else if ((def.id === 'eyeOfStorm' || def.id === 'galeBlades') && k === 'radius') {
       value = base * (def.id === 'eyeOfStorm' ? Math.sqrt(S.area) : S.area);
       mods = fromSources(lo,'area','pct');
     } else if (def.id === 'hellfire' && k === 'radius') {
       value = base * S.area * Math.sqrt(1+m.projectileWidth);
+      mods = fromSources(lo,'area','pct').concat(fromSources(lo,'projectileWidth','pct'));
+    } else if (k === 'width' && ['prismRay','sanctumPrisms','flashRail'].includes(def.id)) {
+      value = base * S.area * (1 + m.projectileWidth);
       mods = fromSources(lo,'area','pct').concat(fromSources(lo,'projectileWidth','pct'));
     } else if (k === 'width' && (def.id === 'frostLances' || def.id === 'glacierLances')) {
       value = base * (1 + m.projectileWidth); mods = fromSources(lo, 'projectileWidth', 'pct');
@@ -254,8 +278,8 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
     if (p.mod && p.damage) { value = damageValue(ctx, lo, def, level, value); mods = mods.concat(damageMods(ctx, lo, def, level)); }
     rows.push(row(k, kind, base, value, mods, extra));
   }
-  if (shotCount(def.id, lv) && !rows.some(r => ['count','discs','skimmers'].includes(r.key))) {
-    rows.push(row('count', 'count', 1, 1 + S.extra, fromSources(lo,'projectiles','pct')));
+  if (launch && !rows.some(r => ['count','discs','skimmers','beams','rays','rails'].includes(r.key))) {
+    rows.push(row('count', 'count', launch, launch * (1 + S.extra), fromSources(lo,'projectiles','pct')));
   }
   // ---- per-cast total (combat v3 UI request): `dmg` is per projectile / bolt when the spell has a `count` (or
   // `bolts`) that changes with level — dmg × count, so a level-up that adds a projectile never reads as a downgrade
@@ -266,7 +290,7 @@ function spellStatsFor(ctx: SimCtx, lo: Loadout, def: SpellDef, levelIn: number)
     // galeBlades / eyeOfStorm: `count` is the number of visible blades and each hit deals dmg × count / 3 (one hit
     // per enemy per `rehit` s) — the per-cast row is that per-hit value, not dmg × count (fixed 2026-12-12)
     const per = def.kind === 'galeBlades' || def.kind === 'eyeOfStorm' ? 1 / 3 : 1;
-    const weight = isProjectile(def.id) ? cRow.base + (cRow.value - cRow.base) * .65 : cRow.value;
+    const weight = isLaunch(def.id) ? cRow.base + (cRow.value - cRow.base) * .65 : cRow.value;
     rows.push(row('dmgPerCast', 'damage', dmgRow.base * cRow.base * per, dmgRow.value * weight * per, dmgRow.mods.concat(cRow.mods)));
     break;
   }
