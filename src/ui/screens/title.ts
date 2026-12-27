@@ -1,3 +1,4 @@
+import { touchDevice } from '../touch';
 import { enterFullscreen } from '../fullscreen';
 import { h } from '../dom';
 import { t } from '../../i18n/index';
@@ -42,7 +43,8 @@ export const titleScreen: ScreenFactory = (ctx) => {
   const el = h('div', 'screen sanctuary-title interactive', { onclick: () => enter() },
     h('div', 'title-brand', null, wordmark('title-wordmark'),
       h('div', 'title-sub', null, h('span', 'title-sub-line'), t('game.subtitle'), h('span', 'title-sub-line r'))),
-    h('button', 'enter-sanctuary', { type: 'button', 'data-nav': '' }, run ? '아무 키나 눌러 이어하기' : '아무 키나 눌러 시작'),
+    h('button', 'enter-sanctuary', { type: 'button', 'data-nav': '' }, touchDevice ? (run ? '화면을 터치해 이어하기' : '화면을 터치해 시작')
+      : (run ? '아무 키나 눌러 이어하기' : '아무 키나 눌러 시작')),
     note ? h('div', 'title-run', { text: note }) : null, skip);
   el.classList.toggle('has-tower', investedShards(saveStore.meta.research) >= RESTORE_PATH.tower[3][0]);
   return { el, onKey(e) {

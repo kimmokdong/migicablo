@@ -16,6 +16,7 @@ import { QUALITY_LEVELS, type GraphicsMode } from '../../core/graphics';
 import { RELICS } from '../../data/relics';
 import { MAX_PASSIVE_SLOTS, passiveCap } from '../../data/passives';
 import { ACTIONS, BIND, DEFAULT_KEYS, bindable, keyDiff, keyLabel, keyMap, rebind, type ActionId } from '../../core/bindings';
+import { touchDevice } from '../touch';
 
 export const pauseScreen: ScreenFactory = (ctx) => {
   const run = ctx.getRun();
@@ -38,7 +39,10 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     ctx.sound('toggle');
     panel.el.classList.toggle('open', open);
     el.classList.toggle('sp-open', open);
-    if (open) { panel.render(run.sim.player, run.sim.stats, true); requestAnimationFrame(() => panel.firstRow()?.focus({ preventScroll: true })); }
+    if (open) {
+      panel.render(run.sim.player, run.sim.stats, true);
+      if (!touchDevice) requestAnimationFrame(() => panel.firstRow()?.focus({ preventScroll: true }));
+    }
     else statusBtn.focus({ preventScroll: true });
   };
   panel.rerender = () => { if (run) panel.render(run.sim.player, run.sim.stats, true); };
@@ -77,7 +81,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
       const autoFrom = BIND.slots.length - (p.autoSlots ?? 0);
       for (let i = 0; i < BIND.slots.length; i++) {
         const s = p.spells[i];
-        const keyTag = h('span', 'build-key key', { text: keyLabel(BIND.slots[i] ?? '') });
+        const keyTag = h('span', 'build-key key', { text: touchDevice ? String(i + 1) : keyLabel(BIND.slots[i] ?? '') });
         if (!s) {
           spells.append(h('div', 'build-spell-wrap', null,
             h('div', 'build-spell empty', null, keyTag, h('span', 'build-dia empty'), h('span', 'caption', { text: t('hud.empty') })),
@@ -109,7 +113,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
         const capable = s.autoCapable ?? i >= autoFrom;
         let auto: HTMLElement;
         if (capable) {
-          auto = h('button', `build-auto${s.auto ? ' on' : ''}`, { 'data-nav': '', type: 'button', title: t('pause.autoHint') }, t(s.auto ? 'pause.autoOn' : 'pause.autoOff'));
+          auto = h('button', `build-auto${s.auto ? ' on' : ''}`, { 'data-nav': '', type: 'button', title: touchDevice ? '이 칸의 마법을 자동 시전합니다. 직접 조준하면 그 방향을 따릅니다.' : t('pause.autoHint') }, t(s.auto ? 'pause.autoOn' : 'pause.autoOff'));
           auto.addEventListener('click', () => { run.sim.setAutoCast?.(i, !p.spells[i]?.auto); ctx.sound('tick'); renderSpells(); auto.blur(); });
         } else auto = h('span', 'build-auto-need caption', { text: t('pause.autoNeed') });
         spells.append(h('div', 'build-spell-wrap', null, row, auto));
@@ -136,6 +140,7 @@ export const pauseScreen: ScreenFactory = (ctx) => {
     build.append(
       h('div', 'build-head', null, h('div', 'panel-title gold-text', { text: t('pause.build') }),
         h('div', 'build-meta', null,
+          touchDevice && h('span', 'build-meta-i', { text: '파편 ' + p.shards }),
           h('span', 'build-meta-i', { html: `<span class="ico-inline">${uiIcon('timer')}</span>${fmtTime(run.sim.time)}` }),
           h('span', 'build-meta-i', { html: `<span class="ico-inline">${timeIcon(env.timeOfDay, { small: true })}</span>${t('tod.' + env.timeOfDay)}` }),
           h('span', 'build-meta-i', { html: `<span class="ico-inline">${weatherIcon(env.weather)}</span>${t('weather.' + env.weather)}` }),
@@ -254,6 +259,14 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
       ];
     }
     case 'controls': {
+      const help = touchDevice ? [
+        ['이동 · 대시', '왼쪽 스틱을 같은 방향으로 빠르게 두 번 미세요. 이동 중에는 스틱을 중앙으로 당겼다가 다시 밀어도 됩니다.'],
+        ['자동 조준', '마법을 누르면 이동과 관계없이 가장 가까운 적을 겨눕니다. 주변에 적이 없으면 마지막으로 이동한 방향을 향합니다. 연사와 집중은 꾹 누르세요.'],
+        ['직접 조준', '마법을 끌어 방향과 거리를 정하세요. 단발과 지속은 손을 떼면 시전하고 × 위에서 놓으면 취소합니다.'],
+        ['화면 거리', '빈 곳에서 두 손가락을 벌리면 가까워지고 모으면 멀어집니다.'],
+        ['상호작용', '봉인이나 상자에 다가가면 뜨는 안내를 누르세요.'],
+        ['일시정지', '두 줄 버튼을 누르면 주문 위치를 바꾸거나 해금한 칸의 자동 시전을 켤 수 있습니다.'],
+      ].map(([label, text]) => h('div', 'touch-help', null, h('b', null, null, label), text)) : [];
       // Click a key button, then press the new key / mouse button / wheel notch. A key already in use swaps places.
       let map = keyMap(s.keys);
       const note = h('div', 'caption bind-note', { text: t('bind.hint') });
@@ -311,7 +324,8 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
       grid.append(fixed(t('bind.move'), 'W A S D'), fixed(t('bind.auto'), '1 – 4'), fixed(t('bind.pause'), 'Esc'), fixed(t('bind.zoom'), t('bind.zoomKey')));
       paint();
       const reset = navBtn(t('bind.reset'), () => { stopCapture?.(); commit({ ...DEFAULT_KEYS }); hint(); }, 'btn btn-s');
-      return [grid, h('div', 'bind-foot', null, note, reset)];
+      const bindings = [grid, h('div', 'bind-foot', null, note, reset)];
+      return touchDevice ? [...help, h('details', 'touch-bindings', null, h('summary', null, null, '외부 키보드 · 마우스 설정'), ...bindings)] : bindings;
     }
     case 'audio':
       return [

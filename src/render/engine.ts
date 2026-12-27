@@ -5,6 +5,7 @@ import {
 import { N8AOPostPass } from 'n8ao';
 import { GU, QUALITY, type Quality, type QualitySettings } from './globals';
 import { AutoQuality, graphicsDevice, resolutionScale, type GraphicsMode } from '../core/graphics';
+import { touchDevice } from '../ui/touch';
 import { setTextureAnisotropy } from './materials';
 import { Sky, type TodPreset } from './sky';
 import type { TimeOfDay } from '../world/types';
@@ -133,10 +134,12 @@ export class Engine {
         const gl = this.renderer.getContext();
         const info = gl.getExtension('WEBGL_debug_renderer_info');
         const device = graphicsDevice(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '');
-        this.auto = new AutoQuality(device);
+        // 자동 모드에서 휴대폰의 상한은 내장 GPU와 같은 중간 품질이다.
+        this.auto = new AutoQuality(touchDevice && device === 'standard' ? 'integrated' : device);
       }
       quality = previous ? this.quality : this.auto.initial(navigator.hardwareConcurrency,
         innerWidth * innerHeight * Math.min(devicePixelRatio || 1, 1.25) ** 2);
+      if (touchDevice && !previous && quality !== 'very-low') quality = 'low';
     } else {
       this.auto = null;
       quality = mode;
@@ -264,7 +267,9 @@ export class Engine {
 
   resize(): void {
     const w = Math.max(1, this.canvas.clientWidth || innerWidth), h = Math.max(1, this.canvas.clientHeight || innerHeight);
-    const dpr = Math.min(devicePixelRatio || 1, this.quality === 'high' ? 1.25 : 2);
+    // 글자와 조작부는 선명하게 유지하고, 자동 품질의 3D 버퍼만 제한한다.
+    const cap = this.auto && touchDevice ? Math.min(1.5, Math.sqrt(1_300_000 / (w * h))) : this.quality === 'high' ? 1.25 : 2;
+    const dpr = Math.min(devicePixelRatio || 1, cap);
     const scale = this.scale * this.q.resScale * dpr * (this.auto?.scale ?? 1);
     if (w === this.width && h === this.height && this.renderer.getPixelRatio() === scale) return;
     this.width = w; this.height = h;

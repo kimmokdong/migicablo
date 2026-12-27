@@ -1,0 +1,136 @@
+/* 가로 화면의 카드 비교. 상단 안내와 하단 행동은 고정하고 나머지 높이를 카드끼리 나눈다. */
+html.touch-game .offer.on.tc-compare {
+  --gap: clamp(7px, 1.25vw, 17px);
+  --body-size: clamp(16px, 2.15vw, 21px);
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  align-items: center; justify-items: center; gap: 8px; padding: 9px var(--gap);
+}
+.touch-game .tc-compare .o-back { background: radial-gradient(ellipse at 50% 50%, #0d0a18b5,#060612ed); }
+html.touch-game .offer.tc-compare .o-head { flex-direction: row; gap: 14px; margin: 0; }
+html.touch-game .offer.tc-compare .o-title { font-size: clamp(19px, 2.6vw, 26px); white-space: nowrap; letter-spacing: .06em; }
+html.touch-game .offer.tc-compare .o-sub { font-size: clamp(14px, 1.8vw, 18px); line-height: 1.3; color: #e5dfed; letter-spacing: 0; text-wrap: balance; }
+html.touch-game .offer.tc-compare .o-cards {
+  width: 100%; max-width: min(100%, calc(var(--choices) * 364px)); height: 100%; max-height: 422px;
+  display: grid; grid-template-columns: repeat(var(--choices), minmax(0, 1fr)); grid-template-rows: minmax(0,1fr);
+  gap: var(--gap); align-items: stretch; padding: 0; overflow: visible; perspective: none;
+}
+html.touch-game .offer.tc-compare .o-cards.many { grid-template-columns: repeat(var(--choices), min(35vw, 325px)); overflow-x: auto; }
+html.touch-game .tc-compare .o-cards .tc-choice {
+  display: block; position: relative; margin: 0; padding: 0; width: 100%; height: 100%; min-width: 0; min-height: 0;
+  border: 1px solid #d6b376; border-radius: 7px; color: #fff7de;
+  background: radial-gradient(ellipse at 10% 0%, color-mix(in srgb, var(--c) 21%, transparent), transparent 65%),
+    linear-gradient(164deg, #282033 5%, #171323 65%, #120f1e);
+  box-shadow: inset 0 0 0 3px #15101d, inset 0 0 0 4px #bb985455, 0 4px 9px #05041266;
+  text-align: left; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  animation: tc-in .22s ease-out backwards; animation-delay: min(240ms, var(--delay));
+}
+@keyframes tc-in {from{opacity:0;transform:translateY(5px)}}
+.touch-game .tc-choice.guided-card, .touch-game .tc-choice.holding { outline: 2px solid #ffda81; outline-offset: -3px; }
+.touch-game .tc-choice.guided-card { outline-color: #90ffe1; }
+.touch-game .tc-choice.holding::after {
+  content:''; position:absolute; inset:auto 4% 3px; height:3px; transform-origin:left; background:#ffdd91; animation:tc-press .37s linear;
+}
+@keyframes tc-press {from{transform:scaleX(0)}}
+.touch-game .offer.banishing .tc-choice { border-color:#ff7d8f; box-shadow:inset 0 0 20px #f3476533; }
+.touch-game .offer.banishing .tc-choice::after { display:none; }
+.tc-face {
+  box-sizing: border-box; width:100%; height:100%; display:flex; flex-direction:column; justify-content:space-between;
+  gap:clamp(6px,1.9vh,13px); padding:clamp(11px,1.65vw,20px); font: 500 var(--body-size)/1.35 var(--font-body);
+  word-break: keep-all; overflow-wrap:anywhere;
+}
+.tc-face > * { flex: none; min-width:0; }
+.tc-head { display:flex; align-items:center; gap:clamp(7px,1.2vw,14px); }
+.tc-icon {
+  position:relative; width:clamp(43px,6.7vw,76px); aspect-ratio:1; flex:none; display:grid; place-items:center;
+  color:var(--c); filter:drop-shadow(0 0 8px color-mix(in srgb, var(--c) 28%, transparent));
+}
+.tc-icon::before { content:''; position:absolute; inset:15%; border:1px solid #fce1a5; transform:rotate(45deg); background:#100b1a; }
+.tc-icon :is(img,svg) { position:relative; width:98%; height:98%; object-fit:contain; }
+.tc-identity { min-width:0; }
+.tc-kind { display:flex; flex-wrap:wrap; align-items:center; gap: 0 8px; font-size:max(14px, .85em); font-weight:700; color:#f3ce8a; }
+.tc-level { color:#eae5f8; font-weight:500; white-space:nowrap; }
+.tc-name { color:#fff6db; font:700 clamp(20px,2.7vw,28px)/1.2 var(--font-display); margin-top:4px; }
+.tc-meta { color:#c8daf3; font-size:max(14px,.9em); }
+.tc-effect { color:#f4effb; line-height:1.42; text-wrap:pretty; }
+.tc-impact { padding-top:clamp(7px,2vh,14px); border-top:1px solid #ecca874d; display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.tc-impact:empty { display:none; }
+.tc-value { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:baseline; gap:0 6px; font-size:max(15px,.93em); color:#e0dcea; }
+.tc-value .num { margin-left:auto; text-align:right; white-space:normal; color:#a1f5ca; font-size:1.04em; }
+.tc-value .num b { white-space:nowrap; }
+.tc-value.loss .num { color:#ffac96; }
+.tc-old { color:#d0c7d6; }
+.tc-warning { color:#ffcd99; font-weight:600; }
+.tc-note { color:#a9e6f4; }
+.tc-face[data-fit] { padding:10px 12px; gap:4px; }
+.tc-face[data-fit] .tc-impact { padding-top:4px; gap:3px; }
+.tc-face[data-fit] .tc-icon { width:40px; }
+.tc-face:is([data-fit=primary],[data-fit=brief],[data-fit=essential]) .tc-meta { display:none; }
+.tc-face:is([data-fit=brief],[data-fit=essential]) .tc-impact > :nth-child(n+2):not(.tc-warning) { display:none; }
+.tc-face[data-fit=essential] .tc-impact:not(:has(.tc-warning)) { display:none; }
+html.touch-game .offer.tc-compare .o-actions { margin:0; gap:clamp(5px,1.25vw,14px); flex-wrap:nowrap; }
+html.touch-game .offer.tc-compare .o-actions .btn { padding:6px 12px; min-height:43px; font-size:clamp(15px,1.95vw,19px); white-space:nowrap; }
+.touch-game .offer.tc-compare .touch-tip { font-size:clamp(14px,1.8vw,18px); color:#f8e6be; }
+.touch-game .tc-compare .o-actions .sub { display:none; }
+.touch-game .tc-compare.tc-reading > :is(.o-head,.o-cards,.o-actions) { visibility:hidden; pointer-events:none; }
+.tc-detail:not([hidden]) {
+  position:absolute; inset:8px 3%; display:grid; grid-template-rows:minmax(0,1fr) auto; gap:8px; z-index:4; pointer-events:auto;
+}
+.tc-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; background:#171321; border:1px solid #ccab70; border-radius:6px; }
+html.touch-game .offer .tc-detail .tc-page {
+  width:100%; min-height:100%; display:grid; align-items:start; grid-template-columns:minmax(0,35%) minmax(0,1fr);
+  padding:16px; gap:20px; animation:none; transform:none; cursor:default; text-align:left;
+  --fs-xs: 15px; --fs-s: 16px; font-size:16px; line-height:1.45;
+  background:radial-gradient(ellipse at top left,color-mix(in srgb,var(--c) 12%,transparent),transparent 65%);
+}
+.tc-about { display:flex; flex-direction:column; gap:6px; align-items:center; text-align:center; min-width:0; }
+.tc-data { min-width:0; }
+.touch-game .tc-detail .c-kind { font-size:16px; letter-spacing:.1em; }
+.touch-game .tc-detail .card .c-name { font-size:23px; }
+.touch-game .tc-detail .card .c-medal { width:74px; height:74px; margin:3px auto; }
+.touch-game .tc-detail .card .c-lines { gap:6px; font-size:16px; }
+.touch-game .tc-detail .card :is(.c-foot,.c-lines li,.c-cast,.aff,.sl,.sz,.c-lv) { font-size:15px; }
+.touch-game .tc-detail .card .c-lines .lead { font-size:18px; }
+.touch-game .tc-detail .card .c-foot .row { min-width:0; flex-wrap:wrap; }
+.touch-game .tc-detail .card .c-lines li.stat .sv-from,
+.touch-game .tc-detail .card .c-foot .lbl, .touch-game .tc-detail .card .c-lines :is(.hl-from,.hl-k,.fz-h,.fz-c,.fz-lv) { color:#d4cbdc; }
+.touch-game .tc-detail .card .c-lines li.hl .hl-from { font-size:15px; }
+.touch-game .tc-detail .card .aff { flex-wrap:wrap; }
+.touch-game .tc-detail .card .c-giveup { width:100%; }
+.tc-nav { display:flex; align-items:center; justify-content:center; gap:12px; }
+.touch-game .tc-nav .btn { font-size:16px; min-height:43px; }
+.tc-count { font-size:16px; color:#ffe7b3; }
+@media(min-height:600px) {
+  html.touch-game .offer.on.tc-compare { align-content:center; grid-template-rows:auto minmax(0,422px) auto; gap:24px; }
+}
+@media(max-height:520px) {
+  html.touch-game .offer .tc-detail .tc-page { gap:12px; padding:12px; }
+  .touch-game .tc-detail .card .c-lines { gap:4px; }
+  .touch-game .tc-detail .card .c-foot { flex-direction:row; flex-wrap:wrap; gap:5px 14px; padding-top:5px; }
+}
+@media(max-width:740px) {
+  html.touch-game .offer.tc-compare .o-actions .btn { padding:5px 8px; }
+  .touch-game .offer.tc-compare .touch-tip { max-width:119px; white-space:normal; line-height:1.35; text-align:center; text-wrap:balance; }
+}
+@media(max-width:1050px) and (max-height:520px) {
+  html.touch-game .offer.tc-four .o-cards { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); }
+  .tc-four .tc-face { gap:3px; padding:9px 12px; }
+  .tc-four .tc-face .tc-icon { width:37px; }
+  .tc-four .tc-identity { display:flex; flex:1; align-items:center; justify-content:space-between; gap:6px; }
+  .tc-four .tc-name { order:-1; font-size:19px; margin:0; }
+  .tc-four .tc-kind { font-size:14px; justify-content:flex-end; }
+  .tc-four .tc-meta { display:none; }
+  .tc-four .tc-effect { font-size:clamp(16px,2vw,18px); line-height:1.25; }
+  .tc-four .tc-impact { padding-top:3px; line-height:1.2; }
+  .tc-four .tc-impact > :nth-child(n+2):not(.tc-warning) { display:none; }
+  .tc-four .tc-face[data-fit] { padding-block:6px; gap:2px; }
+  .tc-four .tc-face[data-fit] .tc-icon { width:28px; }
+  .tc-four .tc-face[data-fit] .tc-warning { font-size:15px; }
+  .tc-four .tc-face[data-fit] .tc-impact { padding-top:1px; }
+}
+@media(max-height:345px) {
+  html.touch-game .offer.on.tc-compare { padding-block:5px; gap:5px; }
+  .tc-face { padding:9px 11px; gap:4px; }
+  .tc-four .tc-face { padding-block:6px; }
+  .tc-four .tc-face .tc-icon { width:30px; }
+  .tc-nav { gap:7px; }
+}

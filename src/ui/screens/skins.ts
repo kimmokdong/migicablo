@@ -1,5 +1,6 @@
 import { costumeIds,costumes,hasSuit,changePart,fullSet,partName,parts,price,sets,styles,wear,owns,type Part } from '../../data/skins';
 import { fittingRoom } from '../../render/fitting';
+import { touchDevice } from '../touch';
 import { saveStore } from '../saveStore';
 import { h } from '../dom';
 import { uiIcon } from '../icons';
@@ -8,14 +9,15 @@ import type { ScreenFactory } from './types';
 import './skins.css';
 
 export const skinsScreen:ScreenFactory=ctx=>{
-  const canvas=h('canvas','',{'aria-label':'드래그로 회전하고 휠로 확대하는 스킨 미리보기'});
+  const guide = touchDevice ? '한 손가락으로 회전 · 두 손가락으로 확대' : '드래그로 회전 · 휠로 확대';
+  const canvas=h('canvas','',{'aria-label':'스킨 미리보기 · ' + guide});
   const status=h('div','fit-status',{'aria-live':'polite'},'마법사를 불러오는 중…');
   const tabs=h('div','fit-tabs'), options=h('div','fit-options'), list=h('div','fit-list');
   const total=h('b','num'), note=h('div','fit-note',{'aria-live':'polite'});
   const name=h('h2','display gold-text');
   let selection:Part|'all'|'suits'=saveStore.meta.wardrobe.equipped.costume?'suits':'all', draft={...saveStore.meta.wardrobe.equipped},confirming=false,ready=false;
   const room=fittingRoom(canvas,draft,ok=>{
-    ready=ok;status.textContent=ok?'드래그로 회전 · 휠로 확대':'미리보기를 열지 못했습니다. 다시 입장해 주세요.';
+    ready=ok;status.textContent=ok?guide:'미리보기를 열지 못했습니다. 다시 입장해 주세요.';
     render();
   });
   const reset=navBtn('착용 중인 모습',()=>{

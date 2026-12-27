@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { nearestSite, plazaHeight, walkable, siteIds, SITES, RESTORE_PATH, investedShards, type Site } from '../data/sanctuary';
 import { BIND } from '../core/bindings';
+import type { TouchInput } from '../ui/touch';
 import { SanctuaryView } from '../render/sanctuary';
 import { GU } from '../render/globals';
 import type { Engine } from '../render/engine';
@@ -71,9 +72,10 @@ export class Sanctuary {
     const edge=this.z>8 && Math.hypot(this.x,this.z)>13.3;
     return { nearest:nearestSite(this.x,this.z), markers:this.markers, interact, hero:this.hero, moved:this.moved, edge };
   }
-  private move(keys:Set<string>,dt:number,active:boolean) {
+  private move(keys:Set<string>,dt:number,active:boolean,touch?:TouchInput) {
     let dx=0,dz=0;
     if (active) {
+      if (touch) { dx+=touch.dash?.x ?? touch.moveX; dz+=touch.dash?.y ?? touch.moveY; }
       if (keys.has('KeyA')||keys.has('ArrowLeft')) dx--;
       if (keys.has('KeyD')||keys.has('ArrowRight')) dx++;
       if (keys.has('KeyS')||keys.has('ArrowDown')) dz++;
@@ -111,11 +113,11 @@ export class Sanctuary {
     // 마지막에 영화 속 카메라가 이미 성역까지 내려왔다.
     this.intro = 1;
   }
-  update(dt:number, keys:Set<string>, title:boolean, active:boolean) {
+  update(dt:number, keys:Set<string>, title:boolean, active:boolean,touch?:TouchInput) {
     this.time+=dt;
     if (title || active) this.spent=investedShards(saveStore.meta.research);
     this.view.update(dt,this.spent,this.reduced,this.preview ?? saveStore.meta.workshop.equipped);
-    this.move(keys,dt,active);
+    this.move(keys,dt,active,touch);
     if (title) this.intro=0;
     else this.intro=this.reduced?1:Math.min(1,this.intro+dt/1.55);
     const t=T.MathUtils.smootherstep(this.intro,0,1);

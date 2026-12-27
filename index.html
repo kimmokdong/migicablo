@@ -2,7 +2,7 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark" />
     <title>아르카노바 (ARCANOVA) — 부서진 세계의 메아리</title>
     <script defer referrerpolicy="no-referrer" src="https://hsstudio.pages.dev/project-visits.js"></script>
@@ -49,6 +49,21 @@
       #first-skip { position: absolute; right: 4%; top: 3%; border: 1px solid #e3c39399; border-radius: 4px;
         background: #100a1eaa; color: #ffebbd; padding: 0 16px; height: 42px; cursor: pointer; font: inherit; }
       #first-skip:is(:hover,:focus-visible) { background: #382840; border-color: #ffe2a7; }
+      #turn-device {
+        position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%;
+        max-width: none; max-height: none; text-align: center; color: #ffebbc; touch-action: none;
+        background: linear-gradient(#100a20ca, #140d25b8 46%, #0b0918f2), url('/assets/prologue/islands.webp') center / cover;
+        font: 15px/1.6 'AA Sans', sans-serif;
+      }
+      #turn-device[open] { display: grid; justify-items: center; align-content: center; }
+      #turn-device strong { font: bold clamp(21px,5.6vw,32px) 'AA Serif',serif; letter-spacing: .04em; }
+      #turn-device p { color: #eee2da; margin: 12px 0; }
+      #turn-device small { color: #dbb77c; font: 15px Georgia,serif; letter-spacing: .32em; }
+      #turn-device svg { width: min(35vw, 180px); margin: 28px 0; filter: drop-shadow(0 0 8px #ffd38166); }
+      @media (prefers-reduced-motion: no-preference) {
+        #turn-device g { transform-origin: 70px 70px; animation: turn-phone 3.2s ease-in-out infinite; }
+        @keyframes turn-phone { 0%, 14% { transform: rotate(90deg); } 56%, 100% { transform: none; } }
+      }
       @media (max-width: 720px), (max-height: 510px) {
         #first-brand { top: 24%; width: min(70vw,48vh); }
         #first-star { top: 46%; } #first-steps { bottom: 6%; }
@@ -57,6 +72,19 @@
     </style>
   </head>
   <body>
+    <dialog id="turn-device" aria-labelledby="turn-title">
+      <small>ARCANOVA</small>
+      <svg viewBox="0 0 140 140" fill="none" stroke="#ffe4a8" stroke-width="2" aria-hidden="true">
+        <path d="M9 59a62 62 0 0 1 51-50m-9-5 10 5-8 8M131 81a62 62 0 0 1-51 50m9 5-10-5 8-8"/>
+        <g>
+          <rect x="18" y="40" width="104" height="60" rx="10" fill="#19132d"/>
+          <rect x="24" y="46" width="92" height="48" rx="6" stroke-width=".75"/>
+          <path d="M70 50l5 15 15 5-15 5-5 15-5-15-15-5 15-5Z" fill="#ffe4a8"/>
+        </g>
+      </svg>
+      <strong id="turn-title">기기를 가로로 돌려 주세요</strong>
+      <p>가로 화면에서 모험을 이어갈 수 있어요.<br>화면이 그대로라면 회전 잠금을 풀어 주세요.</p>
+    </dialog>
     <div id="app">
       <canvas id="gl" tabindex="0"></canvas>
       <div id="ui"></div>

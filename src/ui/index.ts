@@ -1,4 +1,5 @@
 import { recordReturn } from '../data/echoes';
+import { portrait, touchDevice } from './touch';
 import { WARD_INFO, FORMS } from '../data/calamities';
 import { reactionInfo, reactionName } from './reactionInfo';
 import { SPELLS } from '../data/spells';
@@ -330,11 +331,13 @@ export class GameUI {
 
   /** 전투를 멈추고 일시정지 화면을 연다. */
   pause(): void {
+    if (!this.run || this.screen !== 'hud' || this.gate || this.offer.isOpen || this.run.sim.pendingOffer || this.end) return;
     this.hooks.onPause?.(true);
     this.setScreen('pause');
   }
 
   handleKey(e: KeyboardEvent): void {
+    if (portrait?.matches) return;
     if (this.gate) {
       const btns = this.gate.querySelectorAll('button');
       if (e.key === 'Escape') this.gate.close();
@@ -371,7 +374,7 @@ export class GameUI {
   private focusFirst(container: HTMLElement): void {
     requestAnimationFrame(() => {
       const el = container.querySelector<HTMLElement>('[data-autofocus]:not([disabled])') ?? container.querySelector<HTMLElement>('[data-nav]:not([disabled])');
-      el?.focus({ preventScroll: true });
+      if (!touchDevice || !el?.dataset.tip) el?.focus({ preventScroll: true });
     });
   }
   /** Move focus to the nearest [data-nav] element in the arrow direction (rect-centre based). */

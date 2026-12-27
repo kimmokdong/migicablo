@@ -9,6 +9,7 @@
 // anchor into the tip. Keyboard: the offer screen's F key steps into the terms of the open tip (`innerTargets`).
 import './tooltip.css';
 import { h, clear } from './dom';
+import { touchDevice } from './touch';
 
 export interface TipRow { label: string; value?: string; note?: string; cls?: string; icon?: string; tip?: string /* the label is a term: data-tip spec */ }
 export interface TipTable {
@@ -89,6 +90,19 @@ export class Tooltip {
     root.addEventListener('focusin', (e) => this.onFocus(e));
     root.addEventListener('focusout', () => this.scheduleCheck(0));
     window.addEventListener('blur', () => this.hide());
+    // 크기를 바꿔도 이미 열린 설명이 이전 화면 좌표에 남지 않게 한다.
+    if (touchDevice) {
+      window.addEventListener('resize', () => {
+        for (const [depth, {el, anchor}] of this.layers.entries()) {
+          if (!anchor) break;
+          if (!anchor.getClientRects().length) { this.hideFrom(depth); break; }
+          this.place(el, anchor, depth);
+        }
+      });
+      root.addEventListener('scroll', e => {
+        if (this.anchor && e.target instanceof Element && e.target.contains(this.anchor)) this.hide();
+      }, true);
+    }
   }
   /** The first (outer) tip element. */
   get el(): HTMLElement { return this.layers[0].el; }
@@ -150,7 +164,9 @@ export class Tooltip {
     L.anchor = anchor;
     anchor.classList.add('tip-active');
     L.el.classList.toggle('map-tip', !!anchor.closest('.hud-map'));
+    L.el.classList.toggle('spell-tip', anchor.classList.contains('sp-spell'));
     this.render(L.el, c, d);
+    if (touchDevice) L.el.scrollTop = 0;
     L.el.classList.add('on');
     this.place(L.el, anchor, d);
   }
@@ -235,22 +251,32 @@ export class Tooltip {
 
   private place(el: HTMLElement, anchor: HTMLElement, depth: number): void {
     el.style.left = '0px'; el.style.top = '0px';
+    if (touchDevice) el.classList.toggle('tip-scroll', el.scrollHeight > el.clientHeight + 1);
     const vw = window.innerWidth, vh = window.innerHeight;
+    const style = touchDevice ? getComputedStyle(document.documentElement) : null;
+    const inset = (side: string) => MARGIN + (parseFloat(style?.getPropertyValue('--safe-' + side) || '') || 0);
+    const minX = inset('l'), minY = inset('t'), maxX = vw - inset('r'), maxY = vh - inset('b');
     const w = el.offsetWidth, hgt = el.offsetHeight;
     const a = anchor.getBoundingClientRect();
     // the box not to cover: the outer tip (nested), the card / panel row the anchor sits in, else the anchor itself
     const box = (depth > 0 ? this.layers[depth - 1].el : (anchor.closest('.card, .sp-row, .tip-avoid') ?? anchor)).getBoundingClientRect();
-    const right = box.right + GAP + w <= vw - MARGIN, left = box.left - GAP - w >= MARGIN;
+    const right = box.right + GAP + w <= maxX, left = box.left - GAP - w >= minX;
     let x: number, y: number;
     if (right || left) {
       x = right ? box.right + GAP : box.left - GAP - w;
       y = a.top + a.height / 2 - Math.min(hgt / 2, 40);
     } else {
       // no room beside the box: below it (or above), centred on the anchor
-      x = Math.max(MARGIN, Math.min(vw - MARGIN - w, a.left + a.width / 2 - w / 2));
-      y = box.bottom + GAP + hgt <= vh - MARGIN ? box.bottom + GAP : box.top - GAP - hgt;
+      x = a.left + a.width / 2 - w / 2;
+      y = box.bottom + GAP + hgt <= maxY ? box.bottom + GAP : box.top - GAP - hgt;
     }
-    y = Math.max(MARGIN, Math.min(vh - MARGIN - hgt, y));
+    x = Math.max(minX, Math.min(maxX - w, x));
+    y = Math.max(minY, Math.min(maxY - hgt, y));
+    // 휴대폰에서는 큰 마법 설명이 내 상태 창의 닫기 버튼 위로 겹치지 않게 한다.
+    const close = touchDevice && anchor.closest('.sp')?.querySelector('.sp-x')?.getBoundingClientRect();
+    if (close && y < close.bottom && x + w > close.left && close.left - GAP - w >= minX) {
+      x = close.left - GAP - w;
+    }
     el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`;
   }
 }
@@ -258,3 +284,27 @@ export class Tooltip {
 let instance: Tooltip | null = null;
 export function installTooltip(root: HTMLElement): Tooltip { instance ??= new Tooltip(root); return instance; }
 export function tooltip(): Tooltip | null { return instance; }
+
+// 터치로 버튼의 설명을 읽은 뒤 손을 떼도 선택되지는 않는다. 짧은 탭과 스크롤은 그대로 둔다.
+export function inspectOnHold(card: HTMLElement) {
+  let timer = 0, inspecting = false;
+  card.addEventListener('touchstart', e => {
+    window.clearTimeout(timer);
+    const term = e.target instanceof Element && e.target.closest<HTMLElement>('[data-tip]');
+    if (term && e.touches.length === 1) timer = window.setTimeout(() => {
+      if (!term.isConnected) return;
+      inspecting = true;
+      tooltip()?.show(term);
+    }, 380);
+  }, { passive: true });
+  card.addEventListener('touchmove', () => window.clearTimeout(timer), { passive: true });
+  const end = (e: TouchEvent) => {
+    window.clearTimeout(timer);
+    if (!inspecting) return;
+    if (e.cancelable) e.preventDefault();
+    inspecting = false;
+    tooltip()?.hide();
+  };
+  card.addEventListener('touchend', end, { passive: false });
+  card.addEventListener('touchcancel', end);
+}

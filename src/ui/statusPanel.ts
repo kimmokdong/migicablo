@@ -12,7 +12,8 @@ import { breakdown, damageTip, damageSources, sourceName as damageSourceName } f
 import type { OfferCard, PlayerState, RunStats, SpellSlotView, StatRow, RunRecord, SpellRecord } from '../sim/api';
 import type { ElementId } from '../data/elements';
 import { passiveCap, MAX_PASSIVE_SLOTS as MAX_PASSIVES } from '../data/passives';
-import { h, clear, elUi } from './dom';
+import { h, clear, elUi, scrollMoreButton } from './dom';
+import { touchDevice } from './touch';
 import { t, has, spellName, passiveName, relicName } from '../i18n/index';
 import { spellIcon, passiveIcon, relicIcon } from './icons';
 import { setTip, type TipContent, type TipRow } from './tooltip';
@@ -62,6 +63,7 @@ export class StatusPanel {
       h('button', 'sp-x btn btn-s', { type: 'button', 'data-nav': '' }, h('span', 'key', { text: 'Tab' }), t('panel.close')));
     head.querySelector('button')!.addEventListener('click', () => this.onClose());
     this.body = h('div', 'sp-body');
+    if (touchDevice) head.insertBefore(scrollMoreButton(this.body), head.lastChild);
     this.el.append(head, this.body);
   }
 

@@ -44,6 +44,8 @@ import type { SceneController } from '../main';
 import { DEV_TOOLS } from '../core/devtools';
 import { BIND, keyLabel, setBindings, wheelBound } from '../core/bindings';
 import { Sanctuary } from './sanctuary';
+import { portrait, touchDevice, type TouchInput } from '../ui/touch';
+import { TouchControls } from '../ui/touchControls';
 
 /** Dev profiler: exponential moving averages (ms) per frame section, read through window.__dev.prof. */
 export const PROF: Record<string, number> = { sim: 0, sync: 0, vfx: 0, audio: 0, ui: 0, misc: 0 };
@@ -103,6 +105,7 @@ class Run {
   mouse: { x: number; y: number } | null = null;
   private ray = new THREE.Raycaster(); private ndc = new THREE.Vector2(); private aim = new THREE.Vector3(); private hasAim = false;
   private padAim = false;
+  touch?: TouchInput;
   get mouseGround() { return this.hasAim && !this.padAim && !this.pilot ? this.aim : null; }
   mouseMoved(): void { this.padAim = false; }
   /** slot whose button was pressed last (drives the reticle's area ring / aim line) and its fade 1→0 */
@@ -145,6 +148,13 @@ class Run {
 
   private readInput(): void {
     const k = this.keys; let mx = 0, mz = 0; let cast = 0, padAimX = 0, padAimZ = 0;
+    const touch = this.touch;
+    if (touch) {
+      touch.sample(performance.now());
+      mx = touch.dash?.x ?? touch.moveX;
+      mz = -(touch.dash?.y ?? touch.moveY);
+      cast = touch.cast;
+    }
     if (k.has('KeyW') || k.has('ArrowUp')) mz += 1; if (k.has('KeyS') || k.has('ArrowDown')) mz -= 1;
     if (k.has('KeyD') || k.has('ArrowRight')) mx += 1; if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
     for (const g of navigator.getGamepads?.() ?? []) {
@@ -172,10 +182,15 @@ class Run {
     this.input.moveX = this.right.x * mx + this.fwd.x * mz; this.input.moveZ = this.right.z * mx + this.fwd.z * mz;
     // ---- aim point: mouse cursor projected on the ground (two refinement steps for slopes), or the right stick
     const p = this.sim.player; this.hasAim = false;
-    if (padAimX !== 0 || padAimZ !== 0) {
+    if (touch?.aim) {
+      const { dx, dy, slot } = touch.aim;
+      this.focusSlot = slot; this.focusT = 1;
+      this.aim.set(p.x + this.right.x * dx - this.fwd.x * dy, p.y, p.z + this.right.z * dx - this.fwd.z * dy);
+      this.hasAim = true;
+    } else if (padAimX !== 0 || padAimZ !== 0) {
       const ax = this.right.x * padAimX + this.fwd.x * padAimZ, az = this.right.z * padAimX + this.fwd.z * padAimZ;
       this.aim.set(p.x + ax * 12, p.y, p.z + az * 12); this.hasAim = true;
-    } else if (this.mouse && !this.padAim) {
+    } else if (this.mouse && !this.padAim && !touch?.cast) {
       this.ndc.set(this.mouse.x, this.mouse.y); this.ray.setFromCamera(this.ndc, this.stage.engine.camera);
       const o = this.ray.ray.origin, d = this.ray.ray.direction;
       if (d.y < -1e-4) {
@@ -293,7 +308,7 @@ class Run {
     if (!this.paused && !sim.pendingOffer) {
       this.acc += dt; let steps = 0;
       while (this.acc >= SIM_DT && steps < 5) {
-        this.input.dash = this.edges.dash; this.input.interact = this.edges.interact;
+        this.input.dash = this.edges.dash || !!this.touch?.dash; this.input.interact = this.edges.interact;
         this.edges.dash = this.edges.interact = false;
         if (this.tapBits) { this.input.cast = (this.input.cast ?? 0) | this.tapBits; this.tapBits = 0; }
         if (this.pilot) this.pilot.input(sim, this.input);
@@ -307,6 +322,7 @@ class Run {
         }
         this.coreApproved = false;
         sim.step(this.input); this.acc -= SIM_DT; steps++;
+        this.touch?.stepped();
         if (sim.pendingOffer) { this.acc = 0; break; }
       }
       if (steps === 5) this.acc = 0;
@@ -436,6 +452,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
         goHome(false);
         return;
       }
+      run.touch = touch?.input;
       owner = resumable; saveT = 0;
       audio?.setRun(run.sim);
       audio?.setMusicState('exploration', 0.2);
@@ -483,7 +500,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       ui: s.sfxVolume, ambience: s.sfxVolume * (0.7 / 0.8) });
     stage.shakeScale = s.screenShake; stage.flashScale = stage.bossFx.flashScale = s.flashReduction ? 0.3 : 1;
     setBindings(s.keys);
-    ui.hud.slotKeys = BIND.slots.map(keyLabel); ui.hud.dashKey = keyLabel(BIND.dash[0]); ui.hud.interactKey = keyLabel(BIND.interact[0]); ui.hud.refreshKeys();
+    ui.hud.slotKeys = BIND.slots.map((code, i) => touch ? String(i + 1) : keyLabel(code));
+    ui.hud.dashKey = touch ? '대시' : keyLabel(BIND.dash[0]);
+    ui.hud.interactKey = touch ? '터치' : keyLabel(BIND.interact[0]);
+    ui.hud.refreshKeys();
   };
 
   const ui = new GameUI(uiRoot, {
@@ -504,7 +524,7 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       if (!run || run.ended) return;
       if (p && !run.paused) audio?.ui('pause');
       run.paused = p;
-      if (p) saveRun();
+      if (p) { touch?.sync('off'); saveRun(); }
     },
     sanctuary: () => home!.prompt(),
     finishPrologue: () => home?.finishPrologue(),
@@ -520,6 +540,13 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     onQuitToTitle: () => goHome(),
     onUiSound: (cue) => audio?.ui(cue),
   });
+  const touch = touchDevice && !gallery ? new TouchControls(ui,
+    () => run?.key(BIND.interact[0]),
+    delta => {
+      if (run) stage.rig.zoom(delta);
+      else home?.zoom(delta);
+    }) : null;
+  document.documentElement.classList.toggle('touch-game', !!touch);
   if (!startup) ui.showLoading(0.05, 'loading.assets');
   startup?.step(10, '흩어진 기억을 모으는 중…');
 
@@ -548,8 +575,15 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   // 다른 창이나 탭으로 넘어가면 전투를 멈춘다. 카드 선택과 메뉴에서는 이미 멈춰 있다. 개발용 자동 실행은 계속 돌린다.
   const blur = () => {
     keys.clear();
+    touch?.reset();
     if (run && !dev && !run.paused && !run.ended && !run.sim.pendingOffer && ui.screen === 'hud') ui.pause();
   };
+  const rotate = () => {
+    keys.clear();
+    touch?.reset();
+    if (portrait?.matches) ui.pause();
+  };
+  portrait?.addEventListener('change', rotate);
   const hidden = () => { if (document.hidden) { blur(); saveRun(); } };
   // 저장하지 못했을 때만 창을 닫기 전에 브라우저 확인 창을 띄운다.
   const unload = (e: BeforeUnloadEvent) => { if (!saveRun()) e.preventDefault(); };
@@ -575,7 +609,11 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
   const onUi = (e: Event) => !!(e.target as HTMLElement | null)?.closest?.('button, input, select, a, [data-ui-click]');
   const cursor = { x: 0, y: 0, seen: false, overUi: false };
   const aimFromCursor = (): void => { if (run && cursor.seen) run.mouse = { x: (cursor.x / innerWidth) * 2 - 1, y: -(cursor.y / innerHeight) * 2 + 1 }; };
+  // PC에서는 여러 마우스 버튼을 동시에 누르는 경우에도 버튼별 down/up을 받는다.
+  const mouseEvents = touch ? ['pointermove', 'pointerdown', 'pointerup'] as const : ['mousemove', 'mousedown', 'mouseup'] as const;
+  const isTouch = (e: MouseEvent) => 'pointerType' in e && e.pointerType === 'touch';
   const mm = (e: MouseEvent) => {
+    if (isTouch(e)) return;
     cursor.overUi = onUi(e) || !!(e.target as Element)?.closest?.('[data-tip], .hud-map');
     run?.mouseMoved();
     cursor.x = e.clientX; cursor.y = e.clientY; cursor.seen = true; aimFromCursor();
@@ -583,20 +621,20 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
     if (!(e.buttons & 1)) keys.delete('Mouse0'); if (!(e.buttons & 2)) keys.delete('Mouse2'); if (!(e.buttons & 4)) keys.delete('Mouse1');
   };
   const md = (e: MouseEvent) => {
-    if (onUi(e)) return;
+    if (isTouch(e) || onUi(e)) return;
     const code = 'Mouse' + e.button;
     if (!run && ui.screen === 'sanctuary') { home?.key(code); return; }
     if (!run || run.paused || run.sim.pendingOffer) return;
     mm(e); keys.add(code); run.key(code); if (e.button !== 0) e.preventDefault();
   };
-  const mu = (e: MouseEvent) => keys.delete('Mouse' + e.button);
+  const mu = (e: MouseEvent) => { if (!isTouch(e)) keys.delete('Mouse' + e.button); };
   const cm = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.('input, textarea')) e.preventDefault(); };
   const leave = () => { cursor.seen = false; ui.hud.rx.clearGround(); };
   document.addEventListener('mouseleave', leave);
   document.addEventListener('visibilitychange', hidden);
   addEventListener('beforeunload', unload);
   addEventListener('storage', elsewhere);
-  addEventListener('mousemove', mm); addEventListener('mousedown', md); addEventListener('mouseup', mu); addEventListener('contextmenu', cm);
+  addEventListener(mouseEvents[0], mm); addEventListener(mouseEvents[1], md); addEventListener(mouseEvents[2], mu); addEventListener('contextmenu', cm);
   addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', blur); addEventListener('wheel', wheel, { passive: true }); addEventListener('resize', aimFromCursor);
 
   const EMPTY_ENEMIES = { count: 0 } as SimApi['enemies']; const EMPTY_PICKUPS = { count: 0 } as SimApi['pickups'];
@@ -687,7 +725,10 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
         if (o && (auto || botCards)) { offerT += dt; if (offerT > 0.4) { if (botCards) botCards(run.sim); else run.sim.chooseOffer(o.cards[0].key); offerT = 0; } }
       } else {
         inRunCam = false;
-        home?.update(dt, keys, ui.screen === 'title', ui.screen === 'sanctuary');
+        const stick = touch?.input;
+        if (stick?.dash && ui.screen === 'sanctuary') home?.key(BIND.dash[0]);
+        home?.update(dt, keys, ui.screen === 'title', ui.screen === 'sanctuary', stick);
+        stick?.stepped();
       }
       if (hide.size) applyHide();
       let tp = performance.now();
@@ -697,13 +738,19 @@ export async function createGameScene(engine: Engine, params: URLSearchParams, o
       if (ground && run && !run.sim.pendingOffer) ui.hud.rx.groundAt(ground.x, ground.z, run.sim.fx, stage.vfx.reactionMarks, stage.vfx.time);
       else ui.hud.rx.clearGround();
       ui.update(dt); mark('ui', tp);
+      touch?.sync(ui.screen === 'sanctuary' ? 'home' :
+        run && ui.screen === 'hud' && !run.paused && !run.ended && !run.sim.pendingOffer && !ui.offer.isOpen ? 'combat' : 'off', run?.sim.player);
     },
     dispose() {
       document.removeEventListener('mouseleave', leave);
       document.removeEventListener('visibilitychange', hidden);
       removeEventListener('beforeunload', unload);
       removeEventListener('storage', elsewhere);
-      removeEventListener('mousemove', mm); removeEventListener('mousedown', md); removeEventListener('mouseup', mu); removeEventListener('contextmenu', cm);
+      removeEventListener(mouseEvents[0], mm); removeEventListener(mouseEvents[1], md); removeEventListener(mouseEvents[2], mu); removeEventListener('contextmenu', cm);
+      portrait?.removeEventListener('change', rotate);
+      removeEventListener('resize', aimFromCursor);
+      touch?.reset();
+      document.documentElement.classList.remove('touch-game');
       removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', blur); removeEventListener('wheel', wheel);
       ui.dispose(); stage.playerImpact.dispose(); stage.view?.dispose(); home?.dispose();
     },

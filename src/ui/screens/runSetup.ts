@@ -5,6 +5,7 @@ import { t, characterName, elementName } from '../../i18n/index';
 import { saveStore } from '../saveStore';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../../data/characters';
 import { ELEMENT_IDS } from '../../data/elements';
+import { touchDevice } from '../touch';
 import { difficultyXpMultiplier } from '../../data/director';
 import { portraitSvg, elementIcon, uiIcon, timeIcon, weatherIcon, familyIcon } from '../icons';
 import { terrainObjects } from '../starterNotes';
@@ -229,7 +230,8 @@ export const briefingScreen: ScreenFactory = (ctx) => {
         h('div', 'brief-cal-name display', { text: calName }),
         h('div', 'brief-cal-aspect', null, h('span', 'caption', { text: '속성 ' }), h('span', 'brief-unknown', { text: t('element.'+w.calamity.aspect) })),
         h('div', 'brief-row-sub', { text: w.calamity.wards.map(id=>WARD_INFO[id]?.[0]).filter(Boolean).join('  ·  ') || '결계 없음' }))),
-      { kicker: t('brief.calamity'), title: calName, icon: uiIcon('core'), body: [FORMS[w.calamity.type]?.hint ?? t('brief.calamityTip'), ...w.calamity.wards.map(id=>WARD_INFO[id]?.join(' · ') ?? '').filter(Boolean),'필수 봉인 해제 후 Esc에서 제거할 결계를 선택해 추적하세요.'] }),
+      { kicker: t('brief.calamity'), title: calName, icon: uiIcon('core'), body: [FORMS[w.calamity.type]?.hint ?? t('brief.calamityTip'), ...w.calamity.wards.map(id=>WARD_INFO[id]?.join(' · ') ?? '').filter(Boolean),
+        touchDevice ? '필수 봉인 해제 후 일시정지 화면에서 제거할 결계를 선택해 추적하세요.' : '필수 봉인 해제 후 Esc에서 제거할 결계를 선택해 추적하세요.'] }),
   );
   const btn = navBtn(t('brief.begin'), () => { ctx.sound('confirm'); ctx.nav.show('starter', {}, true); }, 'btn btn-primary btn-l', { 'data-autofocus': '' });
   const card = h('div', 'panel ornate brief-card rise', null,
@@ -240,6 +242,7 @@ export const briefingScreen: ScreenFactory = (ctx) => {
       h('div', 'divider')),
     h('div', 'brief-body', null, left, h('div', 'brief-sep'), right, h('div', 'brief-sep'), third),
     h('div', 'brief-foot', null,
+      touchDevice && navBtn('성역으로', () => ctx.hooks.onQuitToTitle?.(), 'btn btn-s'),
       h('div', 'brief-partial', null, h('span', 'brief-partial-ico', { html: uiIcon('question') }), h('span', null, { text: t(matchMedia('(hover: none)').matches ? 'brief.helpTouch' : 'brief.help') })),
       btn));
   el.append(card);

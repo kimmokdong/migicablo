@@ -1,0 +1,360 @@
+/* 노치와 홈 표시기는 조작부에서만 피한다. 3D 장면과 피해 숫자는 화면 전체 좌표를 쓴다. */
+html.touch-game {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --thumb: clamp(46px, min(13vmin, 8.4vw), 68px);
+  --pad-x: clamp(25px, 6vmin, 52px);
+  --pad-y: calc(var(--safe-b) + clamp(29px, 6vmin, 50px));
+  --map: clamp(74px, 21vmin, 132px);
+  --fs-xs: max(.72rem, 10px);
+  --fs-s: max(.85rem, 12px);
+  font-size: clamp(12px, calc(2vmin * var(--ui-scale)), 16px);
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-game #gl, .touch-pad, .touch-game .hud { touch-action: none; -webkit-touch-callout: none; }
+.touch-game button { touch-action: manipulation; }
+.touch-game .touch-field { position: absolute; inset: 0; touch-action: none; pointer-events: auto; }
+.touch-game .tip {
+  max-width: min(26rem, calc(100vw - var(--safe-l) - var(--safe-r) - 16px));
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 16px);
+  overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+.touch-game .tip.on:not(.map-tip) { pointer-events: auto; }
+.touch-game .tip-scroll .tip-head::after { content: '↕ 스크롤'; font-size: 11px; color: var(--gold-hi); margin-left: auto; white-space: nowrap; }
+.touch-game :is(.pt-tag,.gl-title-link,.story-skip kbd) { display: none !important; }
+.touch-game input[type=text] { font-size: 16px; }
+.touch-game :is(.ui-screens, .offer) { inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); }
+.touch-game .backdrop { position: fixed; backdrop-filter: none; }
+.touch-game .ui-root .touch-pad { position: absolute; inset: 0; pointer-events: none; }
+.touch-pad[hidden], .touch-pad [hidden] { display: none; }
+.touch-pad .touch-stick, .touch-pad button {
+  position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%;
+  border: 1px solid #ebcc8eb3; color: #ffe6b1;
+  box-shadow: inset 0 0 0 3px #191326a3, inset 0 0 0 4px #e7c4844d, 0 2px 6px #100b2366;
+  background: radial-gradient(circle, #443252aa, #161124d9);
+}
+.touch-pad .touch-stick {
+  left: calc(var(--safe-l) + var(--pad-x)); bottom: var(--pad-y);
+  width: calc(var(--thumb) * 2.18); aspect-ratio: 1; display: grid; place-items: center;
+  background: radial-gradient(circle, #120d228c, #120d222e 67%, #181025ab);
+}
+.touch-stick::before {
+  content: ''; position: absolute; inset: 11%; border: 1px dashed #ffecb475; border-radius: 50%;
+}
+.touch-stick i {
+  width: 40%; aspect-ratio: 1; border: 1px solid #fff0bc; border-radius: 50%;
+  background: radial-gradient(circle at 38% 27%, #fae6b7, #bf935aea 47%, #463040 80%);
+  box-shadow: 0 2px 9px #12081999, inset 0 0 0 3px #30243466;
+}
+.touch-stick.pressed i { box-shadow: 0 0 14px #ffde93; }
+.touch-stick b {
+  position: absolute; inset: 2px; border-radius: 50%;
+  background: conic-gradient(#f9de98 calc(var(--dash-ready, 1) * 1turn), #1f173a91 0);
+  mask: radial-gradient(closest-side, transparent 94%, black 95%);
+}
+.touch-stick .dash-hint {
+  position: absolute; bottom: -17px; text-align: center; white-space: nowrap; color: #ffde9b;
+  text-shadow: 0 1px 3px black; background: linear-gradient(90deg, transparent, #150f22cc 18% 82%, transparent);
+  font: 600 11px/18px var(--font-body); padding-inline: 10px; pointer-events: none;
+}
+.touch-stick.cooling :is(i,.dash-hint) { filter: grayscale(1); }
+.touch-cancel {
+  position: absolute; bottom: calc(var(--safe-b) + 2.85 * var(--thumb));
+  right: calc(var(--safe-r) + 3.95 * var(--thumb)); width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-content: center; text-align: center; color: #ffe6cd; font: 28px/.9 var(--font-body);
+  background: #471729cf; border: 1px solid #ffa297; box-shadow: 0 0 0 3px #280f25a1;
+}
+.touch-cancel small { font-size: 10px; line-height: 1.4; }
+.touch-cancel.armed { background: #c13446; scale: 1.2; }
+.touch-pad .touch-pause {
+  width: 44px; height: 44px; right: calc(var(--safe-r) + var(--map) + 14px); top: calc(var(--safe-t) + 8px);
+}
+.touch-pause::before { content: ''; display: block; margin: auto; width: 6px; height: 16px; border-inline: 4px solid; }
+.touch-pad button:active, .touch-game .slot.pressed { filter: brightness(1.4) drop-shadow(0 0 5px #ffd88b); }
+
+/* 엄지가 쉬는 지점에 주력 마법을 두고 2~4번을 왼쪽부터 위쪽까지 호 모양으로 펼친다. */
+.touch-game .hud-bl { left: auto; right: var(--safe-r); bottom: var(--safe-b); }
+.touch-game .hud-slots { width: calc(3.95 * var(--thumb)); height: calc(3.9 * var(--thumb)); }
+.touch-game .hud-slots .slot {
+  position: absolute; width: var(--thumb); height: var(--thumb); touch-action: none;
+  right: calc(var(--x) * var(--thumb)); bottom: calc(var(--y) * var(--thumb));
+  border-radius: 50%; translate: 50% 50%; isolation: isolate;
+}
+.touch-game .hud-slots .slot:nth-child(1) { --x: 1.55; --y: 1.5; width: calc(1.5 * var(--thumb)); height: calc(1.5 * var(--thumb)); }
+.touch-game .hud-slots .slot:nth-child(2) { --x: 3.19; --y: 1.13; }
+.touch-game .hud-slots .slot:nth-child(3) { --x: 2.85; --y: 2.52; }
+.touch-game .hud-slots .slot:nth-child(4) { --x: 1.51; --y: 3.16; }
+[data-touch=combat] .hud-slots .slot:not(.empty,.locked), [data-touch=combat] .hud-prompt.on:not(.blocked) { pointer-events: auto; }
+.touch-game .slot .sd-wrap {
+  width: 100%; height: 100%; flex: none; border-radius: 50%; background: #110d1c;
+  border: 1px solid #ffdd92; box-shadow: 0 0 0 2px #1e1325, 0 0 0 3px #bc965896, 0 2px 9px #060512c4;
+}
+.touch-game .slot:first-child .sd-wrap { border: 2px solid #fff2c7; box-shadow: 0 0 0 2px #211627, 0 0 0 4px #d7ad63, 0 0 0 5px #2b1a22, 0 0 16px #120c1c; }
+.touch-game .slot .sd-wrap :is(.glow,.edge,.face,.run) { clip-path: none; border-radius: 50%; }
+.touch-game .slot .sd-wrap .run { mask: radial-gradient(closest-side, transparent 90%, black 92%); }
+.touch-game .slot .sd-wrap .sicon { inset: 5%; overflow: hidden; border-radius: 50%; }
+.touch-game .slot .sd-wrap img.ico-art { clip-path: none; scale: 1.26; }
+html.touch-game .hud-slots .slot :is(.frame,.lv,.skey), .touch-game .slot.fused .sd-wrap::after { display: none; }
+.touch-game .slot .scost {
+  left: auto; right: -4px; top: auto; bottom: 0; padding: 2px 4px; color: #c7e4ff;
+  background: #101528e8; border-radius: 6px; font: 600 10px/1.1 var(--font-body);
+}
+.touch-game .slot .sauto { left: 0; top: 77%; }
+.touch-game .slot .cd-meter {
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; border-radius: 50%;
+  display: grid; place-items: center; z-index: 1; color: white; font: bold 14px var(--font-body);
+  background: conic-gradient(#0a071aa8 calc(var(--cd) * 1turn),#120c223d 0); text-shadow: 0 1px 3px black, 0 0 5px black;
+}
+.touch-game .slot .cd-meter::before { display: none; }
+.touch-game .slot .pips { position: absolute; bottom: -9px; }
+.touch-game .slot.empty { opacity: .26; scale: .8; }
+.touch-game .slot.empty .sauto { display: none; }
+.touch-game .hud :is(.hud-hint,.hud-passives,.hud-cur,.hud-world,.arena-help) { display: none; }
+.touch-game .hud-tl { left: calc(var(--safe-l) + 7px); top: calc(var(--safe-t) + 6px); }
+.touch-game .hud-portrait { width: 3.6rem; height: 3.6rem; }
+.touch-game .hud-vitals { padding: .3rem .8rem .3rem 1.5rem; gap: .12rem; }
+.touch-game .hud-bar { width: clamp(90px, 23vw, 195px); }
+.touch-game .hud-mana { width: clamp(57px, 15vw, 135px); }
+.touch-game .hud-tc { top: calc(var(--safe-t) + 6px); }
+.touch-game .hud-clock { min-width: 0; padding: .2rem .75rem; }
+.touch-game .hud-time { font-size: 1.25rem; }
+.touch-game .hud-tr { top: calc(var(--safe-t) + 6px); right: calc(var(--safe-r) + 7px); gap: .2rem; }
+.touch-game .hud-map { width: var(--map); height: var(--map); }
+.touch-game .hud-seals { font-size: 11px; gap: 3px; }
+.touch-game .hud-seals :is(.sl,.sd) { display: none; }
+.touch-game .hud-boss.on { top: calc(var(--safe-t) + 30px); max-width: 42vw; }
+.touch-game .hud-banner { width: 80vw; }
+.touch-game .hud-banner .bt { font-size: 1.35rem; }
+.touch-game .hud .hud-prompt { bottom: calc(var(--safe-b) + 9px); min-height: 46px; max-width: min(40vw, 33rem); padding: 6px 12px; font-size: 14px; }
+.touch-game .hud-prompt.on:not(.blocked) { background: #161022e8; border: 1px solid var(--gold); }
+.touch-game .hud-prompt .key { flex: none; display: inline-flex; }
+.touch-game .guide-note { font-size: clamp(13px, 2vmin, 18px); gap: 5px; padding: 6px 9px; }
+.touch-game .guide-line { gap: .5em; }
+.touch-game .hud .guide-note, .touch-game .sanctum .guide-note { bottom: calc(var(--safe-b) + 12px); max-width: min(43vw, 38rem); }
+.touch-game .hud:has(.hud-prompt.on) .guide-note { bottom: calc(var(--safe-b) + 90px); }
+.touch-game .sanctum .guide-note { bottom: 58px; }
+.touch-game .sanctum:has(.sanctum-use:not([hidden])) .guide-note { bottom: 110px; }
+.touch-game .sanctum-use { bottom: 55px; padding: 8px 12px; min-height: 42px; }
+.touch-game .sanctum-keys { padding: 0 14px; bottom: 4px; width: max-content; }
+.touch-game .sanctum-keys button { min-height: 44px; font-size: 14px; padding: 4px 12px; }
+.touch-game .sanctum-keys button:disabled, .touch-game .sanctum-keys kbd, .touch-game .sanctum-use kbd { display: none; }
+.touch-game .rank-links button { min-height: 36px; }
+.touch-game .sanctum .skip-journey { font-size: 12px; padding: 6px; }
+.touch-game .sanctum .site-marker:not([data-site=portal]) { padding: 8px; }
+.touch-game .sanctum .site-marker:not([data-site=portal]) span { position: absolute; left: 50%; transform: translateX(-50%); pointer-events: none; }
+
+/* 정보창은 전투 HUD보다 크게 읽는다. 긴 본문은 창 안에서 스크롤한다. */
+.touch-game :is(.sp,.tip,.pause-build,.settings-body,.cx-panel,.brief-body,.starter-wrap) {
+  --fs-xs: max(.82rem, 13px);
+  --fs-s: max(.95rem, 15px);
+}
+.touch-game .screen.center > .panel { max-height: 96%; max-width: 96%; }
+.touch-game :is(.panel-header,.panel-footer) { padding: .65rem 1rem; }
+.touch-game :is(.btn,.menu-item,.tab,.seg button,.build-auto) { min-height: 40px; }
+.touch-game :is(.btn,.menu-item,.tab) { padding-inline: 1rem; font-size: max(14px, 1rem); }
+.touch-game :is(.btn,.starter-card,.menu-item,.card,.sp-x) > .key, .touch-game .o-hint { display: none; }
+.touch-game .tabs { overflow-x: auto; justify-content: safe center; flex-shrink: 0; }
+.touch-game .tab { flex: none; }
+.touch-game .touch-help { display: grid; grid-template-columns: 6em 1fr; font-size: 14px; padding: 12px 0; border-bottom: 1px solid var(--gold-a18); }
+.touch-help b { color: var(--gold-hi); }
+.touch-bindings summary { color: var(--gold-hi); padding-block: 14px; font-size: 14px; }
+.touch-card-head { display: contents; }
+.touch-game .settings-body { padding-inline: 1.3rem; }
+.touch-game .set-row { flex: none; }
+.touch-game .screen-head { top: 8px; }
+.touch-game .screen-foot { bottom: 8px; inset-inline: 4%; }
+.touch-game .diff-row { top: 54px; bottom: 60px; margin: auto; height: auto; max-height: 34rem; transform: none; gap: 1rem; }
+.touch-game .diff-banner { max-width: 30%; padding: 1.4rem .9rem 4rem; }
+.touch-game .diff-desc { font-size: max(13px, .9rem); }
+.touch-game .brief-foot { padding: .7rem 1rem; }
+.touch-game .starter-wrap { padding-block: .8rem; max-width: 96%; }
+.touch-game .starter-card { max-height: none; gap: .5rem; padding: 1rem; }
+.touch-game .starter-footer { gap: .8rem; margin-top: .8rem; flex-wrap: wrap; }
+.touch-game .starter-summary { font-size: 14px; margin: .45rem auto .9rem; }
+.touch-game .starter-screen.tc-reading .starter-wrap { visibility: hidden; pointer-events: none; }
+.touch-game .starter-wrap:not(.first-pick) .starter-card {
+  justify-content: space-evenly; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+}
+.touch-game .starter-card.holding { outline: 2px solid #ffda81; outline-offset: -3px; }
+.touch-game .starter-wrap:not(.first-pick) :is(.starter-cast,.starter-footer) { font-size: clamp(14px, 1.85vw, 18px); }
+.touch-game .starter-wrap:not(.first-pick) .starter-go { font-size: clamp(15px, 2vw, 18px); }
+.touch-game .starter-effect { grid-column: 1 / -1; color: #faf5ff; font-size: clamp(16px,2.2vw,21px); line-height: 1.38; text-wrap: balance; }
+.touch-game .starter-element b { color: #e7e2f0; font-size: 14px; }
+.touch-game .starter-wrap:not(.first-pick) .starter-art { flex: none; }
+.touch-game .starter-reading { padding: clamp(12px,2vw,24px); color: #f4edf9; word-break: keep-all; }
+.touch-game .starter-reading-head { display: flex; align-items: center; gap: 14px; font-size: 22px; color: #fff4d9; }
+.touch-game .starter-reading-head .starter-art { display: grid; width: 52px; height: 52px; }
+.touch-game .starter-reading-head .starter-cast { margin-left: auto; font-size: 16px; }
+.touch-game .starter-reading .starter-details {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+  gap: 12px 22px; margin-top: 10px; height: auto; overflow: visible;
+}
+.touch-game .starter-reading .starter-desc { grid-column: 1 / -1; color: #f4edf9; font-size: 18px; min-height: 0; }
+.touch-game .starter-reading .starter-notes { font-size: 16px; min-height: 0; }
+.touch-game .first-pick .starter-card:not(.previewing) .starter-go { color: var(--gold-hi); background: var(--gold-a18); }
+.touch-game .first-pick .starter-card.previewing .starter-go { color: var(--ink); background: var(--gold-text); }
+.touch-game .pause-left:has(.arena-guide), .touch-game .pause-left { height: auto; max-height: 94%; width: min(31%, 24rem); overflow: auto; flex: none; }
+.touch-game .pause-title { font-size: 1.5rem; }
+.touch-game .pause-menu .menu-item { min-height: 40px; }
+.touch-game .pause-confirm { position: static; }
+.touch-game .pause-build { height: auto; max-height: 94%; overflow: auto; }
+.touch-game .build-body { height: auto; padding: 1rem; }
+.touch-game .build-spell-top { flex-wrap: wrap; }
+.touch-game .build-meta { flex-wrap: wrap; gap: .2rem; }
+.touch-game .arena-head { white-space: normal; flex-wrap: wrap; gap: .1rem .4rem; }
+.touch-game .arena-head .arena-spell { white-space: normal; overflow: visible; word-break: keep-all; }
+.touch-game .arena-head .num { margin-left: auto; }
+.touch-game .sp-more { display: block; padding: 9px 0; font-size: 14px; color: var(--gold-hi); }
+.touch-game .sp-stat { font-size: max(14px, var(--fs-xs)); min-height: 30px; align-items: center; }
+.touch-game .sp-row { min-height: 34px; }
+.touch-game .sp-title { font-size: 18px; }
+.touch-game .sp-sec { font-size: 14px; }
+.touch-game .sp :is(.sp-sub,.sp-stat-l,.sp-stat.dflt .sp-stat-v) { color: #d4cbdc; }
+.touch-game .scroll-more {
+  min-height: 40px; padding: 4px 10px; border-radius: 5px; color: #ffdf9f;
+  font-size: 14px; background: #2c2432; border: 1px solid var(--gold-a35); white-space: nowrap;
+}
+.touch-game .scroll-more[hidden] { display: none; }
+.touch-game .sp { max-width: 96%; inset: 2% 0; margin-inline: auto; width: min(95%, 42rem); background: var(--plate-solid); }
+.touch-game .sp-open > :is(.o-head,.o-cards,.o-actions,.pause-left,.pause-build) { translate: none; visibility: hidden; }
+.touch-game .offer { padding: 8px; }
+.touch-game .offer .o-head { flex: none; margin: 0; text-align: center; }
+.touch-game .offer .o-emblem { display: none; }
+.touch-game .offer .o-title { font-size: 1.55rem; }
+.touch-game .offer .o-sub { max-width: 94vw; font-size: 13px; }
+.touch-game .offer .o-cards { max-width: 100%; min-height: 0; gap: 12px; padding: 12px; overflow: auto; pointer-events: auto; align-items: flex-start; }
+.touch-game .offer .o-cards .card { width: clamp(202px, 28vw, 22rem); min-height: 0; flex: none; padding: 2.2rem 1.4rem 1.25rem; }
+.touch-game .offer .card:is(:hover,:focus) { transform: none; }
+.touch-game .offer .o-actions { margin-top: 0; flex-wrap: wrap; gap: 5px; justify-content: center; }
+.touch-game .offer .card { -webkit-touch-callout: none; }
+.touch-game .offer .c-medal { pointer-events: none; }
+.touch-game .offer .touch-tip { align-self: center; color: var(--text-2); font-size: 11px; white-space: nowrap; }
+.touch-game .core-confirm { max-height: 92%; overflow: auto; padding: 1.5rem; }
+
+/* 도감에서 글자와 터치 영역을 함께 유지하고 긴 목록만 넘긴다. */
+.touch-game .cx-body { padding: 4px 14px; gap: 12px; }
+.touch-game .cx-body .cx-catalog { zoom: 1; overflow: auto; gap: 14px; }
+.touch-game .cx-body .cx-left { width: 100%; }
+.touch-game .cx-tree { grid-template-columns: repeat(10, minmax(0,1fr)); }
+.touch-game .cx-tree .cx-cell-ico { max-width: 100%; }
+.touch-game .cx-tree .cx-cell-label { font-size: 13px; max-width: 100%; height: auto; overflow: visible; white-space: normal; word-break: keep-all; }
+.touch-game .cx-col { min-width: 0; }
+.touch-game .cx-col .cx-cell { width: 100%; }
+.touch-game .cx-spell:has(.cx-preview) .cx-detail-content { zoom: 1; }
+.touch-game .cx-panel .rx-body { overflow-y: auto; padding: 4px 14px; }
+.touch-game .rx-grid { height: auto; grid-auto-rows: minmax(50px,auto); gap: 5px; }
+.touch-game .rx-entry { font-size: max(12px, var(--fs-s)); padding: 6px; }
+.touch-game .rx-head { flex-wrap: wrap; gap: .15em .5em; }
+.touch-game .rx-entry :is(.rx-effect,.rx-sub) { font-size: 13px; }
+.touch-game .cx-panel .cx-tab { min-height: 34px; padding-block: 0; }
+
+@media (max-width: 700px), (max-height: 510px) {
+  .touch-game .tip.spell-tip { width: min(440px, 63vw); max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 16px); line-height: 1.4; }
+  .touch-game .spell-tip .tip-rows { grid-template-columns: repeat(2,minmax(0,1fr)); font-size: 14px; gap: 4px 22px; padding-top: 3px; }
+  .touch-game .spell-tip .tip-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 1px 5px; }
+  .touch-game .spell-tip .tip-row .tip-v { white-space: normal; }
+  .touch-game .cx-panel .panel-header { flex-direction: row; justify-content: center; gap: 1rem; padding: 6px; flex-wrap: wrap; }
+  .touch-game .cx-panel .panel-header > * { margin: 0; }
+  .touch-game .cx-panel .panel-header > .divider { display: none; }
+  .touch-game .cx-panel .panel-title { font-size: 18px; }
+  .touch-game .cx-panel .cx-detail-content { padding: .9rem; gap: .3rem; }
+  .touch-game .cx-panel .cx-detail-ico { width: 4rem; height: 4rem; padding: .8rem; }
+  .touch-game .cx-panel .cx-detail-name { font-size: 17px; }
+  .touch-game .mx-detail .mx-detail-sil { height: 5rem; }
+  .touch-game .cx-panel .cx-detail-content .divider { margin: .25rem auto; }
+  .touch-game .cx-panel .cx-preview { height: 32%; margin: .3rem .6rem .6rem; }
+  .touch-game .cx-body .orbit-view { display: grid; grid-template-columns: minmax(0, 1fr) 42%; gap: .5rem; padding: .5rem; }
+  .touch-game .orbit-view .orbit-map { width: min(100%, 92cqh); }
+  .touch-game .orbit-view .orbit-side { overflow: auto; max-height: 90cqh; }
+  .touch-game .orbit-side .divider { margin: .5rem auto; }
+  .touch-game .rx-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .touch-game .hud :is(.hud-env,.hud-name,.hud-inst), .touch-game .guide-name { display: none; }
+  .touch-game .hud-bar { width: clamp(92px, 19vw, 135px); }
+  .touch-game .hud-mana { width: clamp(55px, 11vw, 86px); }
+  .touch-game .hud-portrait { width: 36px; height: 36px; }
+  .touch-game .hud-toasts { top: 34%; }
+  .touch-game .hud-boss.on { max-width: 38vw; }
+  .touch-game .hud-boss.on .boss-ward-info { display: none; }
+  .touch-game .guide-note { line-height: 1.35; }
+  .touch-game .sanctum-heading { font-size: 15px; padding: .6rem; }
+  .touch-game .set-row { grid-template-columns: 1fr minmax(0, 62%); gap: .6rem; }
+  .touch-game .seg { flex-wrap: wrap; }
+  .touch-game .brief-partial { font-size: 13px; }
+  .touch-game .brief-foot { justify-content: space-between; }
+  .touch-game .diff-banner { gap: .35rem; padding-block: .8rem 3rem; }
+  .touch-game .diff-tail,.touch-game .diff-num { display: none; }
+  .touch-game .diff-lock { bottom: 2rem; }
+  .touch-game .diff-sigil { width: 2.8rem; height: 2.8rem; }
+  .touch-game .diff-name { font-size: 1.45rem; }
+  .touch-game .starter-cards { gap: .65rem; }
+  .touch-game .starter-card .starter-name { font-size: 1.25rem; }
+  .touch-game .starter-wrap:not(.first-pick) { padding-block: 5px; }
+  .touch-game .starter-title { font-size: 19px; }
+  .touch-game .starter-summary { margin: 2px auto 7px; font-size: 14px; }
+  .touch-game .starter-footer { margin-top: 6px; }
+  .touch-game .starter-wrap:not(.first-pick) .starter-card {
+    display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto;
+    height: max(205px, calc(100dvh - var(--safe-t) - var(--safe-b) - 119px));
+    padding: 12px; gap: 5px; justify-items: center; transform: none;
+  }
+  .touch-game .starter-wrap:not(.first-pick) .starter-name { font-size: clamp(17px,2.35vw,21px); margin: 0; }
+  .touch-game .starter-art { grid-column: 1; grid-row: 1 / 3; width: 39px; height: 39px; }
+  .touch-game .starter-card :is(.starter-cast,.starter-go) { grid-column: 1 / -1; }
+  .touch-game .starter-card .starter-cast { line-height: 1.25; }
+  .touch-game .starter-fact { padding-inline: .75rem; font-size: 14px; }
+  .touch-game .starter-card .starter-go { padding: .45rem 0; }
+  .touch-game .first-pick .starter-card { padding: 10px; gap: 3px; }
+  .touch-game .first-pick .starter-summary { margin: 0 auto 6px; font-size: 14px; }
+  .touch-game .first-pick .first-art { width: min(100%, 39vh); }
+  .touch-game .first-pick .first-desc { min-height: 2.8em; line-height: 1.4; }
+  .touch-game .offer .o-head { flex-direction: row; gap: .8rem; }
+  .touch-game .offer .o-title { font-size: 16px; white-space: nowrap; }
+  .touch-game .offer .o-sub { max-width: 60vw; font-size: 12px; letter-spacing: 0; }
+  .touch-game .offer .o-cards { gap: 8px; padding: 8px; }
+  .touch-game .offer .o-cards .card { padding: 26px 17px 16px; width: clamp(185px, 30vw, 310px); }
+  .touch-game .offer .o-cards .card .c-kind { letter-spacing: .12em; font-size: 11px; }
+  .touch-game .offer .touch-card-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; }
+  .touch-game .offer .touch-card-head .c-medal { grid-row: 1 / 3; }
+  .touch-game .offer .touch-card-head .c-els:empty { display: none; }
+  .touch-game .offer .touch-card-head .c-name:has(+ .c-els:empty) { grid-row: span 2; }
+  .touch-game .offer .touch-card-head .c-els { margin-top: 0; }
+  .touch-game .offer .o-cards :is(.c-cast,.c-lv) { margin-top: .2rem; }
+  .touch-game .offer .o-cards .c-medal { width: 4rem; height: 4rem; margin: .25rem 0; }
+  .touch-game .offer .o-cards .divider { height: .6rem; margin: .2rem 0; }
+  .touch-game .offer .o-cards .c-name { font-size: 15px; }
+  .touch-game .offer .o-cards .c-lines { gap: .15rem; }
+  .touch-game .offer .o-actions .btn { padding-inline: .6rem; }
+  .touch-game .offer .o-actions .sub { display: none; }
+  .touch-game .build-spell-top :is(.dmg-leading,.build-input,.build-tier) { display: none; }
+}
+@media (max-height: 355px) {
+  .touch-game .starter-wrap:not(.first-pick) .starter-card { padding: 9px; gap: 3px; }
+  .touch-game .starter-wrap:not(.first-pick) .starter-art { width: 33px; height: 33px; }
+  .touch-game .starter-reading-head .starter-art { width: 36px; height: 36px; }
+  .touch-game .starter-reading .starter-details { margin-top: 4px; gap: 5px 14px; }
+  .touch-game .first-pick .first-art { width: min(100%, 30vh); }
+  .touch-game .hud-tr { gap: 0; }
+  .touch-game .hud-map { width: 66px; height: 66px; }
+  .touch-game .hud-prompt .pt-sub { font-size: 11px; }
+  .touch-game .hud:has(.hud-prompt.on) .guide-note { bottom: calc(var(--safe-b) + 72px); }
+}
+@media (max-height: 510px), (max-width: 700px) {
+  .touch-game .starter-wrap:not(.first-pick) .starter-cards.four {
+    grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px;
+  }
+  .touch-game .starter-wrap:not(.first-pick) .four .starter-card {
+    height: max(98px, calc((100dvh - var(--safe-t) - var(--safe-b) - 123px) / 2));
+    grid-template-columns: auto auto 1fr auto; grid-template-rows: auto auto auto;
+    align-content: space-evenly; padding: 7px 10px; gap: 2px 5px;
+  }
+  .touch-game .starter-wrap:not(.first-pick) .four .starter-art { grid-area: 1/1; width: 29px; height: 29px; }
+  .touch-game .four .starter-name { grid-area: 1/2; }
+  .touch-game .four .starter-element { grid-area: 1/3; gap: 3px; font-size: 14px; }
+  .touch-game .four .starter-go { grid-area: 1/4; padding: 3px 5px; }
+  .touch-game .four .starter-effect { grid-row: 2; line-height: 1.2; }
+  .touch-game .four .starter-cast { grid-row: 3; font-size: 14px; }
+}

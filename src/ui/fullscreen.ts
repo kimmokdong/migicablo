@@ -1,4 +1,5 @@
 import { h } from './dom';
+import { touchDevice } from './touch';
 
 type EscapeKeyboard = { lock(keys: string[]): Promise<void>; unlock(): void };
 const keyboard = (navigator as Navigator & { keyboard?: EscapeKeyboard }).keyboard;
@@ -11,6 +12,11 @@ document.addEventListener('fullscreenchange', async () => {
   if (!active()) {
     keyboard?.unlock?.();
     return;
+  }
+  if (touchDevice) {
+    // 지원하지 않는 브라우저는 세로 화면 안내와 자동 일시정지를 사용한다.
+    const orientation = screen.orientation as ScreenOrientation & { lock?(mode: 'landscape'): Promise<void> };
+    try { await orientation?.lock?.('landscape'); } catch { /* 회전 잠금 권한 없음 */ }
   }
   if (!keyboard?.lock) return;
   try {

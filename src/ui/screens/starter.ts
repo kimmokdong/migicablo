@@ -1,5 +1,7 @@
 import { CAST_PROFILES, SPELLS } from '../../data/spells';
-import { t, elementName, spellName } from '../../i18n/index';
+import { touchDevice } from '../touch';
+import { t, has, elementName, spellName } from '../../i18n/index';
+import { TouchOffer } from '../touchOffer';
 import { h, elUi } from '../dom';
 import { familyIcon, spellIcon, elementIcon, weatherIcon } from '../icons';
 import { starterNotes, terrainObjects } from '../starterNotes';
@@ -17,6 +19,7 @@ const firstSpells: Record<string, string> = {
 
 export const starterScreen: ScreenFactory = (ctx, params) => {
   const simple = !!params?.journey;
+  const compact = touchDevice && !simple;
   const backToWorld = () => simple ? ctx.nav.show('briefing') : ctx.nav.back();
   const video = h('video', 'first-preview', { loop: true, playsinline: true, 'aria-hidden': true });
   video.muted = true;
@@ -41,6 +44,8 @@ export const starterScreen: ScreenFactory = (ctx, params) => {
     h('div', `starter-notes ${side}`, null, h('strong', null, { text: t(`starter.${side}`) }),
       ...lines.map(line => h('div', null, { text: line })));
 
+  const pages: HTMLElement[] = [];
+  let selected: HTMLElement | undefined;
   const cards = sim.starterChoices.map((id, i) => {
     const el = SPELLS[id].elements[0], profile = CAST_PROFILES[id];
     const channel = profile.input === 'channel';
@@ -48,25 +53,46 @@ export const starterScreen: ScreenFactory = (ctx, params) => {
     const cooldown = sim.spellStats?.(id, level)?.rows.find(row => row.key === 'cooldown')?.value ?? SPELLS[id].levels[level - 1].cd;
     const cadence = channel ? t('starter.channel') : t(profile.input === 'sustained' ? 'starter.after' : 'starter.cooldown', { n: +cooldown.toFixed(2) });
     const { good, bad } = simple ? { good: [], bad: [] } : starterNotes(id, world, objects);
+    const full = t(`spell.${id}.lv1`) + (level === 2 ? ' · ' + t(`spell.${id}.lv2`) : '');
+    const details = simple ? null : h('div', 'starter-details scroll', null,
+      h('span', 'starter-desc', { text: touchDevice ? full.replaceAll('커서', '조준') : full }),
+      notes('good', good), notes('bad', bad));
+    const cast = [t(`input.${profile.input}`), cost, cadence].join(' · ');
+    if (compact) pages.push(h('section', 'starter-reading', { style: `--c:${elUi(el)}` },
+      h('div', 'starter-reading-head', null, h('span', 'starter-art', null, h('span', null, { html: spellIcon(id) })),
+        h('strong', 'display', null, spellName(id) + ' Lv.' + level), h('span', 'starter-cast', null, cast)),
+      details));
+    const shortKey = `touch.spell.${id}.lv1`;
     const card = h('button', 'starter-card ornate ornate-s', {
       type: 'button', 'data-nav': '', 'data-autofocus': i === 0, 'data-spell': id, style: `--c:${elUi(el)}`,
     },
       h('span', 'key', { text: `${i + 1}` }),
-      h('span', 'starter-element', null, h('span', null, { html: elementIcon(el) }), elementName(el)),
+      h('span', 'starter-element', null, h('span', null, { html: elementIcon(el) }), elementName(el), compact && h('b', 'num', null, 'Lv.' + level)),
       h('span', simple ? 'first-art' : 'starter-art', null, h('span', null, { html: spellIcon(id) })),
-      h('span', 'starter-name display', { text: spellName(id) + ' Lv.' + level }),
-      h('span', 'starter-cast', { text: simple ? slotKey(0) + '  ·  ' + t(`input.${profile.input}`) : [t(`input.${profile.input}`), cost, cadence].join(' · ') }),
-      simple ? h('span','first-desc', { text: firstSpells[id] ?? t(`spell.${id}.lv1`) }) : h('div', 'starter-details scroll', null,
-        h('span', 'starter-desc', { text: t(`spell.${id}.lv1`) + (level === 2 ? ' · ' + t(`spell.${id}.lv2`) : '') }),
-        notes('good', good), notes('bad', bad)),
-      h('span', 'starter-go display', { text: t('starter.go') }));
+      h('span', 'starter-name display', { text: compact ? spellName(id) : spellName(id) + ' Lv.' + level }),
+      h('span', 'starter-cast', { text: simple ? slotKey(0) + '  ·  ' + t(`input.${profile.input}`) : cast }),
+      simple ? h('span','first-desc', { text: firstSpells[id] ?? t(`spell.${id}.lv1`) })
+        : compact ? h('span', 'starter-effect', null, has(shortKey) ? t(shortKey) : full) : details,
+      h('span', 'starter-go display', { text: simple && touchDevice ? '미리 보기' :
+        compact && sim.starterChoices.length === 4 ? '시작' : t('starter.go') }));
     card.addEventListener('click', () => {
       if (!card.isConnected) return;
+      if (touchDevice && simple && selected !== card) {
+        if (selected) {
+          selected.classList.remove('previewing');
+          selected.querySelector('.starter-go')!.textContent = '미리 보기';
+        }
+        selected = card;
+        card.classList.add('previewing');
+        card.querySelector('.starter-go')!.textContent = t('starter.go');
+        preview(card, id);
+        return;
+      }
       ctx.sound('confirm');
       ctx.hooks.onBriefingDone?.(id);
     });
-    card.addEventListener('mouseenter', () => { card.focus({ preventScroll: true }); ctx.sound('hover'); });
-    if (simple) {
+    if (!touchDevice) card.addEventListener('mouseenter', () => { card.focus({ preventScroll: true }); ctx.sound('hover'); });
+    if (simple && !touchDevice) {
       card.addEventListener('focus', () => preview(card, id));
       card.addEventListener('blur', stop);
     }
@@ -82,9 +108,15 @@ export const starterScreen: ScreenFactory = (ctx, params) => {
         summary(elementIcon(resonance), `${elementName(resonance)} ${t('brief.resonance')}`),
         ...world.ecology.dominant.map(f => summary(familyIcon(f, { small: true }), t(`family.${f}`)))),
       h('div', cards.length === 4 ? 'starter-cards four' : 'starter-cards', null, ...cards),
-      h('div', 'starter-footer', null, back, h('span', null, { text: simple ? '카드에 마우스를 올려 시전 모습을 보고 하나를 골라 봐.' : t('starter.instruction') }),
+      h('div', 'starter-footer', null, back, h('span', null, { text: touchDevice ? (simple ? '한 번 눌러 미리 보고, 한 번 더 눌러 선택하세요.' : '탭하여 시작 · 꾹 눌러 장단점 보기') : simple ? '카드에 마우스를 올려 시전 모습을 보고 하나를 골라 봐.' : t('starter.instruction') }),
         simple && navBtn('안내 건너뛰기', () => { setJourney(false); backToWorld(); }, 'btn btn-s'))));
-  return { el, dispose: stop, onKey(e) {
+  const comparison = compact ? new TouchOffer(el, el.querySelector<HTMLElement>('.starter-cards')!) : null;
+  if (comparison) cards.forEach((card, i) => comparison.addDetail(card, pages[i]));
+  return { el, dispose() { stop(); comparison?.reset(); }, onKey(e) {
+    if (comparison?.reading) {
+      if (e.key === 'Escape' || e.key === 'Backspace') comparison.close();
+      return true;
+    }
     if (e.key === 'Escape' || e.key === 'Backspace') { if (!e.repeat) backToWorld(); return true; }
     if (e.key === 'Enter' && e.repeat) return true;
     const key = /^(?:Digit|Numpad)([1234])$/.exec(e.code);

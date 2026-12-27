@@ -3,6 +3,7 @@ import { graphicsMode } from './core/graphics';
 import { saveStore } from './ui/saveStore';
 import type { TimeOfDay } from './world/types';
 import { DEV_TOOLS } from './core/devtools';
+import { portrait } from './ui/touch';
 
 export interface SceneController { suspendRender?(): boolean; choosingCard?(): boolean; autoQualityActive?(): boolean; update(dt: number): void; dispose?(): void; }
 
@@ -17,6 +18,18 @@ function finishLoading() {
 }
 if (!game || params.get('run') === '1') finishLoading();
 async function boot(): Promise<void> {
+  if (game && portrait) {
+    const guide = document.querySelector<HTMLDialogElement>('#turn-device')!;
+    const sync = () => {
+      if (portrait?.matches && !guide.open) guide.showModal();
+      if (!portrait?.matches && guide.open) guide.close();
+    };
+    guide.oncancel = e => e.preventDefault();
+    portrait.addEventListener('change', sync);
+    sync();
+    // 세로로 접속한 기기에서는 가로 전환 전까지 3D 버퍼 할당을 미룬다.
+    if (portrait.matches) await new Promise<void>(resolve => guide.addEventListener('close', () => resolve(), {once:true}));
+  }
   const quality = params.has('quality') ? graphicsMode(params.get('quality')) : game ? saveStore.settings.graphics : 'high';
   const engine = new Engine(canvas, quality, game ? saveStore.settings.resolutionScale : 1);
   if (params.get('tod')) engine.setTimeOfDay(params.get('tod') as TimeOfDay);
@@ -55,6 +68,11 @@ async function boot(): Promise<void> {
   if (freeze) engine.time = +freeze;
   let frames = 0, backgroundTime = 0;
   const frame = (now: number) => {
+    if (game && portrait?.matches) {
+      last = now;
+      requestAnimationFrame(frame);
+      return;
+    }
     // 로딩 직후 첫 프레임의 시각이 초기화보다 앞서도 섬광이 역으로 쌓이지 않게 한다.
     const elapsed = Math.max(0, (now - last) / 1000); last = now;
     const dt = Math.min(0.05, elapsed);

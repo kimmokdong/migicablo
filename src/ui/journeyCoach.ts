@@ -1,4 +1,5 @@
 import { BIND } from '../core/bindings';
+import { touchDevice } from './touch';
 import { EnemyState, nearestPoiIndex, PickupKind, type SimApi, type SimEvent, type SpellSlotView } from '../sim/api';
 import { spellName, t } from '../i18n';
 import { control, guiding, journeyEnabled, learned, remember, slotKey } from './journey';
@@ -7,6 +8,12 @@ import { reactionInfo, reactionName, statusNeedName, triggerName } from './react
 export type Cue = { text: string; key?: string; target?: { x: number; y: number; z: number } };
 function castCue(s: SpellSlotView, i: number): Cue {
   const key = slotKey(i), name = spellName(s.id);
+  if (touchDevice) {
+    if (s.aim === 'none') return { key, text: `적이 다가왔어. ${name} 마법을 눌러 봐!` };
+    return { key, text: s.input === 'channel' || s.input === 'rapid'
+      ? `${name} 마법을 꾹 누르면 가까운 적을 노려. 끌어서 방향을 바꿔 봐!`
+      : `${name} 마법을 끌어 겨눈 뒤 손을 떼 봐. 톡 누르면 가까운 적을 노려!` };
+  }
   if (i === 0) {
     const first: Record<string,string> = {
       fireball: '적이야! 마우스로 겨누고 화염구를 날려 봐.',
@@ -164,7 +171,7 @@ export class JourneyCoach {
       this.slow = .65;
       return this.message;
     }
-    if (!learned('move')) return { key: 'W A S D', text: '움직이면서 적과 거리를 벌려 봐.' };
+    if (!learned('move')) return { key: touchDevice ? '왼쪽 스틱' : 'W A S D', text: '움직이면서 적과 거리를 벌려 봐.' };
     if (!learned('second') && p.spells.length > 1) {
       const i = this.secondId ? p.spells.findIndex(s => s.id === this.secondId) : 1;
       if (i >= 0 && !p.spells[i].auto && distance < 16) return castCue(p.spells[i], i);

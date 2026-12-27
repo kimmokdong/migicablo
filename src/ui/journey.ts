@@ -1,4 +1,5 @@
 import { BIND, keyLabel } from '../core/bindings';
+import { touchDevice } from './touch';
 import { spellName } from '../i18n';
 import { saveStore } from './saveStore';
 import type { Offer, PlayerState } from '../sim/api';
@@ -38,6 +39,11 @@ export function remember(...steps: Lesson[]): void {
 }
 
 export function control(code: string): string {
+  if (touchDevice) {
+    if (BIND.dash.includes(code)) return '스틱 두 번';
+    if (BIND.interact.includes(code)) return '안내 터치';
+    if (BIND.slots.includes(code)) return ['큰 버튼', '왼쪽 마법', '왼쪽 위 마법', '위쪽 마법'][BIND.slots.indexOf(code)];
+  }
   return ({ Mouse0: '좌클릭', Mouse2: '우클릭', Mouse1: '휠 클릭' } as Record<string, string>)[code] ?? keyLabel(code);
 }
 export function slotKey(index: number): string { return control(BIND.slots[index]); }

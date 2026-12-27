@@ -1,3 +1,5 @@
+import { touchDevice } from '../touch';
+import { touchReport } from './touchResults';
 import { spellTraits } from '../../data/spellTraits';
 // Spell codex (base/evolution tree, fusion triangle), monster codex, records.
 import { h, elUi, fmtNum, fmtTime } from '../dom';
@@ -285,7 +287,7 @@ export const recordsScreen: ScreenFactory = (ctx) => {
       !on ? h('span', 'caption rec-unlock-hint', { text: t(d === 1 ? 'diff.trialLocked' : 'diff.locked') }) : null));
   }
   const hist = h('div', 'rec-history');
-  if (!m.history.length) hist.append(h('div', 'caption', { text: t('records.empty') }));
+  if (!m.history.length && !touchDevice) hist.append(h('div', 'caption', { text: t('records.empty') }));
   for (const r of m.history.slice(0, 8)) {
     hist.append(h('div', `rec-run${r.victory ? ' win' : ''}`, null,
       h('span', 'rec-run-mark', { html: r.victory ? uiIcon('star') : uiIcon('skull') }),
@@ -295,19 +297,29 @@ export const recordsScreen: ScreenFactory = (ctx) => {
       h('span', 'num', { text: fmtTime(r.time) }),
       h('span', 'num caption', { text: `Lv.${r.level}` })));
   }
-  const p = h('div', 'panel ornate rec-panel', null,
-    h('div', 'panel-header', null, h('div', 'panel-title gold-text', { text: t('records.title') }), h('div', 'divider')),
-    h('div', 'rec-stats', null,
+  const heading = h('div', 'panel-title gold-text', { text: t('records.title') });
+  const stats = h('div', 'rec-stats', null,
       stat(t('records.runs'), String(m.runs), uiIcon('eye')),
       stat(t('records.wins'), String(m.wins), uiIcon('star')),
       stat(t('records.bestTime'), m.bestWinTime ? fmtTime(m.bestWinTime) : '—', uiIcon('timer')),
       stat(t('records.kills'), fmtNum(m.totalKills), uiIcon('kills')),
-      stat('승률', m.runs ? Math.round(m.wins / m.runs * 100) + '%' : '—', uiIcon('seal'))),
+      stat('승률', m.runs ? Math.round(m.wins / m.runs * 100) + '%' : '—', uiIcon('seal')));
+  const back = backBtn(ctx);
+  back.setAttribute('data-autofocus', '');
+  const ranks = navBtn('명예의 전당', () => ctx.nav.show('rankings', undefined, true), 'btn btn-primary');
+  const el = h('div', 'screen center', null, h('div', 'backdrop'));
+  if (touchDevice) {
+    return touchReport(ctx, el, h('div','panel-header',null,heading,stats), h('div','end-btns',null,back,ranks), [
+      { title:t('records.history'), rows:hist.children, minWidth:510, note:'최근 모험 · ' + hist.childElementCount + '회' },
+      { title:t('records.unlocks'), rows:unlocks.children, minWidth:440, note:'난이도 해금 조건' },
+    ], true);
+  }
+  const p = h('div', 'panel ornate rec-panel', null,
+    h('div', 'panel-header', null, heading, h('div', 'divider')), stats,
     h('div', 'rec-body scroll', null,
       h('div', 'rec-col', null, h('div', 'section-title', { text: t('records.unlocks') }), unlocks),
       h('div', 'rec-col', null, h('div', 'section-title', { text: t('records.history') }), hist)),
-    h('div', 'panel-footer', null, backBtn(ctx), navBtn('명예의 전당', () => ctx.nav.show('rankings', undefined, true), 'btn btn-primary')));
-  (p.querySelector('.back-btn') as HTMLElement)?.setAttribute('data-autofocus', '');
-  const el = h('div', 'screen center', null, h('div', 'backdrop'), p);
+    h('div', 'panel-footer', null, back, ranks));
+  el.append(p);
   return { el, onKey: escBack(ctx) };
 };

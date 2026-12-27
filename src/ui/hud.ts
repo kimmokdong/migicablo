@@ -6,6 +6,7 @@ import { WARD_INFO, PATTERN_KEYS, STRIKE_TIPS, PATTERN_TIPS } from '../data/cala
 // XP bar along the bottom. Centre stays clear except transient banners (upper third) and the interact prompt.
 import './hud.css';
 import { CRITICAL_HP, trailProgress, warningOpacity } from '../core/hitFeedback';
+import { touchDevice } from './touch';
 import './poi.css';
 import type { SimApi, SimEvent, SpellSlotView, PoiView, GrowthOption } from '../sim/api';
 import { cooldownFraction, nearestPoiIndex } from '../sim/api';
@@ -41,7 +42,7 @@ const TOAST_FIRST_N = 3;
 
 export interface HudOptions { characterId: string; unlockedSlots?: number; }
 
-interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; actVar: string; sig: string; cls: LiveClass; key: LiveText; cost: LiveText; fail: HTMLElement; }
+interface SlotRefs { root: HTMLElement; icon: HTMLElement; lv: LiveText; pips: HTMLElement; cdVar: string; actVar: string; sig: string; cls: LiveClass; key: LiveText; cost: LiveText; fail: HTMLElement; countdown?: LiveText; }
 
 export class Hud {
   readonly el: HTMLElement;
@@ -230,6 +231,7 @@ export class Hud {
       root.append(wrap, meter, lvEl, pips, failEl);
       slots.append(root);
       this.slots.push({ root, icon, lv: new LiveText(lvEl), pips, cdVar: '', actVar: '', sig: '#', cls: new LiveClass(root), key: new LiveText(keyEl), cost: new LiveText(costEl), fail: failEl });
+      if (touchDevice) this.slots[i].countdown = new LiveText(meter);
     }
     this.passives = h('div', 'hud-passives');
     bl.append(slots, this.passives);
@@ -483,6 +485,7 @@ export class Hud {
       // 실제 대기 시간이 끝나야 색을 복구한다.
       const f = sp ? cooldownFraction(sp) : 0;
       s.cls.set('cooling', f > 0);
+      s.countdown?.set(sp && f > 0 ? (sp.cooldown < 5 ? (Math.ceil(sp.cooldown * 10) / 10).toFixed(1) : Math.ceil(sp.cooldown)) : '');
       if (sp) {
         const v = (Math.ceil(f * 60) / 60).toFixed(3);
         if (v !== s.cdVar) { s.cdVar = v; s.root.style.setProperty('--cd', v); }

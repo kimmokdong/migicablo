@@ -7,6 +7,8 @@ import { RELICS } from '../../data/relics';
 import { spellIcon, roleIcon, relicIcon, passiveIcon, uiIcon, familyIcon } from '../icons';
 import { catalogEntry } from '../catalog';
 import { navBtn, pagedSection } from './common';
+import { touchDevice } from '../touch';
+import { touchReport } from './touchResults';
 import { setTip } from '../tooltip';
 import { breakdown, damageBar, damageLegend, damageTip, leadingReaction, damageSources, sourceName, sourceIcon } from '../damageView';
 import { saveStore } from '../saveStore';
@@ -53,12 +55,20 @@ function endScreen(victory: boolean): ScreenFactory {
     const ranking = victory && end && !finale ? rankSummary(ctx,end) : null;
     const stat = (label: string, v: string) => h('div', 'end-stat', null, h('div', 'end-stat-v display', { text: v }), h('div', 'caption', { text: label }));
     const sep = () => h('span', 'end-stat-sep');
-    const col = h('div', 'end-col rise', null,
+    const heading = [
       h('div', 'end-kicker latin', { text: victory ? 'World Restored' : 'Echo Fades' }),
-      h('div', 'end-headline display', { text: finale ? '균열의 중심' : t(victory ? 'end.victory' : 'end.defeat') }),
+      h('div', 'end-headline display', { text: finale ? '균열의 중심' : t(victory ? 'end.victory' : 'end.defeat') })];
+    const message = [
       h('div', 'end-sub', { text: finale ? '잔향이 멎었다. 정령이 마지막 빛을 모으기 시작한다.' : firstDefeat
         ? '괜찮아? …수정이 널 다시 불러왔어. 마법은 흩어졌지만 기억은 남았어. 파편도 그대로야.' : t(victory ? 'end.victory.sub' : 'end.defeat.sub') }),
-      end && !victory && deathLine(end) ? h('div','death-line',{text: deathLine(end)}) : null,
+      end && !victory && deathLine(end) ? h('div','death-line',{text: deathLine(end)}) : null];
+    const rewards = [
+      end ? h('div', 'end-shards', null, h('span', 'ico-inline', { html: uiIcon('shard') }), h('span', 'caption', { text: t('end.shardsEarned') }), h('b', 'num', { text: `+${end.shardsEarned}` })) : null,
+      end?.rewardSummary ? h('div','caption reward-line',{text:end.rewardSummary}) : null,
+      h('div', touchDevice ? 'end-unlocks' : 'end-unlocks scroll', null, end?.unlocked?.length ? h('div', 'gold-text', { text: '새로 해금 · ' + end.unlocked.map(key =>
+        key.startsWith('character.') ? characterName(key.slice(10)) : t(key)).join(' / ') }) : null)];
+    const col = h('div', 'end-col rise', null,
+      ...(touchDevice ? [h('header','end-intro',null,h('div',null,null,...heading),h('div',null,null,...message))] : [...heading,...message]),
       h('div', 'divider end-divider'),
       s ? h('div', 'end-stats', null,
         stat(t('end.time'), fmtTime(s.time)), sep(),
@@ -66,10 +76,7 @@ function endScreen(victory: boolean): ScreenFactory {
         stat(t('end.kills'), fmtNum(s.kills)), sep(),
         stat(t('end.seals'), `${s.sealsActivated}`), sep(),
         stat(t('end.explored'), `${Math.round(s.exploredPct * (s.exploredPct <= 1 ? 100 : 1))}%`)) : null,
-      end ? h('div', 'end-shards', null, h('span', 'ico-inline', { html: uiIcon('shard') }), h('span', 'caption', { text: t('end.shardsEarned') }), h('b', 'num', { text: `+${end.shardsEarned}` })) : null,
-      end?.rewardSummary ? h('div','caption reward-line',{text:end.rewardSummary}) : null,
-      h('div', 'end-unlocks scroll', null, end?.unlocked?.length ? h('div', 'gold-text', { text: '새로 해금 · ' + end.unlocked.map(key =>
-        key.startsWith('character.') ? characterName(key.slice(10)) : t(key)).join(' / ') }) : null),
+      ...(touchDevice ? [h('div','end-rewards',null,...rewards)] : rewards),
       ranking?.el, end ? endButtons(ctx, end, true) : null);
     el.append(col);
     return { el, dispose: ranking?.dispose, onKey(e) {
@@ -113,7 +120,9 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   const tl = s.timeline.filter((e) => e.type !== 'level' && e.type !== 'spellLevel' && e.type !== 'passiveLevel');
   const span = Math.max(s.time, 60);
   const axis = h('div', 'res-axis');
-  for (let m = 0; m * 60 <= span - span * 0.06; m += 5) axis.append(h('span', 'res-tick', { style: `left:${((m * 60) / span) * 100}%` }, h('span', 'caption', { text: `${m}:00` })));
+  if (!touchDevice) {
+    for (let m = 0; m * 60 <= span - span * 0.06; m += 5) axis.append(h('span', 'res-tick', { style: `left:${((m * 60) / span) * 100}%` }, h('span', 'caption', { text: `${m}:00` })));
+  }
   // labels go to the upper / lower lane with room; one that would overlap both lanes keeps only its diamond (+ tooltip)
   const GAP = 9.5;   // % of the axis one label card needs
   const laneEnd = { up: -100, down: -100 };
@@ -127,18 +136,24 @@ export const resultsScreen: ScreenFactory = (ctx) => {
     const ico = boss ? roleIcon('boss') : e.type === 'seal' ? uiIcon('seal') : e.type === 'relic' ? relicIcon(e.id) : e.type === 'passive' ? passiveIcon(e.id) : spellIcon(e.id);
     const label = `${has(`results.timeline.${e.type}`) ? t(`results.timeline.${e.type}`) : e.type}`;
     const name = boss ? t('calamity.' + (e.id || 'shatteredGuardian')) : e.type === 'seal' ? t('poi.seal') : anyName(e.id);
+    if (touchDevice) {
+      // 터치 환경에서는 겹친 이정표도 시간과 이름을 읽을 수 있게 목록으로 보여 준다.
+      axis.append(h('div', 'tr-event', null, h('span', 'num', null, fmtTime(e.time)),
+        h('span', 'res-mark-ico', { html: ico }), h('span', null, null, label), h('b', null, null, name)));
+      return;
+    }
     axis.append(h('div', `res-mark ${e.type} ${lane ?? 'up compact'}`, { style: `left:${x}%;--c:${c}`, title: `${fmtTime(e.time)} · ${label} · ${name}` },
       h('span', 'res-mark-dia'),
       lane === null ? null : h('span', 'res-mark-card', null,
         h('span', 'res-mark-ico', { html: ico }),
         h('span', 'res-mark-text', null, h('span', 'caption', { text: `${fmtTime(e.time)} · ${label}` }), h('span', 'res-mark-name', { text: name })))));
   });
-  axis.append(h('span', 'res-axis-end', { style: 'left:100%' }, h('span', 'caption', { text: fmtTime(s.time) })));
+  if (!touchDevice) axis.append(h('span', 'res-axis-end', { style: 'left:100%' }, h('span', 'caption', { text: fmtTime(s.time) })));
 
   const counts = (obj: Record<string, number>, prefix: string) => {
     const list = h('div', 'res-counts');
     const entries = Object.entries(obj).sort((a, b) => b[1] - a[1]);
-    if (!entries.length) list.append(h('span', 'caption', { text: '—' }));
+    if (!entries.length && !touchDevice) list.append(h('span', 'caption', { text: '—' }));
     for (const [k, v] of entries) {
       let label = has(`${prefix}.${k}`) ? t(`${prefix}.${k}`) : k;
       if (prefix === 'reaction') label = label.replace(/!$/, '');
@@ -158,7 +173,7 @@ export const resultsScreen: ScreenFactory = (ctx) => {
   }
   const relics = h('div', 'res-relics');
   if (!end.player.relics.length) relics.append(h('span', 'caption', { text: t('pause.noRelics') }));
-  for (const r of end.player.relics) relics.append(h('span', `res-relic r${RELICS[r.id]?.rarity ?? 0}`, { 'data-tip': 'relic:' + r.id },
+  for (const r of end.player.relics) relics.append(h('span', `res-relic r${RELICS[r.id]?.rarity ?? 0}`, { 'data-tip': 'relic:' + r.id, tabindex: touchDevice ? -1 : null },
     h('span', 'res-relic-ico', { html: relicIcon(r.id) }), h('span', 'res-relic-name', { text: relicName(r.id) })));
 
   const copyBtn = navBtn('', () => {
@@ -181,18 +196,34 @@ export const resultsScreen: ScreenFactory = (ctx) => {
     h('div', 'res-sum wide', null, h('span', 'res-sum-v display small', { text: t(`calamity.${cal.type}`) }),
       h('span', 'caption', { text: `${t('results.calamity')} · ${end.victory ? t('end.victory') : t('end.defeat')}` })));
 
-  const p = h('div', 'panel ornate res-panel', null,
-    h('div', 'panel-header res-head', null,
+  const head = h('div', 'panel-header res-head', null,
       h('div', 'panel-title gold-text', { text: t('results.title') }),
-      h('div', 'res-seed', null, h('span', 'caption', { text: t('results.seed') }), h('span', 'res-seed-v', { text: end.seed }), copyBtn), summary),
+      h('div', 'res-seed', null, h('span', 'caption', { text: t('results.seed') }), h('span', 'res-seed-v', { text: end.seed }), copyBtn), summary);
+  const reactions = counts(s.reactionCounts, 'reaction');
+  const statuses = counts(s.statusCounts, 'status');
+  const reactionLine = reactionResultLine(s.reactionCounts, saveStore.codex.reactions ?? {});
+  const totalText = '총피해 ' + fmtNum(dmg.length ? total : 0);
+  const aside = (!end.victory && deathLine(end)) || totalText;
+  if (touchDevice) {
+    head.append(summary.querySelector('.wide')!);
+    return touchReport(ctx, el, head, endButtons(ctx,end,false), [
+      { title: t('results.damage'), rows: dmgList.children, note: h('span','tr-total',null,totalText,damageLegend()), minWidth: 500 },
+      { title: t('results.reactions'), rows: reactions.children, note: reactionLine, minWidth: 198 },
+      { title: t('results.statuses'), rows: statuses.children, minWidth: 176 },
+      { title: t('results.families'), rows: fams.children, minWidth: 232 },
+      { title: t('results.relics'), rows: relics.children, note: '획득한 유물 · ' + end.player.relics.length + '개', minWidth: 221 },
+      { title: t('results.timeline'), rows: axis.children, note: aside, minWidth: 350 },
+    ]);
+  }
+  const p = h('div', 'panel ornate res-panel', null, head,
     h('div', 'res-timeline', null, h('div', 'section-title', null, t('results.timeline'),
-      h('span','section-aside caption',{text: (!end.victory && deathLine(end)) || '총피해 ' + fmtNum(dmg.length ? total : 0)})), axis),
+      h('span','section-aside caption',{text: aside})), axis),
     h('div', 'res-body', null,
       h('div', 'res-col', null, ...pagedSection(t('results.damage'), dmgList, 10, damageLegend())),
       h('div', 'res-col', null,
-        ...pagedSection(t('results.reactions'), counts(s.reactionCounts, 'reaction'), 16),
-        h('div', 'res-react-line caption', { text: reactionResultLine(s.reactionCounts, saveStore.codex.reactions ?? {}) }),
-        ...pagedSection(t('results.statuses'), counts(s.statusCounts, 'status'), 16)),
+        ...pagedSection(t('results.reactions'), reactions, 16),
+        h('div', 'res-react-line caption', { text: reactionLine }),
+        ...pagedSection(t('results.statuses'), statuses, 16)),
       h('div', 'res-col', null,
         ...pagedSection(t('results.families'), fams, 6),
         ...pagedSection(t('results.relics'), relics, 10))),

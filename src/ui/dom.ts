@@ -24,6 +24,36 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | 
   return el;
 }
 
+/** 고정 조작 버튼은 다른 손가락으로 스틱을 잡고 있어도 동작해야 한다.
+ *  두 번째 손가락에는 브라우저의 click이 생기지 않을 수 있어 버튼 안에서 뗀 터치만 직접 처리한다. */
+export function touchButton<T extends HTMLElement>(el: T): T {
+  el.addEventListener('touchend', e => {
+    if (!e.cancelable) return;
+    e.preventDefault();
+    const finger = e.changedTouches[0];
+    if (finger && el.contains(document.elementFromPoint(finger.clientX, finger.clientY))) el.click();
+  }, { passive: false });
+  return el;
+}
+
+/** 긴 터치 패널에만 표시한다. 한 줄 정도 겹쳐 넘겨서 읽던 위치를 놓치지 않게 한다. */
+export function scrollMoreButton(view: HTMLElement) {
+  const button = h('button', 'scroll-more', {
+    hidden: true, type: 'button',
+    onclick: () => view.scrollBy({ top: Math.max(1, view.clientHeight - 36), behavior: 'smooth' }),
+  }, '↓ 아래 더 보기');
+  const update = () => {
+    const end = view.scrollHeight - view.clientHeight;
+    button.hidden = end < 2;
+    // 끝에 도달하더라도 양옆 버튼의 위치는 그대로 유지한다.
+    button.style.visibility = end - view.scrollTop < 2 ? 'hidden' : '';
+  };
+  new ResizeObserver(update).observe(view);
+  new MutationObserver(update).observe(view, { childList: true });
+  view.addEventListener('scroll', update);
+  return button;
+}
+
 /** Element from an SVG/HTML string (first element child). */
 export function frag(html: string): HTMLElement {
   const t = document.createElement('template');

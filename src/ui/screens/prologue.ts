@@ -1,4 +1,5 @@
 import { PROLOGUE, SHOT_STARTS, STORY_DURATION, shotAt, captionAt, type Caption } from '../../data/prologue';
+import { portrait } from '../touch';
 import { h, prefersReducedMotion } from '../dom';
 import { FilmBuffer, releaseFilm, takePrologue } from '../prologueMedia';
 import { light } from '../guideLight';
@@ -69,7 +70,7 @@ export const prologueScreen: ScreenFactory = (ctx, params) => {
   function syncPlayback() {
     last = performance.now();
     if (!video || still) return;
-    if (buffer || paused || document.hidden) video.pause();
+    if (buffer || paused || document.hidden || portrait?.matches) video.pause();
     else void video.play().catch(error => {
       if (error.name !== 'AbortError') fallback();
     });
@@ -151,11 +152,17 @@ export const prologueScreen: ScreenFactory = (ctx, params) => {
   }
   paint();
   document.addEventListener('visibilitychange', syncPlayback);
+  const rotate = () => {
+    syncPlayback();
+    if (portrait?.matches) ctx.hooks.prologueAudio?.(PROLOGUE[index].scene, time - SHOT_STARTS[index], true);
+  };
+  portrait?.addEventListener('change', rotate);
   return {
     el,
     dispose() {
       disposed = true;
       document.removeEventListener('visibilitychange', syncPlayback);
+      portrait?.removeEventListener('change', rotate);
       video?.removeEventListener('error', fallback);
       if (video && !still) releaseFilm(video);
       ctx.hooks.prologueAudio?.();

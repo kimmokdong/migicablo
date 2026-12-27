@@ -1,10 +1,11 @@
 import { canFinish, greeting, lightStage, JOURNAL } from '../../data/echoes';
 import { BIND, keyLabel } from '../../core/bindings';
+import { touchDevice } from '../touch';
 import { SITES, siteIds, RESTORE_PATH, siteLevel, restorationHint, investedShards, type Site } from '../../data/sanctuary';
 import { DEFAULT_CHARACTER } from '../../data/characters';
 import { t } from '../../i18n';
-import { h } from '../dom';
-import { setTip } from '../tooltip';
+import { h, touchButton } from '../dom';
+import { inspectOnHold, setTip } from '../tooltip';
 import { uiIcon } from '../icons';
 import { saveStore } from '../saveStore';
 import { cloud, watchCloud } from '../cloud';
@@ -37,6 +38,7 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
   let nearby: Site | undefined;
   const balance = h('b', 'num');
   const action = h('button', 'sanctum-use', { onclick: () => visit(ctx, nearby) });
+  if (touchDevice) touchButton(action);
   const shortcuts = h('div', 'sanctum-keys');
   const account = h('button', '', { onclick: () => ctx.nav.show('rankings', { account:true }, true) });
   const admin = h('button','',{onclick:()=>ctx.nav.show('rankings',{admin:true},true)},'관리자');
@@ -61,8 +63,10 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
     el.append(b);
     return { id, b };
   });
-  const hint = (key: string, label: string, fn?: () => void) =>
-    h('button', '', { onclick: fn, disabled: !fn }, h('kbd', '', null, key), label);
+  const hint = (key: string, label: string, fn?: () => void) => {
+    const button = h('button', '', { onclick: fn, disabled: !fn }, h('kbd', '', null, key), label);
+    return touchDevice && fn ? touchButton(button) : button;
+  };
   const settings = () => ctx.nav.show('settings', undefined, true);
   const spirit = new GuideLight(el);
   const refresh = () => {
@@ -74,7 +78,8 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
       b.querySelector('span')!.textContent = SITES[id].name + ' · ' + level + '단계';
     }
     balance.textContent = String(saveStore.meta.shards);
-    shortcuts.replaceChildren(
+    // 이동 안내를 저장하는 순간에도 손가락 아래의 버튼이 교체되지 않게 한다.
+    if (!touchDevice || !shortcuts.childElementCount) shortcuts.replaceChildren(
       hint('WASD', '이동'), hint(keyLabel(BIND.dash[0]), '대시'),
       ...(![...BIND.dash, ...BIND.interact, ...BIND.slots].some(k => k.startsWith('Wheel')) ? [hint('휠', '거리 조절')] : []),
       hint('Tab', '시설', () => visit(ctx)), hint('Esc', '설정', settings),
@@ -142,7 +147,7 @@ export const sanctuaryScreen: ScreenFactory = (ctx) => {
             : '가운데 기억의 수정으로 가자. 네가 모은 파편을 쓸 수 있어.');
         if (walk && explore > 0 && explore < 5) spirit.say('');
         else spirit.say(walk ? '몸은 좀 괜찮아졌어? 우리 천천히 한 바퀴 걸어 볼까?' : advice,
-          walk ? 'W A S D' : close ? control(BIND.interact[0]) : '');
+          walk ? (touchDevice ? '왼쪽 스틱' : 'W A S D') : close ? control(BIND.interact[0]) : '');
       } else {
         spirit.say('');
         spirit.fly(hero.x+4,hero.y);
@@ -220,6 +225,7 @@ export const facilitiesScreen: ScreenFactory = (ctx, params) => {
     for (const id of ['portal','crystal','library','workshop','tower'] as const) {
       const path=RESTORE_PATH[id];
       const b=item(SITES[id].name, () => visit(ctx, id), roles[id]);
+      if (touchDevice) inspectOnHold(b);
       const caption=b.querySelector('.caption')!;
       levels.push(spent=>{
         const level=siteLevel(id,spent);

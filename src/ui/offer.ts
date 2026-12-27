@@ -1,3 +1,4 @@
+import { touchDevice } from './touch';
 import { spellTraits, shotCount, jumps, pierces } from '../data/spellTraits';
 import { PARAM_SCALING } from '../data/spells/scaling';
 // Offer screen: renders Offer/OfferCard (sim contract) as ornate cards. Information only — never a recommendation.
@@ -16,6 +17,7 @@ import { spellIcon, passiveIcon, relicIcon, uiIcon, poiIcon, elementIcon, patter
 import type { UiHooks } from './types';
 import { installGlossary, markTerms, statTerm, enemyTagTip } from './glossary';
 import { setTip, tooltip, type TipContent } from './tooltip';
+import { TouchOffer } from './touchOffer';
 import { StatusPanel } from './statusPanel';
 import { markPlayerRows, statApi, changedRows, headlineRows, rowLabel, fmtVal, breakdownTip, diffListTip, levelTableTip, rowDir, betterFirst, lowerIsBetter } from './statView';
 import type { CardPreview, StatRow, SpellStats } from '../sim/api';
@@ -55,6 +57,7 @@ const SPELL_KINDS = new Set(['newSpell', 'spellLevel', 'evolve', 'fuse', 'legend
 const LOCKOUT_MS = 750;
 
 export class OfferView {
+  private touch?: TouchOffer;
   readonly el: HTMLElement;
   private head: HTMLElement;
   private cardsEl: HTMLElement;
@@ -97,6 +100,7 @@ export class OfferView {
     this.panel = new StatusPanel(() => this.togglePanel(false));
     this.panel.rerender = () => this.panel.render(this.player, this.stats, true);
     this.el.append(this.panel.el);
+    if (touchDevice) this.touch = new TouchOffer(this.el, this.cardsEl);
     this.el.style.setProperty('--banish-icon', `url("data:image/svg+xml,${encodeURIComponent(uiIcon('banish', { color: '#ff6d8a', accent: '#ff2f6d' }))}")`);
   }
 
@@ -118,6 +122,7 @@ export class OfferView {
   }
 
   hide(): void {
+    this.touch?.reset();
     this.offer = null; this.sig = ''; this.banishMode = false; this.resolving = false; this.inspecting = false;
     this.el.classList.remove('on', 'banishing', 'legend', 'cursed');
     tooltip()?.hide();
@@ -128,6 +133,7 @@ export class OfferView {
   }
 
   private render(offer: Offer, refresh: boolean, teach = false): void {
+    this.touch?.reset(offer.cards.length);
     const el = this.el;
     el.classList.add('on');
     el.classList.toggle('cursed', offer.reason === 'cursedAltar');
@@ -144,7 +150,8 @@ export class OfferView {
     const altarEl = offer.cards.find(c => c.elements.length)?.elements[0];
     const many = offer.cards.length > 4;
     const guide = teach && !refresh && this.player ? offerGuide(offer, this.player) : undefined;
-    const sub = guide ? '✦  ' + guide.text : many ? t(offer.cards.length === 10 ? 'offer.browseTen' : 'offer.browse', { n: offer.cards.length }) : t(`offer.sub.${offer.reason}`, { n: this.player?.level ?? 1, element: altarEl ?? 'fire' });
+    const sub = guide ? '✦  ' + guide.text : many && touchDevice ? `총 ${offer.cards.length}장 · 옆으로 밀어 보기`
+      : many ? t(offer.cards.length === 10 ? 'offer.browseTen' : 'offer.browse', { n: offer.cards.length }) : t(`offer.sub.${offer.reason}`, { n: this.player?.level ?? 1, element: altarEl ?? 'fire' });
     this.head.classList.toggle('guided-offer', !!guide);
     this.head.append(em, h('div', 'o-title gold-text', { text: title }), h('div', 'o-sub', { text: sub }));
     this.head.dataset.sub = sub;
@@ -170,7 +177,7 @@ export class OfferView {
       this.cardsEl.append(card);
       this.cardEls.push(card);
     });
-    if (legendIdx >= 0 && !refresh) {
+    if (legendIdx >= 0 && !refresh && !touchDevice) {
       const col = h('div', 'o-lightcol');
       col.style.animationDelay = `${baseDelay + offer.cards.length * stagger + 250}ms`;
       requestAnimationFrame(() => {
@@ -203,10 +210,13 @@ export class OfferView {
     this.btnPanel = h('button', `btn btn-s o-panel-btn${this.panelOpen ? ' active' : ''}`, { 'data-nav': true, type: 'button' }) as HTMLButtonElement;
     this.btnPanel.append(h('span', 'key', { text: 'Tab' }), h('span', null, { text: t('panel.key') }));
     this.btnPanel.addEventListener('click', () => this.togglePanel());
-    this.actions.append(this.btnPanel, h('span', 'o-hint', null, h('span', 'key', { text: 'F' }), t('tip.keys', { key: '' }).trim()));
+    this.actions.append(this.btnPanel, touchDevice
+      ? h('span', 'touch-tip', null, '탭하여 선택 · 꾹 눌러 상세 보기')
+      : h('span', 'o-hint', null, h('span', 'key', { text: 'F' }), t('tip.keys', { key: '' }).trim()));
     this.el.classList.toggle('sp-open', this.panelOpen);
     this.panel.el.classList.toggle('open', this.panelOpen);
     if (this.panelOpen) this.panel.render(p, this.stats, true);
+    this.touch?.fit();
     // autofocus the first card (keyboard / gamepad)
     this.cardEls[0]?.setAttribute('data-autofocus', '');
   }
@@ -266,9 +276,7 @@ export class OfferView {
           h('span', 'm-old-ico', { html: spellIcon(old) }), h('i', 'm-old-x')));
       card.classList.add('animate');
     }
-    card.append(medal);
-
-    card.append(h('div', 'c-name', { text: this.nameFor(c) }));
+    const name = h('div', 'c-name', { text: this.nameFor(c) });
     const chips = h('div', 'c-els');
     // a world law is not a spell of that element (the element is the card's colour only): no element chip
     if (c.kind === 'worldLaw') chips.append(tipEl(h('span', 'law-indep', { text: t('law.indep') }), 'term:worldLaw'));
@@ -279,7 +287,8 @@ export class OfferView {
       chip.style.setProperty('--c', elUi(e));
       chips.append(chip);
     }
-    card.append(chips);
+    if (touchDevice && !isEvent) card.append(h('div', 'touch-card-head', null, medal, name, chips));
+    else card.append(medal, name, chips);
     // how the spell is cast (casting model v2): input model · aim · cost at the level this card gives
     if (SPELL_KINDS.has(c.kind)) {
       const prof = CAST_PROFILES[c.id];
@@ -529,6 +538,7 @@ export class OfferView {
       rows++;
     }
     if (rows) card.append(foot);
+    this.touch?.prepare(card, c, this.iconFor(c), this.nameFor(c));
 
     card.addEventListener('click', (e) => {
       // a term focused with F (keyboard / gamepad A) is being read, not chosen
@@ -852,6 +862,10 @@ export class OfferView {
 
   onKey(e: KeyboardEvent): boolean {
     if (!this.offer) return false;
+    if (this.touch?.reading) {
+      if (e.key === 'Escape' || e.key === 'Backspace') this.touch.close();
+      return true;
+    }
     // the panel and term inspection change nothing in the run, so they work during the lock-out too
     if (e.key === 'Tab') { if (!e.repeat) this.togglePanel(); return true; }
     if (e.code === 'KeyF') { if (!e.repeat) this.inspect(e.shiftKey); return true; }
