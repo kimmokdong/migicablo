@@ -104,7 +104,7 @@ export const chronicleScreen: ScreenFactory = (ctx,params) => {
         const r=REGIONS[i];
         scene.style.backgroundImage=art(['promise','ruins','islands','rift'][i]);
         eyebrow.textContent=open?'정화한 세계  ·  순례':'아직 꺼져 있는 등불  ·  순례';
-        copy.textContent=open?r.text:'봉인 세 곳에서 불씨를 되찾고 중심 마력 기관에서 재앙을 정화하세요. 다른 세계에서 마주쳐도 기록됩니다.';
+        copy.textContent=open?r.text:'필수 봉인을 풀고 중심 마력 기관에서 재앙을 정화하세요. 다른 세계에서 마주쳐도 기록됩니다.';
         actions.append(navBtn('이 세계로 출발',()=>depart(r.seed),'btn btn-primary'));
       } else {
         scene.style.backgroundImage=art('rift');

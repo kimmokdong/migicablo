@@ -33,6 +33,19 @@ test('같은 버전의 저장은 그대로 열리고 이전 버전의 저장은 
   assert.equal(takeRunNotice(), '');
 });
 
+test('모바일판에서 시작한 모험을 점수제 복구 후에도 정산하지 않고 이어간다', () => {
+  const runs = saveStore.meta.runs;
+  (globalThis as any).__SIM_VERSION__ = '60e8819f62';
+  assert.ok(writeRun(sim, options, memo));
+  (globalThis as any).__SIM_VERSION__ = 'cf2301ab6c';
+  assert.equal(savedRun()?.sim, '전투');
+  assert.equal(takeRunNotice(), '');
+  assert.equal(saveStore.meta.runs, runs);
+  assert.ok(writeRun(sim, options, memo));
+  assert.equal(savedRun()?.version, 'cf2301ab6c');
+  saveStore.clearRun();
+});
+
 test('게스트로 하던 모험은 새 계정으로 옮겨지고 게스트에는 남지 않는다', () => {
   assert.ok(writeRun(sim, options, memo));
   const guest = [...files.keys()].find((k) => k.endsWith(':run'))!;

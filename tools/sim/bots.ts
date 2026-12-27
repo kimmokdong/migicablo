@@ -18,7 +18,8 @@ const KITE = {
   orbitRadius: 26, orbitSpeed: 0.2, anchorWeight: 0.25, probe: 2, dashRange: 2.2,
   sealRing: 9, sealKeep: 6.5, detourRange: 25, interactRange: 2.5, objectiveLevel: 8, objectiveTime: 240,
   // competent pacing: seal k is attempted no earlier than sealAt[k] (s); the core no earlier than coreAt.
-  sealAt: [300, 600, 840, 1e9, 1e9], coreAt: 960,
+  // 붕괴의 네 번째 필수 봉인은 15분부터 시도한다. 선택 봉인은 coreOpen에서 이미 제외된다.
+  sealAt: [300, 600, 840, 900], coreAt: 960,
 };
 
 // =================================================================================================================

@@ -1,10 +1,8 @@
 # 아르카노바 인수인계 · 새 PC에서 실행하고 Cloudflare에 배포하기
 
-2026-12-15 · [kimmokdong/migicablo](https://github.com/kimmokdong/migicablo) · `main` · [게임 코드 기준 210732f](https://github.com/kimmokdong/migicablo/commit/210732fc0c521d19c3fa907b496f33f08be77842)
+2026-12-27 · [kimmokdong/migicablo](https://github.com/kimmokdong/migicablo) · [main](https://github.com/kimmokdong/migicablo/tree/main) · [아르카노바 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/)
 
-[아르카노바 운영 서버](https://magica.maeum-signal-vote-game.workers.dev/) · 2026-12-15 · main 47e53b0 · Worker 버전 2f815b86-427b-4427-9fce-81053094f24f
-
-운영 빌드와 테스트 442개가 통과했다. 운영 주소에서 게스트로 성역과 명예의 전당에 진입했고 랭킹 조회가 HTTP 200을 반환했다. 최초 조회 시 등록 기록은 0건이었다.
+오른손 상호작용과 스마트폰 조작을 포함한 `1fa160a` 위에 정화 점수제를 복구했다. 이전 순위 요청도 HTTP 200으로 빈 목록을 돌려주므로 응답 코드만으로는 확인할 수 없다. 세 부문의 이름과 기록, 시작 인증의 `rules: 1`을 함께 확인한다. [온라인 운영 안내](ONLINE.md)에 있는 점수제 SQL은 이미 적용됐다.
 
 ## 1. 새 PC에서 시작
 
@@ -19,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-이미 복제한 PC라면 작업 폴더에서 `git status -sb`로 미저장 변경을 확인한다. 깨끗한 `main`에서 `git pull --ff-only origin main`으로 갱신한다. 문서 커밋도 있으므로 `210732f`로 되돌릴 필요는 없다.
+이미 복제한 PC라면 작업 폴더에서 `git status -sb`로 미저장 변경을 확인한다. 깨끗한 `main`에서 `git pull --ff-only origin main`으로 갱신한다. 배포할 커밋과 `origin/main`의 일치 여부는 `git rev-parse HEAD origin/main`으로 확인한다.
 
 - 개발 서버는 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)에서 연다. Google 로그인 복귀 주소와 일치하도록 호스트와 포트를 유지한다.
 - 기존 PC의 `output/`에만 있는 시안, 전투 녹화, 비교 페이지와 테스트 로그는 GitHub에 없다. 게임에 쓰는 에셋은 `public/`에 있다. `node_modules/`와 `dist/`는 새로 생성한다.
@@ -33,7 +31,15 @@ npm run build
 npm run preview
 ```
 
-`210732f`의 추적 파일만 별도 폴더에 풀어 `npm ci`, 운영 빌드, 테스트 442개 통과를 확인했다. [미리보기](http://127.0.0.1:4173/)는 정적 파일 점검용이다. 이 주소의 Google 로그인은 검증하지 않았다. `npm run build`가 타입 검사와 Vite 빌드를 실행한다. `build:qa`에는 F2 개발 도구가 포함되므로 운영에 올리지 않는다.
+`npm run build`가 타입 검사와 Vite 운영 빌드를 실행한다. Chrome이 있는 PC에서는 아래 명령으로 스마트폰 조작, 공개 순위와 이어하기를 확인한다. 테스트는 게스트로 진행하며 실제 순위에 기록을 제출하지 않는다. 개발 도구가 포함된 검증 빌드는 `dist` 밖에 둔다.
+
+```powershell
+npm run build:qa -- --outDir captures/qa-score
+node tools/capture/mobile.mjs --qa captures/qa-score
+node tools/capture/mobile.mjs --online
+# 배포 후 운영 주소에서도 확인한다.
+node tools/capture/mobile.mjs --online https://magica.maeum-signal-vote-game.workers.dev/
+```
 
 ## 2. Cloudflare 재배포
 

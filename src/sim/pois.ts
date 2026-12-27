@@ -12,11 +12,11 @@
 //   resCrystal   → XP burst + progress.resonanceBoostT = 20 + burst 'resCrystalShatter'.
 // Seals: started by interact (no touch start), then channel OBJECTIVES.sealSeconds while the player is within sealRadius (pause outside, never reset); start spawns
 // the seal wave (warden + arena escorts + reinforcements, all EF.Seal). Done → sealsActivated++, instability +1,
-// vacuumXp, queueOffer('seal'), announce 'announce.sealInsight'. Optional seals (beyond sealsRequired)
+// vacuumXp, queueOffer('seal'), announce 'announce.sealInsight'. The last two seals
 // also remove a ward (progress.wardsRemoved++, announce 'announce.wardRemoved'). Core opens at sealsRequired seals.
 // Core: interact while open → startBoss.
 
-import { OBJECTIVES } from '../data/director';
+import { CALAMITY, OBJECTIVES } from '../data/director';
 import { ENEMY_INDEX } from '../data/enemies';
 import { sealEnemy } from './sealEnemies';
 import { MutationFlag, type EnemyFamily } from '../data/defs';
@@ -225,25 +225,25 @@ function completeSeal(ctx: SimCtx, k: number): void {
     t: 'announce', key: 'announce.sealInsight',
     params: { aspect: cal.aspect, pattern: pats.length ? pats[(p.sealsActivated - 1) % pats.length] : '', calamity: cal.type, n: p.sealsActivated },
   });
-  const required = p.sealsRequired || OBJECTIVES.requiredSeals;
-  if (p.sealsActivated > required && cal.wards.length > 0 && p.wardsRemoved < cal.wards.length) {
+  // 붕괴도 세 번째 봉인 직후 두 결계 중 어느 쪽을 제거할지 고를 수 있다.
+  if (p.sealsActivated === OBJECTIVES.wardRevealAt) {
+    const left = ctx.world.pois.filter((q, i) => q.kind === 'seal' && ctx.pois.state[i] !== PS_DONE);
+    ctx.boss.wards = cal.wards.slice(0, CALAMITY.wardSlots).map((key, j) => ({ key, seal: left[j]?.id }));
+  } else if (p.sealsActivated > OBJECTIVES.wardRevealAt && ctx.boss.wards.length > 0) {
     const list=ctx.boss.wards;
     const idx=Math.max(0,list.findIndex(w=>w.seal===poi.id));
     const ward=list.splice(idx,1)[0]?.key ?? cal.wards[p.wardsRemoved];
     p.wardsRemoved++;
-    ctx.events.push({ t: 'announce', key: 'announce.wardRemoved', params: { ward, left: cal.wards.length - p.wardsRemoved } });
+    ctx.events.push({ t: 'announce', key: 'announce.wardRemoved', params: { ward, left: list.length } });
   }
   const f = visual(ctx, k);
   if (f) { f.phase = 3; f.power = 1; f.hostile = false; }
-  if (!p.coreOpen && p.sealsActivated >= required) openCore(ctx);
+  if (!p.coreOpen && p.sealsActivated >= p.sealsRequired) openCore(ctx);
 }
 
 function openCore(ctx: SimCtx): void {
   const p = ctx.progress, s = ctx.pois;
   p.coreOpen = true;
-  // 필수 봉인을 끝낸 시점의 미완료 장치에 결계를 고정한다. 이후 방문 순서는 플레이어가 정한다.
-  const left=ctx.world.pois.filter((q,i)=>q.kind==='seal' && s.state[i]!==PS_DONE);
-  ctx.boss.wards=ctx.world.calamity.wards.slice(0,2).map((key,j)=>({key,seal:left[j]?.id}));
   ctx.events.push({ t: 'announce', key: 'announce.coreOpen' });
   if (s.coreIdx >= 0) {
     setState(ctx, s.coreIdx, PS_OPEN, 'open');

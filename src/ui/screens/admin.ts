@@ -1,5 +1,6 @@
 import { h, fmtTime } from '../dom';
 import { cloud, manage, watchCloud } from '../cloud';
+import { RANK_BOARDS, type RankBoard } from '../../data/ranking';
 import { t } from '../../i18n';
 import { backBtn, escBack, navBtn, panel } from './common';
 import type { ScreenFactory } from './types';
@@ -9,7 +10,7 @@ type Action = keyof typeof labels;
 interface Dashboard {
   version:number; season:number; registered:number; played:number; records:number;
   players:{uid:string; nickname:string; restricted:boolean; admin:boolean;
-    scores:{id:string; d:number; ms:number; kills:number}[]}[];
+    scores:{id:string; d:number; ms:number; kills:number; kind?:RankBoard; score?:number}[]}[];
   history:{seq:number;action:Action;season:number;affected:number;created:string;difficulty:number|null;target:string|null;actor:string|null}[];
 }
 const btn = (text:string,action:()=>void) => navBtn(text,action,'btn btn-s');
@@ -55,7 +56,7 @@ export const adminScreen:ScreenFactory = ctx => {
       },'btn btn-primary');
       side.replaceChildren(heading(target+' · '+labels[op]),
         note(reset?'대상 기록을 백업하고 순위표를 비웁니다. 이미 시작한 해당 난이도의 기록은 등록되지 않습니다.':
-          op==='remove'?'선택한 최고 기록을 백업하고 순위표에서 삭제합니다.':
+          op==='remove'?'선택한 한 판이 보유한 모든 부문 기록을 백업하고 삭제합니다. 다른 판의 기록은 유지됩니다.':
           op==='restrict'?'새 랭킹 등록을 막습니다. 기존 순위는 유지됩니다.':'이후 시작한 모험의 기록을 다시 등록할 수 있습니다.'),
         note('개인 성장과 저장 데이터는 유지됩니다.'),warning);
       if(reset){
@@ -100,7 +101,7 @@ export const adminScreen:ScreenFactory = ctx => {
           ()=>confirmAction(p.restricted?'allow':'restrict',p.nickname,{uid:p.uid}))));
         if(!p.scores.length)card.append(note('등록 기록 없음'));
         for(const s of p.scores){
-          const label=t('diff.'+s.d)+' · '+fmtTime(s.ms/1000)+'.'+String(s.ms%1000).padStart(3,'0')+' · '+s.kills+' 처치';
+          const label=t('diff.'+s.d)+' · '+RANK_BOARDS[s.kind??'legacy']+' · '+fmtTime(s.ms/1000)+'.'+String(s.ms%1000).padStart(3,'0')+' · '+s.kills+' 처치'+(s.score!=null?' · '+s.score+'점':'');
           card.append(line(note(label),btn('삭제',()=>confirmAction('remove',p.nickname+' · '+label,{id:s.id}))));
         }
         list.append(card);

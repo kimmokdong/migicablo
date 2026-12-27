@@ -1,3 +1,4 @@
+import { botInput, createBot } from '../tools/sim/bots';
 // Interactable objects (2026-12-11, docs/FX_CONTRACT.md §9.4): a seal starts only on a deliberate interact within
 // sealStartRadius (no auto-start by walking onto it); pause / resume keep progress and emit explicit events; poiViews()
 // mirrors the internal POI state at every step and never changes the sim.
@@ -128,6 +129,46 @@ test('선택 봉인은 필드 불안정만 높이고 재앙의 결계를 벗긴�
   const cursed = measure(5, 1);
   assert.ok(cursed.hp > five.hp && cursed.contact > five.contact && cursed.pattern > five.pattern);
 });
+test('모험 봇은 붕괴에서만 네 번째 봉인을 필수 목표로 삼는다', () => {
+  const seed = 'fourth-seal-route';
+  for (const difficulty of [0, 1, 2] as const) {
+    const sim = createSim({ seed, world: makeArenaWorld(seed), characterId: 'emberPilgrim', difficulty });
+    sim.dev.setTime(900);
+    sim.ctx.progress.sealsActivated = 3;
+    sim.ctx.progress.coreOpen = sim.sealsRequired === 3;
+    const bot = createBot(sim, 'objective', seed);
+    const k = sealIdx(sim);
+    // 남은 봉인 바로 앞에 서고, 주변의 다른 보상은 이미 사용한 것으로 둔다.
+    sim.ctx.world.pois.forEach((p, i) => { if (i !== k) bot.poiDone.set(p.id, true); });
+    place(sim, k, 2);
+    assert.equal(botInput(bot, sim).interact, difficulty === 2);
+  }
+});
+
+test('붕괴는 세 번째 봉인에서 결계를 공개하고 네 번째에 선택한 결계를 벗기며 기관을 연다', () => {
+  const seed = 'collapse-ward-choice';
+  const sim = createSim({ seed, world: makeArenaWorld(seed), characterId: 'emberPilgrim', difficulty: 2, dev: { noSpawn: true, invincible: true } });
+  const { ctx } = sim;
+  ctx.world.calamity.wards = ['hasteSigil', 'regenCore'];
+  const keys = ctx.world.pois.flatMap((p, k) => p.kind === 'seal' ? [k] : []);
+  function activate(k: number) {
+    place(sim, k, 2);
+    ctx.pois.progress[k] = OBJECTIVES.sealSeconds - ctx.dt / 2;
+    step(sim, input(true), 1);
+  }
+  assert.equal(sim.sealsRequired, 4);
+  keys.slice(0, 3).forEach(activate);
+  assert.equal(sim.coreOpen, false);
+  const first = { key: 'hasteSigil', seal: ctx.world.pois[keys[3]].id };
+  assert.deepEqual(sim.bossWards, [first, { key: 'regenCore', seal: ctx.world.pois[keys[4]].id }]);
+  activate(keys[4]);
+  assert.equal(sim.coreOpen, true);
+  assert.deepEqual(sim.bossWards, [first]);
+  activate(keys[3]);
+  assert.deepEqual(sim.bossWards, []);
+  assert.equal(ctx.progress.wardsRemoved, 2);
+});
+
 test('네 번째 봉인은 직접 고른 장치의 능력만 제거한다', () => {
   const sim=mk('target-ward'),ctx=sim.ctx;
   ctx.world.calamity.wards=['hasteSigil','regenCore'];

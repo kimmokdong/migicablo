@@ -35,7 +35,7 @@ import { GrowthMoment } from './growthMoment';
 import { poiViewsOf, poiVerb, poiGives, poiReason, interactLabel, preloadPoiEmblems, poiEmblem } from './poiInfo';
 
 import { MAX_SPELL_SLOTS as SLOTS } from '../data/balance';
-import { sealHpMultiplier } from '../data/director';
+import { OBJECTIVES, sealHpMultiplier } from '../data/director';
 const SEALS_TOTAL = 5;
 // 오른쪽 엄지로 누르는 버튼에는 동작만, 하단 안내에는 대상과 보상까지 표시한다.
 const TOUCH_ACTION: Record<string, string> = {
@@ -707,6 +707,9 @@ export class Hud {
         } else if (e.stage === 'done') {
           const req = this.sim?.sealsRequired ?? 3;
           const optional = e.count > req;
+          const sub = e.count > OBJECTIVES.wardRevealAt ? 'announce.sealDone.ward'
+            : e.count === OBJECTIVES.wardRevealAt && e.count < req ? 'announce.sealDone.chooseWard'
+            : 'announce.sealDone.sub';
           const kind = this.world?.pois.find(p=>p.id===e.poi)?.arena?.kind;
           if (kind && this.coach) {
             if (!saveStore.meta.story?.echoes.includes(kind)) saveStore.updateMeta(m=>recordEcho(m,kind));
@@ -714,7 +717,7 @@ export class Hud {
           }
           if (e.count===req) this.voices.push({text:'등불이 이어졌어! 이제 중심 마력 기관으로 갈 수 있어. 남은 봉인을 풀면 결계도 약해져.',echo:false,wait:2,left:6});
           this.banner_(t('announce.sealDone', { n: e.count, req: optional ? SEALS_TOTAL : req }),
-            t(optional ? 'announce.sealDone.ward' : 'announce.sealDone.sub', {
+            t(sub, {
               elite: sealHpMultiplier('elite', e.count),
               warden: sealHpMultiplier('warden', e.count),
             }), '');

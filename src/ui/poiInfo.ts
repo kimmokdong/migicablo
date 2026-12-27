@@ -77,7 +77,7 @@ export function sealsMissing(sim: SimApi | null): number {
 /** One line: what this object gives (the "what is it for"). */
 export function poiGives(v: PoiView, c: PoiTextCtx): string {
   switch (v.kind) {
-    case 'seal': return t(c.sim?.coreOpen && v.state !== 'done' ? 'poi.gives.extraSeal' : 'poi.gives.seal', { n: Math.round(v.secondsTotal || OBJECTIVES.sealSeconds) });
+    case 'seal': return t(c.sim?.bossWards?.some(w => w.seal === v.id) && v.state !== 'done' ? 'poi.gives.extraSeal' : 'poi.gives.seal', { n: Math.round(v.secondsTotal || OBJECTIVES.sealSeconds) });
     case 'altar': {
       // the sim offers the altar's element only when it is in this run's pool, else the world's resonance (offers.ts)
       const res = c.world?.environment.resonance ?? 'fire';

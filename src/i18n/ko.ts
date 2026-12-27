@@ -204,7 +204,7 @@ export const KO: Record<string, string> = {
 
   // ── Difficulty ────────────────────────────────────────────────────────────────────────
   'diff.title': '난이도',
-  'diff.xp': '경험치 ×{rate}',
+  'diff.xp': '봉인 {seals}개 · 경험치 ×{rate}',
   'diff.0': '순례',
   'diff.1': '시련',
   'diff.2': '붕괴',
@@ -479,6 +479,7 @@ export const KO: Record<string, string> = {
   'announce.runStart.sub': '{resonance} 공명의 세계',
   'announce.sealDone': '봉인 해제 {n}/{req}',
   'announce.sealDone.sub': '불안정 +1 · 추가 체력 배율  정예 ×{elite} · 감시자 ×{warden}',
+  'announce.sealDone.chooseWard': '남은 두 봉인 중 하나를 골라 재앙의 결계를 제거하세요.',
   'announce.sealDone.ward': '재앙 결계 1개 제거 · 추가 체력 배율  정예 ×{elite} · 감시자 ×{warden}',
   'announce.coreOpen': '중심 마력 기관 개방',
   'announce.coreOpen.sub': '추가 봉인을 풀 때마다 재앙의 결계가 하나씩 사라집니다',
@@ -1144,7 +1145,7 @@ export const KO: Record<string, string> = {
   'tip.1': '봉인 장치 범위를 벗어나도 진행은 초기화되지 않고 멈출 뿐입니다.',
   'tip.2': '융합은 슬롯 하나를 비워 줍니다. 진화는 공명의 힘을 온전히 받습니다.',
   'tip.3': '떠 있는 적은 지면 마법에 절반의 피해만 받습니다 — 띄우거나 끌어내리십시오.',
-  'tip.4': '봉인 4번째와 5번째는 재앙의 결계를 벗기지만 세계를 더 불안정하게 만듭니다.',
+  'tip.4': '네 번째와 다섯 번째 봉인은 재앙의 결계를 하나씩 벗깁니다. 붕괴에서는 네 번째까지 필수입니다.',
   'tip.5': '두 기본 마법을 Lv.5까지 키우면 다음 레벨업에 융합 카드가 나옵니다.',
   'tip.6': '20:00이 지나면 세계가 붕괴하기 시작합니다. 18:00에 경고가 울립니다.',
   'tip.7': '분열체는 강한 한 방보다 지속 피해에 약합니다.',

@@ -154,7 +154,7 @@ across the islands, open the Core and put down the Calamity that is tearing the 
 | Arrival | 0:00 | Run briefing card (environment, resonance, dominant monsters, terrain pattern, hinted calamity). One starting spell. Safe start plaza. |
 | Early | 0–5 min | Weak swarm, first 2–3 new spells, first chest 30–40 m from start, first Seal visible on minimap. |
 | Mid | 5–13 min | New enemy roles, first elites (~4:00), first mastery at ~6–8 min, first evolution/fusion ~8–10 min, 1–2 Seals activated. |
-| Late | 13–20 min | Dense hordes, 2–3 evolved/fused spells, mid-run environment shift (telegraphed 30 s ahead), Core opens at 3 Seals. |
+| Late | 13–20 min | Dense hordes, 2–3 evolved/fused spells, mid-run environment shift (telegraphed 30 s ahead), Core opens at 3 Seals (4 on 붕괴). |
 | Calamity | when player enters the open Core | Multi-phase boss (3–4 min). Victory → world-restoration cinematic → results. |
 | Collapse | 20:00+ if boss not started | "세계 붕괴": escalating Collapse Wraith waves + shrinking safe light; forces the boss or death. Never a silent timer — HUD warns at 18:00. |
 
@@ -162,7 +162,7 @@ across the islands, open the Core and put down the Calamity that is tearing the 
 All spell/passive balance assumes this budget; the XP curve is tuned to it (first pick < 20 s, then slowing).
 
 ### Seal Devices (봉인 장치)
-- 5 per world, **3 required** to open the Core (중심 마력 기관). Placed by worldgen on distinct landmarks, at least 2 on different
+- 5 per world, **3 required on 순례·시련, 4 on 붕괴** to open the Core (중심 마력 기관). Placed by worldgen on distinct landmarks, at least 2 on different
   terrain types; always reachable.
 - Activation = stand inside the seal ring (r≈9 m) for a 25 s channel while a themed elite wave attacks. Leaving the ring
   pauses (does not reset) the channel. This is a deliberate "you cannot kite forever" combat test.
@@ -176,10 +176,10 @@ All spell/passive balance assumes this budget; the XP curve is tuned to it (firs
 - Every seal offers a **World Law** (3 of the 10 in `src/data/worldLaws.ts`, pick one, no skip / reroll / banish; at least
   one of the three works without any particular spell or status). A law changes the whole battlefield for the rest of
   the run. Relics now come only from chests and cursed altars (2026-12-12).
-- 선택 봉인 4·5번째는 결계를 하나씩 제거한다. 결계가 2개, 1개, 0개이면 재앙 체력은 각각 130%, 115%, 100%다. 선택 봉인에서 오른 불안정은 필드에만 적용하며 제단의 저주는 재앙에도 적용한다.
+- 세 번째 봉인을 풀면 남은 두 봉인에 결계가 표시된다. 네 번째와 다섯 번째 봉인은 각각 해당 결계를 제거한다. 붕괴에서는 네 번째까지 필수다. 결계가 2개, 1개, 0개이면 재앙 체력은 각각 108%, 104%, 100%다. 선택 봉인에서 오른 불안정은 필드에만 적용하며 제단의 저주는 재앙에도 적용한다.
 
 ### Exploration objects (all placed by seeded worldgen, all optional)
-모든 탐험 지점과 중심 마력 기관은 기본 G키로 사용한다. 가까이 가면 수호자가 등장한다. 같은 문양의 수호자를 모두 처치한 뒤 직접 상호작용한다. 전리품과 경험치 보석은 기존처럼 가까이 가면 줍는다.
+모든 탐험 지점과 중심 마력 기관은 기본 G키로 사용한다. 스마트폰에서는 상호작용할 수 있을 때 오른쪽 마법 버튼 옆에 금빛 버튼이 나타난다. 왼손으로 이동하면서 오른손으로 누를 수 있다. 수호자가 있는 지점은 같은 문양의 수호자를 모두 처치한 뒤 직접 상호작용한다. 전리품과 경험치 보석은 가까이 가면 줍는다.
 
 시작 반경 40m 안에는 보행 거리 30~40m에 놓인 일반 상자만 있다. 미니맵은 지형을 38m까지 밝히고 보상은 26m 이내에서 발견한다. 봉인과 중심 기관은 처음부터 표시된다.
 

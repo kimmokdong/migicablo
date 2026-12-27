@@ -39,10 +39,10 @@ export const DIRECTOR = {
   // bossHp: × Calamity max hp. bossInterval: × time between Calamity patterns. bossEnrage: × CALAMITY.enrageAfter (fourth pass: 순례 2 → 240 s). regen: player hp/s. opening: soft start — until `until` s at most `alive` enemies, the first pack at `firstPack` s,
   // and enemies spawned in it deal ×`damage` (lets a first-time player read the controls and learn to aim).
   difficulties: [
-    { hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.2, bossHp: 0.75, bossInterval: 1.3, bossEnrage: 2, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
-    { hp: 1.3, damage: 1.1, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, bossEnrage: 1, opening: null },
-    { hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1.1, bossInterval: 1, bossEnrage: 1, opening: null },
-  ] as Array<{ hp: number; damage: number; budget: number; unlock: number; regen: number; bossHp: number; bossInterval: number; bossEnrage?: number; opening: { until: number; alive: number; firstPack: number; damage: number } | null }>,
+    { requiredSeals: 3, hp: 1, damage: 0.65, budget: 1, unlock: 1.6, regen: 0.2, bossHp: 0.75, bossInterval: 1.3, bossEnrage: 2, opening: { until: 45, alive: 6, firstPack: 4, damage: 0.4 } },
+    { requiredSeals: 3, hp: 1.3, damage: 1.1, budget: 1.15, unlock: 1, regen: 0, bossHp: 1, bossInterval: 1, bossEnrage: 1, opening: null },
+    { requiredSeals: 4, hp: 1.7, damage: 1.5, budget: 1.3, unlock: 1, regen: 0, bossHp: 1.1, bossInterval: 1, bossEnrage: 1, opening: null },
+  ] as Array<{ requiredSeals: number; hp: number; damage: number; budget: number; unlock: number; regen: number; bossHp: number; bossInterval: number; bossEnrage?: number; opening: { until: number; alive: number; firstPack: number; damage: number } | null }>,
 };
 export function sealHpMultiplier(kind: 'elite' | 'warden', completed: number): number {
   const steps = DIRECTOR.sealHp[kind];
@@ -65,7 +65,7 @@ export const OBJECTIVES = {
   interactRadius: 2.5, coreRadius: 4, sealRadius: 9, sealStartRadius: 4, sealSeconds: 25,
   sealTrickleEvery: 2.5, sealTrickleCount: 3, sealElites: 2, sealMinRange: 10, sealMaxRange: 15, healFraction: 0.35,
   guardRange: 7, guardAmbushRange: 18, guardLeash: 24, tabletXp: 12, resCrystalXp: 22, xpBurstGems: 4, resonanceSeconds: 20,
-  requiredSeals: 3, sealProgressEvery: 1, sealWardenRange: 6, crucibleEmptyNoticeEvery: 3,
+  wardRevealAt: 3, sealProgressEvery: 1, sealWardenRange: 6, crucibleEmptyNoticeEvery: 3,
 };
 // 봉인 해제 시점과 무관하게 난이도별 성장 속도를 유지한다.
 const XP_BY_DIFFICULTY = [1, 1.30, 1.55] as const;

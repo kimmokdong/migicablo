@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { saveStore, SAVE_VERSION, type Progress } from './saveStore';
 import type { EndInfo } from './screens/types';
 import type { Outfit } from '../data/skins';
+import { bestCandidates, RANK_BOARDS, RANK_RULES, type RankBoard } from '../data/ranking';
 
 // 브라우저 공개용 키만 사용한다. 다른 배포 환경에서는 두 값을 함께 바꾼다.
 const url = import.meta.env?.VITE_SUPABASE_URL || 'https://byakdxflhsgbcjgialkx.supabase.co';
@@ -17,15 +18,19 @@ let client: ReturnType<typeof makeClient> | undefined;
 
 export interface Standing {
   id: string; rank: number; nickname: string; elapsed: number; kills: number; mine: boolean; seed: string;
+  seals: number; score: number | null;
 }
-export interface Board { rows: Standing[]; total: number; estimate: number | null; }
+export interface Board {
+  rows: Standing[]; total: number; estimate: number | null; current:number; kind:RankBoard;
+  legacy:boolean; legacyOnly?:boolean; needsUpdate?:boolean;
+}
 export interface Build {
   character: string; outfit: Outfit; level: number; seals: number; damage: number;
   spells: { id: string; level: number; damage: number }[];
   passives: { id: string; level: number }[]; relics: string[];
   milestones: number[]; reactions: number;
 }
-export interface Ticket { started: number; nonce: string; signature: string; }
+export interface Ticket { started: number; nonce: string; signature: string; rules:number; }
 interface Entry extends Ticket { difficulty: number; seed: string; elapsed: number; kills: number; build: Build; }
 interface Profile { nickname: string; revision: number; progress: Progress | null; updated: string; }
 
@@ -56,7 +61,7 @@ export const cloud = {
   ready: false, busy: false, openAfterLogin: false, changedSession: false,
   pending: [] as Entry[], lastRun: '' as string,
 };
-const cache = new Map<number,{expires:number;board:Board}>();
+const cache = new Map<string,{expires:number;board:Board}>();
 let playing = false;
 let timer = 0;
 let ticket: Promise<Ticket | null> | undefined;
@@ -84,27 +89,24 @@ export async function manage<T>(op:string,args:object):Promise<T> {
   if (op !== 'dashboard') cache.clear();
   return value;
 }
-export async function seasons(d:number,s:number):Promise<{current:number;rows:Pick<Standing,'nickname'|'elapsed'|'kills'>[]}> {
-  const res = await fetch(url+'/rest/v1/rpc/magica_seasons',{method:'POST',headers:{apikey:key,'Content-Type':'application/json'},
-    body:JSON.stringify({d,s}),signal:AbortSignal.timeout(8000)});
-  if (!res.ok) throw Error('seasons');
-  return res.json();
-}
-
-export async function board(difficulty: number, refresh = false): Promise<Board> {
-  const saved = cache.get(difficulty);
+export async function board(difficulty:number, kind:RankBoard, season=0, refresh=false):Promise<Board> {
+  const key = [difficulty,kind,season].join('/');
+  const saved = cache.get(key);
   if (!refresh && saved && saved.expires > Date.now()) return saved.board;
-  const result = await rpc<Board>('board', { difficulty });
-  cache.set(difficulty, { board:result, expires:Date.now()+300000 });
+  const result = await rpc<Board>('board', { difficulty, kind, season });
+  // 먼저 설치된 클라이언트가 이전 서버의 시간순 목록을 점수순으로 표시하지 않게 한다.
+  if (!result.kind) return {...result,kind:'legacy',legacy:true,current:1,legacyOnly:true,needsUpdate:true};
+  cache.set(key, { board:result, expires:Date.now()+300000 });
   return result;
 }
 export const getBuild = (id: string) => rpc<Build | null>('build', {id});
-export const estimate = (difficulty: number, elapsed: number) => rpc<Board>('board', {difficulty,elapsed});
+export const estimate = (difficulty:number,elapsed:number,kills:number,seals:number) =>
+  rpc<Board>('board', {difficulty,kind:'score',elapsed,kills,seals});
 
 function pending(owner: string): Entry[] {
   try {
     const entries: Entry[] = JSON.parse(sessionStorage.getItem(pendingKey + owner) || '[]');
-    return entries.filter(e => Date.now() < e.started + 86400000);
+    return entries.filter(e => e.rules === RANK_RULES && Date.now() < e.started + 86400000);
   } catch { return []; }
 }
 function remember() {
@@ -112,11 +114,8 @@ function remember() {
   notify();
 }
 function queue(entry: Entry) {
-  const best = cloud.pending.find(e => e.difficulty === entry.difficulty && e.started + 86400000 > Date.now());
-  if (!best || entry.elapsed < best.elapsed) {
-    cloud.pending = [...cloud.pending.filter(e => e.difficulty !== entry.difficulty), entry];
-    remember();
-  }
+  cloud.pending = bestCandidates([...cloud.pending.filter(e => e.started + 86400000 > Date.now()), entry]);
+  remember();
 }
 
 export async function login() {
@@ -183,9 +182,9 @@ export async function sync(register?: string, checkRemote = false) {
     cloud.message = '클라우드 저장 완료';
     for (const entry of [...cloud.pending]) {
       try {
-        const result = await rpc<{improved:boolean}>('submit',entry,true);
-        cloud.lastRun = result.improved ? '새 최고 기록 등록 완료' : '기존 최고 기록 유지';
-        cache.delete(entry.difficulty);
+        const result = await rpc<{boards:RankBoard[]}>('submit',entry,true);
+        cloud.lastRun = result.boards?.length ? result.boards.map(k=>RANK_BOARDS[k]).join(' · ')+' 기록 갱신' : '기존 최고 기록 유지';
+        cache.clear();
       } catch (e) {
         if (!(e instanceof Error) || !['invalid_run','duplicate','rank_restricted'].includes(e.message)) throw e;
         cloud.lastRun = e.message==='rank_restricted' ? '랭킹 등록이 제한된 계정입니다.' : '기간이 지났거나 확인할 수 없는 기록입니다.';
@@ -263,7 +262,12 @@ export function beginRun(seed:string, difficulty:number, ranked=true) {
   blocked = !ranked;
   playing = true;
   issued = null;
-  ticket = cloud.enabled && !blocked ? rpc<Ticket>('start',{seed,difficulty}).then(t => (issued = t), () => null) : undefined;
+  const started = cloud.enabled && !blocked ? rpc<Ticket>('start',{seed,difficulty,rules:RANK_RULES}).then(t => {
+    // 이전 모험의 응답이 늦게 도착해도 지금 모험의 저장을 덮어쓰지 않는다.
+    if (ticket === started) issued = t;
+    return t;
+  }, () => null) : undefined;
+  ticket = started;
 }
 /** 이어하기에 함께 저장하는 랭킹 시작 증명. 이어서 한 모험도 처음 시작한 시각으로 등록한다. */
 export const runTicket = () => ({ value: issued, ranked: !blocked });
@@ -283,11 +287,12 @@ export async function finishRun(end: EndInfo) {
   if (!cloud.enabled) return;
   if (end.victory) {
     const signed = await started;
-    if (signed && !blocked && end.stats.timeline.some(e => e.type === 'bossDefeated')) {
+    if (signed?.rules === RANK_RULES && !blocked && end.stats.timeline.some(e => e.type === 'bossDefeated')) {
       queue({ ...signed, difficulty:end.difficulty, seed:end.seed, elapsed:Math.round(end.stats.time*1000),
         kills:end.stats.kills, build:snapshot(end) });
       cloud.lastRun = cloud.uid ? '랭킹 등록 대기 중' : 'Google로 로그인하면 이 탭의 최고 기록을 등록합니다.';
-    } else if (end.world.calamity.type === 'echoCore') cloud.lastRun = '최종장 · 개인 기록만 저장했습니다.';
+    } else if (signed && signed.rules !== RANK_RULES) cloud.lastRun = '랭킹 업데이트 대기 중 · 개인 기록만 저장했습니다.';
+    else if (end.world.calamity.type === 'echoCore') cloud.lastRun = '최종장 · 개인 기록만 저장했습니다.';
     else cloud.lastRun = '오프라인 또는 테스트 플레이 · 개인 기록만 저장했습니다.';
   }
   await sync();

@@ -10,7 +10,7 @@ import { BALANCE, xpNext } from '../data/balance';
 import { CHARACTERS, DEFAULT_CHARACTER } from '../data/characters';
 import { ENEMY_INDEX, INNATE } from '../data/enemies';
 import { REACTION_COUNT } from '../data/reactions';
-import { OBJECTIVES, DIRECTOR } from '../data/director';
+import { DIRECTOR } from '../data/director';
 import type { ElementId } from '../data/elements';
 import type { WorldLawId } from '../data/worldLaws';
 import { Walk } from '../world/types';
@@ -74,7 +74,7 @@ export class Sim implements SimApi {
       loot: streams.get('loot'), boss: streams.get('boss'), env: streams.get('env'), ecology: streams.get('ecology'), poi: streams.get('poi'),
     };
     const progress: Progress = {
-      instability: 0, sealsActivated: 0, sealsRequired: OBJECTIVES?.requiredSeals ?? 3,
+      instability: 0, sealsActivated: 0, sealsRequired: DIRECTOR.difficulties[cfg.difficulty].requiredSeals,
       coreOpen: false, bossActive: false, bossDefeated: false, collapse: false, runOver: false, victory: false,
       wardsRemoved: 0, resonanceBoostT: 0,
     };

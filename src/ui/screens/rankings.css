@@ -9,6 +9,14 @@
 .rank-left { min-width:0; display:flex; flex-direction:column; gap:.85rem; }
 .rank-tabs,.rank-controls,.rank-end { display:flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:.65rem; }
 .rank-tabs button { flex:1; }
+.rank-panel .rank-tabs .btn { min-width:0; padding-inline:.35rem; white-space:nowrap; }
+.rank-modes { gap:.4rem; }
+.rank-rule { color:var(--text-2); font-size:var(--fs-s); line-height:1.55; text-align:center; white-space:pre-line; word-break:keep-all; }
+.rank-points { color:var(--gold-hi); font-size:1.22rem; font-variant-numeric:tabular-nums; }
+.rank-modern .rank-row { grid-template-columns:9% 27% 24% 12% 28%; align-items:center; }
+.rank-modern .rank-row:not(.rank-label) span:nth-child(3) { color:var(--gold-hi); font-weight:700; }
+.rank-modern .rank-row span:not(:nth-child(2)) { white-space:nowrap; }
+.rank-panel .rank-left { gap:.55rem; min-height:0; }
 .ops-line { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.65rem; }
 .ops-line:empty { display:none; }
 .ops-panel .ops-line { padding:.4rem; }
@@ -54,4 +62,31 @@ button.rank-row:is(:hover,[aria-current]) { background:#d4b06a26; box-shadow:ins
   .rank-row { font-size:.94rem; padding:.6rem .3rem; }
   .rank-detail { padding:.8rem; gap:.55rem; }
   .sanctum .rank-links { top:7.5rem; right:0; }
+}
+
+/* 가로로 짧은 화면에서는 설명을 상세 정보 아래에 두고 순위 행을 누를 공간을 남긴다. */
+@media (orientation:landscape) and (max-height:560px) {
+  .rank-panel:not(.ops-panel) .panel-header { padding:6px 0 2px; }
+  .rank-panel:not(.ops-panel) .panel-title { font-size:18px; }
+  .rank-panel:not(.ops-panel) :is(.panel-sub,.panel-divider) { display:none; }
+  .rank-panel:not(.ops-panel) .panel-footer { padding:4px 0 7px; }
+  .rank-panel:not(.ops-panel) .panel-body {
+    padding:4px 12px; gap:4px 10px;
+    grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);
+    grid-template-rows:auto auto auto auto minmax(0,1fr) auto;
+    grid-template-areas:"tabs detail" "modes detail" "season detail" "summary detail" "list detail" "list rule";
+  }
+  .rank-panel:not(.ops-panel) .rank-left { display:contents; }
+  .rank-tabs { grid-area:tabs; gap:4px; }
+  .rank-modes { grid-area:modes; }
+  .rank-left > .ops-line { grid-area:season; }
+  .rank-summary { grid-area:summary; }
+  .rank-list { grid-area:list; min-height:68px; }
+  .rank-rule { grid-area:rule; font-size:12px; line-height:1.35; }
+  .rank-panel:not(.ops-panel) .rank-detail { grid-area:detail; padding:8px; gap:6px; min-width:0; }
+  .rank-row { padding:4px; min-height:40px; align-items:center; }
+  .rank-label { min-height:24px; padding-block:2px; }
+  .rank-row span:nth-child(2) { padding-left:3px; }
+  .rank-row span { letter-spacing:0; }
+  .rank-panel .btn { min-width:0; padding-inline:8px; }
 }
