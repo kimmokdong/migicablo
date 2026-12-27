@@ -264,7 +264,7 @@ function rows(ctx: ScreenCtx, tab: Tab, set: (p: Partial<Settings>) => void, rer
         ['자동 조준', '마법을 누르면 이동과 관계없이 가장 가까운 적을 겨눕니다. 주변에 적이 없으면 마지막으로 이동한 방향을 향합니다. 연사와 집중은 꾹 누르세요.'],
         ['직접 조준', '마법을 끌어 방향과 거리를 정하세요. 단발과 지속은 손을 떼면 시전하고 × 위에서 놓으면 취소합니다.'],
         ['화면 거리', '빈 곳에서 두 손가락을 벌리면 가까워지고 모으면 멀어집니다.'],
-        ['상호작용', '봉인이나 상자에 다가가면 뜨는 안내를 누르세요.'],
+        ['상호작용', '봉인이나 상자에 가까이 가면 마법 버튼 옆에 금빛 버튼이 나타납니다. 왼손으로 이동하면서 오른손으로 누르세요.'],
         ['일시정지', '두 줄 버튼을 누르면 주문 위치를 바꾸거나 해금한 칸의 자동 시전을 켤 수 있습니다.'],
       ].map(([label, text]) => h('div', 'touch-help', null, h('b', null, null, label), text)) : [];
       // Click a key button, then press the new key / mouse button / wheel notch. A key already in use swaps places.

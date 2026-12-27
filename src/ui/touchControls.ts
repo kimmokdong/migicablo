@@ -6,7 +6,7 @@ import './touch.css';
 
 type Mode = 'home' | 'combat' | 'off';
 
-/** 기존 주문 칸과 상호작용 안내를 그대로 눌러 쓴다. 재사용 시간·마나·자동 술식 표시는 HUD가 담당한다. */
+/** 스틱과 주문, 상호작용은 독립적으로 입력받고 사용 가능 여부는 HUD가 표시한다. */
 export class TouchControls {
   readonly input = new TouchInput();
   private mode: Mode = 'off';
@@ -45,11 +45,17 @@ export class TouchControls {
       this.pinch.set(e.pointerId, e);
     };
     this.field.onlostpointercapture = e => { this.pinch.delete(e.pointerId); };
-    const prompt = ui.hud.el.querySelector<HTMLElement>('.hud-prompt')!;
-    prompt.dataset.uiClick = '';
-    touchButton(prompt).onclick = () => {
-      if (this.mode === 'combat' && prompt.matches('.on:not(.blocked)')) interact();
-    };
+    const action = ui.hud.touchInteract;
+    if (action) {
+      // 이동 중 손을 뗄 때까지 기다리면 범위를 지나칠 수 있다. 여기서 시작한 터치만 한 번 받는다.
+      const use = () => { if (this.mode === 'combat' && !action.hidden) interact(); };
+      action.onpointerdown = e => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        use();
+      };
+      action.onclick = e => { if (e.detail === 0) use(); }; // 키보드 및 접근성 도구
+    }
     let cx = 0, cy = 0, radius = 1;
     const move = (e: PointerEvent) => {
       if (!this.input.move(e.pointerId, e.clientX - cx, e.clientY - cy, radius, e.timeStamp)) return;

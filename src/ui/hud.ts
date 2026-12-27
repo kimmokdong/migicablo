@@ -37,6 +37,11 @@ import { poiViewsOf, poiVerb, poiGives, poiReason, interactLabel, preloadPoiEmbl
 import { MAX_SPELL_SLOTS as SLOTS } from '../data/balance';
 import { sealHpMultiplier } from '../data/director';
 const SEALS_TOTAL = 5;
+// 오른쪽 엄지로 누르는 버튼에는 동작만, 하단 안내에는 대상과 보상까지 표시한다.
+const TOUCH_ACTION: Record<string, string> = {
+  seal: '가동', core: '진입', chest: '열기', guardedChest: '열기', altar: '기도',
+  crucible: '사용', cursedAltar: '조사', spring: '마시기', tablet: '해독', resCrystal: '깨기',
+};
 const COLLAPSE_WARN = 18 * 60, COLLAPSE = 20 * 60;
 const TOAST_FIRST_N = 3;
 
@@ -62,6 +67,7 @@ export class Hud {
   slotKeys: string[] = ['LMB', 'RMB', 'Q', 'E'];
   /** key label shown in the interact prompt */
   interactKey = 'G'; dashKey = 'Space';
+  readonly touchInteract = touchDevice ? h('button', 'touch-interact', { type: 'button', hidden: true, 'data-ui-click': true }) : null;
   private promptKey!: HTMLElement; private hint!: HTMLElement; private hintT = 0;
   private dashPips: Array<{ el: HTMLElement; fill: HTMLElement; last: number; cls: LiveClass }> = [];
   private time!: LiveText; private timeCls!: LiveClass; private inst!: HTMLElement; private instLast = -1;
@@ -235,6 +241,7 @@ export class Hud {
     }
     this.passives = h('div', 'hud-passives');
     bl.append(slots, this.passives);
+    if (this.touchInteract) bl.append(this.touchInteract);
     slots.style.position = 'relative';
     this.morph = new SlotMorph(this.slots.map((s) => s.root), slots);
 
@@ -617,6 +624,7 @@ export class Hud {
    *  happen; an object in reach that cannot be used shows why instead of a dead key. */
   private updatePrompt(dt: number, views: readonly PoiView[]): void {
     let on = false;
+    let usable = false;
     const key = interactLabel(this.interactKey, dt);
     if (this.promptOverride !== undefined) {
       if (this.promptOverride) { this.setPrompt(`o|${this.promptOverride}|${key}`, '', this.promptOverride, '', true, key, false); on = true; }
@@ -628,11 +636,12 @@ export class Hud {
       if (best) {
         const ctx = { sim: this.sim, world: this.world };
         if (best.usable) {
+          usable = true;
           const arena = this.world?.pois.find(p => p.id === best.id)?.arena?.kind;
           const main = arena ? t('arena.start', { name: arenaName(arena) }) : poiVerb(best.kind);
           const ward = this.sim?.bossWards?.find(w=>w.seal===best.id);
           const sub = ward && WARD_INFO[ward.key] ? WARD_INFO[ward.key][0]+' 제거 · '+WARD_INFO[ward.key][1] : arena ? arenaHint(arena) + '  ·  ' + poiGives(best, ctx) : poiGives(best, ctx);
-          this.setPrompt(`u|${best.kind}|${sub}|${key}`, best.kind, main, sub, true, key, false);
+          this.setPrompt(`u|${best.kind}|${main}|${sub}|${key}`, best.kind, main, sub, true, key, false);
           on = true;
         } else {
           const why = poiReason(best, ctx);
@@ -642,6 +651,7 @@ export class Hud {
       }
     }
     if (on !== this.promptOn) { this.promptOn = on; this.prompt.classList.toggle('on', on); if (!on) this.promptSig = ''; }
+    if (this.touchInteract && this.touchInteract.hidden === usable) this.touchInteract.hidden = !usable;
   }
   private setPrompt(sig: string, kind: string, main: string, sub: string, showKey: boolean, key: string, blocked: boolean): void {
     if (sig === this.promptSig) return;
@@ -650,6 +660,10 @@ export class Hud {
     this.promptKey.textContent = key;
     this.promptKey.style.display = showKey ? '' : 'none';
     if (kind !== this.promptKind) { this.promptKind = kind; this.promptIco.innerHTML = kind ? poiEmblem(kind) : ''; }
+    if (this.touchInteract && kind && !blocked) {
+      this.touchInteract.setAttribute('aria-label', main);
+      this.touchInteract.replaceChildren(h('span', 'touch-emblem', { html: poiEmblem(kind), 'aria-hidden': true }), TOUCH_ACTION[kind] ?? '사용');
+    }
     this.prompt.classList.toggle('blocked', blocked);
     this.prompt.classList.toggle('has-sub', !!sub);
     if (this.promptOn) pulseClass(this.prompt, 'swap');

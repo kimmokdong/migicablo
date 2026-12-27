@@ -88,7 +88,26 @@ html.touch-game {
 .touch-game .hud-slots .slot:nth-child(2) { --x: 3.19; --y: 1.13; }
 .touch-game .hud-slots .slot:nth-child(3) { --x: 2.85; --y: 2.52; }
 .touch-game .hud-slots .slot:nth-child(4) { --x: 1.51; --y: 3.16; }
-[data-touch=combat] .hud-slots .slot:not(.empty,.locked), [data-touch=combat] .hud-prompt.on:not(.blocked) { pointer-events: auto; }
+[data-touch=combat] .hud-slots .slot:not(.empty,.locked) { pointer-events: auto; }
+
+/* 3번 바로 위, 4번 왼쪽. 스킬이나 시전 취소를 밀어내지 않고 같은 위치에 나타난다. */
+.touch-game .touch-interact { display: none; }
+.touch-game .touch-interact, .touch-game .sanctum .sanctum-use {
+  position: absolute; margin: 0; padding: 0; pointer-events: auto; touch-action: none;
+  border: 2px solid #fff1b6; color: #fff3cc; letter-spacing: .02em;
+  background: radial-gradient(ellipse at 50% 10%, #885626, #43271c 58%, #201523);
+  box-shadow: 0 0 0 2px #452a18, 0 0 0 3px #e9b964, 0 0 16px #ffbb4680, inset 0 0 0 2px #ffdc813d;
+  text-shadow: 0 1px 3px #180a04; -webkit-touch-callout: none; user-select: none;
+}
+.touch-game [data-touch=combat] .touch-interact:not([hidden]) {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  right: calc(2.45 * var(--thumb)); bottom: calc(3.26 * var(--thumb));
+  width: calc(1.2 * var(--thumb)); height: calc(1.2 * var(--thumb)); border-radius: 50%;
+  font: 700 clamp(13px, calc(.27 * var(--thumb)), 17px)/1.1 var(--font-body);
+}
+.touch-interact .touch-emblem { width: 55%; height: 55%; pointer-events: none; }
+.touch-interact .touch-emblem svg { width: 100%; height: 100%; }
+.touch-game :is(.touch-interact,.sanctum-use):active { filter: brightness(1.45); }
 .touch-game .slot .sd-wrap {
   width: 100%; height: 100%; flex: none; border-radius: 50%; background: #110d1c;
   border: 1px solid #ffdd92; box-shadow: 0 0 0 2px #1e1325, 0 0 0 3px #bc965896, 0 2px 9px #060512c4;
@@ -129,16 +148,21 @@ html.touch-game .hud-slots .slot :is(.frame,.lv,.skey), .touch-game .slot.fused 
 .touch-game .hud-boss.on { top: calc(var(--safe-t) + 30px); max-width: 42vw; }
 .touch-game .hud-banner { width: 80vw; }
 .touch-game .hud-banner .bt { font-size: 1.35rem; }
-.touch-game .hud .hud-prompt { bottom: calc(var(--safe-b) + 9px); min-height: 46px; max-width: min(40vw, 33rem); padding: 6px 12px; font-size: 14px; }
-.touch-game .hud-prompt.on:not(.blocked) { background: #161022e8; border: 1px solid var(--gold); }
-.touch-game .hud-prompt .key { flex: none; display: inline-flex; }
+.touch-game .hud .hud-prompt { bottom: calc(var(--safe-b) + 9px); max-width: min(40vw, 33rem); padding: 6px 10px; font-size: 14px; pointer-events: none; }
+.touch-game .hud-prompt.on:not(.blocked) { background: linear-gradient(90deg, #16102288, #161022e8 12% 88%, #16102288); }
+.touch-game .hud-prompt .key { display: none; }
 .touch-game .guide-note { font-size: clamp(13px, 2vmin, 18px); gap: 5px; padding: 6px 9px; }
 .touch-game .guide-line { gap: .5em; }
 .touch-game .hud .guide-note, .touch-game .sanctum .guide-note { bottom: calc(var(--safe-b) + 12px); max-width: min(43vw, 38rem); }
 .touch-game .hud:has(.hud-prompt.on) .guide-note { bottom: calc(var(--safe-b) + 90px); }
 .touch-game .sanctum .guide-note { bottom: 58px; }
-.touch-game .sanctum:has(.sanctum-use:not([hidden])) .guide-note { bottom: 110px; }
-.touch-game .sanctum-use { bottom: 55px; padding: 8px 12px; min-height: 42px; }
+.touch-game .sanctum:has(.sanctum-use:not([hidden])) .guide-note { bottom: 58px; }
+.touch-game .sanctum .sanctum-use {
+  left: auto; right: var(--pad-x); bottom: calc(1.5 * var(--thumb)); transform: translateY(50%); z-index: 4;
+  min-width: calc(2.35 * var(--thumb)); min-height: 56px; padding: 7px 12px; border-radius: 16px;
+  font-size: 16px; line-height: 1.35;
+}
+.touch-game .sanctum-use small { display: block; border: 0; margin: 2px 0 0; padding: 0; font-size: 12px; }
 .touch-game .sanctum-keys { padding: 0 14px; bottom: 4px; width: max-content; }
 .touch-game .sanctum-keys button { min-height: 44px; font-size: 14px; padding: 4px 12px; }
 .touch-game .sanctum-keys button:disabled, .touch-game .sanctum-keys kbd, .touch-game .sanctum-use kbd { display: none; }
